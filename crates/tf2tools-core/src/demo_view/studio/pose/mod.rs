@@ -4,18 +4,20 @@ mod activity;
 mod blend;
 mod input;
 
-#[allow(unused_imports)] // Read by the evaluator once it lands.
+#[allow(unused_imports)] // Read by the demo tracks, added next.
 pub(crate) use input::LOOKBACK_S;
 pub use input::{AnimInput, AnimSlot, MoveState};
+#[cfg(test)]
+mod real_install;
 #[cfg(test)]
 pub(crate) mod test_model;
 
 use std::cell::Cell;
 
 use self::activity::ActivityTable;
-use self::blend::{Clips, Layers, MAX_LAYER_VISITS, SEQ_LOOPING, accumulate};
+use self::blend::{Clip, Clips, Layers, MAX_LAYER_VISITS, SEQ_LOOPING, accumulate, lerp};
 use crate::demo_view::studio::values::{mul34, pose_matrix};
-use crate::demo_view::studio::{BonePose, MAX_BONES, PoseParam, RigBone, Sequence};
+use crate::demo_view::studio::{Animation, BonePose, MAX_BONES, PoseParam, RigBone, Sequence};
 
 /// One bone's skinning matrix: its model-space transform times poseToBone, rows [r0, r1, r2, t].
 pub type BoneMatrix = [[f32; 4]; 3];
@@ -116,6 +118,11 @@ pub(crate) struct Model<'a> {
 /// Poses `input` into `out`, one matrix per bone as far as both reach (at most `MAX_BONES`);
 /// entries past that are left untouched. Pure: equal inputs give equal bits.
 pub(crate) fn pose(model: &Model<'_>, input: &AnimInput, out: &mut [BoneMatrix]) {
+    pose_counted(model, input, out);
+}
+
+/// `pose`, returning the layer visits left of the pose's one shared budget.
+pub(crate) fn pose_counted(model: &Model<'_>, input: &AnimInput, out: &mut [BoneMatrix]) -> u16 {
     let input = finite(input);
     let n = model.bones.len().min(MAX_BONES);
     let mut local = [BonePose::IDENTITY; MAX_BONES];
@@ -123,25 +130,103 @@ pub(crate) fn pose(model: &Model<'_>, input: &AnimInput, out: &mut [BoneMatrix])
         *p = bone.bind;
     }
     let poser = model.poser;
-    if let Some(main) = poser.table.main(input.state, input.slot) {
-        let values = param_values(model, &input, main);
-        let layers = Layers {
-            sequences: model.sequences,
-            clips: model.clips,
-            values: &values,
-            time: input.time,
-            budget: Cell::new(MAX_LAYER_VISITS),
-        };
+    let Some(main) = poser.table.main(input.state, input.slot) else {
+        model_space(model.bones, &local[..n], out);
+        return MAX_LAYER_VISITS;
+    };
+    let values = param_values(model, &input, main);
+    let layers = Layers {
+        sequences: model.sequences,
+        clips: model.clips,
+        values: &values,
+        time: input.time,
+        budget: Cell::new(MAX_LAYER_VISITS),
+    };
+    let bind = local;
+    accumulate(
+        &layers,
+        main,
+        cycle(model, &input, main),
+        1.,
+        0,
+        &mut local[..n],
+    );
+
+    // A fresh change fades from where the old sequence left off over the new one's fade-in.
+    let fade_in = model.sequences.get(main).map_or(0., |s| s.fade_in);
+    let prev = poser.table.main(input.prev_state, input.prev_slot);
+    if let Some(prev) = prev.filter(|&p| p != main)
+        && input.since_change < fade_in
+    {
+        let mut from = bind;
         accumulate(
             &layers,
-            main,
-            cycle(model, &input, main),
+            prev,
+            prev_cycle(model, &input, prev),
             1.,
             0,
-            &mut local[..n],
+            &mut from[..n],
         );
+        lerp(&mut from[..n], &local[..n], input.since_change / fade_in);
+        local = from;
+    }
+
+    // The landing plays once over the pose, ramping in and out by its own fades.
+    if let (Some(s), Some(land)) = (input.since_landed, poser.table.land(input.slot))
+        && let Some(seq) = model.sequences.get(land)
+    {
+        let d = poser.motion.get(land).map_or(0., |m| m.duration);
+        if s < d {
+            let ramp = |num: f32, fade: f32| if fade > 0. { (num / fade).min(1.) } else { 1. };
+            let weight = ramp(s, seq.fade_in) * ramp(d - s, seq.fade_out);
+            accumulate(&layers, land, s / d, weight, 0, &mut local[..n]);
+        }
     }
     model_space(model.bones, &local[..n], out);
+    layers.budget.get()
+}
+
+/// Where the previous sequence stood at the change: its running cycle when it loops or
+/// strides, the last frame when it plays once.
+fn prev_cycle(model: &Model<'_>, input: &AnimInput, prev: usize) -> f32 {
+    let strides = model
+        .poser
+        .motion
+        .get(prev)
+        .is_some_and(|m| m.stride > MIN_STRIDE);
+    let looping = model
+        .sequences
+        .get(prev)
+        .is_some_and(|s| s.flags & SEQ_LOOPING != 0);
+    if strides || looping {
+        cycle(model, input, prev)
+    } else {
+        1.
+    }
+}
+
+/// Part A's animations as clips; stride is the horizontal length of the last movement block's position.
+pub(crate) struct RigClips<'a>(pub(crate) &'a [Animation]);
+
+impl Clips for RigClips<'_> {
+    fn clip(&self, anim: usize) -> Option<Clip> {
+        let a = self.0.get(anim)?;
+        let stride = a
+            .movements()
+            .last()
+            .map_or(0., |m| m.position()[0].hypot(m.position()[1]));
+        Some(Clip {
+            frames: a.frames(),
+            fps: a.fps(),
+            stride,
+        })
+    }
+
+    fn sample(&self, anim: usize, frame: f32, out: &mut [BonePose]) {
+        if let Some(a) = self.0.get(anim) {
+            a.sample(frame, out);
+        }
+    }
 }
 
 /// The input with every non-finite number replaced by 0, so nothing poisons the matrices.
@@ -537,5 +622,42 @@ mod tests {
             "{:?}",
             m[2]
         );
+    }
+
+    #[test]
+    fn a_fresh_change_crossfades_over_the_new_fade_in() {
+        let rig = two("ACT_MP_STAND_MELEE", "ACT_MP_CROUCH_MELEE");
+        let at = |since_change| AnimInput {
+            prev_state: MoveState::Stand,
+            since_change,
+            ..input(MoveState::Crouch)
+        };
+        assert!(near(&rig.root(&at(0.)), &[0., 0., 0.], 1e-4));
+        assert!(near(&rig.root(&at(0.1)), &[5., 0., 0.], 1e-4));
+        assert!(near(&rig.root(&at(0.2)), &[10., 0., 0.], 1e-4));
+        let same = AnimInput {
+            prev_slot: Some(AnimSlot::Primary),
+            since_change: 0.05,
+            ..input(MoveState::Crouch)
+        };
+        assert!(
+            near(&rig.root(&same), &[10., 0., 0.], 1e-4),
+            "a slot change onto the same sequence does not fade"
+        );
+    }
+
+    #[test]
+    fn the_land_layer_fades_in_plays_and_fades_out() {
+        let mut rig = two("ACT_MP_STAND_MELEE", "ACT_MP_JUMP_LAND_MELEE");
+        rig.seqs[1].flags = 0;
+        let at = |s: f32| {
+            rig.root(&AnimInput {
+                since_landed: Some(s),
+                ..input(MoveState::Stand)
+            })[0]
+        };
+        for (s, want) in [(0.1, 5.), (0.5, 10.), (0.9, 5.), (1.0, 0.), (2.0, 0.)] {
+            assert!((at(s) - want).abs() < 1e-3, "{s}: {}", at(s));
+        }
     }
 }

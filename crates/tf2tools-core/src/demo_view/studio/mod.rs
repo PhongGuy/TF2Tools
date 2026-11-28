@@ -34,7 +34,8 @@ mod fixture;
 mod mdl;
 mod merge;
 mod mesh;
-#[allow(dead_code)] // The evaluator is not wired into ClassRig yet.
+#[allow(dead_code)]
+// MoveState::bits/from_bits, AnimSlot::parse and LOOKBACK_S are read by the demo tracks, added next.
 pub(crate) mod pose;
 #[cfg(test)]
 mod real_install;
@@ -50,7 +51,7 @@ use mesh::read_mesh;
 
 pub use anim::{Animation, BonePose, Movement};
 pub use mesh::{MeshGroup, RigMesh};
-pub use pose::{AnimInput, AnimSlot, MoveState};
+pub use pose::{AnimInput, AnimSlot, BoneMatrix, MoveState};
 pub use types::{AutoLayer, PoseParam, RigBone, Sequence, Skeleton};
 
 use crate::error::RigLoadError;
@@ -82,6 +83,7 @@ pub struct ClassRig {
     pose_params: Vec<PoseParam>,
     sequences: Vec<Sequence>,
     animations: Vec<Animation>,
+    poser: pose::Poser,
 }
 
 impl ClassRig {
@@ -153,6 +155,24 @@ impl ClassRig {
                 .sum::<usize>()
             + self.sequences.capacity() * size_of::<Sequence>()
             + sequences
+            + self.poser.heap_bytes()
+    }
+
+    /// Writes `input`'s pose, one model-space skinning matrix per bone, as far as `out` reaches.
+    pub fn pose(&self, input: &AnimInput, out: &mut [BoneMatrix]) {
+        self.with_model(|model| pose::pose(model, input, out));
+    }
+
+    /// Runs `f` over this rig as the evaluator reads it.
+    pub(crate) fn with_model<R>(&self, f: impl FnOnce(&pose::Model<'_>) -> R) -> R {
+        let clips = pose::RigClips(&self.animations);
+        f(&pose::Model {
+            bones: self.skeleton.bones(),
+            params: &self.pose_params,
+            sequences: &self.sequences,
+            clips: &clips,
+            poser: &self.poser,
+        })
     }
 }
 
@@ -190,6 +210,11 @@ fn read_rig(class: TfClass, base: &str, read: &mut ReadFile<'_>) -> Result<Class
     let mesh = read_mesh(&base_file, &vvd, &vtx)?;
     files.insert(0, base_file);
     let merged = merge(&files)?;
+    let poser = pose::Poser::new(
+        &merged.pose_params,
+        &merged.sequences,
+        &pose::RigClips(&merged.animations),
+    );
     Ok(ClassRig {
         class,
         skeleton: merged.skeleton,
@@ -197,6 +222,7 @@ fn read_rig(class: TfClass, base: &str, read: &mut ReadFile<'_>) -> Result<Class
         pose_params: merged.pose_params,
         sequences: merged.sequences,
         animations: merged.animations,
+        poser,
     })
 }
 

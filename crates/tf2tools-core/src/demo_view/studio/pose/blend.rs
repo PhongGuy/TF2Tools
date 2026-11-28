@@ -252,7 +252,7 @@ fn sample_cell(
 }
 
 /// Moves every bone of `a` toward `b` by `t`.
-fn lerp(a: &mut [BonePose], b: &[BonePose], t: f32) {
+pub(crate) fn lerp(a: &mut [BonePose], b: &[BonePose], t: f32) {
     for (p, q) in a.iter_mut().zip(b) {
         p.pos = std::array::from_fn(|k| p.pos[k] + (q.pos[k] - p.pos[k]) * t);
         p.quat = blend(p.quat, q.quat, t);
