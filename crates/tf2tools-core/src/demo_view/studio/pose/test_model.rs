@@ -138,3 +138,55 @@ pub(crate) fn quat_z(deg: f32) -> [f32; 4] {
 pub(crate) fn near(a: &[f32], b: &[f32], eps: f32) -> bool {
     a.len() == b.len() && a.iter().zip(b).all(|(x, y)| (x - y).abs() <= eps)
 }
+
+use super::{BoneMatrix, Model, Poser, pose};
+
+/// The three-bone rig with TF2's four pose parameters, posing through the real evaluator.
+pub(crate) struct TestRig {
+    pub(crate) bones: Vec<RigBone>,
+    pub(crate) params: Vec<PoseParam>,
+    pub(crate) seqs: Vec<Sequence>,
+    pub(crate) clips: FakeClips,
+    pub(crate) poser: Poser,
+}
+
+impl TestRig {
+    pub(crate) fn new(seqs: Vec<Sequence>, clips: FakeClips) -> TestRig {
+        let params = vec![
+            param("body_pitch", -45., 90.),
+            param("body_yaw", -45., 45.),
+            param("move_x", -1., 1.),
+            param("move_y", -1., 1.),
+        ];
+        let poser = Poser::new(&params, &seqs, &clips);
+        TestRig {
+            bones: bones(),
+            params,
+            seqs,
+            clips,
+            poser,
+        }
+    }
+
+    pub(crate) fn pose_into(&self, input: &super::AnimInput, out: &mut [BoneMatrix]) {
+        let model = Model {
+            bones: &self.bones,
+            params: &self.params,
+            sequences: &self.seqs,
+            clips: &self.clips,
+            poser: &self.poser,
+        };
+        pose(&model, input, out);
+    }
+
+    pub(crate) fn pose(&self, input: &super::AnimInput) -> Vec<BoneMatrix> {
+        let mut out = vec![[[0.; 4]; 3]; 3];
+        self.pose_into(input, &mut out);
+        out
+    }
+
+    pub(crate) fn root(&self, input: &super::AnimInput) -> [f32; 3] {
+        let m = self.pose(input)[0];
+        [m[0][3], m[1][3], m[2][3]]
+    }
+}

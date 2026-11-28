@@ -9,3 +9,484 @@ pub(crate) use input::LOOKBACK_S;
 pub use input::{AnimInput, AnimSlot, MoveState};
 #[cfg(test)]
 pub(crate) mod test_model;
+
+use std::cell::Cell;
+
+use self::activity::ActivityTable;
+use self::blend::{Clips, Layers, MAX_LAYER_VISITS, SEQ_LOOPING, accumulate};
+use crate::demo_view::studio::values::{mul34, pose_matrix};
+use crate::demo_view::studio::{BonePose, MAX_BONES, PoseParam, RigBone, Sequence};
+
+/// One bone's skinning matrix: its model-space transform times poseToBone, rows [r0, r1, r2, t].
+pub type BoneMatrix = [[f32; 4]; 3];
+
+/// Below this horizontal speed, in units/s, a player stands (TF2's MOVING_MINIMUM_SPEED).
+pub(crate) const MOVE_SPEED: f32 = 0.5;
+
+/// A loop walking at most this far, in units, plays by time rather than by stride.
+pub(crate) const MIN_STRIDE: f32 = 1.0;
+
+/// One sequence's loop: units walked per loop, units/s at full blend, seconds per loop.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct SeqMotion {
+    pub(crate) stride: f32,
+    pub(crate) ground_speed: f32,
+    pub(crate) duration: f32,
+}
+
+/// What posing precomputes per rig: the activity table, the TF2 pose parameter indices, and
+/// each sequence's stride, ground speed and duration.
+#[derive(Debug, Clone)]
+pub(crate) struct Poser {
+    pub(crate) table: ActivityTable,
+    pub(crate) body_pitch: Option<usize>,
+    pub(crate) body_yaw: Option<usize>,
+    pub(crate) move_x: Option<usize>,
+    pub(crate) move_y: Option<usize>,
+    pub(crate) motion: Vec<SeqMotion>,
+}
+
+impl Poser {
+    /// Builds the activity table, finds TF2's pose parameters case-blind and measures each
+    /// sequence's loop from its clips.
+    pub(crate) fn new(params: &[PoseParam], sequences: &[Sequence], clips: &dyn Clips) -> Poser {
+        let find = |name: &str| {
+            params
+                .iter()
+                .position(|p| p.name.eq_ignore_ascii_case(name))
+        };
+        let motion = sequences.iter().map(|seq| motion(seq, clips)).collect();
+        Poser {
+            table: ActivityTable::new(sequences),
+            body_pitch: find("body_pitch"),
+            body_yaw: find("body_yaw"),
+            move_x: find("move_x"),
+            move_y: find("move_y"),
+            motion,
+        }
+    }
+
+    /// Bytes this poser holds on the heap.
+    pub(crate) fn heap_bytes(&self) -> usize {
+        self.motion.capacity() * size_of::<SeqMotion>()
+    }
+}
+
+/// Seconds one loop of a clip lasts, 0 when it has no span.
+fn loop_seconds(frames: usize, fps: f32) -> f32 {
+    if frames < 2 || fps.is_nan() || fps <= 0. {
+        return 0.;
+    }
+    let s = (frames - 1) as f32 / fps;
+    if s.is_finite() { s } else { 0. }
+}
+
+/// The longest stride and fastest ground speed over the grid's cells; duration from the first.
+fn motion(seq: &Sequence, clips: &dyn Clips) -> SeqMotion {
+    let mut m = SeqMotion {
+        stride: 0.,
+        ground_speed: 0.,
+        duration: 0.,
+    };
+    for clip in seq.animations.iter().filter_map(|&a| clips.clip(a)) {
+        if !clip.stride.is_finite() {
+            continue;
+        }
+        m.stride = m.stride.max(clip.stride);
+        let seconds = loop_seconds(clip.frames, clip.fps);
+        if seconds > 0. {
+            m.ground_speed = m.ground_speed.max(clip.stride / seconds);
+        }
+    }
+    if let Some(first) = seq.animation(0, 0).and_then(|a| clips.clip(a)) {
+        m.duration = loop_seconds(first.frames, first.fps);
+    }
+    m
+}
+
+/// One rig as posing reads it.
+pub(crate) struct Model<'a> {
+    pub(crate) bones: &'a [RigBone],
+    pub(crate) params: &'a [PoseParam],
+    pub(crate) sequences: &'a [Sequence],
+    pub(crate) clips: &'a dyn Clips,
+    pub(crate) poser: &'a Poser,
+}
+
+/// Poses `input` into `out`, one matrix per bone as far as both reach. Pure: equal inputs give
+/// equal bits.
+pub(crate) fn pose(model: &Model<'_>, input: &AnimInput, out: &mut [BoneMatrix]) {
+    let input = finite(input);
+    let n = model.bones.len().min(MAX_BONES);
+    let mut local = [BonePose::IDENTITY; MAX_BONES];
+    for (p, bone) in local.iter_mut().zip(&model.bones[..n]) {
+        *p = bone.bind;
+    }
+    let poser = model.poser;
+    if let Some(main) = poser.table.main(input.state, input.slot) {
+        let values = param_values(model, &input, main);
+        let layers = Layers {
+            sequences: model.sequences,
+            clips: model.clips,
+            values: &values,
+            time: input.time,
+            budget: Cell::new(MAX_LAYER_VISITS),
+        };
+        accumulate(
+            &layers,
+            main,
+            cycle(model, &input, main),
+            1.,
+            0,
+            &mut local[..n],
+        );
+    }
+    model_space(model.bones, &local[..n], out);
+}
+
+/// The input with every non-finite number replaced by 0, so nothing poisons the matrices.
+fn finite(input: &AnimInput) -> AnimInput {
+    let f = |v: f32| if v.is_finite() { v } else { 0. };
+    let d = |v: f64| if v.is_finite() { v } else { 0. };
+    AnimInput {
+        feet: input.feet.map(f),
+        feet_yaw: f(input.feet_yaw),
+        eye_yaw: f(input.eye_yaw),
+        eye_pitch: f(input.eye_pitch),
+        velocity: input.velocity.map(f),
+        jump: input.jump.map(f),
+        stride: d(input.stride),
+        time: d(input.time),
+        since_change: f(input.since_change),
+        since_landed: input.since_landed.map(f),
+        ..*input
+    }
+}
+
+/// Every pose parameter's world value for `main`: aim from the eyes against the feet, travel
+/// relative to the feet, the rest at 0, all clamped to their ranges.
+fn param_values(model: &Model<'_>, input: &AnimInput, main: usize) -> Vec<f32> {
+    let poser = model.poser;
+    let mut values = vec![0.; model.params.len()];
+    let mut set = |index: Option<usize>, v: f32| {
+        if let Some(slot) = index.and_then(|i| values.get_mut(i)) {
+            *slot = v;
+        }
+    };
+    set(poser.body_yaw, wrap(input.feet_yaw - input.eye_yaw));
+    set(poser.body_pitch, -input.eye_pitch);
+    let [vx, vy] = input.velocity;
+    let speed = vx.hypot(vy);
+    if speed > MOVE_SPEED {
+        let rel = (vy.atan2(vx).to_degrees() - input.feet_yaw).to_radians();
+        let (x, y) = (rel.cos(), -rel.sin());
+        // Push the direction out to the edge of the -1..1 box, then slow it below ground speed.
+        let edge = x.abs().max(y.abs());
+        let ground = poser.motion.get(main).map_or(0., |m| m.ground_speed);
+        let scale = if ground > speed { speed / ground } else { 1. };
+        set(poser.move_x, x / edge * scale);
+        set(poser.move_y, y / edge * scale);
+    }
+    for (v, p) in values.iter_mut().zip(model.params) {
+        *v = v.clamp(p.start.min(p.end), p.start.max(p.end));
+    }
+    values
+}
+
+/// An angle in degrees brought into -180..180.
+fn wrap(deg: f32) -> f32 {
+    (deg + 180.).rem_euclid(360.) - 180.
+}
+
+/// Where in its loop `main` is: by distance walked when it strides, by time when it loops in
+/// place, and by seconds since it began when it plays once.
+fn cycle(model: &Model<'_>, input: &AnimInput, main: usize) -> f32 {
+    let Some(m) = model.poser.motion.get(main) else {
+        return 0.;
+    };
+    if m.stride > MIN_STRIDE {
+        return (input.stride / f64::from(m.stride)).rem_euclid(1.) as f32;
+    }
+    if m.duration <= 0. {
+        return 0.;
+    }
+    let looping = model
+        .sequences
+        .get(main)
+        .is_some_and(|s| s.flags & SEQ_LOOPING != 0);
+    if looping {
+        return (input.time / f64::from(m.duration)).rem_euclid(1.) as f32;
+    }
+    let seconds = if input.state == MoveState::JumpStart {
+        input.jump.unwrap_or(input.since_change)
+    } else {
+        input.since_change
+    };
+    (seconds / m.duration).clamp(0., 1.)
+}
+
+/// Chains each local pose onto its parent and applies poseToBone, writing as many bones as
+/// `out` holds.
+fn model_space(bones: &[RigBone], local: &[BonePose], out: &mut [BoneMatrix]) {
+    let mut world = [[[0.; 4]; 3]; MAX_BONES];
+    for (b, (bone, p)) in bones.iter().zip(local).enumerate() {
+        let own = pose_matrix(p.pos, p.quat);
+        // Bones are parent-first; a parent at or after its child is treated as a root.
+        world[b] = match bone.parent.filter(|&parent| parent < b) {
+            Some(parent) => mul34(&world[parent], &own),
+            None => own,
+        };
+    }
+    for ((o, w), bone) in out.iter_mut().zip(&world[..local.len()]).zip(bones) {
+        *o = mul34(w, &bone.pose_to_bone);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::test_model::{FakeClip, FakeClips, TestRig, grid, near, quat_z, seq};
+    use super::*;
+    use crate::hud_maker::Team;
+    use crate::weapons::TfClass;
+
+    fn input(state: MoveState) -> AnimInput {
+        AnimInput {
+            state,
+            prev_state: state,
+            slot: Some(AnimSlot::Melee),
+            prev_slot: Some(AnimSlot::Melee),
+            ..AnimInput::still(TfClass::Scout, Team::Red)
+        }
+    }
+
+    fn two(a: &str, b: &str) -> TestRig {
+        TestRig::new(
+            vec![seq(a, 0), seq(b, 1)],
+            FakeClips(vec![FakeClip::at([0.; 3]), FakeClip::at([10., 0., 0.])]),
+        )
+    }
+
+    #[test]
+    fn each_state_gets_its_sequence_and_a_missing_one_stands() {
+        let rig = two("ACT_MP_STAND_MELEE", "ACT_MP_RUN_MELEE");
+        assert!(near(
+            &rig.root(&input(MoveState::Stand)),
+            &[0., 0., 0.],
+            1e-5
+        ));
+        assert!(near(
+            &rig.root(&input(MoveState::Run)),
+            &[10., 0., 0.],
+            1e-5
+        ));
+        assert!(
+            near(&rig.root(&input(MoveState::Airwalk)), &[0., 0., 0.], 1e-5),
+            "no airwalk: stand"
+        );
+        let bare = TestRig::new(Vec::new(), FakeClips(Vec::new()));
+        let m = bare.pose(&input(MoveState::Run));
+        assert!(
+            near(&[m[2][0][3], m[2][1][3], m[2][2][3]], &[0., 0., 20.], 1e-5),
+            "bind pose {m:?}"
+        );
+    }
+
+    #[test]
+    fn body_yaw_and_pitch_are_the_eye_against_the_feet_negated() {
+        // Root x reads body_yaw and y reads body_pitch.
+        let corners = [
+            [-45., -45., 0.],
+            [45., -45., 0.],
+            [-45., 90., 0.],
+            [45., 90., 0.],
+        ];
+        let clips = FakeClips(corners.iter().map(|&c| FakeClip::at(c)).collect());
+        let aim = grid(
+            "ACT_MP_STAND_MELEE",
+            [2, 2],
+            [Some(1), Some(0)],
+            [-45., -45.],
+            [45., 90.],
+            vec![0, 1, 2, 3],
+        );
+        let rig = TestRig::new(vec![aim], clips);
+        let up = AnimInput {
+            eye_yaw: 30.,
+            eye_pitch: -60.,
+            ..input(MoveState::Stand)
+        };
+        assert!(
+            near(&rig.root(&up), &[-30., 60., 0.], 1e-3),
+            "{:?}",
+            rig.root(&up)
+        );
+        let down = AnimInput {
+            eye_pitch: 89.,
+            ..input(MoveState::Stand)
+        };
+        assert!(
+            near(&rig.root(&down), &[0., -45., 0.], 1e-3),
+            "looking down stops at -45"
+        );
+        let wrap = AnimInput {
+            eye_yaw: 350.,
+            feet_yaw: 10.,
+            ..input(MoveState::Stand)
+        };
+        assert!(
+            near(&rig.root(&wrap), &[20., 0., 0.], 1e-3),
+            "the short way round"
+        );
+    }
+
+    #[test]
+    fn travel_sets_move_x_and_move_y_in_the_feet_frame() {
+        // Root x reads move_x * 10, y reads move_y * 10; every cell strides 300 units in its 1 s loop.
+        let corners = [
+            [-10., -10., 0.],
+            [10., -10., 0.],
+            [-10., 10., 0.],
+            [10., 10., 0.],
+        ];
+        let clips = FakeClips(
+            corners
+                .iter()
+                .map(|&c| FakeClip {
+                    stride: 300.,
+                    ..FakeClip::at(c)
+                })
+                .collect(),
+        );
+        let run = grid(
+            "ACT_MP_RUN_MELEE",
+            [2, 2],
+            [Some(2), Some(3)],
+            [-1., -1.],
+            [1., 1.],
+            vec![0, 1, 2, 3],
+        );
+        let rig = TestRig::new(vec![run], clips);
+        let left = AnimInput {
+            velocity: [0., 300.],
+            ..input(MoveState::Run)
+        };
+        assert!(
+            near(&rig.root(&left), &[0., -10., 0.], 1e-3),
+            "{:?}",
+            rig.root(&left)
+        );
+        let slow = AnimInput {
+            velocity: [150., 0.],
+            ..input(MoveState::Run)
+        };
+        assert!(
+            near(&rig.root(&slow), &[5., 0., 0.], 1e-3),
+            "half the ground speed"
+        );
+        let diagonal = AnimInput {
+            velocity: [400., 400.],
+            feet_yaw: 45.,
+            ..input(MoveState::Run)
+        };
+        assert!(
+            near(&rig.root(&diagonal), &[10., 0., 0.], 1e-3),
+            "straight ahead of the feet"
+        );
+        let still = AnimInput {
+            velocity: [0.4, 0.],
+            ..input(MoveState::Run)
+        };
+        assert!(
+            near(&rig.root(&still), &[0., 0., 0.], 1e-3),
+            "under 0.5 u/s the grid centres"
+        );
+    }
+
+    #[test]
+    fn a_moving_cycle_follows_the_stride_and_a_still_one_follows_time() {
+        let clips = FakeClips(vec![
+            FakeClip {
+                stride: 100.,
+                ..FakeClip::at([0.; 3]).moving([1., 0., 0.])
+            },
+            FakeClip::at([0.; 3]).moving([0., 1., 0.]),
+        ]);
+        let rig = TestRig::new(
+            vec![seq("ACT_MP_RUN_MELEE", 0), seq("ACT_MP_STAND_MELEE", 1)],
+            clips,
+        );
+        let run = AnimInput {
+            stride: 250.,
+            velocity: [300., 0.],
+            ..input(MoveState::Run)
+        };
+        assert!(
+            near(&rig.root(&run), &[5., 0., 0.], 1e-3),
+            "cycle 0.5 is frame 5"
+        );
+        let stand = AnimInput {
+            time: 12.25,
+            ..input(MoveState::Stand)
+        };
+        assert!(
+            near(&rig.root(&stand), &[0., 2.5, 0.], 1e-3),
+            "12.25 s into a 1 s loop"
+        );
+    }
+
+    #[test]
+    fn bone_matrices_chain_parents_then_apply_pose_to_bone() {
+        let clips = FakeClips(vec![FakeClip::at([1., 2., 3.]).turned(0, quat_z(90.))]);
+        let mut rig = TestRig::new(vec![seq("ACT_MP_STAND_MELEE", 0)], clips);
+        rig.bones[2].pose_to_bone = [[1., 0., 0., -5.], [0., 1., 0., 0.], [0., 0., 1., 0.]];
+        let m = rig.pose(&input(MoveState::Stand));
+        // Bone 2 sits 20 up the turned root; poseToBone's -5 along x turns to -5 along y.
+        assert!(
+            near(&[m[2][0][3], m[2][1][3], m[2][2][3]], &[1., -3., 23.], 1e-4),
+            "{:?}",
+            m[2]
+        );
+    }
+
+    #[test]
+    fn posing_is_pure_and_survives_nan_input() {
+        let clips = FakeClips(vec![FakeClip {
+            stride: 64.,
+            ..FakeClip::at([1., 0., 0.]).moving([0., 1., 0.])
+        }]);
+        let rig = TestRig::new(vec![seq("ACT_MP_RUN_MELEE", 0)], clips);
+        let run = AnimInput {
+            stride: 37.5,
+            velocity: [200., 10.],
+            eye_yaw: 12.,
+            ..input(MoveState::Run)
+        };
+        assert_eq!(rig.pose(&run), rig.pose(&run));
+        let bad = AnimInput {
+            eye_yaw: f32::NAN,
+            eye_pitch: f32::INFINITY,
+            feet_yaw: f32::NAN,
+            velocity: [f32::NAN, f32::INFINITY],
+            stride: f64::NAN,
+            time: f64::INFINITY,
+            since_change: f32::NAN,
+            since_landed: Some(f32::NAN),
+            jump: Some(f32::NAN),
+            ..run
+        };
+        assert!(
+            rig.pose(&bad)
+                .iter()
+                .flatten()
+                .flatten()
+                .all(|v| v.is_finite())
+        );
+        let mut short = vec![[[7.; 4]; 3]; 1];
+        rig.pose_into(&run, &mut short);
+        assert_eq!(
+            short[0],
+            rig.pose(&run)[0],
+            "a short buffer gets the first bones"
+        );
+    }
+}
