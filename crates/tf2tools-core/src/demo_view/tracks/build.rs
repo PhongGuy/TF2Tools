@@ -4,8 +4,9 @@ use std::collections::BTreeMap;
 
 use super::projectiles::{ProjectileBuilder, sample_of};
 use super::{
-    DemoKill, DemoTracks, MAX_KILLS, MAX_PROJECTILE_SAMPLES, MAX_TRACK_SAMPLES, PlayerId,
-    PlayerTrack, TrackCut, TrackRun, TrackSample, TrackedPlayer, clean_name, pack_sample,
+    DemoKill, DemoTracks, JUMPING, MAX_KILLS, MAX_PROJECTILE_SAMPLES, MAX_TRACK_SAMPLES, ON_GROUND,
+    PlayerId, PlayerTrack, TAUNTING, TrackCut, TrackRun, TrackSample, TrackedPlayer, WeaponChange,
+    clean_name, pack_sample,
 };
 use crate::demo_view::snapshot::{SENTINEL_TICK, Step, TickFrame, TickRow, drawable, eye_height};
 use crate::weapons::TfClass;
@@ -172,13 +173,17 @@ impl TrackBuilder {
                 .is_some_and(|prev| !too_fast(prev, &sample, seconds_per_tick))
         {
             run.samples.push(sample);
+            note_weapon(run, row.weapon, tick);
             return;
         }
-        building.track.runs.push(TrackRun {
+        let mut run = TrackRun {
             team,
             class,
             samples: vec![sample],
-        });
+            weapons: Vec::new(),
+        };
+        note_weapon(&mut run, row.weapon, tick);
+        building.track.runs.push(run);
     }
 
     /// The finished tracks, or None when no sample was kept. The cut is the sample cap first,
@@ -207,6 +212,7 @@ impl TrackBuilder {
         for player in &mut players {
             for run in &mut player.runs {
                 run.samples.shrink_to_fit();
+                run.weapons.shrink_to_fit();
             }
             player.runs.shrink_to_fit();
         }
@@ -242,7 +248,27 @@ impl TrackBuilder {
 // The row packed into a sample, with the sent eye height trusted only when plausible.
 fn sample(row: &TickRow, class: TfClass, tick: u32) -> TrackSample {
     let eye = eye_height(row, class);
-    pack_sample(tick, row.feet, row.yaw, row.pitch, eye, row.ducked)
+    let mut sample = pack_sample(tick, row.feet, row.yaw, row.pitch, eye, row.ducked);
+    for (set, bit) in [
+        (row.on_ground, ON_GROUND),
+        (row.jumping, JUMPING),
+        (row.taunting, TAUNTING),
+    ] {
+        if set {
+            sample.flags |= bit;
+        }
+    }
+    sample
+}
+
+// Records the active weapon only when it differs from the run's last one, so the list stays
+// sparse; an unnamed weapon is no change.
+fn note_weapon(run: &mut TrackRun, weapon: Option<u32>, tick: u32) {
+    if let Some(defindex) = weapon
+        && run.weapons.last().is_none_or(|w| w.defindex != defindex)
+    {
+        run.weapons.push(WeaponChange { tick, defindex });
+    }
 }
 
 fn too_fast(prev: &TrackSample, next: &TrackSample, seconds_per_tick: f32) -> bool {
@@ -260,7 +286,9 @@ fn too_fast(prev: &TrackSample, next: &TrackSample, seconds_per_tick: f32) -> bo
 mod tests {
     use super::*;
     use crate::demo_view::snapshot::{SENTINEL_TICK, Step, TickFrame, TickRow};
-    use crate::demo_view::tracks::{DemoTracks, MAX_TRACK_SAMPLES, TrackCut, TrackSample};
+    use crate::demo_view::tracks::{
+        DUCKED, DemoTracks, JUMPING, MAX_TRACK_SAMPLES, ON_GROUND, TAUNTING, TrackCut, TrackSample,
+    };
     use crate::hud_maker::Team;
     use crate::weapons::TfClass;
 
@@ -282,6 +310,10 @@ mod tests {
             life_alive: true,
             resource_alive: true,
             in_pvs: true,
+            on_ground: true,
+            jumping: false,
+            taunting: false,
+            weapon: None,
         }
     }
 
@@ -564,5 +596,41 @@ mod tests {
             tracks.heap_bytes()
         );
         assert_eq!(tracks.repeated_sample_count(), 5);
+    }
+
+    #[test]
+    fn rows_set_the_ground_jump_and_taunt_bits() {
+        let mut r = row(1, 0.);
+        (r.on_ground, r.jumping, r.taunting, r.ducked) = (false, true, true, true);
+        let tracks = build(&[frame(0, vec![row(1, 0.)]), frame(1, vec![r])]);
+        let s = &tracks.players[0].runs[0].samples;
+        let bits = DUCKED | ON_GROUND | JUMPING | TAUNTING;
+        assert_eq!(s[0].flags & bits, ON_GROUND);
+        assert_eq!(s[1].flags & bits, DUCKED | JUMPING | TAUNTING);
+    }
+
+    #[test]
+    fn each_run_keeps_its_own_sparse_weapon_changes() {
+        let weapons = [None, None, Some(18), Some(18), None, Some(18), Some(205)];
+        let mut frames: Vec<TickFrame> = weapons
+            .iter()
+            .enumerate()
+            .map(|(t, &w)| {
+                let mut r = row(1, 0.);
+                r.weapon = w;
+                frame(t as u32, vec![r])
+            })
+            .collect();
+        frames.push(frame(7, vec![]));
+        let mut r = row(1, 0.);
+        r.weapon = Some(205);
+        frames.push(frame(8, vec![r]));
+        let tracks = build(&frames);
+        let lists: Vec<Vec<(u32, u32)>> = tracks.players[0]
+            .runs
+            .iter()
+            .map(|run| run.weapons.iter().map(|w| (w.tick, w.defindex)).collect())
+            .collect();
+        assert_eq!(lists, [vec![(2, 18), (6, 205)], vec![(8, 205)]]);
     }
 }

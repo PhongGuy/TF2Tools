@@ -253,6 +253,10 @@ mod tests {
             life_alive: true,
             resource_alive: true,
             in_pvs: true,
+            on_ground: true,
+            jumping: false,
+            taunting: false,
+            weapon: None,
         }
     }
 

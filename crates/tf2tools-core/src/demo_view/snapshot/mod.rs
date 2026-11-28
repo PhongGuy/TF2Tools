@@ -8,6 +8,7 @@ mod kills;
 mod parse;
 mod pick;
 mod shots;
+mod weapons;
 
 pub(crate) use kills::{KillRow, PartyRow};
 pub use parse::read_demo_snapshot;

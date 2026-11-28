@@ -47,6 +47,12 @@ pub type DemoTestKill<'a> = (
 
 /// The sample flag bit for a crouched player.
 pub(crate) const DUCKED: u8 = 1;
+/// The sample flag bit for a player standing on the ground.
+pub(crate) const ON_GROUND: u8 = 2;
+/// The sample flag bit for a player in a jump the game is still animating.
+pub(crate) const JUMPING: u8 = 4;
+/// The sample flag bit for a taunting player.
+pub(crate) const TAUNTING: u8 = 8;
 
 /// One player at one tick, packed to 24 bytes: angles in centidegrees, the eye in whole units.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -65,6 +71,15 @@ pub(crate) struct TrackRun {
     pub team: Team,
     pub class: TfClass,
     pub samples: Vec<TrackSample>,
+    /// The run's active-weapon defindex each time it changes, in tick order.
+    pub weapons: Vec<WeaponChange>,
+}
+
+/// The tick a run's active weapon became the item `defindex`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct WeaponChange {
+    pub tick: u32,
+    pub defindex: u32,
 }
 
 /// One player entity and its runs in tick order.
@@ -328,7 +343,10 @@ impl DemoTracks {
             .sum();
         let samples: usize = self
             .runs()
-            .map(|r| r.samples.capacity() * size_of::<TrackSample>())
+            .map(|r| {
+                r.samples.capacity() * size_of::<TrackSample>()
+                    + r.weapons.capacity() * size_of::<WeaponChange>()
+            })
             .sum();
         let names = self.names.capacity() * size_of::<TrackedPlayer>()
             + self
@@ -538,6 +556,7 @@ impl DemoTracks {
                         team: p.team(),
                         class: p.class(),
                         samples: Vec::new(),
+                        weapons: Vec::new(),
                     });
                 }
                 runs[i].samples.push(keyframe_sample(p, frame.tick()));
@@ -620,6 +639,10 @@ fn entity_row(entity: u32, p: &SnapshotPlayer) -> TickRow {
         life_alive: true,
         resource_alive: true,
         in_pvs: true,
+        on_ground: true,
+        jumping: false,
+        taunting: false,
+        weapon: None,
     }
 }
 
@@ -695,15 +718,18 @@ fn player_at(track: &PlayerTrack, tick: f64) -> Option<SnapshotPlayer> {
     )
 }
 
+// A hand-made player stands on the ground, as `entity_row` says.
 fn keyframe_sample(p: &SnapshotPlayer, tick: u32) -> TrackSample {
-    pack_sample(
+    let mut sample = pack_sample(
         tick,
         p.feet(),
         p.yaw(),
         p.pitch(),
         p.eye_height(),
         p.ducked(),
-    )
+    );
+    sample.flags |= ON_GROUND;
+    sample
 }
 
 /// One player packed into a sample: yaw wrapped to -180..180 so its centidegrees fit an i16,
@@ -791,6 +817,10 @@ mod tests {
             life_alive: true,
             resource_alive: true,
             in_pvs: true,
+            on_ground: true,
+            jumping: false,
+            taunting: false,
+            weapon: None,
         }
     }
 

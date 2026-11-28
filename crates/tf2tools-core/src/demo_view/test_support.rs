@@ -27,6 +27,10 @@ pub(crate) fn row(entity: u32, feet: [f32; 3], yaw: f32) -> TickRow {
         life_alive: true,
         resource_alive: true,
         in_pvs: true,
+        on_ground: true,
+        jumping: false,
+        taunting: false,
+        weapon: None,
     }
 }
 

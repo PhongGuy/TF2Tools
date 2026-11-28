@@ -35,6 +35,11 @@ pub(crate) struct TickRow {
     pub life_alive: bool,
     pub resource_alive: bool,
     pub in_pvs: bool,
+    pub on_ground: bool,
+    pub jumping: bool,
+    pub taunting: bool,
+    /// The item definition index of the active weapon, once its entity has named it.
+    pub weapon: Option<u32>,
 }
 
 /// Every player row of one tick, with the game's round state at that tick.
@@ -209,6 +214,10 @@ mod tests {
             life_alive: true,
             resource_alive: true,
             in_pvs: true,
+            on_ground: true,
+            jumping: false,
+            taunting: false,
+            weapon: None,
         }
     }
 
