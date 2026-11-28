@@ -1,5 +1,7 @@
 //! Sequence blending: grid cells, delta and non-delta layers, and autolayers.
 
+use std::cell::Cell;
+
 use crate::demo_view::studio::values::blend;
 use crate::demo_view::studio::{BonePose, MAX_BONES, Sequence};
 
@@ -96,6 +98,9 @@ pub(crate) const AL_LOCAL: i32 = 0x1000;
 pub(crate) const AL_POSE: i32 = 0x4000;
 /// How deep autolayers nest; the sequence `accumulate` is first called with is depth 0.
 pub(crate) const MAX_LAYER_DEPTH: usize = 4;
+/// Sequence visits one pose may spend, so a model listing many self-referencing layers
+/// costs a bounded amount instead of layers to the power of the depth.
+pub(crate) const MAX_LAYER_VISITS: u16 = 64;
 
 /// What a sequence blend reads: the rig's sequences and clips and the moment being posed.
 pub(crate) struct Layers<'a> {
@@ -105,6 +110,8 @@ pub(crate) struct Layers<'a> {
     pub(crate) values: &'a [f32],
     /// Seconds of the demo tick, for real-time sequences.
     pub(crate) time: f64,
+    /// Visits left for this pose; start it at `MAX_LAYER_VISITS`.
+    pub(crate) budget: Cell<u16>,
 }
 
 /// Blends sequence `seq` at `cycle` into `pose` with `weight`, then its autolayers.
@@ -116,9 +123,10 @@ pub(crate) fn accumulate(
     depth: usize,
     pose: &mut [BonePose],
 ) {
-    if depth > MAX_LAYER_DEPTH {
+    if depth > MAX_LAYER_DEPTH || layers.budget.get() == 0 {
         return;
     }
+    layers.budget.set(layers.budget.get() - 1);
     let Some(sequence) = layers.sequences.get(seq) else {
         return;
     };
@@ -291,7 +299,7 @@ mod tests {
 
     fn layers<'a>(
         sequences: &'a [Sequence],
-        clips: &'a FakeClips,
+        clips: &'a dyn Clips,
         values: &'a [f32],
     ) -> Layers<'a> {
         Layers {
@@ -299,6 +307,7 @@ mod tests {
             clips,
             values,
             time: 0.,
+            budget: Cell::new(MAX_LAYER_VISITS),
         }
     }
 
@@ -530,5 +539,84 @@ mod tests {
             &mut pose,
         );
         assert_eq!(pose, bind());
+    }
+
+    #[test]
+    fn a_post_delta_turns_after_the_pose_and_a_plain_delta_before_it() {
+        let h = 45f32.to_radians();
+        let quat_x90 = [h.sin(), 0., 0., h.cos()];
+        let clips = FakeClips(vec![
+            FakeClip::at([0.; 3]).turned(0, quat_x90),
+            FakeClip::at([0.; 3]).turned(0, quat_z(90.)).delta(),
+        ]);
+        let mut pre = seq("pre", 1);
+        pre.flags |= SEQ_DELTA;
+        let mut post = pre.clone();
+        post.flags |= SEQ_POST;
+        let seqs = [seq("base", 0), pre, post];
+        let l = layers(&seqs, &clips, &[]);
+        let turned = |delta: usize| {
+            let mut pose = bind();
+            accumulate(&l, 0, 0., 1., 0, &mut pose);
+            accumulate(&l, delta, 0., 1., 0, &mut pose);
+            pose[0].quat()
+        };
+        let (before, after) = (qmul(quat_z(90.), quat_x90), qmul(quat_x90, quat_z(90.)));
+        assert!(!near(&before, &after, 1e-3), "the axes must not commute");
+        assert!(near(&turned(1), &before, 1e-5), "{:?}", turned(1));
+        assert!(near(&turned(2), &after, 1e-5), "{:?}", turned(2));
+    }
+
+    // Counts samples and panics well past any sane budget, so unbounded fan-out fails fast.
+    struct Counting(FakeClips, std::cell::Cell<usize>);
+
+    impl Clips for Counting {
+        fn clip(&self, anim: usize) -> Option<Clip> {
+            self.0.clip(anim)
+        }
+
+        fn sample(&self, anim: usize, frame: f32, out: &mut [BonePose]) {
+            self.1.set(self.1.get() + 1);
+            assert!(self.1.get() <= 10_000, "autolayer fan-out is unbounded");
+            self.0.sample(anim, frame, out);
+        }
+    }
+
+    #[test]
+    fn many_self_listing_layers_spend_one_budget_per_pose() {
+        let clips = Counting(
+            FakeClips(vec![
+                FakeClip::at([0.; 3]),
+                FakeClip::at([1., 0., 0.]).delta(),
+            ]),
+            std::cell::Cell::new(0),
+        );
+        let again = AutoLayer {
+            sequence: 1,
+            pose: None,
+            flags: 0,
+            start: 0.,
+            peak: 0.,
+            tail: 0.,
+            end: 0.,
+        };
+        let mut layer = seq("again", 1);
+        layer.flags |= SEQ_DELTA;
+        layer.autolayers = vec![again.clone(); 50];
+        let mut main = seq("main", 0);
+        main.autolayers = vec![again; 50];
+        let seqs = [main, layer];
+        let l = layers(&seqs, &clips, &[]);
+        let mut pose = bind();
+        accumulate(&l, 0, 0., 1., 0, &mut pose);
+        assert!(
+            clips.1.get() <= usize::from(MAX_LAYER_VISITS),
+            "{} samples",
+            clips.1.get()
+        );
+        assert!(
+            pose.iter()
+                .all(|b| b.pos().iter().chain(&b.quat()).all(|v| v.is_finite()))
+        );
     }
 }
