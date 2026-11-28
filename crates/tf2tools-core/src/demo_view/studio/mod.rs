@@ -34,6 +34,8 @@ mod fixture;
 mod mdl;
 mod merge;
 mod mesh;
+#[allow(dead_code)] // The evaluator is not wired into ClassRig yet.
+pub(crate) mod pose;
 #[cfg(test)]
 mod real_install;
 mod types;
