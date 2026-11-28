@@ -503,12 +503,14 @@ mod tests {
         rig.params[0] = test_model::param("body_pitch", f32::NEG_INFINITY, 90.);
         let m = rig.pose(&input(MoveState::Stand));
         assert!(m.iter().flatten().flatten().all(|v| v.is_finite()), "{m:?}");
+        // Finite ranges, so the overflowed body_yaw reaches the clamp and only the guard after it saves it.
+        let fine = two("ACT_MP_STAND_MELEE", "ACT_MP_RUN_MELEE");
         let model = Model {
-            bones: &rig.bones,
-            params: &rig.params,
-            sequences: &rig.seqs,
-            clips: &rig.clips,
-            poser: &rig.poser,
+            bones: &fine.bones,
+            params: &fine.params,
+            sequences: &fine.seqs,
+            clips: &fine.clips,
+            poser: &fine.poser,
         };
         let huge = AnimInput {
             eye_yaw: f32::MAX,
