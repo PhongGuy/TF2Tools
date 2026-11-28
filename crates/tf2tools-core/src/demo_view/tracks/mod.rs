@@ -9,6 +9,7 @@ use crate::weapons::TfClass;
 mod build;
 mod hermite;
 mod kills;
+mod motion;
 mod projectiles;
 mod smooth;
 
@@ -53,6 +54,12 @@ pub(crate) const ON_GROUND: u8 = 2;
 pub(crate) const JUMPING: u8 = 4;
 /// The sample flag bit for a taunting player.
 pub(crate) const TAUNTING: u8 = 8;
+/// Bits 4-6 of `flags` hold the sample's MoveState; bit 7 marks where a landing starts.
+pub(crate) const STATE_SHIFT: u8 = 4;
+pub(crate) const STATE_MASK: u8 = 0x70;
+pub(crate) const LANDED: u8 = 0x80;
+/// Samples between stride checkpoints.
+pub(crate) const STRIDE_EVERY: usize = 64;
 
 /// One player at one tick, packed to 24 bytes: angles in centidegrees, the eye in whole units.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -61,6 +68,8 @@ pub(crate) struct TrackSample {
     pub feet: [f32; 3],
     pub yaw: i16,
     pub pitch: i16,
+    /// The lower body's yaw in centidegrees, -180..180, trailing the eye as the game's does.
+    pub feet_yaw: i16,
     pub eye_z: u8,
     pub flags: u8,
 }
@@ -73,6 +82,9 @@ pub(crate) struct TrackRun {
     pub samples: Vec<TrackSample>,
     /// The run's active-weapon defindex each time it changes, in tick order.
     pub weapons: Vec<WeaponChange>,
+    /// Horizontal distance walked from the run's start to sample `i * STRIDE_EVERY`, summed
+    /// sample to sample.
+    pub strides: Vec<f64>,
 }
 
 /// The tick a run's active weapon became the item `defindex`.
@@ -346,6 +358,7 @@ impl DemoTracks {
             .map(|r| {
                 r.samples.capacity() * size_of::<TrackSample>()
                     + r.weapons.capacity() * size_of::<WeaponChange>()
+                    + r.strides.capacity() * size_of::<f64>()
             })
             .sum();
         let names = self.names.capacity() * size_of::<TrackedPlayer>()
@@ -557,6 +570,7 @@ impl DemoTracks {
                         class: p.class(),
                         samples: Vec::new(),
                         weapons: Vec::new(),
+                        strides: Vec::new(),
                     });
                 }
                 runs[i].samples.push(keyframe_sample(p, frame.tick()));
@@ -565,6 +579,9 @@ impl DemoTracks {
                 first_tick.get_or_insert(frame.tick());
                 last_tick = Some(frame.tick());
             }
+        }
+        for run in &mut runs {
+            motion::annotate(run, seconds_per_tick);
         }
         let players: Vec<PlayerTrack> = runs
             .into_iter()
@@ -743,10 +760,12 @@ pub(crate) fn pack_sample(
     ducked: bool,
 ) -> TrackSample {
     let yaw = (yaw + 180.).rem_euclid(360.) - 180.;
+    let yaw = (yaw * 100.).round() as i16;
     TrackSample {
         tick,
         feet,
-        yaw: (yaw * 100.).round() as i16,
+        yaw,
+        feet_yaw: yaw,
         pitch: (pitch * 100.).round() as i16,
         eye_z: eye.round().clamp(1., 100.) as u8,
         flags: if ducked { DUCKED } else { 0 },

@@ -21,6 +21,26 @@ pub(crate) fn monotone(xs: &[f64], ys: &[f64], x: f64) -> f64 {
         + (t3 - t2) * h * m1
 }
 
+/// The slope of `monotone` at `x`: 0 outside the knots, the end tangent at the last knot.
+pub(crate) fn monotone_slope(xs: &[f64], ys: &[f64], x: f64) -> f64 {
+    let n = xs.len().min(ys.len());
+    if n < 2 || x < xs[0] || x > xs[n - 1] {
+        return 0.;
+    }
+    if x == xs[n - 1] {
+        return tangent(xs, ys, n, n - 1);
+    }
+    let i = (xs[..n].partition_point(|&k| k <= x) - 1).min(n - 2);
+    let h = xs[i + 1] - xs[i];
+    let t = (x - xs[i]) / h;
+    let (m0, m1) = (tangent(xs, ys, n, i), tangent(xs, ys, n, i + 1));
+    let t2 = t * t;
+    // The basis derivatives are taken in t, so the value terms divide by h to come back to x.
+    (6. * t2 - 6. * t) * (ys[i] - ys[i + 1]) / h
+        + (3. * t2 - 4. * t + 1.) * m0
+        + (3. * t2 - 2. * t) * m1
+}
+
 // The slope at knot `k`: the adjacent secant at an end, flat at a turn or a stop, and otherwise
 // Brodlie's weighted harmonic mean of the two secants, which keeps every segment monotone.
 fn tangent(xs: &[f64], ys: &[f64], n: usize, k: usize) -> f64 {
@@ -115,5 +135,20 @@ mod tests {
         let (xs, ys) = ([0., 1., 2.], [5., 6., 9.]);
         assert_eq!(monotone(&xs, &ys, -3.), 5.);
         assert_eq!(monotone(&xs, &ys, 9.), 9.);
+    }
+
+    #[test]
+    fn the_slope_is_the_derivative_and_zero_outside() {
+        let (xs, ys) = ([0., 1., 3., 4., 7.], [0., 2., 5., 6., 9.]);
+        let e = 1e-6;
+        for x in [0.3, 1., 2.2, 3.5, 6.9] {
+            let numeric = (monotone(&xs, &ys, x + e) - monotone(&xs, &ys, x - e)) / (2. * e);
+            assert!((monotone_slope(&xs, &ys, x) - numeric).abs() < 1e-4, "{x}");
+        }
+        assert_eq!(monotone_slope(&xs, &ys, -1.), 0.);
+        assert_eq!(monotone_slope(&xs, &ys, 8.), 0.);
+        assert_eq!(monotone_slope(&[3.], &[7.], 3.), 0.);
+        let line = monotone_slope(&[0., 2., 4., 6.], &[0., 20., 40., 60.], 6.);
+        assert!((line - 10.).abs() < 1e-9, "the last knot keeps its tangent");
     }
 }

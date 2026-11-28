@@ -181,6 +181,7 @@ impl TrackBuilder {
             class,
             samples: vec![sample],
             weapons: Vec::new(),
+            strides: Vec::new(),
         };
         note_weapon(&mut run, row.weapon, tick);
         building.track.runs.push(run);
@@ -213,6 +214,7 @@ impl TrackBuilder {
             for run in &mut player.runs {
                 run.samples.shrink_to_fit();
                 run.weapons.shrink_to_fit();
+                super::motion::annotate(run, seconds_per_tick);
             }
             player.runs.shrink_to_fit();
         }
