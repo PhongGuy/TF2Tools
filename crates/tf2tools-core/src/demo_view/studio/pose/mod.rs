@@ -113,8 +113,8 @@ pub(crate) struct Model<'a> {
     pub(crate) poser: &'a Poser,
 }
 
-/// Poses `input` into `out`, one matrix per bone as far as both reach. Pure: equal inputs give
-/// equal bits.
+/// Poses `input` into `out`, one matrix per bone as far as both reach (at most `MAX_BONES`);
+/// entries past that are left untouched. Pure: equal inputs give equal bits.
 pub(crate) fn pose(model: &Model<'_>, input: &AnimInput, out: &mut [BoneMatrix]) {
     let input = finite(input);
     let n = model.bones.len().min(MAX_BONES);
@@ -187,8 +187,14 @@ fn param_values(model: &Model<'_>, input: &AnimInput, main: usize) -> Vec<f32> {
         set(poser.move_x, x / edge * scale);
         set(poser.move_y, y / edge * scale);
     }
+    // A hostile file's bounds can be NaN, which clamp refuses; such a parameter stays at 0.
     for (v, p) in values.iter_mut().zip(model.params) {
-        *v = v.clamp(p.start.min(p.end), p.start.max(p.end));
+        let clamped = if p.start.is_finite() && p.end.is_finite() {
+            v.clamp(p.start.min(p.end), p.start.max(p.end))
+        } else {
+            0.
+        };
+        *v = if clamped.is_finite() { clamped } else { 0. };
     }
     values
 }
@@ -225,8 +231,8 @@ fn cycle(model: &Model<'_>, input: &AnimInput, main: usize) -> f32 {
     (seconds / m.duration).clamp(0., 1.)
 }
 
-/// Chains each local pose onto its parent and applies poseToBone, writing as many bones as
-/// `out` holds.
+/// Chains each local pose onto its parent and applies poseToBone, writing the first
+/// min(bones, `MAX_BONES`, `out.len()`) matrices; any past that are left untouched.
 fn model_space(bones: &[RigBone], local: &[BonePose], out: &mut [BoneMatrix]) {
     let mut world = [[[0.; 4]; 3]; MAX_BONES];
     for (b, (bone, p)) in bones.iter().zip(local).enumerate() {
@@ -487,6 +493,47 @@ mod tests {
             short[0],
             rig.pose(&run)[0],
             "a short buffer gets the first bones"
+        );
+    }
+
+    #[test]
+    fn hostile_parameter_ranges_and_huge_angles_stay_finite() {
+        let mut rig = two("ACT_MP_STAND_MELEE", "ACT_MP_RUN_MELEE");
+        rig.params[1] = test_model::param("body_yaw", f32::NAN, f32::NAN);
+        rig.params[0] = test_model::param("body_pitch", f32::NEG_INFINITY, 90.);
+        let m = rig.pose(&input(MoveState::Stand));
+        assert!(m.iter().flatten().flatten().all(|v| v.is_finite()), "{m:?}");
+        let model = Model {
+            bones: &rig.bones,
+            params: &rig.params,
+            sequences: &rig.seqs,
+            clips: &rig.clips,
+            poser: &rig.poser,
+        };
+        let huge = AnimInput {
+            eye_yaw: f32::MAX,
+            feet_yaw: -f32::MAX,
+            eye_pitch: -f32::MAX,
+            ..input(MoveState::Stand)
+        };
+        let values = param_values(&model, &huge, 0);
+        assert!(values.iter().all(|v| v.is_finite()), "{values:?}");
+    }
+
+    #[test]
+    fn a_parent_after_its_child_is_treated_as_a_root() {
+        let mut rig = two("ACT_MP_STAND_MELEE", "ACT_MP_RUN_MELEE");
+        rig.bones[1].parent = Some(5);
+        let m = rig.pose(&input(MoveState::Stand));
+        assert!(
+            near(&[m[1][0][3], m[1][1][3], m[1][2][3]], &[0., 0., 10.], 1e-5),
+            "{:?}",
+            m[1]
+        );
+        assert!(
+            near(&[m[2][0][3], m[2][1][3], m[2][2][3]], &[0., 0., 20.], 1e-5),
+            "{:?}",
+            m[2]
         );
     }
 }
