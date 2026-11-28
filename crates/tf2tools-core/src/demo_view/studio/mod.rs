@@ -50,6 +50,7 @@ use mesh::read_mesh;
 
 pub use anim::{Animation, BonePose, Movement};
 pub use mesh::{MeshGroup, RigMesh};
+pub use pose::{AnimInput, AnimSlot, MoveState};
 pub use types::{AutoLayer, PoseParam, RigBone, Sequence, Skeleton};
 
 use crate::error::RigLoadError;
