@@ -6,6 +6,7 @@ use crate::demo_view::snapshot::{DemoSnapshot, SnapshotPlayer, TickFrame, TickRo
 use crate::hud_maker::Team;
 use crate::weapons::TfClass;
 
+mod anim;
 mod build;
 mod hermite;
 mod kills;
@@ -663,9 +664,9 @@ fn entity_row(entity: u32, p: &SnapshotPlayer) -> TickRow {
     }
 }
 
-// The player at `tick` from the run covering it: the last sample held for one tick after it,
-// otherwise each axis through a monotone cubic over the four samples around the segment.
-fn player_at(track: &PlayerTrack, tick: f64) -> Option<SnapshotPlayer> {
+/// The run covering `tick` and the index of its last sample at or before it; None off every run,
+/// as `player_at`. The last sample covers one tick after it.
+fn run_at(track: &PlayerTrack, tick: f64) -> Option<(&TrackRun, usize)> {
     let first = |r: &TrackRun| {
         r.samples
             .first()
@@ -676,11 +677,24 @@ fn player_at(track: &PlayerTrack, tick: f64) -> Option<SnapshotPlayer> {
         .partition_point(|r| first(r) <= tick)
         .checked_sub(1)?;
     let run = &track.runs[found];
-    let s = &run.samples;
-    let last = s.last()?;
+    let last = run.samples.last()?;
     if tick >= f64::from(last.tick) + 1. {
         return None;
     }
+    let i = run.samples.partition_point(|x| f64::from(x.tick) <= tick) - 1;
+    Some((run, i))
+}
+
+// The player at `tick` from the run covering it: the last sample held for one tick after it,
+// otherwise each axis through a monotone cubic over the four samples around the segment.
+fn player_at(track: &PlayerTrack, tick: f64) -> Option<SnapshotPlayer> {
+    let (run, i) = run_at(track, tick)?;
+    Some(player_in(track, run, i, tick))
+}
+
+// The player blended inside `run` at `tick`, `i` being its last sample at or before it.
+fn player_in(track: &PlayerTrack, run: &TrackRun, i: usize, tick: f64) -> SnapshotPlayer {
+    let s = &run.samples;
     let held = |x: &TrackSample| {
         let yaw = (f32::from(x.yaw) / 100.).rem_euclid(360.);
         let eye = f32::from(x.eye_z);
@@ -692,10 +706,9 @@ fn player_at(track: &PlayerTrack, tick: f64) -> Option<SnapshotPlayer> {
             x.flags & DUCKED != 0,
         )
     };
-    let (feet, yaw, pitch, eye, ducked) = if tick >= f64::from(last.tick) {
-        held(last)
+    let (feet, yaw, pitch, eye, ducked) = if i + 1 == s.len() {
+        held(&s[i])
     } else {
-        let i = s.partition_point(|x| f64::from(x.tick) <= tick) - 1;
         let (lo, hi) = (i.saturating_sub(1), (i + 2).min(s.len() - 1));
         let window = &s[lo..=hi];
         let w = window.len();
@@ -729,10 +742,8 @@ fn player_at(track: &PlayerTrack, tick: f64) -> Option<SnapshotPlayer> {
     };
     // A rounding f32 cast can land a tiny negative yaw on 360 itself.
     let yaw = if yaw >= 360. { 0. } else { yaw };
-    Some(
-        SnapshotPlayer::new(run.team, run.class, feet, yaw, pitch, eye, ducked)
-            .with_id(PlayerId(track.entity)),
-    )
+    SnapshotPlayer::new(run.team, run.class, feet, yaw, pitch, eye, ducked)
+        .with_id(PlayerId(track.entity))
 }
 
 // A hand-made player stands on the ground, as `entity_row` says.

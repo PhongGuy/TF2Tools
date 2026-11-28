@@ -34,8 +34,6 @@ mod fixture;
 mod mdl;
 mod merge;
 mod mesh;
-#[allow(dead_code)]
-// MoveState::bits/from_bits, AnimSlot::parse and LOOKBACK_S are read by the demo tracks, added next.
 pub(crate) mod pose;
 #[cfg(test)]
 mod real_install;

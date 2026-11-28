@@ -4,7 +4,6 @@ mod activity;
 mod blend;
 mod input;
 
-#[allow(unused_imports)] // Read by the demo tracks, added next.
 pub(crate) use input::LOOKBACK_S;
 pub use input::{AnimInput, AnimSlot, MoveState};
 #[cfg(test)]
