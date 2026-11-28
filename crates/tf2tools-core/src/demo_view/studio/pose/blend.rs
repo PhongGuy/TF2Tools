@@ -1,6 +1,7 @@
-//! Sequence blending: grid cells and quaternion helpers.
+//! Sequence blending: grid cells, delta and non-delta layers, and autolayers.
 
-use crate::demo_view::studio::{BonePose, Sequence};
+use crate::demo_view::studio::values::blend;
+use crate::demo_view::studio::{BonePose, MAX_BONES, Sequence};
 
 /// An animation's timing and the horizontal distance one loop travels.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -84,10 +85,222 @@ pub(crate) fn axis_cell(seq: &Sequence, axis: usize, values: &[f32]) -> (usize, 
     (i, scaled - i as f32)
 }
 
+pub(crate) const SEQ_LOOPING: i32 = 0x0001;
+pub(crate) const SEQ_DELTA: i32 = 0x0004;
+pub(crate) const SEQ_POST: i32 = 0x0010;
+pub(crate) const SEQ_REALTIME: i32 = 0x0100;
+pub(crate) const AL_SPLINE: i32 = 0x0040;
+pub(crate) const AL_XFADE: i32 = 0x0080;
+pub(crate) const AL_NOBLEND: i32 = 0x0200;
+pub(crate) const AL_LOCAL: i32 = 0x1000;
+pub(crate) const AL_POSE: i32 = 0x4000;
+/// How deep autolayers nest; the sequence `accumulate` is first called with is depth 0.
+pub(crate) const MAX_LAYER_DEPTH: usize = 4;
+
+/// What a sequence blend reads: the rig's sequences and clips and the moment being posed.
+pub(crate) struct Layers<'a> {
+    pub(crate) sequences: &'a [Sequence],
+    pub(crate) clips: &'a dyn Clips,
+    /// The world value of every merged pose parameter.
+    pub(crate) values: &'a [f32],
+    /// Seconds of the demo tick, for real-time sequences.
+    pub(crate) time: f64,
+}
+
+/// Blends sequence `seq` at `cycle` into `pose` with `weight`, then its autolayers.
+pub(crate) fn accumulate(
+    layers: &Layers<'_>,
+    seq: usize,
+    cycle: f32,
+    weight: f32,
+    depth: usize,
+    pose: &mut [BonePose],
+) {
+    if depth > MAX_LAYER_DEPTH {
+        return;
+    }
+    let Some(sequence) = layers.sequences.get(seq) else {
+        return;
+    };
+    let Some(first) = sequence.animation(0, 0).and_then(|a| layers.clips.clip(a)) else {
+        return;
+    };
+    // A NaN weight counts as no weight.
+    if weight.is_nan() || weight <= 0. {
+        return;
+    }
+    let weight = weight.min(1.);
+    let mut cycle = if cycle.is_finite() { cycle } else { 0. };
+    if sequence.flags & SEQ_REALTIME != 0 {
+        let duration = first.frames.saturating_sub(1) as f64 / f64::from(first.fps);
+        cycle = if duration > 0. && duration.is_finite() {
+            (layers.time / duration).rem_euclid(1.) as f32
+        } else {
+            0.
+        };
+    }
+    let frame = cycle * first.frames.saturating_sub(1) as f32;
+    // Grid scratch lives in its own frame and is gone before the autolayers recurse.
+    apply(
+        sequence,
+        &grid_pose(layers, sequence, frame, pose.len()),
+        weight,
+        pose,
+    );
+
+    for layer in &sequence.autolayers {
+        if layer.flags & AL_LOCAL != 0 {
+            continue;
+        }
+        // A layer with no range plays along with its parent, as Source does.
+        if layer.start == layer.end {
+            accumulate(layers, layer.sequence, cycle, weight, depth + 1, pose);
+            continue;
+        }
+        let index = if layer.flags & AL_POSE != 0 {
+            layer
+                .pose
+                .and_then(|p| layers.values.get(p).copied())
+                .unwrap_or(0.)
+        } else {
+            cycle
+        };
+        if !(index >= layer.start && index < layer.end) {
+            continue;
+        }
+        let mut s = if index < layer.peak && layer.start != layer.peak {
+            (index - layer.start) / (layer.peak - layer.start)
+        } else if index > layer.tail && layer.end != layer.tail {
+            (layer.end - index) / (layer.end - layer.tail)
+        } else {
+            1.
+        };
+        if layer.flags & AL_SPLINE != 0 {
+            s = s * s * (3. - 2. * s);
+        }
+        let layer_weight = if layer.flags & AL_XFADE != 0 && index > layer.tail {
+            s * weight / (1. - weight + s * weight)
+        } else if layer.flags & AL_NOBLEND != 0 {
+            s
+        } else {
+            weight * s
+        };
+        let layer_cycle = if layer.flags & AL_POSE != 0 {
+            cycle
+        } else {
+            (cycle - layer.start) / (layer.end - layer.start)
+        };
+        accumulate(
+            layers,
+            layer.sequence,
+            layer_cycle,
+            layer_weight,
+            depth + 1,
+            pose,
+        );
+    }
+}
+
+/// The sequence's grid sampled at `frame`: the cell under the pose parameters, blended
+/// bilinearly toward its neighbours. Zero fractions skip the neighbour so corners stay exact.
+fn grid_pose(
+    layers: &Layers<'_>,
+    sequence: &Sequence,
+    frame: f32,
+    bones: usize,
+) -> [BonePose; MAX_BONES] {
+    let n = bones.min(MAX_BONES);
+    let (i0, s0) = axis_cell(sequence, 0, layers.values);
+    let (i1, s1) = axis_cell(sequence, 1, layers.values);
+    let row = |y: usize, out: &mut [BonePose]| {
+        sample_cell(layers, sequence, i0, y, frame, out);
+        if s0 > 0. {
+            let mut next = [BonePose::IDENTITY; MAX_BONES];
+            sample_cell(layers, sequence, i0 + 1, y, frame, &mut next[..n]);
+            lerp(out, &next[..n], s0);
+        }
+    };
+    let mut out = [BonePose::IDENTITY; MAX_BONES];
+    row(i1, &mut out[..n]);
+    if s1 > 0. {
+        let mut below = [BonePose::IDENTITY; MAX_BONES];
+        row(i1 + 1, &mut below[..n]);
+        lerp(&mut out[..n], &below[..n], s1);
+    }
+    out
+}
+
+fn sample_cell(
+    layers: &Layers<'_>,
+    sequence: &Sequence,
+    x: usize,
+    y: usize,
+    frame: f32,
+    out: &mut [BonePose],
+) {
+    if let Some(anim) = sequence.animation(x, y) {
+        layers.clips.sample(anim, frame, out);
+    }
+}
+
+/// Moves every bone of `a` toward `b` by `t`.
+fn lerp(a: &mut [BonePose], b: &[BonePose], t: f32) {
+    for (p, q) in a.iter_mut().zip(b) {
+        p.pos = std::array::from_fn(|k| p.pos[k] + (q.pos[k] - p.pos[k]) * t);
+        p.quat = blend(p.quat, q.quat, t);
+    }
+}
+
+/// Lays `sampled` over `pose` by `weight` and each bone's weight: added for delta
+/// sequences, blended toward otherwise.
+fn apply(sequence: &Sequence, sampled: &[BonePose], weight: f32, pose: &mut [BonePose]) {
+    let delta = sequence.flags & SEQ_DELTA != 0;
+    let post = sequence.flags & SEQ_POST != 0;
+    for (b, (p, d)) in pose.iter_mut().zip(sampled).enumerate() {
+        let s = weight * sequence.bone_weights.get(b).copied().unwrap_or(0.);
+        if s.is_nan() || s <= 0. {
+            continue;
+        }
+        if delta {
+            let turn = qscale(d.quat, s);
+            p.quat = normalise(if post {
+                qmul(p.quat, turn)
+            } else {
+                qmul(turn, p.quat)
+            });
+            p.pos = std::array::from_fn(|k| p.pos[k] + d.pos[k] * s);
+        } else {
+            p.quat = blend(p.quat, d.quat, s);
+            p.pos = std::array::from_fn(|k| p.pos[k] + (d.pos[k] - p.pos[k]) * s);
+        }
+    }
+}
+
+fn normalise(q: [f32; 4]) -> [f32; 4] {
+    let len = q.iter().map(|v| v * v).sum::<f32>().sqrt();
+    if len > 0. { q.map(|v| v / len) } else { q }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::demo_view::studio::pose::test_model::{grid, near, quat_z};
+    use crate::demo_view::studio::AutoLayer;
+    use crate::demo_view::studio::pose::test_model::{
+        FakeClip, FakeClips, bind, grid, near, quat_z, seq,
+    };
+
+    fn layers<'a>(
+        sequences: &'a [Sequence],
+        clips: &'a FakeClips,
+        values: &'a [f32],
+    ) -> Layers<'a> {
+        Layers {
+            sequences,
+            clips,
+            values,
+            time: 0.,
+        }
+    }
 
     #[test]
     fn qscale_scales_the_angle_about_the_same_axis() {
@@ -142,5 +355,180 @@ mod tests {
         up.pose_keys = Some([vec![0.], vec![-45., 0., 45., 90.]]);
         let (i, f) = axis_cell(&up, 1, &[30.]);
         assert!(i == 1 && (f - 2. / 3.).abs() < 1e-6, "{i} {f}");
+    }
+
+    #[test]
+    fn a_grid_corner_is_that_animation_and_between_them_it_is_bilinear() {
+        let corners = [[0., 0., 0.], [10., 0., 0.], [0., 10., 0.], [10., 10., 0.]];
+        let clips = FakeClips(corners.iter().map(|&c| FakeClip::at(c)).collect());
+        let seqs = [grid(
+            "run",
+            [2, 2],
+            [Some(0), Some(1)],
+            [0., 0.],
+            [1., 1.],
+            vec![0, 1, 2, 3],
+        )];
+        let mut pose = bind();
+        accumulate(&layers(&seqs, &clips, &[1., 0.]), 0, 0., 1., 0, &mut pose);
+        assert!(near(&pose[0].pos(), &[10., 0., 0.], 1e-5), "{:?}", pose[0]);
+        let mut pose = bind();
+        accumulate(
+            &layers(&seqs, &clips, &[0.25, 0.5]),
+            0,
+            0.,
+            1.,
+            0,
+            &mut pose,
+        );
+        assert!(near(&pose[0].pos(), &[2.5, 5., 0.], 1e-5), "{:?}", pose[0]);
+    }
+
+    #[test]
+    fn a_zero_delta_changes_nothing_and_a_delta_adds_by_weight() {
+        let clips = FakeClips(vec![
+            FakeClip::at([1., 2., 3.]).turned(0, quat_z(10.)),
+            FakeClip::at([0.; 3]).delta(),
+            FakeClip::at([4., 0., 0.]).turned(0, quat_z(90.)).delta(),
+        ]);
+        let (mut zero, mut push) = (seq("zero", 1), seq("push", 2));
+        zero.flags |= SEQ_DELTA;
+        push.flags |= SEQ_DELTA;
+        let seqs = [seq("base", 0), zero, push];
+        let l = layers(&seqs, &clips, &[]);
+        let mut pose = bind();
+        accumulate(&l, 0, 0., 1., 0, &mut pose);
+        let before = pose.clone();
+        accumulate(&l, 1, 0., 1., 0, &mut pose);
+        for (a, b) in pose.iter().zip(&before) {
+            assert!(
+                near(&a.pos(), &b.pos(), 1e-6) && near(&a.quat(), &b.quat(), 1e-6),
+                "{a:?}"
+            );
+        }
+        accumulate(&l, 2, 0., 0.5, 0, &mut pose);
+        assert!(near(&pose[0].pos(), &[3., 2., 3.], 1e-5), "{:?}", pose[0]);
+        assert!(near(&pose[0].quat(), &quat_z(55.), 1e-5), "{:?}", pose[0]);
+    }
+
+    #[test]
+    fn bone_weights_keep_a_layer_off_bones_it_does_not_weight() {
+        let clips = FakeClips(vec![FakeClip::at([5., 0., 0.]).turned(1, quat_z(90.))]);
+        let mut upper = seq("upper", 0);
+        upper.bone_weights = vec![0., 1., 1.];
+        let seqs = [upper];
+        let mut pose = bind();
+        accumulate(&layers(&seqs, &clips, &[]), 0, 0., 1., 0, &mut pose);
+        assert_eq!(pose[0], bind()[0], "bone 0 has weight 0");
+        assert!(near(&pose[1].quat(), &quat_z(90.), 1e-5));
+    }
+
+    // A main sequence at x = 0 with one non-delta layer at x = 10 (moving 1 a frame).
+    fn layered(
+        flags: i32,
+        start: f32,
+        peak: f32,
+        tail: f32,
+        end: f32,
+    ) -> (Vec<Sequence>, FakeClips) {
+        let clips = FakeClips(vec![
+            FakeClip::at([0.; 3]),
+            FakeClip::at([10., 0., 0.]).moving([1., 0., 0.]),
+        ]);
+        let mut main = seq("main", 0);
+        main.autolayers = vec![AutoLayer {
+            sequence: 1,
+            pose: Some(0),
+            flags,
+            start,
+            peak,
+            tail,
+            end,
+        }];
+        (vec![main, seq("layer", 1)], clips)
+    }
+
+    fn root_x(seqs: &[Sequence], clips: &FakeClips, values: &[f32], cycle: f32) -> f32 {
+        let mut pose = bind();
+        accumulate(&layers(seqs, clips, values), 0, cycle, 1., 0, &mut pose);
+        pose[0].pos()[0]
+    }
+
+    #[test]
+    fn a_pose_driven_layer_ramps_in_holds_and_ramps_out() {
+        let (seqs, clips) = layered(AL_POSE, 0., 1., 2., 3.);
+        assert!((root_x(&seqs, &clips, &[0.5], 0.) - 5.).abs() < 1e-5);
+        assert!((root_x(&seqs, &clips, &[1.5], 0.) - 10.).abs() < 1e-5);
+        assert!((root_x(&seqs, &clips, &[2.75], 0.) - 2.5).abs() < 1e-5);
+        assert_eq!(
+            root_x(&seqs, &clips, &[3.], 0.),
+            0.,
+            "the end is outside the layer"
+        );
+        let (seqs, clips) = layered(AL_POSE | AL_SPLINE, 0., 1., 2., 3.);
+        let x = root_x(&seqs, &clips, &[0.25], 0.);
+        assert!((x - 10. * 0.15625).abs() < 1e-5, "spline ramp {x}");
+        let (seqs, clips) = layered(AL_POSE | AL_LOCAL, 0., 1., 2., 3.);
+        assert_eq!(
+            root_x(&seqs, &clips, &[1.5], 0.),
+            0.,
+            "local layers are skipped"
+        );
+    }
+
+    #[test]
+    fn a_cycle_ranged_layer_plays_its_own_cycle_inside_the_range() {
+        let (seqs, clips) = layered(0, 0.5, 0.5, 1., 1.);
+        assert_eq!(root_x(&seqs, &clips, &[], 0.25), 0., "before the range");
+        // Cycle 0.75 is halfway through 0.5..1: layer frame 5 of 11, x = 10 + 5.
+        assert!((root_x(&seqs, &clips, &[], 0.75) - 15.).abs() < 1e-5);
+        // start == end: always on at the parent's weight, playing the parent's cycle (frame 5).
+        let (seqs, clips) = layered(0, 0., 0., 0., 0.);
+        assert!(
+            (root_x(&seqs, &clips, &[], 0.5) - 15.).abs() < 1e-5,
+            "start == end keeps the parent cycle"
+        );
+    }
+
+    #[test]
+    fn a_layer_that_lists_itself_stops_at_the_depth_cap() {
+        let clips = FakeClips(vec![
+            FakeClip::at([0.; 3]),
+            FakeClip::at([1., 0., 0.]).delta(),
+        ]);
+        let again = AutoLayer {
+            sequence: 1,
+            pose: None,
+            flags: 0,
+            start: 0.,
+            peak: 0.,
+            tail: 0.,
+            end: 0.,
+        };
+        let mut layer = seq("again", 1);
+        layer.flags |= SEQ_DELTA;
+        layer.autolayers = vec![again.clone()];
+        let mut main = seq("main", 0);
+        main.autolayers = vec![again];
+        let seqs = [main, layer];
+        assert_eq!(root_x(&seqs, &clips, &[], 0.), MAX_LAYER_DEPTH as f32);
+    }
+
+    #[test]
+    fn missing_sequences_and_animations_leave_the_pose_alone() {
+        let clips = FakeClips(vec![FakeClip::at([7., 0., 0.])]);
+        let seqs = [seq("gone", 42)];
+        let mut pose = bind();
+        accumulate(&layers(&seqs, &clips, &[]), 0, 0., 1., 0, &mut pose);
+        accumulate(&layers(&seqs, &clips, &[]), 9, 0., 1., 0, &mut pose);
+        accumulate(
+            &layers(&seqs, &clips, &[]),
+            0,
+            f32::NAN,
+            f32::NAN,
+            0,
+            &mut pose,
+        );
+        assert_eq!(pose, bind());
     }
 }
