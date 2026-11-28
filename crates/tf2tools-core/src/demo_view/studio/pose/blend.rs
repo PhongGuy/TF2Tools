@@ -32,9 +32,11 @@ pub(crate) fn qscale(q: [f32; 4], t: f32) -> [f32; 4] {
     if sin_half < 1e-6 {
         return [0., 0., 0., 1.];
     }
-    let half = sin_half.atan2(q[3].abs()) * t;
-    let k = half.sin() / sin_half * q[3].signum();
-    [q[0] * k, q[1] * k, q[2] * k, half.cos() * q[3].signum()]
+    // Scale the w >= 0 twin (the shorter turn), then give the result back q's sign.
+    let sign = if q[3] < 0. { -1. } else { 1. };
+    let half = sin_half.atan2(q[3] * sign) * t;
+    let k = half.sin() / sin_half;
+    [q[0] * k, q[1] * k, q[2] * k, half.cos() * sign]
 }
 
 /// Where `values` put grid axis `axis` of `seq`: (cell, fraction 0..=1).
@@ -46,7 +48,12 @@ pub(crate) fn axis_cell(seq: &Sequence, axis: usize, values: &[f32]) -> (usize, 
     if n <= 1 {
         return (0, 0.);
     }
-    let v = values.get(param).copied().unwrap_or(0.);
+    let v = values
+        .get(param)
+        .copied()
+        .filter(|v| v.is_finite())
+        .unwrap_or(0.);
+    // Too few keys for the grid is a malformed file; fall back to the parameter range.
     if let Some(keys) = seq
         .pose_keys
         .as_ref()
@@ -89,6 +96,15 @@ mod tests {
         assert!(near(&qscale(q, 0.), &[0., 0., 0., 1.], 1e-6));
         assert!(near(&qscale(q, 1.), &q, 1e-5));
         assert!(near(&qmul(quat_z(30.), quat_z(60.)), &quat_z(90.), 1e-5));
+    }
+
+    #[test]
+    fn qscale_keeps_the_axis_when_w_is_negative() {
+        let same = |a: [f32; 4], b: [f32; 4]| near(&a, &b, 1e-5) || near(&a, &b.map(|x| -x), 1e-5);
+        let neg = quat_z(200.);
+        assert!(neg[3] < 0.);
+        assert!(same(qscale(neg, 1.), neg));
+        assert!(same(qscale(neg, 0.5), quat_z(-80.)));
     }
 
     #[test]
