@@ -2,6 +2,7 @@
 //! spectator cameras, the demo header, the players at one tick, their tracks over the whole
 //! demo and the playback clock.
 
+mod anim_slots;
 mod camera;
 mod chase;
 mod clock;
@@ -16,6 +17,7 @@ mod studio;
 pub(crate) mod test_support;
 mod tracks;
 
+pub use anim_slots::AnimSlots;
 pub use camera::{CameraMode, CameraView, SpectatorCamera, TargetLife};
 pub use clock::PlaybackClock;
 pub use free_fly::{FlyInput, FreeFly};
