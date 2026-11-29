@@ -403,7 +403,10 @@ fn import(
         }
         Target::Addon(name, tag) => LibraryEntry::Addon(library.import_addon(saved, &name, &tag)?),
         Target::Sound(gb_id) => {
-            let files = sound_files(saved, &extract_dir(scratch)?)?;
+            let files: Vec<PathBuf> = sound_files(saved, &extract_dir(scratch)?)?
+                .into_iter()
+                .map(|member| member.path)
+                .collect();
             let (name, author) = media_row(db, StoreKind::Sounds, gb_id)?;
             return import_each(
                 &files,
