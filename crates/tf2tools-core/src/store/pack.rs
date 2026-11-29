@@ -97,14 +97,16 @@ impl PackSkip {
 #[derive(Debug)]
 pub(super) struct OpenPack {
     _scratch: tempfile::TempDir,
+    file: StoreFile,
     members: Vec<ListedMember>,
     skipped: Vec<PackSkip>,
 }
 
 impl StoreClient {
-    /// Downloads a Sounds store file and lists every sound member inside it with its verdict,
-    /// label, size and whether the library already holds it. The pack stays open, with its
-    /// members on disk under `<data>/tmp`, until another file is opened or it is closed.
+    /// Downloads a Sounds store file, unless it is already the open pack, and lists every sound
+    /// member inside it with its verdict, label, size and whether the library already holds it.
+    /// The pack stays open, with its members on disk under `<data>/tmp`, until another file is
+    /// opened or it is closed.
     /// WrongKind for a file of another store, NoUsableFiles for one with no sound at all.
     pub async fn open_pack(
         &self,
@@ -117,16 +119,23 @@ impl StoreClient {
         self.pack_listing(&pack, gb_id)
     }
 
-    /// Called with download_lock held: the open pack for `file`, fetching and listing it if
-    /// needed.
+    /// Called with download_lock held: the open pack for `file`, reused when it is already
+    /// open, else fetched and listed in place of any other pack.
     async fn ensure_pack(
         &self,
         file: &StoreFile,
         progress: &(dyn Fn(DownloadProgress) + Send + Sync),
     ) -> Result<Arc<OpenPack>, DownloadError> {
-        // The old pack goes before the fetch, so a failed open leaves no pack open. Its
-        // scratch dir can be large, so it is removed off the async thread.
-        let old = self.slot().take();
+        // The same file reuses the open pack. Any other pack goes before the fetch, so a
+        // failed open leaves no pack open; its scratch dir can be large, so it is removed off
+        // the async thread.
+        let old = {
+            let mut slot = self.slot();
+            match slot.as_ref() {
+                Some(open) if same_file(&open.file, file) => return Ok(Arc::clone(open)),
+                _ => slot.take(),
+            }
+        };
         if let Some(old) = old {
             let _ = tokio::task::spawn_blocking(move || drop(old)).await;
         }
@@ -138,13 +147,14 @@ impl StoreClient {
             .tempdir_in(&tmp)
             .map_err(io_at(&tmp))?;
         let saved = scratch.path().join(save_name(file.file_name()));
+        let owned = file.clone();
         self.fetch(StoreKind::Sounds, file, &saved, progress)
             .await?;
 
         // The listing owns the scratch dir, as the download import does, so a dropped future
         // cannot remove files it is still reading; a failed listing removes it.
         let pack = tokio::task::spawn_blocking(move || {
-            crate::panic_mark::marked(|| list_pack(scratch, &saved))
+            crate::panic_mark::marked(|| list_pack(scratch, &saved, owned))
         })
         .await
         .map_err(|e| DownloadError::Interrupted {
@@ -176,6 +186,13 @@ impl StoreClient {
         })
     }
 
+    /// Closes the open pack; its scratch dir goes once no reader still holds the pack. A no-op
+    /// when no pack is open.
+    pub fn close_pack(&self) {
+        let pack = self.slot().take();
+        drop(pack);
+    }
+
     /// The open-pack slot; a panic while it was held leaves a usable value behind.
     fn slot(&self) -> std::sync::MutexGuard<'_, Option<Arc<OpenPack>>> {
         self.pack_slot
@@ -194,9 +211,19 @@ fn sound_item(file: &StoreFile) -> Result<GbId, DownloadError> {
     Ok(gb_id)
 }
 
+/// Whether `a` and `b` name the same store file; StoreFile carries no file id, so the item,
+/// address and checksum stand in for one.
+fn same_file(a: &StoreFile, b: &StoreFile) -> bool {
+    a.kind() == b.kind() && a.item() == b.item() && a.url() == b.url() && a.md5() == b.md5()
+}
+
 /// The blocking half of opening a pack: list the members of `saved` inside `scratch`, then
 /// delete the download itself unless it is a member, as a bare WAV is.
-fn list_pack(scratch: tempfile::TempDir, saved: &Path) -> Result<OpenPack, DownloadError> {
+fn list_pack(
+    scratch: tempfile::TempDir,
+    saved: &Path,
+    file: StoreFile,
+) -> Result<OpenPack, DownloadError> {
     let listing = sound_members(saved, &extract_dir(scratch.path())?)?;
     if listing.members.is_empty() {
         return Err(DownloadError::NoUsableFiles {
@@ -227,6 +254,7 @@ fn list_pack(scratch: tempfile::TempDir, saved: &Path) -> Result<OpenPack, Downl
         .collect();
     Ok(OpenPack {
         _scratch: scratch,
+        file,
         members,
         skipped,
     })

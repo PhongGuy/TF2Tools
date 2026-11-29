@@ -5,8 +5,11 @@ use crate::common;
 
 use common::{StoreEnv, download_requests, gb_file, sql, store_env, wav_bytes, zip_bytes};
 use tf2tools_core::{
-    DownloadError, MemberRefusal, MemberVerdict, PackListing, PackMember, PackSkip, StoreKind,
+    DownloadError, MemberRefusal, MemberVerdict, PackListing, PackMember, PackSkip, StoreFile,
+    StoreKind,
 };
+use wiremock::matchers::{method, path};
+use wiremock::{Mock, ResponseTemplate};
 
 const GB: u64 = 93300;
 
@@ -212,4 +215,63 @@ async fn a_file_with_no_sound_in_it_is_refused_and_leaves_tmp_empty() {
         "{result:?}"
     );
     assert!(common::tmp_is_empty(&env.dir));
+}
+
+/// Serves `body` as Sound `gb_id`'s only file, expecting `/dl/<gb_id>` to be fetched exactly
+/// `fetches` times by the time the test calls `env.server.verify()`.
+async fn pack_file(
+    env: &StoreEnv,
+    gb_id: u64,
+    name: &str,
+    body: Vec<u8>,
+    fetches: u64,
+) -> StoreFile {
+    Mock::given(method("GET"))
+        .and(path(format!("/dl/{gb_id}")))
+        .respond_with(ResponseTemplate::new(200).set_body_bytes(body.clone()))
+        .with_priority(1)
+        .expect(fetches)
+        .mount(&env.server)
+        .await;
+    gb_file(env, StoreKind::Sounds, gb_id, name, body, "").await
+}
+
+#[tokio::test]
+async fn reopening_the_same_file_does_not_fetch_it_again_but_rereads_the_library() {
+    let env = store_env().await;
+    let file = pack_file(&env, GB, "pack.zip", pack(), 1).await;
+    let first = env.client.open_pack(&file, &|_| {}).await.unwrap();
+    assert_eq!(in_library(&first), [false; 5]);
+    let scratch = tmp_entries(&env);
+    seed_library_sound(&env, "s1", Some("a.zip/hitsound.wav"));
+    let again = env.client.clone().open_pack(&file, &|_| {}).await.unwrap();
+    assert_eq!(in_library(&again), [true, false, false, false, false]);
+    assert_eq!(tmp_entries(&env), scratch);
+    env.server.verify().await;
+}
+
+#[tokio::test]
+async fn opening_another_file_replaces_the_pack_and_removes_its_scratch() {
+    let env = store_env().await;
+    let a = pack_file(&env, GB, "pack.zip", pack(), 1).await;
+    let b = pack_file(&env, 93301, "other.zip", pack(), 1).await;
+    env.client.open_pack(&a, &|_| {}).await.unwrap();
+    let before = tmp_entries(&env);
+    env.client.open_pack(&b, &|_| {}).await.unwrap();
+    let after = tmp_entries(&env);
+    assert_eq!(after.len(), 1, "{after:?}");
+    assert_ne!(after, before);
+    env.server.verify().await;
+}
+
+#[tokio::test]
+async fn closing_the_pack_empties_tmp_and_the_next_open_fetches_again() {
+    let env = store_env().await;
+    let file = pack_file(&env, GB, "pack.zip", pack(), 2).await;
+    env.client.open_pack(&file, &|_| {}).await.unwrap();
+    env.client.close_pack();
+    assert!(common::tmp_is_empty(&env.dir));
+    env.client.close_pack();
+    env.client.open_pack(&file, &|_| {}).await.unwrap();
+    env.server.verify().await;
 }
