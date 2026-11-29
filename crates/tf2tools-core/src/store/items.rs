@@ -4,6 +4,7 @@
 
 use rusqlite::{Connection, OptionalExtension, Row, params_from_iter};
 
+use super::favorites::{Download, snapshot_download};
 use super::http::under_prefix;
 use super::pacer::Priority;
 use super::{StoreClient, StoreKind, gamebanana};
@@ -338,22 +339,25 @@ impl StoreClient {
                     .collect())
             }
             (StoreKind::CuratedHuds, StoreItemId::Curated(hud_id)) => {
-                // A curated HUD downloads as the GitHub archive of its pinned commit.
-                let row: Option<(Option<String>, Option<String>)> = self
+                // A curated HUD downloads as the GitHub archive of its pinned commit; once the
+                // store drops it, a favorite's snapshot still knows that archive.
+                let url: Option<String> = self
                     .db
                     .read(|conn| {
-                        conn.query_row(
-                            "SELECT repo, hash FROM store_huds WHERE hud_id = ?1",
-                            [hud_id],
-                            |r| Ok((r.get(0)?, r.get(1)?)),
-                        )
-                        .optional()
+                        let row: Option<(Option<String>, Option<String>)> = conn
+                            .query_row(
+                                "SELECT repo, hash FROM store_huds WHERE hud_id = ?1",
+                                [hud_id],
+                                |r| Ok((r.get(0)?, r.get(1)?)),
+                            )
+                            .optional()?;
+                        if let Some((Some(repo), Some(hash))) = row {
+                            return Ok(Some(format!("{repo}/archive/{hash}.zip")));
+                        }
+                        Ok(snapshot_download(conn, kind, item)?.map(|(url, _, _)| url))
                     })
                     .map_err(database)?;
-                let Some((Some(repo), Some(hash))) = row else {
-                    return Err(not_in_store());
-                };
-                let url = format!("{repo}/archive/{hash}.zip");
+                let url = url.ok_or_else(not_in_store)?;
                 Ok(vec![file(
                     format!("{hud_id}.zip"),
                     None,
@@ -364,26 +368,32 @@ impl StoreClient {
                 )])
             }
             (StoreKind::Addons, StoreItemId::Addon(name)) => {
-                let row: Option<(String, i64, String)> = self
+                // The catalog row wins; a starred add-on the catalog dropped uses its snapshot.
+                let row: Option<Download> = self
                     .db
                     .read(|conn| {
-                        conn.query_row(
-                            "SELECT download_url, file_size, release_tag FROM store_addons
-                             WHERE asset_name = ?1",
-                            [name.as_str()],
-                            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
-                        )
-                        .optional()
+                        let live = conn
+                            .query_row(
+                                "SELECT download_url, file_size, release_tag FROM store_addons
+                                 WHERE asset_name = ?1",
+                                [name.as_str()],
+                                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+                            )
+                            .optional()?;
+                        match live {
+                            Some(row) => Ok(Some(row)),
+                            None => snapshot_download(conn, kind, item),
+                        }
                     })
                     .map_err(database)?;
                 let (url, size, tag) = row.ok_or_else(not_in_store)?;
-                let size = u64::try_from(size).ok();
+                let size = size.and_then(|s| u64::try_from(s).ok());
                 Ok(vec![file(
                     name.as_str().to_owned(),
                     size,
                     None,
                     url,
-                    Some(tag),
+                    tag,
                     None,
                 )])
             }

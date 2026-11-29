@@ -3,8 +3,9 @@
 
 use rusqlite::{Connection, OptionalExtension, Row, params};
 
+use super::cards::{database as query_database, like_pattern, where_clause};
 use super::{AddonCard, AddonSection, StoreCard, StoreClient, StoreItem, StoreItemId, StoreKind};
-use crate::error::FavoriteError;
+use crate::error::{FavoriteError, QueryError};
 use crate::library::{AddonName, GbId};
 
 /// One starred store item as its snapshot keeps it: enough to draw a card after the store
@@ -250,6 +251,28 @@ fn live_row(conn: &Connection, kind: StoreKind, id: &StoreItemId) -> rusqlite::R
     Ok(row.unwrap_or_default())
 }
 
+/// A download's URL, size in bytes and release tag.
+pub(super) type Download = (String, Option<i64>, Option<String>);
+
+/// The download a favorite's snapshot kept: its URL, size and release tag. None when `id`
+/// is not starred in `kind` or no download was ever recorded for it.
+pub(super) fn snapshot_download(
+    conn: &Connection,
+    kind: StoreKind,
+    id: &StoreItemId,
+) -> rusqlite::Result<Option<Download>> {
+    let (source, item_key) = key_of(id);
+    let row: Option<(Option<String>, Option<i64>, Option<String>)> = conn
+        .query_row(
+            "SELECT download_url, file_size, release_tag FROM store_favorites
+             WHERE kind = ?1 AND source = ?2 AND item_key = ?3",
+            params![kind.key(), source, item_key],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )
+        .optional()?;
+    Ok(row.and_then(|(url, size, tag)| Some((url?, size, tag))))
+}
+
 fn database(e: rusqlite::Error) -> FavoriteError {
     FavoriteError::Database {
         message: e.to_string(),
@@ -340,6 +363,68 @@ impl StoreClient {
                 rows.filter_map(Result::transpose).collect()
             })
             .map_err(database)
+    }
+
+    /// Favorites of `kind` with no store row, newest first; empty until `{key}_last_synced`
+    /// exists. Addons consider only source 'addon'. `search` matches name or author like the grid.
+    pub fn missing_favorites(
+        &self,
+        kind: StoreKind,
+        search: Option<&str>,
+    ) -> Result<Vec<Favorite>, QueryError> {
+        // Each store keys its rows differently; a GameBanana add-on has no catalog row to miss.
+        let (source, gone) = match kind {
+            StoreKind::Sounds | StoreKind::Crosshairs | StoreKind::GameBananaHuds => (
+                "gb",
+                format!(
+                    "NOT EXISTS (SELECT 1 FROM {} t WHERE t.gb_id = CAST(f.item_key AS INTEGER))",
+                    kind.table()
+                ),
+            ),
+            StoreKind::CuratedHuds => (
+                "curated",
+                "NOT EXISTS (SELECT 1 FROM store_huds t WHERE t.hud_id = f.item_key)".to_owned(),
+            ),
+            StoreKind::Addons => (
+                "addon",
+                "NOT EXISTS (SELECT 1 FROM store_addons t WHERE t.asset_name = f.item_key)"
+                    .to_owned(),
+            ),
+        };
+        // Before the first sync an empty store table would report every favorite as gone.
+        let mut filters = vec![
+            "f.kind = ?".to_owned(),
+            "f.source = ?".to_owned(),
+            gone,
+            "EXISTS (SELECT 1 FROM store_cache_meta WHERE key = ?)".to_owned(),
+        ];
+        let mut values = vec![
+            kind.key().to_owned(),
+            source.to_owned(),
+            format!("{}_last_synced", kind.key()),
+        ];
+        if let Some(text) = search.filter(|t| !t.trim().is_empty()) {
+            let pattern = like_pattern(text);
+            filters.push("(f.name LIKE ? ESCAPE '\\' OR f.author LIKE ? ESCAPE '\\')".to_owned());
+            values.push(pattern.clone());
+            values.push(pattern);
+        }
+        let sql = format!(
+            "SELECT source, item_key, name, author, thumbnail_url, profile_url, section,
+                    mature, added_at
+             FROM store_favorites f{}
+             ORDER BY added_at DESC, source, item_key",
+            where_clause(&filters)
+        );
+        self.db
+            .read(|conn| {
+                let mut stmt = conn.prepare(&sql)?;
+                let rows = stmt.query_map(rusqlite::params_from_iter(&values), |r| {
+                    read_favorite(kind, r)
+                })?;
+                rows.filter_map(Result::transpose).collect()
+            })
+            .map_err(query_database)
     }
 }
 

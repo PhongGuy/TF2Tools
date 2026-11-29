@@ -287,6 +287,7 @@ mod store_cards;
 mod store_download;
 mod store_download_media;
 mod store_favorites;
+mod store_favorites_query;
 mod store_files;
 mod store_github;
 mod store_images;
