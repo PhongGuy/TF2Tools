@@ -788,6 +788,18 @@ pub enum QueryError {
     },
 }
 
+/// Why a store favorite could not be starred, unstarred or listed.
+#[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
+pub enum FavoriteError {
+    /// SQLite failed to read or write the favorites table.
+    #[error("favorites database error: {message}")]
+    Database {
+        /// SQLite's description of the failure.
+        message: String,
+    },
+}
+
 /// Why an item's downloadable files could not be listed.
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]

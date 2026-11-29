@@ -3,7 +3,7 @@
 use rusqlite::Connection;
 
 /// The newest schema this build understands. v5 stopped at 9; v6 steps start at 10.
-pub(crate) const SCHEMA_VERSION: u32 = 24;
+pub(crate) const SCHEMA_VERSION: u32 = 26;
 
 /// One migration step: SQL to run, then columns to add when missing.
 struct Step {
@@ -174,6 +174,12 @@ const STEPS: &[Step] = &[
     Step {
         version: 24,
         sql: STEP_24_SQL,
+        add_columns: &[],
+    },
+    // v6 step 26: starred store items, kept apart from the store tables a sync rewrites.
+    Step {
+        version: 26,
+        sql: STEP_26_SQL,
         add_columns: &[],
     },
 ];
@@ -650,4 +656,25 @@ const STEP_24_SQL: &str = "
             SELECT 1 FROM profile_crosshair_assignments a
             WHERE a.profile_id = profiles.id AND a.crosshair_source IN ('builtin', 'library')
         ) THEN 'set' ELSE 'none' END;
+";
+
+/// v6 step 26: one snapshot row per starred store item, keyed by store, id source and id, so a
+/// sync's rewrites and prunes never touch it.
+const STEP_26_SQL: &str = "
+    CREATE TABLE IF NOT EXISTS store_favorites (
+        kind TEXT NOT NULL,
+        source TEXT NOT NULL CHECK(source IN ('gb','curated','addon')),
+        item_key TEXT NOT NULL,
+        name TEXT NOT NULL,
+        author TEXT NOT NULL DEFAULT '',
+        thumbnail_url TEXT,
+        profile_url TEXT NOT NULL DEFAULT '',
+        section TEXT,
+        mature INTEGER NOT NULL DEFAULT 0,
+        download_url TEXT,
+        file_size INTEGER,
+        release_tag TEXT,
+        added_at INTEGER NOT NULL,
+        PRIMARY KEY(kind, source, item_key)
+    ) WITHOUT ROWID;
 ";

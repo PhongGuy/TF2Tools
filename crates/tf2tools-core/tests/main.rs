@@ -286,6 +286,7 @@ mod sound_install;
 mod store_cards;
 mod store_download;
 mod store_download_media;
+mod store_favorites;
 mod store_files;
 mod store_github;
 mod store_images;
