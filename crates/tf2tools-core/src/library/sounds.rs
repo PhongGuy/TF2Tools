@@ -489,36 +489,46 @@ impl Library {
 
     /// Turns each `tf2tools-<kind>.vpk` an older version left into the slot's loose WAV,
     /// when the kind's install setting names a VPK library sound. Settings and the active
-    /// profile are untouched; a VPK no library sound accounts for is left alone.
+    /// profile are untouched; a VPK no library sound accounts for is left alone. Every
+    /// kind is tried even when one fails, and the first failure is returned afterwards.
     pub fn repair_sound_vpks(&self, tf2: &Tf2Install) -> Result<(), InstallError> {
         let custom = game_custom_dir(tf2)?;
+        let mut first_err = None;
         for kind in SoundKind::ALL {
-            if !kind.vpk_target(&custom).is_file() {
-                continue;
+            if let Err(e) = self.repair_sound_vpk(kind, &custom) {
+                first_err.get_or_insert(e);
             }
-            // The setting names a folder; only a library VPK sound in it can be re-placed.
-            let folder = self
-                .db
-                .read(|conn| {
-                    let Some(folder) = read_setting(conn, &kind.setting_key())? else {
-                        return Ok(None);
-                    };
-                    conn.query_row(
-                        "SELECT sound_type FROM library_sounds WHERE folder_name = ?1 \
-                         ORDER BY id LIMIT 1",
-                        [&folder],
-                        |r| r.get::<_, String>(0),
-                    )
-                    .optional()
-                    .map(|t| t.map(|t| (folder, SoundFormat::from_column(&t))))
-                })
-                .map_err(install_db)?;
-            let Some((folder, SoundFormat::Vpk)) = folder else {
-                continue;
-            };
-            if let Some(src) = self.sound_file(&folder, SoundFormat::Vpk)? {
-                place_sound(&folder, SoundFormat::Vpk, &src, kind, &custom)?;
-            }
+        }
+        first_err.map_or(Ok(()), Err)
+    }
+
+    /// Repairs one kind's legacy VPK; see `repair_sound_vpks`.
+    fn repair_sound_vpk(&self, kind: SoundKind, custom: &Path) -> Result<(), InstallError> {
+        if !kind.vpk_target(custom).is_file() {
+            return Ok(());
+        }
+        // The setting names a folder; only a library VPK sound in it can be re-placed.
+        let folder = self
+            .db
+            .read(|conn| {
+                let Some(folder) = read_setting(conn, &kind.setting_key())? else {
+                    return Ok(None);
+                };
+                conn.query_row(
+                    "SELECT sound_type FROM library_sounds WHERE folder_name = ?1 \
+                     ORDER BY id LIMIT 1",
+                    [&folder],
+                    |r| r.get::<_, String>(0),
+                )
+                .optional()
+                .map(|t| t.map(|t| (folder, SoundFormat::from_column(&t))))
+            })
+            .map_err(install_db)?;
+        let Some((folder, SoundFormat::Vpk)) = folder else {
+            return Ok(());
+        };
+        if let Some(src) = self.sound_file(&folder, SoundFormat::Vpk)? {
+            place_sound(&folder, SoundFormat::Vpk, &src, kind, custom)?;
         }
         Ok(())
     }
@@ -544,8 +554,8 @@ impl Library {
         })
     }
 
-    /// The installed kind's WAV bytes to play: the first WAV in its VPK when one is
-    /// installed, else its WAV. `NotFound` when the slot is empty.
+    /// The installed kind's WAV bytes to play: its VPK's `sound/ui/<kind>.wav` (else the
+    /// VPK's first WAV) when one is installed, else its WAV. `NotFound` when the slot is empty.
     pub fn installed_sound_bytes(
         &self,
         kind: SoundKind,
@@ -554,7 +564,7 @@ impl Library {
         let custom = tf2.custom_dir();
         let vpk = kind.vpk_target(&custom);
         if vpk.is_file() {
-            return Ok(first_wav_in_vpk(&vpk)?);
+            return Ok(wav_in_vpk_for(&vpk, kind.name())?);
         }
         let wav = kind.wav_target(&custom);
         if wav.is_file() {

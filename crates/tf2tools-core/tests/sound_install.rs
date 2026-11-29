@@ -576,3 +576,63 @@ fn repair_with_nothing_installed_is_a_no_op() {
     assert!(tree(&env.tf2.custom_dir()).is_empty());
     assert_eq!(setting(&env.dir, "active_profile_id").as_deref(), Some("7"));
 }
+
+#[test]
+fn repair_fixes_the_killsound_when_the_hitsound_fails() {
+    // The hitsound's library VPK holds no WAV, so its repair fails; the killsound's is good.
+    let env = library_env();
+    let broken = import_vpk_with(&env, "Text", &[("sound/ui/readme.txt", b"hi".as_slice())]);
+    let good = import_vpk(&env, "Pack");
+    let custom = env.tf2.custom_dir();
+    write_file(
+        &custom.join("tf2tools-hitsound.vpk"),
+        &library_bytes(&env, &broken),
+    );
+    write_file(
+        &custom.join("tf2tools-killsound.vpk"),
+        &library_bytes(&env, &good),
+    );
+    set_setting(&env.dir, "installed_hitsound_folder", broken.folder_name());
+    set_setting(&env.dir, "installed_killsound_folder", good.folder_name());
+    let err = env.lib.repair_sound_vpks(&env.tf2).unwrap_err();
+    assert!(
+        matches!(err, InstallError::UnreadableSound { .. }),
+        "{err:?}"
+    );
+    assert_eq!(
+        tree(&custom),
+        [
+            "tf2tools-hitsound.vpk".to_owned(),
+            format!("{UI}/killsound.wav")
+        ]
+    );
+    assert_eq!(
+        fs::read(custom.join(UI).join("killsound.wav")).unwrap(),
+        good_wav()
+    );
+    assert_eq!(
+        fs::read(custom.join("tf2tools-hitsound.vpk")).unwrap(),
+        library_bytes(&env, &broken)
+    );
+}
+
+#[test]
+fn installed_sound_bytes_plays_a_legacy_vpks_slot_wav() {
+    // The hitsound entry sorts first, yet the killsound slot plays its own entry.
+    let env = library_env();
+    let hit = wav_bytes(1, 2, 44_100, 16, 2);
+    let kill = wav_bytes(1, 2, 44_100, 16, 6);
+    write_file(
+        &env.tf2.custom_dir().join("tf2tools-killsound.vpk"),
+        &vpk_bytes(&[
+            ("sound/ui/hitsound.wav", hit.as_slice()),
+            ("sound/ui/killsound.wav", kill.as_slice()),
+        ]),
+    );
+    assert_eq!(
+        env.lib
+            .installed_sound_bytes(SoundKind::Killsound, &env.tf2)
+            .unwrap(),
+        kill
+    );
+}
