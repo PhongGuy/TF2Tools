@@ -1021,3 +1021,11 @@ fn letting_the_slider_go_saves_the_look_sensitivity(cx: &mut TestAppContext) {
         Some("150%")
     );
 }
+
+#[gpui_kit::test]
+fn the_viewer_hands_the_tf2_folder_to_its_renderer(cx: &mut TestAppContext) {
+    let env = support::env();
+    let (reader, _) = counting_snapshots(|| Ok(three_players()));
+    let w = open_with_players(cx, &env, demo_header("cp_synthetic", 60.0), reader);
+    assert_eq!(w.stubs.lock().unwrap()[0].models(), [env.game.join("tf")]);
+}

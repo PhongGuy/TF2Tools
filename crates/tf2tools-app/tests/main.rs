@@ -59,6 +59,7 @@ mod demo_viewer_killfeed;
 mod demo_viewer_playback;
 mod demo_viewport;
 mod demo_viewport_camera;
+mod demo_viewport_models;
 mod demo_viewport_projectiles;
 mod demos_tf;
 mod demos_tf_download;

@@ -8,8 +8,8 @@ use tf2tools_app::viewer::math::{
     MIN_SHOT_PX, PROJECTILE_HIDE_NEAR, SHOT_ROUND, ShotSight, projectile_shots, projectile_vertices,
 };
 use tf2tools_core::{
-    DemoSnapshot, DemoTestShot, DemoTracks, ProjectileKind, SnapshotPlayer, Team, TfClass,
-    load_map_mesh,
+    AnimSlots, DemoSnapshot, DemoTestShot, DemoTracks, ProjectileKind, SnapshotPlayer, Team,
+    TfClass, load_map_mesh,
 };
 
 // `p` through `m`, divided by w: [x, y, depth].
@@ -662,4 +662,46 @@ fn a_near_shot_keeps_its_base_size() {
             "axis {axis}: {min} {max}"
         );
     }
+}
+
+#[test]
+fn player_draws_pair_each_box_with_its_pose_input_and_leave_out_the_hidden_one() {
+    let frames: Vec<(u32, Vec<(u32, SnapshotPlayer)>)> = (1000..=1010u32)
+        .map(|t| {
+            let blue = SnapshotPlayer::new(
+                Team::Blue,
+                TfClass::Scout,
+                [50., 32., 64.],
+                0.,
+                0.,
+                65.,
+                false,
+            );
+            let red = SnapshotPlayer::new(
+                Team::Red,
+                TfClass::Medic,
+                [300., 32., 64.],
+                180.,
+                0.,
+                75.,
+                false,
+            );
+            (t, vec![(1, blue), (2, red)])
+        })
+        .collect();
+    let tracks = DemoTracks::from_entity_frames(1. / 66., &frames, &[(1, "A"), (2, "B")]).unwrap();
+    let slots = AnimSlots::default();
+    let draws = math::player_draws(&tracks, 1005., None, &slots);
+    let boxes = math::player_boxes(Some(&tracks.at(1005.)));
+    assert_eq!(draws.len(), 2);
+    for (draw, body) in draws.iter().zip(boxes.iter()) {
+        assert_eq!(draw.body, *body);
+        let anim = draw.anim.expect("a living player has a pose input");
+        assert_eq!(anim.team(), body.team);
+        assert!((0..3).all(|i| (anim.feet()[i] - body.feet[i]).abs() < 1e-3));
+    }
+    let red = tracks.at(1005.).players()[1].id();
+    let hidden = math::player_draws(&tracks, 1005., Some(red), &slots);
+    assert_eq!(hidden.len(), 1);
+    assert_eq!(hidden[0].body.team, Team::Blue);
 }

@@ -3,19 +3,20 @@
 //! camera or the playback tick moves, or the device size changes.
 
 use std::cell::Cell;
+use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Instant;
 
 use gpui_kit::{
-    App, Bounds, Context, DispatchPhase, EventEmitter, FocusHandle, InteractiveElement as _,
-    IntoElement, KeyDownEvent, KeyUpEvent, MouseButton, MouseDownEvent, MouseMoveEvent,
-    MouseUpEvent, ParentElement as _, Pixels, Point, Render, RenderImage, Styled as _,
-    TestSupportExt as _, Window, canvas, div, img,
+    App, AppContext as _, Bounds, Context, DispatchPhase, EventEmitter, FocusHandle,
+    InteractiveElement as _, IntoElement, KeyDownEvent, KeyUpEvent, MouseButton, MouseDownEvent,
+    MouseMoveEvent, MouseUpEvent, ParentElement as _, Pixels, Point, Render, RenderImage,
+    Styled as _, TestSupportExt as _, Window, canvas, div, img,
 };
 use tf2tools_core::{
-    CameraMode, CameraView, DemoSnapshot, DemoTracks, FlyInput, FreeFly, MapMesh, PlaybackClock,
-    PlayerId, SpectatorCamera, TargetLife,
+    AnimSlots, CameraMode, CameraView, DemoSnapshot, DemoTracks, FlyInput, FreeFly, MapMesh,
+    PlaybackClock, PlayerId, SpectatorCamera, TargetLife,
 };
 
 use super::pointer::PointerLock;
@@ -134,6 +135,8 @@ pub struct DemoViewport {
     shots: Arc<[ProjectileShot]>,
     /// The tick and hidden player the boxes were built for, once tracks drive them.
     boxes_for: Option<(f64, Option<PlayerId>)>,
+    /// The weapon slots that pick each player's pose; the class fallbacks until they are read.
+    slots: Arc<AnimSlots>,
     /// The tick, hidden player, eye and logical viewport height the shots were built for.
     shots_for: Option<ShotsKey>,
     /// The still snapshot's tick, where playback starts so the picture does not jump.
@@ -234,6 +237,7 @@ impl DemoViewport {
             boxes: draws(&math::player_boxes(snapshot)),
             shots: Arc::from([]),
             boxes_for: None,
+            slots: Arc::default(),
             shots_for: None,
             snapshot_tick: snapshot.map(DemoSnapshot::tick),
             playback: None,
@@ -356,6 +360,28 @@ impl DemoViewport {
         self.moved_while_paused(cx);
     }
 
+    /// Hands `tf_dir` to the renderer for class models and reads its weapon slots off the UI
+    /// thread; the players redraw once the slots arrive. A failed read logs and keeps the defaults.
+    pub fn set_models(&mut self, tf_dir: PathBuf, cx: &mut Context<Self>) {
+        self.renderer.load_models(tf_dir.clone());
+        let read = cx.background_spawn(async move { AnimSlots::read(&tf_dir) });
+        cx.spawn(async move |this, cx| {
+            let slots = read.await;
+            // A dropped viewport fails the update, which ends the task.
+            let _ = this.update(cx, |v, cx| {
+                match slots {
+                    Ok(slots) => v.slots = Arc::new(slots),
+                    Err(error) => {
+                        tracing::warn!(%error, "the demo viewer poses with class weapon defaults");
+                    }
+                }
+                v.boxes_for = None;
+                v.moved_while_paused(cx);
+            });
+        })
+        .detach();
+    }
+
     pub fn playback(&self) -> Option<PlaybackState> {
         self.playback.as_ref().map(|p| PlaybackState {
             tick: p.clock.tick(),
@@ -449,7 +475,7 @@ impl DemoViewport {
         if let Some(tracks) = tracks {
             let key = (tick, self.view.hidden());
             if self.boxes_for != Some(key) {
-                self.boxes = draws(&math::player_boxes_except(Some(&tracks.at(tick)), key.1));
+                self.boxes = math::player_draws(&tracks, tick, key.1, &self.slots);
                 self.boxes_for = Some(key);
             }
         }
@@ -487,7 +513,12 @@ impl DemoViewport {
                 self.failure.get_or_insert(err);
                 cx.notify();
             }
-            RenderEvent::RigLoaded { .. } => {}
+            // A class that just loaded draws as its model; a failure was logged by the worker.
+            RenderEvent::RigLoaded { loaded: true, .. } => {
+                self.draw();
+                cx.notify();
+            }
+            RenderEvent::RigLoaded { loaded: false, .. } => {}
         }
     }
 
