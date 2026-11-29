@@ -8,7 +8,8 @@ use common::{
     LibraryEnv, library_env, set_setting, setting, tree, vpk_bytes, wav_bytes, write_file,
 };
 use tf2tools_core::{
-    InstallError, LibraryError, Provenance, SoundEntry, SoundFormat, SoundId, SoundKind, to_tf2_wav,
+    InstallError, LibraryError, LibraryKind, Provenance, SoundEntry, SoundFormat, SoundId,
+    SoundKind, to_tf2_wav,
 };
 
 const UI: &str = "tf2tools-sounds/sound/ui";
@@ -138,6 +139,71 @@ fn a_mono_wav_in_a_vpk_is_installed_as_stereo() {
 fn a_vpk_without_a_wav_fails_and_changes_nothing() {
     let env = library_env();
     let sound = import_vpk_with(&env, "Text", &[("sound/ui/readme.txt", b"hi".as_slice())]);
+    let custom = env.tf2.custom_dir();
+    write_file(&custom.join(UI).join("killsound.wav"), b"kept");
+    set_setting(&env.dir, "installed_killsound_folder", "kept-folder");
+    let err = env
+        .lib
+        .install_sound(sound.id(), SoundKind::Killsound, &env.tf2)
+        .unwrap_err();
+    assert!(
+        matches!(err, InstallError::UnreadableSound { .. }),
+        "{err:?}"
+    );
+    assert_eq!(tree(&custom), [format!("{UI}/killsound.wav")]);
+    assert_eq!(
+        fs::read(custom.join(UI).join("killsound.wav")).unwrap(),
+        b"kept"
+    );
+    assert_eq!(
+        setting(&env.dir, "installed_killsound_folder").as_deref(),
+        Some("kept-folder")
+    );
+}
+
+#[test]
+fn a_vpk_entry_matches_the_slot_ignoring_case() {
+    // HitSound sorts first by byte order, so only a case-blind slot match picks KillSound.
+    let env = library_env();
+    let hit = wav_bytes(1, 2, 44_100, 16, 8);
+    let kill = wav_bytes(1, 2, 44_100, 16, 16);
+    let sound = import_vpk_with(
+        &env,
+        "Cased",
+        &[
+            ("Sound/UI/HitSound.wav", hit.as_slice()),
+            ("Sound/UI/KillSound.wav", kill.as_slice()),
+        ],
+    );
+    env.lib
+        .install_sound(sound.id(), SoundKind::Killsound, &env.tf2)
+        .unwrap();
+    assert_eq!(
+        fs::read(env.tf2.custom_dir().join(UI).join("killsound.wav")).unwrap(),
+        kill
+    );
+}
+
+#[test]
+fn a_malformed_library_vpk_fails_and_changes_nothing() {
+    let env = library_env();
+    let sound = import_vpk(&env, "Broken");
+    let folder = env
+        .dir
+        .library_dir(LibraryKind::Sounds)
+        .join(sound.folder_name());
+    let library_vpk = fs::read_dir(&folder)
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .find(|p| p.extension().is_some_and(|e| e == "vpk"))
+        .unwrap();
+    // A VPK header whose directory tree claims far more bytes than the file holds.
+    let mut bytes = Vec::new();
+    bytes.extend_from_slice(&0x55aa_1234u32.to_le_bytes());
+    bytes.extend_from_slice(&1u32.to_le_bytes());
+    bytes.extend_from_slice(&0xffff_fff0u32.to_le_bytes());
+    bytes.extend_from_slice(b"\0\0\0");
+    fs::write(&library_vpk, bytes).unwrap();
     let custom = env.tf2.custom_dir();
     write_file(&custom.join(UI).join("killsound.wav"), b"kept");
     set_setting(&env.dir, "installed_killsound_folder", "kept-folder");
@@ -295,6 +361,21 @@ fn deleting_an_installed_vpk_sound_removes_its_sound_cache() {
         .install_sound(sound.id(), SoundKind::Hitsound, &env.tf2)
         .unwrap();
     let custom = env.tf2.custom_dir();
+    write_file(&custom.join("tf2tools-hitsound.vpk.sound.cache"), b"cache");
+    env.lib.delete_sound(sound.id(), Some(&env.tf2)).unwrap();
+    assert!(tree(&custom).is_empty(), "{:?}", tree(&custom));
+}
+
+#[test]
+fn deleting_an_installed_vpk_sound_removes_its_loose_wav() {
+    let env = library_env();
+    let sound = import_vpk(&env, "Pack");
+    env.lib
+        .install_sound(sound.id(), SoundKind::Hitsound, &env.tf2)
+        .unwrap();
+    let custom = env.tf2.custom_dir();
+    assert!(custom.join(UI).join("hitsound.wav").is_file());
+    write_file(&custom.join("tf2tools-hitsound.vpk"), b"legacy");
     write_file(&custom.join("tf2tools-hitsound.vpk.sound.cache"), b"cache");
     env.lib.delete_sound(sound.id(), Some(&env.tf2)).unwrap();
     assert!(tree(&custom).is_empty(), "{:?}", tree(&custom));
