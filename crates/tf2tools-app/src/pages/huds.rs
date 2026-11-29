@@ -960,7 +960,7 @@ impl HudsPage {
                             page.replace_unless_running(old, kind, file, was_installed, cx)
                         });
                     };
-                    let body = gamebanana_body().with_update(pick);
+                    let body = gamebanana_body(None).with_update(pick);
                     let _ = win.update(cx, |_, window, cx| {
                         open_detail(detail, body, window, cx);
                     });
@@ -995,7 +995,7 @@ impl HudsPage {
             name: base.clone(),
             in_library: false,
         };
-        open_detail(item, gamebanana_body(), window, cx);
+        open_detail(item, gamebanana_body(None), window, cx);
     }
 
     // The store detail's file pick: TF2 may have started since Update was clicked, so probe

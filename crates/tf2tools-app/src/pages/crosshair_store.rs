@@ -16,9 +16,9 @@ use crate::ids;
 use crate::pages::hud_store::bodies::gamebanana_body;
 use crate::shell::CONTENT_PADDING;
 use crate::shell::route::Page;
-use crate::store_detail::{DetailItem, open_detail};
+use crate::store_detail::{DetailItem, OnTag, open_detail};
 use crate::store_download::SessionDownloads;
-use crate::store_grid::{CardRenderer, StoreGrid, StoreGridConfig};
+use crate::store_grid::{CardRenderer, StoreGrid, StoreGridConfig, tag_handler};
 use crate::sync::sync_hub;
 use crate::widgets::sync_banner::sync_banner;
 
@@ -28,6 +28,7 @@ const KIND: StoreKind = StoreKind::Crosshairs;
 pub struct CrosshairStorePage {
     grid: Entity<StoreGrid>,
     downloaded: SessionDownloads,
+    on_tag: OnTag,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -35,10 +36,13 @@ impl CrosshairStorePage {
     /// Needs the `Services` global. The grid starts loading at once.
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let downloaded = SessionDownloads::new(KIND);
+        let page = cx.entity().downgrade();
+        // A tag chip, on a card or in a detail, narrows this page's grid to that tag, replacing
+        // any tag already set.
+        let on_tag = tag_handler(page.clone(), |page: &Self| &page.grid);
         let render: CardRenderer = {
-            let downloaded = downloaded.clone();
-            let page = cx.entity().downgrade();
-            Rc::new(move |card, image, _, cx| {
+            let (downloaded, on_tag) = (downloaded.clone(), Rc::clone(&on_tag));
+            Rc::new(move |card, image, window, cx| {
                 let in_library = downloaded.in_library(card);
                 let (page, id) = (page.clone(), card.id.clone());
                 let open = Rc::new(move |window: &mut Window, cx: &mut App| {
@@ -46,7 +50,17 @@ impl CrosshairStorePage {
                         page.update(cx, |page, cx| page.open(&id, window, cx));
                     }
                 });
-                gamebanana_card(KIND, card, image, in_library, IconName::Crosshair, open, cx)
+                gamebanana_card(
+                    KIND,
+                    card,
+                    image,
+                    in_library,
+                    IconName::Crosshair,
+                    open,
+                    Rc::clone(&on_tag),
+                    window,
+                    cx,
+                )
             })
         };
         let config = StoreGridConfig::new(KIND).image_card(px(268.5));
@@ -62,6 +76,7 @@ impl CrosshairStorePage {
         Self {
             grid,
             downloaded,
+            on_tag,
             _subscriptions: subscriptions,
         }
     }
@@ -94,7 +109,12 @@ impl CrosshairStorePage {
         else {
             return;
         };
-        open_detail(item, gamebanana_body(), window, cx);
+        open_detail(
+            item,
+            gamebanana_body(Some(Rc::clone(&self.on_tag))),
+            window,
+            cx,
+        );
     }
 
     /// `card.in_library`, or downloaded from the store this session.

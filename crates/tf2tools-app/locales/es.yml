@@ -741,6 +741,8 @@ store_grid:
     sounds: { one: "%{shown} de %{count} sonido", other: "%{shown} de %{count} sonidos" }
     crosshairs: { one: "%{shown} de %{count} mira", other: "%{shown} de %{count} miras" }
   loading: "Cargando..."
+  tag: "Etiqueta: %{tag}"
+  clear_tag: "Quitar etiqueta"
   sort:
     most_liked: "Más votados"
     most_viewed: "Más vistos"

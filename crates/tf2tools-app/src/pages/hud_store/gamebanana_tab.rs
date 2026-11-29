@@ -15,7 +15,7 @@ use super::bodies::gamebanana_body;
 use crate::gb_card::gamebanana_card;
 use crate::store_detail::{DetailItem, open_detail};
 use crate::store_download::SessionDownloads;
-use crate::store_grid::{CardRenderer, StoreGrid, StoreGridConfig};
+use crate::store_grid::{CardRenderer, StoreGrid, StoreGridConfig, tag_handler};
 use crate::sync::sync_hub;
 use crate::widgets::sync_banner::sync_banner;
 
@@ -34,7 +34,9 @@ impl GameBananaTab {
         let downloaded = SessionDownloads::new(KIND);
         let render: CardRenderer = {
             let downloaded = downloaded.clone();
-            Rc::new(move |card, image, _, cx| {
+            // A tag chip narrows this tab's grid to that tag, replacing any tag already set.
+            let on_tag = tag_handler(cx.entity().downgrade(), |tab: &Self| &tab.grid);
+            Rc::new(move |card, image, window, cx| {
                 let in_library = downloaded.in_library(card);
                 let item = DetailItem {
                     kind: KIND,
@@ -42,8 +44,10 @@ impl GameBananaTab {
                     name: card.name.clone(),
                     in_library,
                 };
+                let body_tag = Rc::clone(&on_tag);
                 let open = Rc::new(move |window: &mut Window, cx: &mut App| {
-                    open_detail(item.clone(), gamebanana_body(), window, cx);
+                    let body = gamebanana_body(Some(Rc::clone(&body_tag)));
+                    open_detail(item.clone(), body, window, cx);
                 });
                 gamebanana_card(
                     KIND,
@@ -52,6 +56,8 @@ impl GameBananaTab {
                     in_library,
                     IconName::Paintbrush,
                     open,
+                    Rc::clone(&on_tag),
+                    window,
                     cx,
                 )
             })

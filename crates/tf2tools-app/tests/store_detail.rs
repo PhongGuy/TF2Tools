@@ -36,9 +36,9 @@ fn detail(
     curated: bool,
 ) -> Entity<StoreDetail> {
     let body = if curated {
-        curated_body()
+        curated_body(None)
     } else {
-        gamebanana_body()
+        gamebanana_body(None)
     };
     let d = cx
         .update_window(win, |_, window, cx| open_detail(item, body, window, cx))
@@ -901,7 +901,7 @@ fn update_mode_offers_every_file_even_for_an_owned_item(cx: &mut TestAppContext)
     );
     let picked = std::rc::Rc::new(std::cell::RefCell::new(Vec::<String>::new()));
     let seen = std::rc::Rc::clone(&picked);
-    let body = gamebanana_body()
+    let body = gamebanana_body(None)
         .with_update(move |file, _, _| seen.borrow_mut().push(file.file_name().to_owned()));
     cx.update_window(win, |_, window, cx| {
         open_detail(item(GB, gb(7), "FlawHUD", true), body, window, cx)
@@ -927,4 +927,30 @@ fn update_mode_offers_every_file_even_for_an_owned_item(cx: &mut TestAppContext)
         !support::present(cx, win, ids::STORE_DETAIL),
         "picking closes the detail"
     );
+}
+
+#[gpui_kit::test]
+fn a_detail_without_a_tag_handler_keeps_its_tags_inert(cx: &mut TestAppContext) {
+    let env = support::env();
+    let server = support::StoreServer::start();
+    let (win, _) = support::store_window(
+        cx,
+        &env,
+        &server,
+        |env| {
+            support::seed_gb_huds(env, &[(7, "FlawHUD")]);
+            support::set_gb_tags(env, "store_huds_gb", 7, &["Dark"]);
+        },
+        |_, _| support::Blank,
+    );
+    detail(cx, win, item(GB, gb(7), "FlawHUD", false), false);
+    support::wait_real(cx, "the detail's tags", |cx| {
+        support::present(cx, win, ids::store_detail_tag("tags", 0))
+    });
+    support::click_id(cx, win, ids::store_detail_tag("tags", 0));
+    support::settle(cx, win);
+    let open = cx
+        .update_window(win, |_, window, cx| window.has_active_dialog(cx))
+        .unwrap();
+    assert!(open, "an inert tag closed the detail");
 }

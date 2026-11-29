@@ -221,7 +221,7 @@ fn the_store_detail_names_its_buttons(cx: &mut TestAppContext) {
         in_library: false,
     };
     cx.update_window(win, |_, window, cx| {
-        open_detail(item, gamebanana_body(), window, cx);
+        open_detail(item, gamebanana_body(None), window, cx);
     })
     .unwrap();
     support::wait_real(cx, "the files", |cx| {

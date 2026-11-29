@@ -3,7 +3,6 @@
 use std::rc::Rc;
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::tag::Tag;
 use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -16,8 +15,9 @@ use tf2tools_core::{StoreCard, StoreKind};
 use crate::counts::count_stat;
 use crate::i18n::tr;
 use crate::ids;
-use crate::pages::common::{badge_rows, card_frame, tag_badge};
+use crate::pages::common::{badge_rows, card_frame, tag_button};
 use crate::remote_images::RemoteImage;
+use crate::store_detail::OnTag;
 use crate::store_download::download_button;
 use crate::widgets::labelled;
 
@@ -43,7 +43,12 @@ pub type OpenCard = Rc<dyn Fn(&mut Window, &mut App)>;
 /// A GameBanana store card as v5's HUD and crosshair stores draw it: the 16:9 thumbnail (else a
 /// muted area with `placeholder`), the name with a check when `in_library`, "by {author}", up to
 /// three tags, likes and views, and `download_button` reading In Library or Download.
-/// The button and a click on the card call `open`.
+/// The button and a click on the card call `open`; each tag is a button handing its text to
+/// `on_tag`.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "each argument is a separate part of the card"
+)]
 pub fn gamebanana_card(
     kind: StoreKind,
     card: &StoreCard,
@@ -51,8 +56,20 @@ pub fn gamebanana_card(
     in_library: bool,
     placeholder: IconName,
     open: OpenCard,
-    cx: &App,
+    on_tag: OnTag,
+    window: &mut Window,
+    cx: &mut App,
 ) -> AnyElement {
+    let tags: Vec<AnyElement> = card
+        .tags
+        .iter()
+        .take(CARD_TAGS)
+        .enumerate()
+        .map(|(ix, t)| {
+            let id = ids::store_card_tag(kind, &card.id, ix);
+            tag_button(id, t.clone(), Rc::clone(&on_tag), window, cx)
+        })
+        .collect();
     let theme = cx.theme();
     let hover = crate::theme::card_hover(theme);
     let shot = div()
@@ -163,16 +180,7 @@ pub fn gamebanana_card(
                                     tag_rows(kind),
                                     px(4.),
                                 )
-                                .children(
-                                    card.tags.iter().take(CARD_TAGS).enumerate().map(|(ix, t)| {
-                                        tag_badge(
-                                            ids::store_card_tag(kind, &card.id, ix),
-                                            Tag::secondary().outline().text_color(theme.foreground),
-                                            theme.border,
-                                            t.clone(),
-                                        )
-                                    }),
-                                ),
+                                .children(tags),
                             )
                         })
                         .child(

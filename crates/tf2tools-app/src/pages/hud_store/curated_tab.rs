@@ -11,7 +11,6 @@ use gpui_kit::component::button::{
 };
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
-use gpui_kit::component::tag::Tag;
 use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -22,18 +21,18 @@ use gpui_kit::{
 };
 use tf2tools_core::{Provenance, StoreItemId, StoreKind};
 
-use super::bodies::curated_body;
+use super::bodies::{OnFacet, curated_body};
 use super::curated::{CuratedFilter, CuratedHud, Facet, Os, count_label, facets};
 use crate::gb_card::OpenCard;
 use crate::i18n::{self, Phrase, tr};
 use crate::ids;
 use crate::local_messages::{describe_library, describe_store_status};
 use crate::pages::common::{
-    SkeletonTop, badge_rows, card_frame, empty_state_card, skeleton_cards, tag_badge,
+    SkeletonTop, badge_rows, card_frame, empty_state_card, skeleton_cards, tag_button,
 };
 use crate::remote_images::{ImageKey, RemoteImage, RemoteImages};
 use crate::services::run_blocking;
-use crate::store_detail::{DetailItem, open_detail};
+use crate::store_detail::{DetailItem, OnTag, open_detail};
 use crate::store_download::{DownloadEvent, StoreDownloads, download_button};
 use crate::store_messages::read_failed;
 use crate::sync::{SyncEvent, sync_hub};
@@ -90,6 +89,7 @@ pub struct CuratedTab {
     load: Option<Task<()>>,
     /// Set while the HUD Store is away; the tab then holds its reloads and image wants.
     hidden: bool,
+    on_facet: OnFacet,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -142,6 +142,13 @@ impl CuratedTab {
                 tab.want_images(cx);
             });
         });
+        // Card and detail chips reach the tab through a weak handle, so a chip never keeps it alive.
+        let on_facet: OnFacet = {
+            let this = cx.entity().downgrade();
+            Rc::new(move |facet, value, _, cx| {
+                let _ = this.update(cx, |tab, cx| tab.select_facet(facet, value, cx));
+            })
+        };
         let mut tab = Self {
             huds: Rc::from(Vec::new()),
             facet_values: Vec::new(),
@@ -159,6 +166,7 @@ impl CuratedTab {
             viewer,
             load: None,
             hidden: false,
+            on_facet,
             _subscriptions: subscriptions,
         };
         tab.reload(cx);
@@ -276,6 +284,18 @@ impl CuratedTab {
     fn edit_filter(&mut self, edit: impl FnOnce(&mut CuratedFilter), cx: &mut Context<Self>) {
         edit(&mut self.filter);
         self.refilter(cx);
+    }
+
+    // A chip's click: selects `value` on `facet`, never deselecting it, and opens the facet rows
+    // so the selection shows.
+    fn select_facet(&mut self, facet: Facet, value: &str, cx: &mut Context<Self>) {
+        if !self.filter.selected(facet).contains(value) {
+            self.edit_filter(|f| f.toggle(facet, value), cx);
+        }
+        if !self.more {
+            self.more = true;
+            cx.notify();
+        }
     }
 
     // v5's Clear: the filter's defaults, and an emptied search box.
@@ -528,16 +548,18 @@ impl CuratedTab {
                 cx,
             ));
         }
-        let (huds, shown, downloaded) = (
+        let (huds, shown, downloaded, on_facet) = (
             Rc::clone(&self.huds),
             Rc::clone(&self.shown),
             Rc::clone(&self.downloaded),
+            Rc::clone(&self.on_facet),
         );
         Some(
             self.grid
-                .render_sized(shown.len(), card_height, move |ix, _, cx| {
+                .render_sized(shown.len(), card_height, move |ix, window, cx| {
                     let hud = &huds[shown[ix]];
-                    curated_card(hud, downloaded.contains(&hud.hud_id), cx)
+                    let downloaded = downloaded.contains(&hud.hud_id);
+                    curated_card(hud, downloaded, &on_facet, window, cx)
                 }),
         )
     }
@@ -559,11 +581,37 @@ fn chip(id: gpui_kit::ElementId, label: impl Into<SharedString>, selected: bool)
 }
 
 // v5's store HudCard: screenshot, name with a check when downloaded, author, up to four
-// flags, and the button that opens the detail dialog.
-fn curated_card(hud: &CuratedHud, downloaded: bool, cx: &App) -> AnyElement {
+// flags that select their facet, and the button that opens the detail dialog.
+fn curated_card(
+    hud: &CuratedHud,
+    downloaded: bool,
+    on_facet: &OnFacet,
+    window: &mut Window,
+    cx: &mut App,
+) -> AnyElement {
+    let id = StoreItemId::Curated(hud.hud_id.clone());
+    // The flag buttons need the app mutably, so they are built before the theme is borrowed.
+    let flags: Vec<AnyElement> = hud
+        .flags
+        .iter()
+        .take(CARD_FLAGS)
+        .enumerate()
+        .map(|(ix, f)| {
+            let on_facet = Rc::clone(on_facet);
+            let on_flag: OnTag = Rc::new(move |value, window, cx| {
+                on_facet(Facet::Flag, value, window, cx);
+            });
+            tag_button(
+                ids::store_card_tag(KIND, &id, ix),
+                f.clone(),
+                on_flag,
+                window,
+                cx,
+            )
+        })
+        .collect();
     let theme = cx.theme();
     let hover = crate::theme::card_hover(theme);
-    let id = StoreItemId::Curated(hud.hud_id.clone());
     let item = DetailItem {
         kind: KIND,
         id: id.clone(),
@@ -595,8 +643,10 @@ fn curated_card(hud: &CuratedHud, downloaded: bool, cx: &App) -> AnyElement {
         tr!("store_download.button.download")
     };
     // v5 opens the detail from a click anywhere on the card, the button included.
+    let body_facet = Rc::clone(on_facet);
     let open: OpenCard = Rc::new(move |window, cx| {
-        open_detail(item.clone(), curated_body(), window, cx);
+        let body = curated_body(Some(Rc::clone(&body_facet)));
+        open_detail(item.clone(), body, window, cx);
     });
     let button = {
         let open = Rc::clone(&open);
@@ -697,21 +747,10 @@ fn curated_card(hud: &CuratedHud, downloaded: bool, cx: &App) -> AnyElement {
                         .flex_1()
                         .min_w_0()
                         .pb_2()
-                        .when(!hud.flags.is_empty(), |content| {
+                        .when(!flags.is_empty(), |content| {
                             content.child(
                                 badge_rows(ids::store_card_tags(KIND, &id), FLAG_ROWS, px(4.))
-                                    .children(hud.flags.iter().take(CARD_FLAGS).enumerate().map(
-                                        |(ix, f)| {
-                                            tag_badge(
-                                                ids::store_card_tag(KIND, &id, ix),
-                                                Tag::secondary()
-                                                    .outline()
-                                                    .text_color(theme.foreground),
-                                                theme.border,
-                                                f.clone(),
-                                            )
-                                        },
-                                    )),
+                                    .children(flags),
                             )
                         }),
                 )

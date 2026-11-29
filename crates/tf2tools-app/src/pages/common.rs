@@ -18,6 +18,7 @@ use gpui_kit::{
 use crate::i18n::tr;
 use crate::ids;
 use crate::shell::route::{NavigateTo, Page};
+use crate::store_detail::OnTag;
 use crate::widgets::labelled;
 
 /// v5's size-sm button with an icon (h-8 px-2.5): kit Medium height with this padding.
@@ -113,10 +114,6 @@ pub(crate) fn filter_badge<I: Into<ElementId>, T: Into<SharedString>>(
 ) -> impl IntoElement + StatefulInteractiveElement + Styled + use<I, T> {
     let id = id.into();
     let text = text.into();
-    let focus = window
-        .use_keyed_state(id.clone(), cx, |_, cx| cx.focus_handle().tab_stop(true))
-        .read(cx)
-        .clone();
     let theme = cx.theme();
     let (tag, border) = if active {
         (Tag::primary(), transparent_black())
@@ -126,21 +123,108 @@ pub(crate) fn filter_badge<I: Into<ElementId>, T: Into<SharedString>>(
             theme.border,
         )
     };
-    // v5's focus-visible ring tints the border; a click does not take focus, as on the kit Button.
+    let (button, border) = badge_button(id, text.clone(), Some(active), border, window, cx);
+    button.child(pill(tag, border, text, false))
+}
+
+/// `filter_badge` filled, for an applied filter a click removes: the text truncates within the
+/// width the caller caps and a trailing X says so. The caller adds the click.
+pub(crate) fn removable_filter_badge<I: Into<ElementId>, T: Into<SharedString>>(
+    id: I,
+    text: T,
+    window: &mut Window,
+    cx: &mut App,
+) -> impl IntoElement + StatefulInteractiveElement + Styled + use<I, T> {
+    let text = text.into();
+    let (button, border) = badge_button(
+        id.into(),
+        text.clone(),
+        Some(true),
+        transparent_black(),
+        window,
+        cx,
+    );
+    let x = Icon::new(IconName::X).size_3().flex_none();
+    let body = pill_body(Tag::primary(), border, text, true)
+        .gap_1()
+        .child(x);
+    button.min_w_0().overflow_hidden().child(steady(body))
+}
+
+/// A store tag as a button: `tag_badge`'s outline pill, truncating at its row's width, on the
+/// tab order with Enter and Space as a click. A click stops there, so the card behind stays
+/// shut, and hands the tag text to `on_tag`.
+pub(crate) fn tag_button(
+    id: impl Into<ElementId>,
+    text: impl Into<SharedString>,
+    on_tag: OnTag,
+    window: &mut Window,
+    cx: &mut App,
+) -> AnyElement {
+    let theme = cx.theme();
+    let tag = Tag::secondary().outline().text_color(theme.foreground);
+    let border = theme.border;
+    styled_tag_button(id, text, tag, border, on_tag, window, cx)
+}
+
+/// `tag_button` drawn as `tag` with `border`, for a row whose badges are not outlined.
+pub(crate) fn styled_tag_button(
+    id: impl Into<ElementId>,
+    text: impl Into<SharedString>,
+    tag: Tag,
+    border: Hsla,
+    on_tag: OnTag,
+    window: &mut Window,
+    cx: &mut App,
+) -> AnyElement {
+    let text = text.into();
+    let (button, border) = badge_button(id.into(), text.clone(), None, border, window, cx);
+    let clicked = text.clone();
+    button
+        .min_w_0()
+        .max_w_full()
+        .overflow_hidden()
+        .cursor_pointer()
+        .on_click(move |_, window, cx| {
+            cx.stop_propagation();
+            on_tag(&clicked, window, cx);
+        })
+        .child(pill(tag, border, text, true))
+        .into_any_element()
+}
+
+// The focusable button the clickable badges share, labelled `text` and a11y `selected` when
+// given, and the border its pill takes: `border`, or the ring while focused. A click does not
+// take focus, as on the kit Button.
+fn badge_button(
+    id: ElementId,
+    text: SharedString,
+    selected: Option<bool>,
+    border: Hsla,
+    window: &mut Window,
+    cx: &mut App,
+) -> (
+    impl IntoElement + StatefulInteractiveElement + Styled + ParentElement + use<>,
+    Hsla,
+) {
+    let focus = window
+        .use_keyed_state(id.clone(), cx, |_, cx| cx.focus_handle().tab_stop(true))
+        .read(cx)
+        .clone();
     let border = if focus.is_focused(window) {
-        theme.ring
+        cx.theme().ring
     } else {
         border
     };
-    div()
+    let button = div()
         .id(id)
         .role(Role::Button)
-        .aria_label(text.clone())
-        .aria_selected(active)
+        .aria_label(text)
+        .when_some(selected, |button, selected| button.aria_selected(selected))
         .test_support()
         .track_focus(&focus)
-        .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
-        .child(pill(tag, border, text, false))
+        .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default());
+    (button, border)
 }
 
 /// Wraps `child` in a same-bounds div whose hover lifts opacity by 1 / 0.9, cancelling the kit
@@ -152,17 +236,22 @@ pub(crate) fn steady(child: impl IntoElement) -> Div {
 // The shadcn Badge body both badges share: a rounded tag, px-2 py-0.5, medium text, steady;
 // `truncate` lets it shrink below its text and end in an ellipsis.
 fn pill(tag: Tag, border: Hsla, text: SharedString, truncate: bool) -> Div {
+    steady(pill_body(tag, border, text, truncate))
+}
+
+// `pill`'s tag before the steady wrapper, open for a trailing child.
+fn pill_body(tag: Tag, border: Hsla, text: SharedString, truncate: bool) -> Tag {
     let tag = tag
         .rounded_full()
         .border_color(border)
         .px_2()
         .py_0p5()
         .font_weight(FontWeight::MEDIUM);
-    steady(if truncate {
+    if truncate {
         tag.min_w_0().child(div().truncate().child(text))
     } else {
         tag.child(text)
-    })
+    }
 }
 
 /// Shuts `button`, an action that writes into the game, while `has_tf2` is false and says why

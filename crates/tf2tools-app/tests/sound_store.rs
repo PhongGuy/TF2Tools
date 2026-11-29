@@ -4,7 +4,8 @@ use std::cell::Cell;
 use std::rc::Rc;
 use std::time::Duration;
 
-use gpui_kit::TestAppContext;
+use gpui_kit::component::WindowExt as _;
+use gpui_kit::{AppContext as _, TestAppContext};
 use tf2tools_app::ids;
 use tf2tools_app::pages::sound_store::model::Category;
 use tf2tools_app::services::Tf2State;
@@ -578,5 +579,74 @@ fn the_page_names_gamebanana_as_its_source(cx: &mut TestAppContext) {
     assert_eq!(
         support::label_of(cx, w.win, ids::SOUND_STORE_SOURCE).as_deref(),
         Some("Hitsounds and killsounds from GameBanana.")
+    );
+}
+
+#[gpui_kit::test]
+fn a_sound_card_tag_filters_the_store_without_opening_the_detail(cx: &mut TestAppContext) {
+    let env = support::env();
+    let server = support::StoreServer::start();
+    let w = support::sound_store_window(cx, &env, &server, |env| {
+        seed(env);
+        support::set_gb_tags(env, "store_sounds", 2, &["Purity: Fun", "Loud"]);
+    });
+    support::click_id(cx, w.win, ids::store_card_tag(S, &gb(2), 1));
+    let page = w.page.clone();
+    support::wait_real(cx, "the tag filter", |cx| {
+        cx.update(|cx| {
+            let grid = page.read(cx).grid().read(cx);
+            grid.tag() == Some("Loud") && grid.shown() == Some(1) && !grid.is_loading()
+        })
+    });
+    assert!(!support::present(cx, w.win, ids::STORE_DETAIL));
+    assert_eq!(
+        support::label_of(cx, w.win, ids::STORE_COUNT).as_deref(),
+        Some("1 of 3 sounds")
+    );
+}
+
+#[gpui_kit::test]
+fn a_sound_detail_tag_closes_the_detail_and_filters(cx: &mut TestAppContext) {
+    let env = support::env();
+    let server = support::StoreServer::start();
+    let w = support::sound_store_window(cx, &env, &server, |env| {
+        seed(env);
+        support::set_gb_tags(env, "store_sounds", 2, &["Purity: Fun", "Loud"]);
+    });
+    support::click_id(cx, w.win, ids::store_card(S, &gb(2)));
+    support::wait_real(cx, "the detail's tags", |cx| {
+        support::present(cx, w.win, ids::store_detail_tag("tags", 1))
+    });
+    support::click_id(cx, w.win, ids::store_detail_tag("tags", 1));
+    let page = w.page.clone();
+    support::wait_real(cx, "the tag filter", |cx| {
+        cx.update(|cx| {
+            let grid = page.read(cx).grid().read(cx);
+            grid.tag() == Some("Loud") && grid.shown() == Some(1) && !grid.is_loading()
+        })
+    });
+    let open = cx
+        .update_window(w.win, |_, window, cx| window.has_active_dialog(cx))
+        .unwrap();
+    assert!(!open, "the detail stayed open");
+}
+
+#[gpui_kit::test]
+fn the_sound_store_shows_the_tag_chip_after_search(cx: &mut TestAppContext) {
+    let env = support::env();
+    let server = support::StoreServer::start();
+    let w = support::sound_store_window(cx, &env, &server, seed);
+    let grid = cx.update(|cx| w.page.read(cx).grid().clone());
+    cx.update(|cx| grid.update(cx, |g, cx| g.set_tag(Some("Purity: Fun".into()), cx)));
+    support::wait_real(cx, "the tag filter", |cx| {
+        cx.update(|cx| grid.read(cx).shown() == Some(3) && !grid.read(cx).is_loading())
+    });
+    let chip = ids::store_tag_filter(S);
+    assert!(support::present(cx, w.win, chip.clone()));
+    let search = support::bounds_of(cx, w.win, ids::STORE_SEARCH).unwrap();
+    let bounds = support::bounds_of(cx, w.win, chip).unwrap();
+    assert!(
+        bounds.left() >= search.right(),
+        "{bounds:?} left of {search:?}"
     );
 }

@@ -836,7 +836,7 @@ fn the_details_window_reads_in_russian(cx: &mut TestAppContext) {
         in_library: false,
     };
     cx.update_window(win, |_, window, cx| {
-        open_detail(item, gamebanana_body(), window, cx)
+        open_detail(item, gamebanana_body(None), window, cx)
     })
     .unwrap();
     support::wait_real(cx, "the files and the link", |cx| {
@@ -873,7 +873,7 @@ fn a_curated_detail_in_the_library_reads_in_russian(cx: &mut TestAppContext) {
         in_library: true,
     };
     cx.update_window(win, |_, window, cx| {
-        open_detail(item, curated_body(), window, cx)
+        open_detail(item, curated_body(None), window, cx)
     })
     .unwrap();
     support::wait_real(cx, "the archive and the link", |cx| {
@@ -914,7 +914,7 @@ fn curated_social_labels(cx: &mut TestAppContext) -> (Option<String>, Option<Str
         in_library: false,
     };
     cx.update_window(win, |_, window, cx| {
-        open_detail(item, curated_body(), window, cx)
+        open_detail(item, curated_body(None), window, cx)
     })
     .unwrap();
     support::wait_real(cx, "the socials", |cx| {
@@ -1040,7 +1040,7 @@ fn a_kept_files_error_follows_a_language_switch(cx: &mut TestAppContext) {
         in_library: false,
     };
     cx.update_window(win, |_, window, cx| {
-        open_detail(item, gamebanana_body(), window, cx)
+        open_detail(item, gamebanana_body(None), window, cx)
     })
     .unwrap();
     support::wait_real(cx, "the inline error", |cx| {
@@ -1126,4 +1126,67 @@ fn the_update_banner_states_read_in_russian(cx: &mut TestAppContext) {
         label(cx, ids::UPDATE_BANNER_ACTION).as_deref(),
         Some("Перезапустить")
     );
+}
+
+// One sound (seed_sounds tags it "Purity: Fun"), so the unmatched tag "Pack" shows the
+// no-match card; an empty store would show "could not load" instead.
+fn tag_chip_reads_in(cx: &mut TestAppContext, lang: &str, chip: &str, clear: &str) {
+    let _guard = LocaleGuard::switch(lang);
+    let env = support::env();
+    let config = StoreGridConfig::new(StoreKind::Sounds);
+    let (win, grid) = support::store_grid_window(cx, &env, config, |env| {
+        support::seed_sounds(env, &[(1, "Ding", "hitsound", None)])
+    });
+    support::wait_real(cx, "the grid", |cx| {
+        cx.update(|cx| grid.read(cx).is_loaded() && !grid.read(cx).is_loading())
+    });
+    cx.update(|cx| grid.update(cx, |g, cx| g.set_tag(Some("Pack".into()), cx)));
+    support::wait_real(cx, "the tag filter", |cx| {
+        cx.update(|cx| grid.read(cx).shown() == Some(0) && !grid.read(cx).is_loading())
+    });
+    assert_eq!(
+        support::label_of(cx, win, ids::store_tag_filter(StoreKind::Sounds)).as_deref(),
+        Some(chip),
+        "{lang}"
+    );
+    assert_eq!(
+        support::label_of(cx, win, ids::STORE_EMPTY_CLEAR).as_deref(),
+        Some(clear),
+        "{lang}"
+    );
+}
+
+#[gpui_kit::test]
+fn the_tag_chip_reads_in_english(cx: &mut TestAppContext) {
+    tag_chip_reads_in(cx, "en", "Tag: Pack", "Clear tag");
+}
+
+#[gpui_kit::test]
+fn the_tag_chip_reads_in_german(cx: &mut TestAppContext) {
+    tag_chip_reads_in(cx, "de", "Tag: Pack", "Tag entfernen");
+}
+
+#[gpui_kit::test]
+fn the_tag_chip_reads_in_spanish(cx: &mut TestAppContext) {
+    tag_chip_reads_in(cx, "es", "Etiqueta: Pack", "Quitar etiqueta");
+}
+
+#[gpui_kit::test]
+fn the_tag_chip_reads_in_french(cx: &mut TestAppContext) {
+    tag_chip_reads_in(cx, "fr", "Tag\u{a0}: Pack", "Retirer le tag");
+}
+
+#[gpui_kit::test]
+fn the_tag_chip_reads_in_brazilian_portuguese(cx: &mut TestAppContext) {
+    tag_chip_reads_in(cx, "pt-BR", "Tag: Pack", "Limpar tag");
+}
+
+#[gpui_kit::test]
+fn the_tag_chip_reads_in_russian(cx: &mut TestAppContext) {
+    tag_chip_reads_in(cx, "ru", "Тег: Pack", "Сбросить тег");
+}
+
+#[gpui_kit::test]
+fn the_tag_chip_reads_in_chinese(cx: &mut TestAppContext) {
+    tag_chip_reads_in(cx, "zh-CN", "标签：Pack", "清除标签");
 }

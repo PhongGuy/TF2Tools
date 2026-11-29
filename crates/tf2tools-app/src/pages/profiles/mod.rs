@@ -1066,9 +1066,9 @@ fn missing_action(
             .into_any_element();
     }
     let body = if kind == StoreKind::CuratedHuds {
-        curated_body
+        curated_body(None)
     } else {
-        gamebanana_body
+        gamebanana_body(None)
     };
     let detail = DetailItem {
         kind,
@@ -1078,7 +1078,7 @@ fn missing_action(
     };
     button
         .on_click(move |_, window, cx| {
-            open_detail(detail.clone(), body(), window, cx);
+            open_detail(detail.clone(), body.clone(), window, cx);
         })
         .into_any_element()
 }

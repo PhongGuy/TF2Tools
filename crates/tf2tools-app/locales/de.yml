@@ -741,6 +741,8 @@ store_grid:
     sounds: { one: "%{shown} von %{count} Sound", other: "%{shown} von %{count} Sounds" }
     crosshairs: { one: "%{shown} von %{count} Fadenkreuz", other: "%{shown} von %{count} Fadenkreuzen" }
   loading: "Wird geladen..."
+  tag: "Tag: %{tag}"
+  clear_tag: "Tag entfernen"
   sort:
     most_liked: "Likes"
     most_viewed: "Aufrufe"

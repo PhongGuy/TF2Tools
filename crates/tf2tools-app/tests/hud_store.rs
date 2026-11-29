@@ -24,7 +24,8 @@ fn cid(id: &str) -> StoreItemId {
     StoreItemId::Curated(id.into())
 }
 
-/// rayshud (all OSes), budhud (Windows only, repo served), prehud (prerelease); rayshud is in the library.
+/// rayshud (all OSes, tagged "minimal"), budhud (Windows only, repo served), prehud (prerelease);
+/// rayshud is in the library.
 fn open(
     cx: &mut TestAppContext,
     env: &support::Env,
@@ -58,7 +59,7 @@ fn open(
                 "rayshud",
                 "raysfire",
                 None,
-                r#"{"flags":["menus","minmode","crosshairs","materials","scoreboards"],"traits":{"os":["windows","mac","linux"]},"resources":["banner"]}"#,
+                r#"{"flags":["menus","minmode","crosshairs","materials","scoreboards"],"tags":["minimal"],"traits":{"os":["windows","mac","linux"]},"resources":["banner"]}"#,
             );
             let archive = env.tmp.path().join("rayshud.zip");
             std::fs::write(&archive, support::hud_zip_bytes("rayshud")).unwrap();
@@ -952,4 +953,76 @@ fn a_gamebanana_hud_reads_its_added_date_month_first() {
         .unwrap()
         .timestamp();
     assert_eq!(added_text(unix).as_deref(), Some("Added Nov 16, 2026"));
+}
+
+#[gpui_kit::test]
+fn a_curated_card_flag_selects_its_facet_and_never_clears_it(cx: &mut TestAppContext) {
+    let env = support::env();
+    let server = support::StoreServer::start();
+    let (win, _page, tab) = open(cx, &env, &server);
+    support::click_id(cx, win, ids::STORE_FILTER_CLEAR);
+    let rays = cid("rayshud");
+    support::click_id(cx, win, ids::store_card_tag(CURATED, &rays, 0));
+    let has = |cx: &mut TestAppContext| {
+        cx.update(|cx| {
+            tab.read(cx)
+                .filter()
+                .selected(Facet::Flag)
+                .contains("menus")
+        })
+    };
+    assert!(has(cx));
+    assert!(
+        !support::present(cx, win, ids::STORE_DETAIL),
+        "the card opened its detail"
+    );
+    assert!(shown(cx, &tab).contains(&"rayshud".to_owned()));
+    assert!(
+        support::present(cx, win, ids::store_filter(Facet::Flag.key(), "menus")),
+        "the facet rows stayed shut"
+    );
+    support::click_id(cx, win, ids::store_card_tag(CURATED, &rays, 0));
+    assert!(has(cx), "a second click cleared the flag");
+}
+
+#[gpui_kit::test]
+fn a_curated_detail_tag_closes_the_detail_and_selects_the_tag(cx: &mut TestAppContext) {
+    let env = support::env();
+    let server = support::StoreServer::start();
+    let (win, _page, tab) = open(cx, &env, &server);
+    support::click_id(cx, win, ids::STORE_FILTER_CLEAR);
+    support::click_id(cx, win, ids::store_card(CURATED, &cid("rayshud")));
+    let first = support::label_of(cx, win, ids::store_detail_tag("tags", 0)).expect("a tag");
+    support::click_id(cx, win, ids::store_detail_tag("tags", 0));
+    let open = cx
+        .update_window(win, |_, w, cx| w.has_active_dialog(cx))
+        .unwrap();
+    assert!(!open, "the detail stayed open");
+    assert!(cx.update(|cx| {
+        tab.read(cx)
+            .filter()
+            .selected(Facet::Tag)
+            .contains(first.as_str())
+    }));
+}
+
+#[gpui_kit::test]
+fn a_curated_detail_flag_closes_the_detail_and_selects_the_flag(cx: &mut TestAppContext) {
+    let env = support::env();
+    let server = support::StoreServer::start();
+    let (win, _page, tab) = open(cx, &env, &server);
+    support::click_id(cx, win, ids::STORE_FILTER_CLEAR);
+    support::click_id(cx, win, ids::store_card(CURATED, &cid("rayshud")));
+    let first = support::label_of(cx, win, ids::store_detail_tag("flags", 0)).expect("a flag");
+    support::click_id(cx, win, ids::store_detail_tag("flags", 0));
+    let open = cx
+        .update_window(win, |_, w, cx| w.has_active_dialog(cx))
+        .unwrap();
+    assert!(!open, "the detail stayed open");
+    assert!(cx.update(|cx| {
+        tab.read(cx)
+            .filter()
+            .selected(Facet::Flag)
+            .contains(first.as_str())
+    }));
 }

@@ -1,5 +1,7 @@
 //! The Sound Store's card: v5's `SoundStoreCard` as a fixed-height text card.
 
+use std::rc::Rc;
+
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::spinner::Spinner;
@@ -18,8 +20,8 @@ use crate::audio::player::{PlayState, Player};
 use crate::counts::count_stat;
 use crate::i18n::tr;
 use crate::ids;
-use crate::pages::common::{badge_rows, card_frame, tag_badge};
-use crate::store_detail::{DetailItem, open_detail};
+use crate::pages::common::{badge_rows, card_frame, tag_badge, tag_button};
+use crate::store_detail::{DetailItem, OnTag, open_detail};
 use crate::store_download::download_button;
 use crate::store_preview::play_preview;
 use crate::widgets::labelled;
@@ -40,12 +42,14 @@ pub(super) struct CardState {
     pub in_library: bool,
 }
 
-/// One sound card's content (everything inside the shared `store_card` cell).
+/// One sound card's content (everything inside the shared `store_card` cell). Each tag is a
+/// button handing its text to `on_tag`; the category badge stays plain.
 pub(super) fn sound_card(
     card: &StoreCard,
     state: CardState,
     player: &WeakEntity<Player>,
-    _window: &mut Window,
+    on_tag: OnTag,
+    window: &mut Window,
     cx: &mut App,
 ) -> AnyElement {
     let play = play_button(card, state, player);
@@ -56,7 +60,7 @@ pub(super) fn sound_card(
         in_library: state.in_library,
     };
     let button = {
-        let (item, player) = (item.clone(), player.clone());
+        let (item, player, on_tag) = (item.clone(), player.clone(), Rc::clone(&on_tag));
         let label = if state.in_library {
             tr!("store_download.button.in_library")
         } else {
@@ -71,11 +75,23 @@ pub(super) fn sound_card(
             move |window, cx| {
                 // Kit buttons let clicks bubble, and the card behind opens the dialog too.
                 cx.stop_propagation();
-                open_detail(item.clone(), sound_body(player.clone()), window, cx);
+                let body = sound_body(player.clone(), Some(Rc::clone(&on_tag)));
+                open_detail(item.clone(), body, window, cx);
             },
             cx,
         )
     };
+    // The tags are built before the theme is borrowed, since a tag button reads `cx` itself.
+    let tags: Vec<AnyElement> = card
+        .tags
+        .iter()
+        .take(CARD_TAGS)
+        .enumerate()
+        .map(|(ix, t)| {
+            let id = ids::store_card_tag(StoreKind::Sounds, &card.id, ix);
+            tag_button(id, t.clone(), Rc::clone(&on_tag), window, cx)
+        })
+        .collect();
     let theme = cx.theme();
     let hover = crate::theme::card_hover(theme);
     // The muted header is the card's image area, so tests and the pilot find it by that id.
@@ -101,14 +117,15 @@ pub(super) fn sound_card(
         category_label(card.category.as_deref()),
     );
     // The grid already wraps this card in its `store_card` id, so the click target gets its own.
-    let open_player = player.clone();
+    let (open_player, open_tag) = (player.clone(), on_tag);
     card_frame(cx)
         .id(ids::SOUND_STORE_CARD_TARGET)
         .cursor_pointer()
         // v5's hover:bg-accent/50, made opaque because a hover fill replaces the card's own.
         .hover(move |card| card.bg(hover))
         .on_click(move |_, window, cx| {
-            open_detail(item.clone(), sound_body(open_player.clone()), window, cx);
+            let body = sound_body(open_player.clone(), Some(Rc::clone(&open_tag)));
+            open_detail(item.clone(), body, window, cx);
         })
         .size_full()
         .flex()
@@ -178,16 +195,7 @@ pub(super) fn sound_card(
                                 px(6.),
                             )
                             .child(badge)
-                            .children(
-                                card.tags.iter().take(CARD_TAGS).enumerate().map(|(ix, t)| {
-                                    tag_badge(
-                                        ids::store_card_tag(StoreKind::Sounds, &card.id, ix),
-                                        Tag::secondary().outline().text_color(theme.foreground),
-                                        theme.border,
-                                        t.clone(),
-                                    )
-                                }),
-                            ),
+                            .children(tags),
                         )
                         .child(
                             h_flex()

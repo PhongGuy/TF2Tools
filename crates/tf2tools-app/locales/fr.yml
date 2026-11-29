@@ -743,6 +743,8 @@ store_grid:
     sounds: { one: "%{shown} sur %{count} son", other: "%{shown} sur %{count} sons" }
     crosshairs: { one: "%{shown} sur %{count} viseur", other: "%{shown} sur %{count} viseurs" }
   loading: "Chargement..."
+  tag: "Tag\u00A0: %{tag}"
+  clear_tag: "Retirer le tag"
   sort:
     most_liked: "Plus aimés"
     most_viewed: "Plus vus"

@@ -572,3 +572,22 @@ fn a_search_with_no_match_says_v5_s_hint(cx: &mut TestAppContext) {
         Some("Try adjusting your search criteria.")
     );
 }
+
+#[gpui_kit::test]
+fn a_gamebanana_card_tag_filters_the_tab(cx: &mut TestAppContext) {
+    let env = support::env();
+    let server = support::StoreServer::start();
+    // ToonHUD (8) carries support::LONG_TAGS; only it has "Software Used: GIMP".
+    let (win, page) = open_tagged(cx, &env, &server);
+    let tab = gamebanana(cx, &page);
+    support::click_id(cx, win, ids::store_card_tag(GB, &gb(8), 1));
+    support::wait_real(cx, "the tag filter", |cx| {
+        cx.update(|cx| {
+            let grid = tab.read(cx).grid().read(cx);
+            grid.tag() == Some("Software Used: GIMP")
+                && grid.shown() == Some(1)
+                && !grid.is_loading()
+        })
+    });
+    assert!(!support::present(cx, win, ids::STORE_DETAIL));
+}
