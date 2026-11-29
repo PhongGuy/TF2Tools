@@ -450,11 +450,10 @@ mod tests {
     #[test]
     fn sound_files_carry_keys_and_labels_from_every_wav_candidate() {
         // outer zip: a.zip/hitsound.wav (stereo), b.zip/hitsound.wav (stereo),
-        // c.zip/hitsound.wav (22.05 kHz stereo, refused). Only a and b come back,
+        // c.zip/hitsound.wav (three channels, refused). Only a and b come back,
         // with keys "a.zip/hitsound.wav", "b.zip/hitsound.wav" and labels "a", "b".
         let good = pcm_wav(2);
-        let mut bad = pcm_wav(2);
-        bad[24..28].copy_from_slice(&22_050u32.to_le_bytes()); // 22.05 kHz stereo: refused
+        let bad = pcm_wav(3);
         let outer = zip_bytes(&[
             ("a.zip", &zip_bytes(&[("hitsound.wav", &good[..])])[..]),
             ("b.zip", &zip_bytes(&[("hitsound.wav", &good[..])])[..]),
@@ -478,8 +477,7 @@ mod tests {
     #[test]
     fn a_refused_wav_still_shapes_its_siblings_labels() {
         let good = pcm_wav(2);
-        let mut bad = pcm_wav(2);
-        bad[24..28].copy_from_slice(&22_050u32.to_le_bytes()); // 22.05 kHz stereo: refused
+        let bad = pcm_wav(3); // three channels: refused
         let outer = zip_bytes(&[
             ("a.zip", &zip_bytes(&[("hitsound.wav", &good[..])])[..]),
             ("b.zip", &zip_bytes(&[("hitsound.wav", &bad[..])])[..]),

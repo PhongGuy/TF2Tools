@@ -18,9 +18,9 @@ fn wav() -> Vec<u8> {
     wav_bytes(1, 2, 44100, 16, 8)
 }
 
-/// A mono WAV TF2 cannot play even after conversion, since only 44,100 Hz mono is turned stereo.
-fn mono() -> Vec<u8> {
-    wav_bytes(1, 1, 22050, 16, 8)
+/// A three-channel WAV, which TF2 cannot play and the converter refuses.
+fn unplayable() -> Vec<u8> {
+    wav_bytes(1, 3, 44100, 16, 12)
 }
 
 /// A 16-bit 44,100 Hz mono WAV holding the samples 1, -2, 3.
@@ -120,11 +120,11 @@ async fn a_bare_wav_becomes_one_sound_named_after_the_store_item() {
 async fn every_playable_wav_in_an_archive_becomes_a_sound() {
     let env = store_env().await;
     seed_store_rows(&env);
-    let (good, bad) = (wav(), mono());
+    let (good, bad) = (wav(), unplayable());
     let archive = zip_bytes(&[
         ("pack/b.wav", good.as_slice()),
         ("pack/a.wav", good.as_slice()),
-        ("pack/mono.wav", bad.as_slice()),
+        ("pack/three.wav", bad.as_slice()),
         ("pack/readme.txt", b"hi".as_slice()),
     ]);
     let entries = fetch(&env, StoreKind::Sounds, 93300, "pack.zip", archive)
@@ -230,14 +230,14 @@ async fn a_44_1_khz_mono_wav_in_an_archive_is_stored_as_stereo() {
 #[tokio::test]
 async fn unplayable_wavs_are_named_in_the_refusal() {
     let env = store_env().await;
-    let bad = mono();
+    let bad = unplayable();
     let archive = zip_bytes(&[
-        ("pack/mono.wav", bad.as_slice()),
+        ("pack/three.wav", bad.as_slice()),
         ("pack/b.txt", b"x".as_slice()),
     ]);
     let result = fetch(&env, StoreKind::Sounds, 7, "pack.zip", archive).await;
     assert!(
-        matches!(&result, Err(DownloadError::NoUsableFiles { reason }) if reason.contains("mono.wav")),
+        matches!(&result, Err(DownloadError::NoUsableFiles { reason }) if reason.contains("three.wav")),
         "{result:?}"
     );
 }
@@ -458,12 +458,12 @@ async fn a_failed_crosshair_entry_rolls_back_the_others() {
 }
 
 /// An outer 7z of 14 inner archives (rar, zip, 7z in turn), each holding one `hitsound.wav`:
-/// 11 playable, 3 at 22,050 Hz mono that TF2 cannot play, like GameBanana sound 24579.
+/// 11 playable, 3 TF2 cannot play, like GameBanana sound 24579.
 fn pack_like_24579() -> Vec<u8> {
     let tmp = tempfile::tempdir().unwrap();
     let mut inner: Vec<(String, Vec<u8>)> = Vec::new();
     for i in 0..14 {
-        let body = if i < 11 { wav() } else { mono() };
+        let body = if i < 11 { wav() } else { unplayable() };
         let entries = [("hitsound.wav", body.as_slice())];
         let (ext, bytes) = match i % 3 {
             0 => (

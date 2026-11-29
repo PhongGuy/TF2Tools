@@ -218,18 +218,216 @@ fn mono_without_a_data_chunk_is_malformed() {
 }
 
 #[test]
-fn other_formats_fail_as_inspect_wav_does() {
+fn an_8_bit_22_050_hz_mono_file_without_a_data_chunk_is_malformed() {
+    let bytes = riff(&[(b"fmt ", None, &fmt_body(1, 1, 22_050, 8))]);
+    let err = to_tf2_wav(&bytes).unwrap_err();
+    assert!(matches!(err, WavError::Malformed { .. }), "{err:?}");
+}
+
+/// A file of one fmt chunk and one data chunk holding exactly `data`.
+fn wav(fmt: &[u8], data: &[u8]) -> Vec<u8> {
+    riff(&[(b"fmt ", None, fmt), (b"data", None, data)])
+}
+
+/// Converts a file that must come out as a new, playable WAV, and returns its samples.
+fn converted(bytes: &[u8]) -> Vec<i16> {
+    let out = to_tf2_wav(bytes).unwrap();
+    assert!(matches!(out, Cow::Owned(_)), "a converted file is owned");
+    stereo_samples(&out)
+}
+
+/// Each frame's value written once for L and once for R, as mono comes out.
+fn doubled(values: &[i16]) -> Vec<i16> {
+    values.iter().flat_map(|v| [*v, *v]).collect()
+}
+
+fn ints24(values: &[u32]) -> Vec<u8> {
+    values
+        .iter()
+        .flat_map(|v| v.to_le_bytes()[..3].to_vec())
+        .collect()
+}
+
+fn ints32(values: &[i32]) -> Vec<u8> {
+    values.iter().flat_map(|v| v.to_le_bytes()).collect()
+}
+
+fn floats(values: &[f32]) -> Vec<u8> {
+    values.iter().flat_map(|v| v.to_le_bytes()).collect()
+}
+
+/// A 40-byte WAVE_FORMAT_EXTENSIBLE fmt body whose SubFormat GUID starts with `sub`.
+fn extensible_fmt(channels: u16, rate: u32, bits: u16, sub: u16) -> Vec<u8> {
+    let mut f = fmt_body(0xFFFE, channels, rate, bits);
+    f.extend_from_slice(&22u16.to_le_bytes());
+    f.extend_from_slice(&bits.to_le_bytes());
+    f.extend_from_slice(&3u32.to_le_bytes());
+    f.extend_from_slice(&sub.to_le_bytes());
+    f.extend_from_slice(&[0, 0, 0, 0, 0x10, 0, 0x80, 0, 0, 0xAA, 0, 0x38, 0x9B, 0x71]);
+    f
+}
+
+#[test]
+fn sixteen_bit_22_050_hz_mono_doubles_in_length() {
+    let bytes = wav(&fmt_body(1, 1, 22_050, 16), &samples(&[0, 100, 200]));
+    assert_eq!(converted(&bytes), doubled(&[0, 50, 100, 150, 200, 200]));
+}
+
+#[test]
+fn forty_eight_khz_is_resampled_down() {
+    let bytes = wav(&fmt_body(1, 1, 48_000, 16), &samples(&[0, 4410, 8820]));
+    assert_eq!(converted(&bytes), doubled(&[0, 4800, 8820]));
+}
+
+#[test]
+fn eight_bit_samples_are_centred_on_0x80() {
+    let bytes = wav(&fmt_body(1, 1, 44_100, 8), &[0x80, 0xFF, 0x00]);
+    assert_eq!(converted(&bytes), doubled(&[0, 32512, -32768]));
+}
+
+#[test]
+fn eight_bit_22_050_hz_mono_becomes_16_bit_44_1_khz_stereo() {
+    let bytes = wav(&fmt_body(1, 1, 22_050, 8), &[0x80, 0xFF]);
+    assert_eq!(converted(&bytes), doubled(&[0, 16256, 32512, 32512]));
+}
+
+#[test]
+fn interpolation_ties_round_away_from_zero() {
+    let up = wav(&fmt_body(1, 1, 22_050, 16), &samples(&[1, 2]));
+    assert_eq!(converted(&up), doubled(&[1, 2, 2, 2]));
+    let down = wav(&fmt_body(1, 1, 22_050, 16), &samples(&[-1, -2]));
+    assert_eq!(converted(&down), doubled(&[-1, -2, -2, -2]));
+}
+
+#[test]
+fn odd_rates_give_the_rounded_up_frame_count() {
+    for (rate, frames_in, frames_out) in [
+        (8_000, 1, 6),
+        (11_025, 5, 20),
+        (37_800, 3, 4),
+        (32_000, 32, 45),
+    ] {
+        let bytes = wav(&fmt_body(1, 1, rate, 16), &samples(&vec![0; frames_in]));
+        assert_eq!(
+            converted(&bytes).len(),
+            2 * frames_out,
+            "{rate} Hz, {frames_in} frames"
+        );
+    }
+}
+
+#[test]
+fn wide_integer_samples_are_narrowed() {
+    let bytes24 = wav(
+        &fmt_body(1, 1, 44_100, 24),
+        &ints24(&[0x7F_FFFF, 0xFF_FFFF, 0x80_0000]),
+    );
+    assert_eq!(converted(&bytes24), doubled(&[32767, 0, -32768]));
+    let bytes32 = wav(
+        &fmt_body(1, 1, 44_100, 32),
+        &ints32(&[i32::MIN, i32::MAX, 65536]),
+    );
+    assert_eq!(converted(&bytes32), doubled(&[-32768, 32767, 1]));
+}
+
+#[test]
+fn float_samples_are_scaled_and_clamped() {
+    let bytes = wav(
+        &fmt_body(3, 1, 44_100, 32),
+        &floats(&[1.0, -1.0, 2.0, f32::NAN, 0.5]),
+    );
+    assert_eq!(
+        converted(&bytes),
+        doubled(&[32767, -32768, 32767, 0, 16384])
+    );
+}
+
+#[test]
+fn stereo_channels_are_resampled_separately() {
+    let bytes = wav(&fmt_body(1, 2, 22_050, 16), &samples(&[0, 10, 100, 10]));
+    assert_eq!(converted(&bytes), [0, 10, 50, 10, 100, 10, 100, 10]);
+}
+
+#[test]
+fn an_extensible_pcm_file_is_rewritten_canonically() {
+    let pcm = wav(&extensible_fmt(2, 44_100, 16, 1), &samples(&[1, 2, 3, 4]));
+    assert_eq!(converted(&pcm), [1, 2, 3, 4]);
+    let float = wav(&extensible_fmt(1, 44_100, 32, 3), &floats(&[1.0]));
+    assert_eq!(converted(&float), [32767, 32767]);
+}
+
+#[test]
+fn a_block_align_that_disagrees_is_malformed() {
+    let mut fmt = fmt_body(1, 1, 22_050, 16);
+    fmt[12..14].copy_from_slice(&4u16.to_le_bytes());
+    let err = to_tf2_wav(&wav(&fmt, &samples(&[1, 2]))).unwrap_err();
+    assert!(matches!(err, WavError::Malformed { .. }), "{err:?}");
+}
+
+#[test]
+fn data_past_the_end_is_cut_to_whole_frames() {
+    let mut bytes = riff(&[(b"fmt ", None, &fmt_body(1, 2, 44_100, 24))]);
+    bytes.extend_from_slice(b"data");
+    bytes.extend_from_slice(&1000u32.to_le_bytes());
+    bytes.extend_from_slice(&[0; 13]);
+    assert_eq!(converted(&bytes).len(), 2 * 2);
+}
+
+#[test]
+fn converted_output_is_capped_at_five_minutes() {
+    let over = to_tf2_wav(&wav_bytes(1, 1, 8_000, 8, 2_400_001)).unwrap_err();
+    assert!(
+        matches!(over, WavError::TooLong { max_seconds: 300 }),
+        "{over:?}"
+    );
+    assert!(over.to_string().contains("300 seconds"), "{over}");
+
+    let at_cap = wav_bytes(1, 1, 8_000, 8, 2_400_000);
+    assert_eq!(to_tf2_wav(&at_cap).unwrap().len(), 44 + 4 * 13_230_000);
+}
+
+#[test]
+fn convertible_formats_come_out_playable() {
+    for (tag, channels, rate, bits) in [
+        (1, 1, 22_050, 16),
+        (1, 2, 8_000, 8),
+        (1, 1, 48_000, 24),
+        (1, 2, 11_025, 32),
+        (3, 1, 44_100, 32),
+        (1, 1, 192_000, 16),
+    ] {
+        let align = u32::from(channels * bits / 8);
+        let bytes = wav_bytes(tag, channels, rate, bits, 8 * align);
+        let out = to_tf2_wav(&bytes).unwrap();
+        assert!(
+            matches!(out, Cow::Owned(_)),
+            "{tag}/{channels}/{rate}/{bits}"
+        );
+        inspect_wav(&out).unwrap();
+    }
+}
+
+#[test]
+fn unconvertible_formats_fail_as_inspect_wav_does() {
     let mut cut = wav_bytes(1, 1, 44_100, 16, 8);
     cut.truncate(30);
     for bytes in [
-        wav_bytes(1, 1, 22_050, 16, 8),
-        wav_bytes(1, 1, 44_100, 8, 8),
         wav_bytes(1, 3, 44_100, 16, 12),
+        wav_bytes(2, 1, 44_100, 16, 8),
+        wav_bytes(1, 1, 4_000, 16, 8),
+        wav_bytes(1, 1, 200_000, 16, 8),
+        wav_bytes(3, 1, 44_100, 64, 8),
+        wav_bytes(1, 1, 44_100, 12, 8),
         wav_bytes(0xFFFE, 1, 44_100, 16, 8),
+        wav(&extensible_fmt(1, 44_100, 16, 2), &samples(&[1, 2])),
         cut,
     ] {
         let converted = to_tf2_wav(&bytes).unwrap_err();
         let inspected = inspect_wav(&bytes).unwrap_err();
-        assert_eq!(format!("{converted:?}"), format!("{inspected:?}"));
+        assert_eq!(
+            format!("{converted:?}"),
+            format!("{inspected:?}"),
+            "the converter's error"
+        );
     }
 }

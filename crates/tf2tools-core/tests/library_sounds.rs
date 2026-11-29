@@ -128,12 +128,12 @@ fn a_stereo_wav_is_stored_byte_for_byte() {
 fn an_unsupported_wav_is_refused_and_nothing_is_written() {
     let env = library_env();
     let src = write_file(
-        &env.tmp.path().join("mono.wav"),
-        &wav_bytes(1, 1, 22_050, 16, 8),
+        &env.tmp.path().join("three.wav"),
+        &wav_bytes(1, 3, 44_100, 16, 12),
     );
     let err = env
         .lib
-        .import_sound(&src, "Mono", Provenance::Local)
+        .import_sound(&src, "Three", Provenance::Local)
         .unwrap_err();
     assert!(
         matches!(err, ImportError::Wav(WavError::Unsupported { .. })),
