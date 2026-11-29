@@ -1,15 +1,20 @@
 //! The real wgpu worker on this machine's GPU: lavapipe in CI's Linux jobs, WARP on Windows.
 //! No adapter is a failure to fix, never a skip.
 
+use std::collections::HashSet;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use crate::support::demo_view_fixtures::{BspOptions, bsp};
+use crate::support::fake_rig::{fake_loader, pose_input};
 use tf2tools_app::viewer::renderer::join_render_workers;
+use tf2tools_app::viewer::rig::RigLoader;
 use tf2tools_app::viewer::{DrawRequest, RenderEvent, Renderer, SceneRenderer, math};
-use tf2tools_app::viewer::{PlayerBox, ProjectileShot};
-use tf2tools_core::Team;
+use tf2tools_app::viewer::{FrameStats, PlayerBox, PlayerDraw, ProjectileShot};
 use tf2tools_core::load_map_mesh;
+use tf2tools_core::{AnimSlots, Team, Tf2Install, TfClass, read_demo_tracks};
 
 // The GPU tests take turns: the NVIDIA Vulkan/EGL driver deadlocks when one device is torn
 // down while another comes up, and a quit join stops every live worker in the process.
@@ -40,6 +45,7 @@ fn ready_renderer() -> (Renderer, async_channel::Receiver<RenderEvent>) {
         RenderEvent::Ready => {}
         RenderEvent::Failed(error) => panic!("this machine has no usable GPU adapter: {error}"),
         RenderEvent::Frame { .. } => panic!("a frame before Ready"),
+        _ => panic!("expected Ready"),
     }
     renderer.load_scene(Arc::new(
         load_map_mesh(&bsp(&BspOptions::default())).unwrap(),
@@ -145,12 +151,12 @@ fn centre_with_a_red_box(view_proj: [[f32; 4]; 4]) -> (u8, u8, u8) {
         height: 48,
         view_proj,
         seq: 1,
-        players: Arc::from([PlayerBox {
+        players: Arc::from([PlayerDraw::from(PlayerBox {
             feet: [50., 32., 100.],
             yaw_deg: 0.,
             ducked: false,
             team: Team::Red,
-        }]),
+        })]),
         projectiles: Arc::from([]),
     });
     let RenderEvent::Frame { image, .. } = next_event(&events, "the frame") else {
@@ -196,7 +202,7 @@ fn centre_of(
         height: 48,
         view_proj: math::view_proj([50., 32., 200.], 0., 89., 64. / 48.),
         seq,
-        players: boxes,
+        players: boxes.iter().copied().map(PlayerDraw::from).collect(),
         projectiles: Arc::from([]),
     });
     let RenderEvent::Frame { image, .. } = next_event(events, "the frame") else {
@@ -298,7 +304,7 @@ fn a_shot_draws_lighter_than_its_box_and_moves_under_unchanged_boxes() {
     let (renderer, events) = ready_renderer();
     let boxed = centre_of(&renderer, &events, Arc::from([standing(Team::Red, 50.)]), 1);
     // One box list for both frames, so only the shots tell them apart.
-    let none: Arc<[PlayerBox]> = Arc::from([]);
+    let none: Arc<[PlayerDraw]> = Arc::from([]);
     let centre = |seq: u64, x: f32| {
         let shot = ProjectileShot {
             position: [x, 32., 150.],
@@ -335,6 +341,291 @@ fn a_shot_draws_lighter_than_its_box_and_moves_under_unchanged_boxes() {
         "the moved rocket stayed: {:?}",
         (r, g, b)
     );
+    drop(renderer);
+    wait_closed(&events);
+}
+
+fn ready_with(loader: RigLoader, models: bool) -> (Renderer, async_channel::Receiver<RenderEvent>) {
+    let renderer = Renderer::spawn_with(loader);
+    let events = renderer.events();
+    match next_event(&events, "the device") {
+        RenderEvent::Ready => {}
+        RenderEvent::Failed(error) => panic!("no usable GPU adapter: {error}"),
+        _ => panic!("expected Ready"),
+    }
+    renderer.load_scene(Arc::new(
+        load_map_mesh(&bsp(&BspOptions::default())).unwrap(),
+    ));
+    if models {
+        renderer.load_models(PathBuf::from("fake-tf"));
+    }
+    (renderer, events)
+}
+
+fn posed(team: Team, feet: [f32; 3]) -> PlayerDraw {
+    let body = PlayerBox {
+        feet,
+        yaw_deg: 0.,
+        ducked: false,
+        team,
+    };
+    PlayerDraw {
+        body,
+        anim: Some(pose_input(team, TfClass::Scout, feet)),
+    }
+}
+
+// One top-down 64x48 frame of `players`, waiting for exactly that frame and keeping rig events
+// seen on the way in `rigs`; its centre pixel as (r, g, b) and its stats.
+fn frame_of(
+    renderer: &Renderer,
+    events: &async_channel::Receiver<RenderEvent>,
+    players: Arc<[PlayerDraw]>,
+    seq: u64,
+    rigs: &mut Vec<(TfClass, bool)>,
+) -> ((u8, u8, u8), FrameStats) {
+    renderer.draw(DrawRequest {
+        width: 64,
+        height: 48,
+        view_proj: above(64. / 48.),
+        seq,
+        players,
+        projectiles: Arc::from([]),
+    });
+    loop {
+        match next_event(events, "the frame") {
+            RenderEvent::Frame {
+                image,
+                seq: got,
+                stats,
+            } if got == seq => {
+                let bytes = image.as_bytes(0).expect("one frame");
+                let at = (24 * 64 + 32) * 4;
+                return ((bytes[at + 2], bytes[at + 1], bytes[at]), stats);
+            }
+            RenderEvent::RigLoaded { class, loaded } => rigs.push((class, loaded)),
+            _ => {}
+        }
+    }
+}
+
+fn next_rig(
+    events: &async_channel::Receiver<RenderEvent>,
+    rigs: &mut Vec<(TfClass, bool)>,
+) -> (TfClass, bool) {
+    if !rigs.is_empty() {
+        return rigs.remove(0);
+    }
+    loop {
+        if let RenderEvent::RigLoaded { class, loaded } = next_event(events, "a rig") {
+            return (class, loaded);
+        }
+    }
+}
+
+fn red_scout() -> Arc<[PlayerDraw]> {
+    Arc::from([posed(Team::Red, [50., 32., 100.])])
+}
+
+fn is_red((r, g, b): (u8, u8, u8)) -> bool {
+    r > g && r > b
+}
+
+#[test]
+fn a_loaded_rig_replaces_the_box_and_a_new_folder_forgets_it() {
+    let _turn = one_at_a_time();
+    let (loader, calls) = fake_loader(Some([500., 0., 0.]));
+    let (renderer, events) = ready_with(loader, true);
+    let mut rigs = Vec::new();
+    assert!(
+        is_red(frame_of(&renderer, &events, red_scout(), 1, &mut rigs).0),
+        "the box while loading"
+    );
+    assert_eq!(next_rig(&events, &mut rigs), (TfClass::Scout, true));
+    let (pixel, stats) = frame_of(&renderer, &events, red_scout(), 2, &mut rigs);
+    assert!(
+        !is_red(pixel),
+        "a box stayed where the model left: {pixel:?}"
+    );
+    assert!(
+        stats.pose > Duration::ZERO,
+        "the modelled player was not posed"
+    );
+    // Another folder: the class is a box again until its rig is read once more.
+    renderer.load_models(PathBuf::from("other-tf"));
+    assert!(is_red(
+        frame_of(&renderer, &events, red_scout(), 3, &mut rigs).0
+    ));
+    assert_eq!(next_rig(&events, &mut rigs), (TfClass::Scout, true));
+    drop(renderer);
+    wait_closed(&events);
+    assert_eq!(calls.load(Ordering::SeqCst), 2);
+}
+
+#[test]
+fn a_class_whose_rig_fails_stays_a_box_and_is_asked_for_once() {
+    let _turn = one_at_a_time();
+    let (loader, calls) = fake_loader(None);
+    let (renderer, events) = ready_with(loader, true);
+    let mut rigs = Vec::new();
+    frame_of(&renderer, &events, red_scout(), 1, &mut rigs);
+    assert_eq!(next_rig(&events, &mut rigs), (TfClass::Scout, false));
+    for seq in 2..=3 {
+        assert!(
+            is_red(frame_of(&renderer, &events, red_scout(), seq, &mut rigs).0),
+            "the fallback box"
+        );
+    }
+    drop(renderer);
+    wait_closed(&events);
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
+}
+
+#[test]
+fn players_without_pose_input_or_without_models_never_ask_for_a_rig() {
+    let _turn = one_at_a_time();
+    let unposed: Arc<[PlayerDraw]> = Arc::from([PlayerDraw::from(standing(Team::Red, 50.))]);
+    for (models, players) in [(true, unposed), (false, red_scout())] {
+        let (loader, calls) = fake_loader(Some([500., 0., 0.]));
+        let (renderer, events) = ready_with(loader, models);
+        let mut rigs = Vec::new();
+        for seq in 1..=2 {
+            assert!(
+                is_red(frame_of(&renderer, &events, Arc::clone(&players), seq, &mut rigs).0),
+                "the box"
+            );
+        }
+        // The worker and any loader request are gone, so a late call cannot slip past the count.
+        drop(renderer);
+        wait_closed(&events);
+        assert_eq!(calls.load(Ordering::SeqCst), 0);
+        assert!(rigs.is_empty());
+    }
+}
+
+#[test]
+fn the_same_players_twice_are_posed_once() {
+    let _turn = one_at_a_time();
+    let (loader, _) = fake_loader(Some([500., 0., 0.]));
+    let (renderer, events) = ready_with(loader, true);
+    let mut rigs = Vec::new();
+    frame_of(&renderer, &events, red_scout(), 1, &mut rigs);
+    next_rig(&events, &mut rigs);
+    let players = red_scout();
+    assert!(
+        frame_of(&renderer, &events, Arc::clone(&players), 2, &mut rigs)
+            .1
+            .pose
+            > Duration::ZERO
+    );
+    assert_eq!(
+        frame_of(&renderer, &events, players, 3, &mut rigs).1.pose,
+        Duration::ZERO
+    );
+    drop(renderer);
+    wait_closed(&events);
+}
+
+#[test]
+fn a_posed_model_stands_on_its_feet_in_its_team_colour() {
+    let _turn = one_at_a_time();
+    let (loader, _) = fake_loader(Some([0., 0., 0.]));
+    let (renderer, events) = ready_with(loader, true);
+    let mut rigs = Vec::new();
+    let blu = || -> Arc<[PlayerDraw]> { Arc::from([posed(Team::Blue, [50., 32., 100.])]) };
+    frame_of(&renderer, &events, blu(), 1, &mut rigs);
+    assert_eq!(next_rig(&events, &mut rigs), (TfClass::Scout, true));
+    let ((r, _, b), _) = frame_of(&renderer, &events, blu(), 2, &mut rigs);
+    assert!(b > r, "the BLU model: {:?}", (r, b));
+    assert!(
+        is_red(frame_of(&renderer, &events, red_scout(), 3, &mut rigs).0),
+        "the RED model"
+    );
+    drop(renderer);
+    wait_closed(&events);
+}
+
+#[test]
+fn the_palette_grows_for_many_models_and_each_keeps_its_own_block() {
+    let _turn = one_at_a_time();
+    let (loader, _) = fake_loader(Some([0., 0., 0.]));
+    let (renderer, events) = ready_with(loader, true);
+    let mut rigs = Vec::new();
+    frame_of(&renderer, &events, red_scout(), 1, &mut rigs);
+    next_rig(&events, &mut rigs);
+    // 40 models outgrow a palette sized for one; the BLU one, last, stands under the camera.
+    let mut many: Vec<PlayerDraw> = (0..39)
+        .map(|i| posed(Team::Red, [1000. + 60. * i as f32, 32., 100.]))
+        .collect();
+    many.push(posed(Team::Blue, [50., 32., 100.]));
+    let ((r, _, b), _) = frame_of(&renderer, &events, Arc::from(many), 2, &mut rigs);
+    assert!(b > r, "the BLU model after growing: {:?}", (r, b));
+    drop(renderer);
+    wait_closed(&events);
+}
+
+#[test]
+#[ignore = "needs a TF2 install and the koth demo; run with --release"]
+fn the_worker_poses_the_koth_players_at_p95_within_a_millisecond() {
+    let _turn = one_at_a_time();
+    let game = std::env::var("TF2TOOLS_TF2_GAME").expect("TF2TOOLS_TF2_GAME names the TF2 folder");
+    let tf = Tf2Install::from_path(Path::new(&game))
+        .expect("a TF2 install")
+        .tf_dir();
+    let dem = std::env::var("TF2TOOLS_DEMO").expect("TF2TOOLS_DEMO names the koth demo");
+    let tracks = read_demo_tracks(Path::new(&dem), &AtomicBool::new(false)).expect("tracks");
+    let slots = AnimSlots::read(&tf).unwrap_or_default();
+    let (renderer, events) = ready_with(tf2tools_app::viewer::rig::core_rigs(), false);
+    renderer.load_models(tf);
+    let (first, last) = (
+        f64::from(tracks.first_tick()),
+        f64::from(tracks.last_tick()),
+    );
+    let draws: Vec<Arc<[PlayerDraw]>> = (0..600)
+        .map(|i| {
+            math::player_draws(
+                &tracks,
+                first + (last - first) * f64::from(i) / 600.,
+                None,
+                &slots,
+            )
+        })
+        .collect();
+    let wanted: HashSet<TfClass> = draws
+        .iter()
+        .flat_map(|d| d.iter().filter_map(|p| p.anim.map(|a| a.class())))
+        .collect();
+    // The first pass asks for every class shown; the second, with all loaded, is measured.
+    let (mut rigs, mut seq) = (Vec::new(), 0);
+    for players in &draws {
+        seq += 1;
+        frame_of(&renderer, &events, Arc::clone(players), seq, &mut rigs);
+    }
+    let mut loaded = HashSet::new();
+    while loaded.len() < wanted.len() {
+        let (class, ok) = next_rig(&events, &mut rigs);
+        assert!(ok, "{class:?} did not load");
+        loaded.insert(class);
+    }
+    let mut poses: Vec<Duration> = Vec::new();
+    for players in &draws {
+        seq += 1;
+        poses.push(
+            frame_of(&renderer, &events, Arc::clone(players), seq, &mut rigs)
+                .1
+                .pose,
+        );
+    }
+    poses.sort_unstable();
+    let rank = |p: usize| poses[(poses.len() * p).div_ceil(100) - 1];
+    println!(
+        "worker pose: {} classes, p50 {:?} p95 {:?} max {:?}",
+        wanted.len(),
+        rank(50),
+        rank(95),
+        rank(100)
+    );
+    assert!(rank(95) <= Duration::from_millis(1), "p95 {:?}", rank(95));
     drop(renderer);
     wait_closed(&events);
 }

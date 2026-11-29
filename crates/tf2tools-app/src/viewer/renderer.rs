@@ -1,6 +1,7 @@
 //! The wgpu renderer: its own device on a worker thread, drawing offscreen into a BGRA target
 //! and reading each frame back into a `RenderImage`.
 
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{self, TryRecvError};
@@ -9,13 +10,14 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use gpui_kit::RenderImage;
-use tf2tools_core::MapMesh;
+use tf2tools_core::{AnimInput, MapMesh, TfClass};
 use wgpu::util::DeviceExt as _;
 
 use super::math::{padded_row_bytes, player_box_vertices, projectile_vertices, unpad_rows};
+use super::rig::{self, Rig, RigLoader, core_rigs};
 use super::{
-    DrawRequest, FrameStats, PlayerBox, ProjectileShot, RenderEvent, RendererError,
-    RendererFactory, SceneRenderer,
+    DrawRequest, FrameStats, PlayerBox, PlayerDraw, ProjectileShot, RenderEvent, RendererError,
+    RendererFactory, SceneRenderer, skin,
 };
 
 const COLOR_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Bgra8UnormSrgb;
@@ -82,6 +84,51 @@ fn fs(in: Out) -> @location(0) vec4<f32> {
 }
 ";
 
+// Skinned class models: each vertex blends up to three bones of its player's palette block,
+// whose bones already hold the world transform; flat team colour, lit two-sided like the boxes.
+const SKIN_SHADER: &str = r"
+struct Uniforms { view_proj: mat4x4<f32>, light: vec4<f32> };
+@group(0) @binding(0) var<uniform> u: Uniforms;
+
+struct Bone { x: vec4<f32>, y: vec4<f32>, z: vec4<f32> };
+struct Palette { color: vec4<f32>, bones: array<Bone, 128> };
+@group(1) @binding(0) var<uniform> palette: Palette;
+
+struct Out { @builtin(position) pos: vec4<f32>, @location(0) normal: vec3<f32> };
+
+fn apply(b: Bone, p: vec4<f32>) -> vec3<f32> {
+    return vec3<f32>(dot(b.x, p), dot(b.y, p), dot(b.z, p));
+}
+
+@vertex
+fn vs(
+    @location(0) pos: vec3<f32>,
+    @location(1) normal: vec3<f32>,
+    @location(2) bones: vec4<u32>,
+    @location(3) weights: vec3<f32>,
+) -> Out {
+    let p = vec4<f32>(pos, 1.0);
+    let n = vec4<f32>(normal, 0.0);
+    var world = vec3<f32>(0.0);
+    var turned = vec3<f32>(0.0);
+    for (var i = 0u; i < 3u; i++) {
+        let bone = palette.bones[min(bones[i], 127u)];
+        world += weights[i] * apply(bone, p);
+        turned += weights[i] * apply(bone, n);
+    }
+    var out: Out;
+    out.pos = u.view_proj * vec4<f32>(world, 1.0);
+    out.normal = turned;
+    return out;
+}
+
+@fragment
+fn fs(in: Out) -> @location(0) vec4<f32> {
+    let shade = 0.35 + 0.65 * abs(dot(normalize(in.normal), u.light.xyz));
+    return vec4<f32>(pow(palette.color.rgb, vec3<f32>(2.2)) * shade, 1.0);
+}
+";
+
 // Every worker spawned and not yet joined, so app quit can stop them and wait for their device
 // teardown, and a new worker can wait for older ones that are closing.
 static WORKERS: Mutex<Vec<Worker>> = Mutex::new(Vec::new());
@@ -98,8 +145,170 @@ struct Worker {
 
 enum Command {
     LoadScene(Arc<MapMesh>),
+    LoadModels(PathBuf),
+    RigDone {
+        generation: u64,
+        class: TfClass,
+        rig: Result<Arc<dyn Rig>, String>,
+    },
     Draw(DrawRequest),
     Stop,
+}
+
+enum RigSlot {
+    Unasked,
+    Loading,
+    Ready(GpuRig),
+    Failed,
+}
+
+// A loaded rig with its skinned mesh uploaded once.
+struct GpuRig {
+    rig: Arc<dyn Rig>,
+    vertices: wgpu::Buffer,
+    indices: wgpu::Buffer,
+}
+
+impl GpuRig {
+    fn upload(device: &wgpu::Device, rig: Arc<dyn Rig>) -> Self {
+        let mesh = rig.mesh();
+        let index_bytes: Vec<u8> = mesh
+            .indices()
+            .iter()
+            .flat_map(|i| i.to_ne_bytes())
+            .collect();
+        let buffer = |label, contents: &[u8], usage| {
+            device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some(label),
+                contents,
+                usage,
+            })
+        };
+        let vertices = buffer(
+            "viewer model vertices",
+            mesh.vertex_bytes(),
+            wgpu::BufferUsages::VERTEX,
+        );
+        let indices = buffer(
+            "viewer model indices",
+            &index_bytes,
+            wgpu::BufferUsages::INDEX,
+        );
+        Self {
+            rig,
+            vertices,
+            indices,
+        }
+    }
+}
+
+fn class_index(class: TfClass) -> Option<usize> {
+    TfClass::ALL.iter().position(|c| *c == class)
+}
+
+// Where rigs come from and what each class has. `epoch` moves whenever a class settles or the
+// folder changes, and keys the players' split, so neither boxes nor palettes outlive a rig change.
+struct Models {
+    loader: RigLoader,
+    loopback: mpsc::Sender<Command>,
+    requests: Option<mpsc::Sender<TfClass>>,
+    generation: u64,
+    slots: [RigSlot; 9],
+    epoch: u64,
+}
+
+impl Models {
+    fn new(loader: RigLoader, loopback: mpsc::Sender<Command>) -> Self {
+        Self {
+            loader,
+            loopback,
+            requests: None,
+            generation: 0,
+            slots: std::array::from_fn(|_| RigSlot::Unasked),
+            epoch: 0,
+        }
+    }
+
+    // A new folder forgets every rig. Dropping the old request sender ends the old thread after
+    // its current load, and that load's result carries the old generation, so `done` drops it.
+    fn load(&mut self, tf_dir: PathBuf) {
+        self.generation += 1;
+        self.epoch += 1;
+        self.slots = std::array::from_fn(|_| RigSlot::Unasked);
+        let (requests, wanted) = mpsc::channel::<TfClass>();
+        let (loader, loopback) = (Arc::clone(&self.loader), self.loopback.clone());
+        let generation = self.generation;
+        let spawned = std::thread::Builder::new()
+            .name("viewer-rigs".into())
+            .spawn(move || {
+                for class in wanted {
+                    let rig = crate::crash::catching(|| loader(&tf_dir, class))
+                        .unwrap_or_else(|payload| Err(crate::crash::panic_text(payload.as_ref())));
+                    let done = Command::RigDone {
+                        generation,
+                        class,
+                        rig,
+                    };
+                    if loopback.send(done).is_err() {
+                        return;
+                    }
+                }
+            });
+        self.requests = match spawned {
+            Ok(_) => Some(requests),
+            Err(error) => {
+                tracing::warn!(%error, "the demo viewer could not start its rig loader; every class stays a box");
+                None
+            }
+        };
+    }
+
+    // The class's slot index when its rig is ready; an unasked class is asked for once. Without
+    // a folder nothing is.
+    fn ready(&mut self, class: TfClass) -> Option<usize> {
+        let index = class_index(class)?;
+        let slot = &mut self.slots[index];
+        match slot {
+            RigSlot::Ready(_) => Some(index),
+            RigSlot::Unasked => {
+                if self
+                    .requests
+                    .as_ref()
+                    .is_some_and(|r| r.send(class).is_ok())
+                {
+                    *slot = RigSlot::Loading;
+                }
+                None
+            }
+            RigSlot::Loading | RigSlot::Failed => None,
+        }
+    }
+
+    fn done(
+        &mut self,
+        generation: u64,
+        class: TfClass,
+        rig: Result<Arc<dyn Rig>, String>,
+        device: &wgpu::Device,
+        events: &async_channel::Sender<RenderEvent>,
+    ) {
+        let Some(i) = class_index(class).filter(|_| generation == self.generation) else {
+            return;
+        };
+        let loaded = match rig {
+            Ok(rig) => {
+                self.slots[i] = RigSlot::Ready(GpuRig::upload(device, rig));
+                true
+            }
+            Err(error) => {
+                tracing::warn!(?class, %error, "the demo viewer draws this class as boxes");
+                self.slots[i] = RigSlot::Failed;
+                false
+            }
+        };
+        self.epoch += 1;
+        let _ = events.try_send(RenderEvent::RigLoaded { class, loaded });
+    }
 }
 
 /// The real renderer. Dropping it stops the worker without waiting for it.
@@ -110,9 +319,16 @@ pub struct Renderer {
 }
 
 impl Renderer {
-    /// Starts the worker; its first event is `Ready` or `Failed`.
+    /// Starts the worker with the real rigs; its first event is `Ready` or `Failed`.
     pub fn spawn() -> Self {
+        Self::spawn_with(core_rigs())
+    }
+
+    /// Starts the worker, reading class rigs through `rigs` once `load_models` names a folder.
+    pub fn spawn_with(rigs: RigLoader) -> Self {
         let (commands, inbox) = mpsc::channel();
+        // The worker holds its own sender for rig results, so `Stop` stays the way it ends.
+        let models = Models::new(rigs, commands.clone());
         let (sender, events) = async_channel::unbounded();
         let worker_sender = sender.clone();
         let id = NEXT_WORKER.fetch_add(1, Ordering::Relaxed);
@@ -127,7 +343,8 @@ impl Renderer {
                     return;
                 }
                 // A panic (wgpu reports validation errors that way) ends the worker as a failure.
-                if let Err(payload) = crate::crash::catching(|| run(&inbox, &worker_sender)) {
+                if let Err(payload) = crate::crash::catching(|| run(&inbox, &worker_sender, models))
+                {
                     let error = RendererError::Device(crate::crash::panic_text(payload.as_ref()));
                     let _ = worker_sender.try_send(RenderEvent::Failed(error));
                 }
@@ -195,6 +412,10 @@ impl SceneRenderer for Renderer {
         let _ = self.commands.send(Command::LoadScene(mesh));
     }
 
+    fn load_models(&self, tf_dir: PathBuf) {
+        let _ = self.commands.send(Command::LoadModels(tf_dir));
+    }
+
     fn draw(&self, request: DrawRequest) {
         let _ = self.commands.send(Command::Draw(request));
     }
@@ -245,7 +466,11 @@ pub fn wgpu_renderers() -> RendererFactory {
 // The worker loop. It sleeps on the inbox only with no frame in flight; otherwise it takes
 // what has arrived, collapses draws to the newest, and finishes the in-flight frame after the
 // next one is submitted, so rendering N+1 overlaps reading back N.
-fn run(inbox: &mpsc::Receiver<Command>, events: &async_channel::Sender<RenderEvent>) {
+fn run(
+    inbox: &mpsc::Receiver<Command>,
+    events: &async_channel::Sender<RenderEvent>,
+    mut models: Models,
+) {
     let mut gpu = match Gpu::new() {
         Ok(gpu) => gpu,
         Err(error) => {
@@ -254,14 +479,15 @@ fn run(inbox: &mpsc::Receiver<Command>, events: &async_channel::Sender<RenderEve
         }
     };
     let _ = events.try_send(RenderEvent::Ready);
-    serve(&mut gpu, inbox, events);
-    gpu.shutdown();
+    serve(&mut gpu, &mut models, inbox, events);
+    gpu.shutdown(models);
 }
 
 // Handles commands until a Stop, the inbox disconnects, the UI drops its receiver, or the GPU
 // fails.
 fn serve(
     gpu: &mut Gpu,
+    models: &mut Models,
     inbox: &mpsc::Receiver<Command>,
     events: &async_channel::Sender<RenderEvent>,
 ) {
@@ -284,7 +510,7 @@ fn serve(
                 .take()
                 .map_or(Ok(()), |frame| gpu.finish(frame, events))
                 .map(|()| false),
-            Some(first) => step(gpu, first, inbox, &mut pending, events),
+            Some(first) => step(gpu, models, first, inbox, &mut pending, events),
         };
         match result {
             Ok(true) | Err(None) => return,
@@ -297,10 +523,12 @@ fn serve(
     }
 }
 
-// One batch of commands: scenes load in order, only the newest draw renders. Ok(true) means
-// a Stop or a disconnected inbox; Err(None) means the UI dropped its events receiver.
+// One batch of commands: scenes, folders and rig results apply in order, only the newest draw
+// renders. Ok(true) means a Stop or a disconnected inbox; Err(None) means the UI dropped its
+// events receiver.
 fn step(
     gpu: &mut Gpu,
+    models: &mut Models,
     first: Command,
     inbox: &mpsc::Receiver<Command>,
     pending: &mut Option<Pending>,
@@ -312,6 +540,12 @@ fn step(
     while let Some(command) = next {
         match command {
             Command::LoadScene(mesh) => gpu.load_scene(&mesh),
+            Command::LoadModels(tf_dir) => models.load(tf_dir),
+            Command::RigDone {
+                generation,
+                class,
+                rig,
+            } => models.done(generation, class, rig, &gpu.device, events),
             Command::Draw(request) => draw = Some(request),
             Command::Stop => return Ok(true),
         }
@@ -328,7 +562,7 @@ fn step(
         return Ok(true);
     }
     if let Some(request) = draw {
-        let frame = gpu.render(request, pending, events)?;
+        let frame = gpu.render(request, models, pending, events)?;
         if let Some(previous) = pending.replace(frame) {
             gpu.finish(previous, events)?;
         }
@@ -345,6 +579,7 @@ struct Pending {
     submission: wgpu::SubmissionIndex,
     mapped: mpsc::Receiver<Result<(), wgpu::BufferAsyncError>>,
     render: std::time::Duration,
+    pose: std::time::Duration,
 }
 
 struct Targets {
@@ -358,6 +593,26 @@ struct Targets {
 
 // The boxes and shots one player-buffer write was made from.
 type WrittenScene = (Arc<[PlayerBox]>, Arc<[ProjectileShot]>);
+
+// One draw's players split into boxes and posed models, kept while the same players `Arc`
+// comes back under the same models epoch, so an unchanged frame neither re-poses nor re-uploads.
+#[derive(Default)]
+struct Posed {
+    from: Option<(Arc<[PlayerDraw]>, u64)>,
+    boxes: Arc<[PlayerBox]>,
+    // Each modelled player's rig slot and input, in palette block order.
+    modelled: Vec<(usize, AnimInput)>,
+    palette: Vec<u8>,
+}
+
+// The one palette uniform buffer, grown like the player buffer; its bind group names it, so the
+// group is rebuilt only when the buffer is.
+#[derive(Default)]
+struct Palettes {
+    buffer: Option<wgpu::Buffer>,
+    group: Option<wgpu::BindGroup>,
+    capacity: u64,
+}
 
 // The one player vertex buffer, reused across draws: its byte capacity, how many vertices
 // the last write holds, and which boxes and shots those were.
@@ -376,10 +631,16 @@ struct Gpu {
     queue: wgpu::Queue,
     pipeline: wgpu::RenderPipeline,
     box_pipeline: wgpu::RenderPipeline,
+    skin_pipeline: wgpu::RenderPipeline,
     uniforms: wgpu::Buffer,
     bind_group: wgpu::BindGroup,
+    palette_layout: wgpu::BindGroupLayout,
+    // The device's uniform offset alignment, which sets the palette stride.
+    alignment: u32,
     vertices: Option<(wgpu::Buffer, u32)>,
     players: Players,
+    posed: Posed,
+    palettes: Palettes,
     targets: Option<Targets>,
     next_slot: usize,
 }
@@ -496,6 +757,21 @@ impl Gpu {
                 ..Default::default()
             },
         );
+        let palette_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("viewer palettes"),
+            entries: &[wgpu::BindGroupLayoutEntry {
+                binding: 0,
+                visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
+                ty: wgpu::BindingType::Buffer {
+                    ty: wgpu::BufferBindingType::Uniform,
+                    has_dynamic_offset: true,
+                    min_binding_size: wgpu::BufferSize::new(skin::PALETTE_BLOCK as u64),
+                },
+                count: None,
+            }],
+        });
+        let skin_pipeline = Self::skin_pipeline(&device, &layout, &palette_layout);
+        let alignment = device.limits().min_uniform_buffer_offset_alignment;
         Ok(Self {
             instance,
             adapter,
@@ -503,18 +779,81 @@ impl Gpu {
             queue,
             pipeline,
             box_pipeline,
+            skin_pipeline,
             uniforms,
             bind_group,
+            palette_layout,
+            alignment,
             vertices: None,
             players: Players::default(),
+            posed: Posed::default(),
+            palettes: Palettes::default(),
             targets: None,
             next_slot: 0,
         })
     }
 
+    // The model pipeline: 40 B skinning vertices, the map's uniforms plus a palette block at a
+    // dynamic offset, the map's depth, and no culling since Source's strip winding is unchecked.
+    fn skin_pipeline(
+        device: &wgpu::Device,
+        layout: &wgpu::BindGroupLayout,
+        palette_layout: &wgpu::BindGroupLayout,
+    ) -> wgpu::RenderPipeline {
+        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("viewer models"),
+            source: wgpu::ShaderSource::Wgsl(SKIN_SHADER.into()),
+        });
+        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("viewer models"),
+            bind_group_layouts: &[Some(layout), Some(palette_layout)],
+            immediate_size: 0,
+        });
+        let attributes =
+            wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Uint8x4, 3 => Float32x3];
+        device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("viewer models"),
+            layout: Some(&pipeline_layout),
+            vertex: wgpu::VertexState {
+                module: &shader,
+                entry_point: Some("vs"),
+                compilation_options: Default::default(),
+                buffers: &[Some(wgpu::VertexBufferLayout {
+                    array_stride: skin::SKIN_VERTEX_BYTES as u64,
+                    step_mode: wgpu::VertexStepMode::Vertex,
+                    attributes: &attributes,
+                })],
+            },
+            primitive: wgpu::PrimitiveState {
+                cull_mode: None,
+                ..Default::default()
+            },
+            depth_stencil: Some(wgpu::DepthStencilState {
+                format: DEPTH_FORMAT,
+                depth_write_enabled: Some(true),
+                depth_compare: Some(wgpu::CompareFunction::Less),
+                stencil: Default::default(),
+                bias: Default::default(),
+            }),
+            multisample: Default::default(),
+            fragment: Some(wgpu::FragmentState {
+                module: &shader,
+                entry_point: Some("fs"),
+                compilation_options: Default::default(),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format: COLOR_FORMAT,
+                    blend: None,
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+            }),
+            multiview_mask: None,
+            cache: None,
+        })
+    }
+
     // Destroys the GPU objects resources-first, device and instance last, so nothing outlives
-    // what created it.
-    fn shutdown(self) {
+    // what created it; the models hold the rigs' buffers, so they go first.
+    fn shutdown(self, models: Models) {
         let Self {
             instance,
             adapter,
@@ -522,18 +861,28 @@ impl Gpu {
             queue,
             pipeline,
             box_pipeline,
+            skin_pipeline,
             uniforms,
             bind_group,
+            palette_layout,
+            alignment: _,
             vertices,
             players,
+            posed,
+            palettes,
             targets,
             next_slot: _,
         } = self;
+        drop(models);
         drop(targets);
+        drop(posed);
+        drop(palettes);
         drop(players);
         drop(vertices);
         drop(bind_group);
+        drop(palette_layout);
         drop(uniforms);
+        drop(skin_pipeline);
         drop(box_pipeline);
         drop(pipeline);
         drop(queue);
@@ -602,6 +951,83 @@ impl Gpu {
         // Counted from the bytes written, so a draw never reads past them.
         self.players.count = u32::try_from(needed / VERTEX_STRIDE).unwrap_or(0);
         self.players.written = Some((Arc::clone(boxes), Arc::clone(shots)));
+    }
+
+    // Splits the players into boxes and models whose rig is ready, asking for missing rigs, and
+    // poses the models into the palette; returns the posing time, zero when nothing changed.
+    fn pose_players(&mut self, players: &Arc<[PlayerDraw]>, models: &mut Models) -> Duration {
+        let epoch = models.epoch;
+        if self
+            .posed
+            .from
+            .as_ref()
+            .is_some_and(|(last, at)| Arc::ptr_eq(last, players) && *at == epoch)
+        {
+            return Duration::ZERO;
+        }
+        self.posed.modelled.clear();
+        let mut boxes = Vec::with_capacity(players.len());
+        for draw in players.iter() {
+            let model = draw
+                .anim
+                .and_then(|input| models.ready(input.class()).map(|slot| (slot, input)));
+            match model {
+                Some(model) => self.posed.modelled.push(model),
+                None => boxes.push(draw.body),
+            }
+        }
+        self.posed.boxes = Arc::from(boxes);
+        self.posed.from = Some((Arc::clone(players), epoch));
+        let started = Instant::now();
+        let stride = usize::try_from(skin::palette_stride(self.alignment)).unwrap_or(usize::MAX);
+        let posing: Vec<(&dyn Rig, AnimInput)> = self
+            .posed
+            .modelled
+            .iter()
+            .filter_map(|(slot, input)| match &models.slots[*slot] {
+                RigSlot::Ready(model) => Some((model.rig.as_ref(), *input)),
+                RigSlot::Unasked | RigSlot::Loading | RigSlot::Failed => None,
+            })
+            .collect();
+        let mut palette = std::mem::take(&mut self.posed.palette);
+        palette.clear();
+        rig::pose_palettes(&posing, stride, &mut palette);
+        self.upload_palette(&palette);
+        self.posed.palette = palette;
+        started.elapsed()
+    }
+
+    // Grows the palette to the next power of two of its bytes and rebuilds its bind group, which
+    // names the buffer; the same buffer keeps its group. Then writes this frame's blocks.
+    fn upload_palette(&mut self, bytes: &[u8]) {
+        let needed = bytes.len() as u64;
+        if needed > self.palettes.capacity {
+            let stride = skin::palette_stride(self.alignment);
+            let capacity = needed.max(stride).next_power_of_two();
+            let buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("viewer palettes"),
+                size: capacity,
+                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            });
+            self.palettes.group = Some(self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("viewer palettes"),
+                layout: &self.palette_layout,
+                entries: &[wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                        buffer: &buffer,
+                        offset: 0,
+                        size: wgpu::BufferSize::new(skin::PALETTE_BLOCK as u64),
+                    }),
+                }],
+            }));
+            self.palettes.buffer = Some(buffer);
+            self.palettes.capacity = capacity;
+        }
+        if let Some(buffer) = self.palettes.buffer.as_ref().filter(|_| needed > 0) {
+            self.queue.write_buffer(buffer, 0, bytes);
+        }
     }
 
     // Rebuilds the targets for a new size, finishing the in-flight frame first since it reads
@@ -675,11 +1101,14 @@ impl Gpu {
     fn render(
         &mut self,
         request: DrawRequest,
+        models: &mut Models,
         pending: &mut Option<Pending>,
         events: &async_channel::Sender<RenderEvent>,
     ) -> Result<Pending, Option<RendererError>> {
         self.ensure_targets(request.width, request.height, pending, events)?;
-        self.set_players(&request.players, &request.projectiles);
+        let pose = self.pose_players(&request.players, models);
+        let boxes = Arc::clone(&self.posed.boxes);
+        self.set_players(&boxes, &request.projectiles);
         let Some(targets) = self.targets.as_ref() else {
             return Err(Some(RendererError::Device("no render target".into())));
         };
@@ -738,6 +1167,26 @@ impl Gpu {
                 pass.set_vertex_buffer(0, vertices.slice(..bytes));
                 pass.draw(0..self.players.count, 0..1);
             }
+            // After the boxes: one bind per model at its palette block, one draw per range.
+            if let Some(group) = &self.palettes.group {
+                pass.set_pipeline(&self.skin_pipeline);
+                pass.set_bind_group(0, &self.bind_group, &[]);
+                for (i, (slot, _)) in self.posed.modelled.iter().enumerate() {
+                    let RigSlot::Ready(model) = &models.slots[*slot] else {
+                        continue;
+                    };
+                    let ranges = model.rig.mesh().ranges();
+                    if ranges.is_empty() {
+                        continue;
+                    }
+                    pass.set_bind_group(1, group, &[skin::palette_offset(i, self.alignment)]);
+                    pass.set_vertex_buffer(0, model.vertices.slice(..));
+                    pass.set_index_buffer(model.indices.slice(..), wgpu::IndexFormat::Uint16);
+                    for range in ranges {
+                        pass.draw_indexed(range.clone(), 0, 0..1);
+                    }
+                }
+            }
         }
         let slot = self.next_slot;
         self.next_slot = 1 - slot;
@@ -774,6 +1223,7 @@ impl Gpu {
             submission,
             mapped,
             render,
+            pose,
         })
     }
 
@@ -817,6 +1267,7 @@ impl Gpu {
             render: frame.render,
             readback,
             image: started.elapsed(),
+            pose: frame.pose,
         };
         if super::stats::enabled() {
             tracing::info!(
@@ -825,6 +1276,7 @@ impl Gpu {
                 render_us = stats.render.as_micros(),
                 readback_us = stats.readback.as_micros(),
                 image_us = stats.image.as_micros(),
+                pose_us = stats.pose.as_micros(),
                 "frame"
             );
         }

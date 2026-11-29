@@ -2,32 +2,34 @@
 //! hands each frame back as a GPUI image.
 
 use std::ops::ControlFlow;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 use std::time::Duration;
 
 use gpui_kit::RenderImage;
-use tf2tools_core::{MapMesh, PlaybackEvent, Team};
+use tf2tools_core::{MapMesh, PlaybackEvent, Team, TfClass};
 
 pub mod load;
 pub mod math;
 pub mod pointer;
 pub mod renderer;
+pub mod rig;
+pub mod skin;
 pub mod stats;
 pub mod viewport;
 
 pub use renderer::{Renderer, join_render_workers, wgpu_renderers};
 
 /// One frame to draw: its pixel size, the camera, a sequence number the frame echoes back,
-/// and the player boxes and projectiles to draw in it.
+/// and the players and projectiles to draw in it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct DrawRequest {
     pub width: u32,
     pub height: u32,
     pub view_proj: [[f32; 4]; 4],
     pub seq: u64,
-    pub players: Arc<[PlayerBox]>,
+    pub players: Arc<[PlayerDraw]>,
     pub projectiles: Arc<[ProjectileShot]>,
 }
 
@@ -40,6 +42,8 @@ pub struct FrameStats {
     pub readback: Duration,
     /// Building the `RenderImage`.
     pub image: Duration,
+    /// Posing the modelled players and writing their palettes.
+    pub pose: Duration,
 }
 
 /// What a renderer reports back to the UI.
@@ -54,6 +58,8 @@ pub enum RenderEvent {
     },
     /// The renderer stopped and will send nothing more.
     Failed(RendererError),
+    /// A class's rig finished loading; `loaded` means it now draws as its model.
+    RigLoaded { class: TfClass, loaded: bool },
 }
 
 /// Why a renderer stopped.
@@ -74,6 +80,20 @@ pub struct PlayerBox {
     pub team: Team,
 }
 
+/// One player to draw: its box, and its pose input once tracks drive the players, which draws
+/// the class model instead when that class's rig is loaded.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PlayerDraw {
+    pub body: PlayerBox,
+    pub anim: Option<tf2tools_core::AnimInput>,
+}
+
+impl From<PlayerBox> for PlayerDraw {
+    fn from(body: PlayerBox) -> Self {
+        Self { body, anim: None }
+    }
+}
+
 /// One projectile drawn as an octahedron: where it is, its unit heading, whether it lies long
 /// along that heading, and the team that fired it.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -90,6 +110,8 @@ pub struct ProjectileShot {
 pub trait SceneRenderer {
     /// Replaces the scene drawn by later draws.
     fn load_scene(&self, mesh: Arc<MapMesh>);
+    /// Lets later draws pose players as class models read from `tf_dir`; until then all are boxes.
+    fn load_models(&self, tf_dir: PathBuf);
     /// Asks for a frame. Draws not yet started when a newer one arrives are dropped.
     fn draw(&self, request: DrawRequest);
     /// The renderer's events; closed once the renderer has stopped.

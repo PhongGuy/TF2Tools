@@ -826,6 +826,9 @@ impl DemoViewerPage {
                 cx,
             )
         });
+        if let Some(tf) = tf2_state(cx).read(cx).install().map(Tf2Install::tf_dir) {
+            viewport.update(cx, |v, cx| v.set_models(tf, cx));
+        }
         // A renderer that stops leaves nothing to look at, so its viewport and the read go too.
         let watch = cx.observe(&viewport, |page, viewport, cx| {
             if viewport.read(cx).failure().is_some() {

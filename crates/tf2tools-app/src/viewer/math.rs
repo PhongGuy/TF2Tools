@@ -3,9 +3,11 @@
 
 use std::sync::Arc;
 
-use tf2tools_core::{DemoSnapshot, MapMesh, PlayerId, ProjectileKind, ProjectileView, Team};
+use tf2tools_core::{
+    AnimSlots, DemoSnapshot, DemoTracks, MapMesh, PlayerId, ProjectileKind, ProjectileView, Team,
+};
 
-use super::{PlayerBox, ProjectileShot};
+use super::{PlayerBox, PlayerDraw, ProjectileShot};
 
 /// Degrees of turn per pixel of mouse drag.
 pub const LOOK_DEG_PER_PX: f32 = 0.22;
@@ -159,6 +161,28 @@ pub fn player_boxes_except(
             yaw_deg: p.yaw(),
             ducked: p.ducked(),
             team: p.team(),
+        })
+        .collect()
+}
+
+/// `tracks.at(tick)`'s players in order, leaving out `hidden`, each with `anim_input` at `tick`.
+pub fn player_draws(
+    tracks: &DemoTracks,
+    tick: f64,
+    hidden: Option<PlayerId>,
+    slots: &AnimSlots,
+) -> Arc<[PlayerDraw]> {
+    let snapshot = tracks.at(tick);
+    let bodies = player_boxes_except(Some(&snapshot), hidden);
+    // The bodies keep the snapshot's order and filter, so the ids zip onto them one to one.
+    snapshot
+        .players()
+        .iter()
+        .filter(|p| Some(p.id()) != hidden)
+        .zip(bodies.iter())
+        .map(|(p, &body)| PlayerDraw {
+            body,
+            anim: tracks.anim_input(p.id(), tick, slots),
         })
         .collect()
 }

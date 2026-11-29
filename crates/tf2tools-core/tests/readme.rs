@@ -604,3 +604,12 @@ fn the_maps_section_describes_projectiles_and_the_kill_feed() {
         );
     }
 }
+
+#[test]
+fn the_maps_section_shows_players_as_their_class_models() {
+    let readme = repo_file("README.md");
+    let (_, maps) = readme.split_once("### Maps").expect("a Maps section");
+    let (maps, _) = maps.split_once("\n### ").expect("a section after it");
+    assert!(maps.contains("class models"), "{maps}");
+    assert!(!maps.contains("as RED and BLU boxes"), "{maps}");
+}

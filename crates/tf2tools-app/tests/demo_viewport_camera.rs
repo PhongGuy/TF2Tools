@@ -100,7 +100,7 @@ fn first_person_follows_the_first_alive_player_and_hides_their_box(cx: &mut Test
     assert!(near(shown.origin(), [0., 0., 129.]), "{:?}", shown.origin());
     let last = stub.draws().last().cloned().expect("a draw");
     assert_eq!(last.players.len(), 1);
-    assert_eq!(last.players[0].team, Team::Red);
+    assert_eq!(last.players[0].body.team, Team::Red);
 }
 
 #[gpui_kit::test]
