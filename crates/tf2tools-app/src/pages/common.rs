@@ -127,6 +127,30 @@ pub(crate) fn filter_badge<I: Into<ElementId>, T: Into<SharedString>>(
     button.child(pill(tag, border, text, false))
 }
 
+/// `filter_badge` filled, for an applied filter a click removes: the text truncates within the
+/// width the caller caps and a trailing X says so. The caller adds the click.
+pub(crate) fn removable_filter_badge<I: Into<ElementId>, T: Into<SharedString>>(
+    id: I,
+    text: T,
+    window: &mut Window,
+    cx: &mut App,
+) -> impl IntoElement + StatefulInteractiveElement + Styled + use<I, T> {
+    let text = text.into();
+    let (button, border) = badge_button(
+        id.into(),
+        text.clone(),
+        Some(true),
+        transparent_black(),
+        window,
+        cx,
+    );
+    let x = Icon::new(IconName::X).size_3().flex_none();
+    let body = pill_body(Tag::primary(), border, text, true)
+        .gap_1()
+        .child(x);
+    button.min_w_0().overflow_hidden().child(steady(body))
+}
+
 /// A store tag as a button: `tag_badge`'s outline pill, truncating at its row's width, on the
 /// tab order with Enter and Space as a click. A click stops there, so the card behind stays
 /// shut, and hands the tag text to `on_tag`.
@@ -155,7 +179,7 @@ pub(crate) fn tag_button(
         .into_any_element()
 }
 
-// The focusable button both clickable badges share, labelled `text` and a11y `selected` when
+// The focusable button the clickable badges share, labelled `text` and a11y `selected` when
 // given, and the border its pill takes: `border`, or the ring while focused. A click does not
 // take focus, as on the kit Button.
 fn badge_button(
@@ -198,17 +222,22 @@ pub(crate) fn steady(child: impl IntoElement) -> Div {
 // The shadcn Badge body both badges share: a rounded tag, px-2 py-0.5, medium text, steady;
 // `truncate` lets it shrink below its text and end in an ellipsis.
 fn pill(tag: Tag, border: Hsla, text: SharedString, truncate: bool) -> Div {
+    steady(pill_body(tag, border, text, truncate))
+}
+
+// `pill`'s tag before the steady wrapper, open for a trailing child.
+fn pill_body(tag: Tag, border: Hsla, text: SharedString, truncate: bool) -> Tag {
     let tag = tag
         .rounded_full()
         .border_color(border)
         .px_2()
         .py_0p5()
         .font_weight(FontWeight::MEDIUM);
-    steady(if truncate {
+    if truncate {
         tag.min_w_0().child(div().truncate().child(text))
     } else {
         tag.child(text)
-    })
+    }
 }
 
 /// Shuts `button`, an action that writes into the game, while `has_tf2` is false and says why

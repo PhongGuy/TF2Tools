@@ -228,7 +228,7 @@ impl Render for SoundStorePage {
                 ids::SOUND_STORE_SOURCE,
                 tr!("sound_store.source"),
             ))
-            .child(self.grid.read(cx).search_row(cx))
+            .child(self.grid.update(cx, |grid, cx| grid.search_row(window, cx)))
             .child(self.filter_row(window, cx))
             .child(
                 div()

@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::IndexPath;
-use gpui_kit::component::button::Button;
+use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::select::{Select, SelectEvent, SelectState};
 use gpui_kit::component::{ActiveTheme as _, Icon, h_flex, v_flex};
@@ -26,7 +26,7 @@ use crate::ids;
 use crate::library_events::{LibraryChanged, LibraryEvents};
 use crate::local_messages::describe_store_status;
 use crate::pages::common::{
-    SkeletonTop, empty_state_card, empty_state_with_action, skeleton_cards,
+    SkeletonTop, empty_state_with_action, removable_filter_badge, skeleton_cards,
 };
 use crate::remote_images::{ImageKey, RemoteImage, RemoteImages};
 use crate::services::run_blocking;
@@ -840,16 +840,42 @@ impl StoreGrid {
             )
     }
 
-    /// v5's search row: the 288 x 36 search box (`STORE_SEARCH`) left, the count (`STORE_COUNT`) right.
-    pub fn search_row(&self, cx: &App) -> AnyElement {
+    /// v5's search row: the 288 x 36 search box (`STORE_SEARCH`) and the active tag chip left,
+    /// the count (`STORE_COUNT`) right.
+    pub fn search_row(&self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         h_flex()
             .justify_between()
             .items_center()
             .flex_wrap()
             .gap_4()
-            .child(self.search_box(cx))
+            .child(self.search_with_tag(window, cx))
             .child(self.count_label(cx))
             .into_any_element()
+    }
+
+    // The search box with the tag chip just after it, as one group so the count stays right.
+    fn search_with_tag(&self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        h_flex()
+            .gap_2()
+            .items_center()
+            .min_w_0()
+            .child(self.search_box(cx))
+            .children(self.tag_chip(window, cx))
+    }
+
+    // While a tag filters the grid, "Tag: <name>" as a filled pill capped at 240 px; a click
+    // or Enter clears the tag.
+    fn tag_chip(&self, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let tag = self.tag.as_deref()?;
+        let this = cx.entity().downgrade();
+        let id = ids::store_tag_filter(self.config.kind);
+        let chip = removable_filter_badge(id, tr!("store_grid.tag", tag = tag), window, cx)
+            .max_w(px(240.))
+            .cursor_pointer()
+            .on_click(move |_, _, cx| {
+                this.update(cx, |grid, cx| grid.set_tag(None, cx)).ok();
+            });
+        Some(chip.into_any_element())
     }
 
     /// "Sort:" (`STORE_SORT_LABEL`) 8 px before the 144 px select (`STORE_SORT`).
@@ -878,9 +904,9 @@ impl StoreGrid {
 
     // v5's order: search left with count and Sort right; a grid without search keeps count and
     // Sort at the right, since the top bar already names the page.
-    fn header(&self, cx: &App) -> impl IntoElement {
+    fn header(&self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let left = if self.config.search {
-            self.search_box(cx).into_any_element()
+            self.search_with_tag(window, cx).into_any_element()
         } else {
             div().into_any_element()
         };
@@ -979,7 +1005,7 @@ impl StoreGrid {
         )
     }
 
-    fn no_match_card(&self, cx: &App) -> AnyElement {
+    fn no_match_card(&self, cx: &mut Context<Self>) -> AnyElement {
         // A tag is a filter even in a store that has no filters of its own.
         let filters = self.config.filters || self.tag.is_some();
         let hint = if filters {
@@ -987,12 +1013,25 @@ impl StoreGrid {
         } else {
             tr!("store_grid.hint.search")
         };
-        empty_state_card(
+        // Clear drops only the tag; the search box keeps its text.
+        let this = cx.entity().downgrade();
+        let clear = self.tag.is_some().then(|| {
+            Button::new(ids::STORE_EMPTY_CLEAR)
+                .ghost()
+                .icon(IconName::X)
+                .label(tr!("store_grid.clear_tag"))
+                .on_click(move |_, _, cx| {
+                    this.update(cx, |grid, cx| grid.set_tag(None, cx)).ok();
+                })
+                .into_any_element()
+        });
+        empty_state_with_action(
             ids::STORE_EMPTY,
             IconName::Store,
             no_match_text(self.config.kind, filters),
             Some(ids::STORE_EMPTY_HINT),
             hint,
+            clear,
             cx,
         )
     }
@@ -1066,7 +1105,7 @@ impl Render for StoreGrid {
             .size_full()
             .gap_6()
             .when(!self.config.external_toolbar, |this| {
-                this.child(self.header(cx))
+                this.child(self.header(window, cx))
             })
             .children(self.error_line(cx))
             .child(div().flex_1().min_h_0().child(self.body(window, cx)))

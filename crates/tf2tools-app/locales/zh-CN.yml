@@ -740,6 +740,8 @@ store_grid:
     sounds: { other: "%{shown} / %{count} 个音效" }
     crosshairs: { other: "%{shown} / %{count} 个准星" }
   loading: "正在加载…"
+  tag: "标签：%{tag}"
+  clear_tag: "清除标签"
   sort:
     most_liked: "最多点赞"
     most_viewed: "最多浏览"

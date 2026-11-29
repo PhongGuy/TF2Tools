@@ -900,3 +900,68 @@ fn a_tag_with_no_match_speaks_of_filters(cx: &mut TestAppContext) {
         Some("Try adjusting your search or filter criteria.")
     );
 }
+
+#[gpui_kit::test]
+fn the_tag_chip_shows_the_tag_and_clears_it(cx: &mut TestAppContext) {
+    let env = support::env();
+    let (win, grid) = tagged_sound_grid(cx, &env);
+    loaded(cx, win, &grid);
+    let chip = ids::store_tag_filter(StoreKind::Sounds);
+    assert!(!support::present(cx, win, chip.clone()));
+    set_tag(cx, &grid, Some("Pack"));
+    wait_shown(cx, &grid, 2);
+    assert_eq!(
+        support::label_of(cx, win, chip.clone()).as_deref(),
+        Some("Tag: Pack")
+    );
+    let search = support::bounds_of(cx, win, ids::STORE_SEARCH).unwrap();
+    let bounds = support::bounds_of(cx, win, chip.clone()).unwrap();
+    assert!(
+        bounds.left() >= search.right(),
+        "{bounds:?} left of {search:?}"
+    );
+    support::click_id(cx, win, chip.clone());
+    wait_shown(cx, &grid, 4);
+    assert_eq!(cx.update(|cx| grid.read(cx).tag().map(str::to_owned)), None);
+    assert!(!support::present(cx, win, chip));
+}
+
+#[gpui_kit::test]
+fn the_tag_chip_clears_with_enter(cx: &mut TestAppContext) {
+    let env = support::env();
+    let (win, grid) = tagged_sound_grid(cx, &env);
+    loaded(cx, win, &grid);
+    set_tag(cx, &grid, Some("Pack"));
+    wait_shown(cx, &grid, 2);
+    support::tab_to(cx, win, ids::store_tag_filter(StoreKind::Sounds), 64);
+    support::press(cx, win, "enter");
+    wait_shown(cx, &grid, 4);
+}
+
+#[gpui_kit::test]
+fn a_long_tag_chip_stays_narrow(cx: &mut TestAppContext) {
+    let env = support::env();
+    let (win, grid) = tagged_sound_grid(cx, &env);
+    loaded(cx, win, &grid);
+    set_tag(cx, &grid, Some(&"Software Used: Paint.NET ".repeat(8)));
+    wait_shown(cx, &grid, 0);
+    let chip = support::bounds_of(cx, win, ids::store_tag_filter(StoreKind::Sounds)).unwrap();
+    assert!(chip.size.width <= gpui_kit::px(240.), "{chip:?}");
+}
+
+#[gpui_kit::test]
+fn the_empty_state_clear_drops_only_the_tag(cx: &mut TestAppContext) {
+    let env = support::env();
+    let (win, grid) = tagged_sound_grid(cx, &env);
+    loaded(cx, win, &grid);
+    assert!(!support::present(cx, win, ids::STORE_EMPTY_CLEAR));
+    set_tag(cx, &grid, Some("Nope"));
+    wait_shown(cx, &grid, 0);
+    assert_eq!(
+        support::label_of(cx, win, ids::STORE_EMPTY_CLEAR).as_deref(),
+        Some("Clear tag")
+    );
+    support::click_id(cx, win, ids::STORE_EMPTY_CLEAR);
+    wait_shown(cx, &grid, 4);
+    assert_eq!(cx.update(|cx| grid.read(cx).tag().map(str::to_owned)), None);
+}

@@ -754,6 +754,8 @@ pub const STORE_FILTER_OS_GROUP: &str = "store-filter-os-group";
 /// A store's no-match card title, such as "No HUDs match your filters" on the curated tab
 /// or "No sounds match your filters" when a store grid's search or filter finds nothing.
 pub const STORE_EMPTY: &str = "store-empty";
+/// The ghost "Clear tag" button on a store grid's no-match card while a tag filters it.
+pub const STORE_EMPTY_CLEAR: &str = "store-empty-clear";
 /// Labelled "Syncing HUDs..." while the curated store is empty and its sync runs.
 pub const STORE_SYNCING: &str = "store-syncing";
 /// Labelled "Could not load store" when the curated store is empty and no sync runs, and
@@ -1918,6 +1920,12 @@ pub fn store_release_tag(kind: StoreKind, id: &StoreItemId) -> ElementId {
 /// A store card's description: "store-description:<slug>:<id>", keyed as `store_card`.
 pub fn store_description(kind: StoreKind, id: &StoreItemId) -> ElementId {
     keyed("store-description", &store_key(kind, id))
+}
+
+/// A store grid's active "Tag: <name>" chip beside search, keyed by the store's slug:
+/// "store-tag-filter:<slug>"; a click clears the tag.
+pub fn store_tag_filter(kind: StoreKind) -> ElementId {
+    keyed("store-tag-filter", store_slug(kind))
 }
 
 /// A category filter pill, keyed by its slug: "store-category:<slug>".

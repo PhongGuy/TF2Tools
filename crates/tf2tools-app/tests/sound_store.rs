@@ -630,3 +630,23 @@ fn a_sound_detail_tag_closes_the_detail_and_filters(cx: &mut TestAppContext) {
         .unwrap();
     assert!(!open, "the detail stayed open");
 }
+
+#[gpui_kit::test]
+fn the_sound_store_shows_the_tag_chip_after_search(cx: &mut TestAppContext) {
+    let env = support::env();
+    let server = support::StoreServer::start();
+    let w = support::sound_store_window(cx, &env, &server, seed);
+    let grid = cx.update(|cx| w.page.read(cx).grid().clone());
+    cx.update(|cx| grid.update(cx, |g, cx| g.set_tag(Some("Purity: Fun".into()), cx)));
+    support::wait_real(cx, "the tag filter", |cx| {
+        cx.update(|cx| grid.read(cx).shown() == Some(3) && !grid.read(cx).is_loading())
+    });
+    let chip = ids::store_tag_filter(S);
+    assert!(support::present(cx, w.win, chip.clone()));
+    let search = support::bounds_of(cx, w.win, ids::STORE_SEARCH).unwrap();
+    let bounds = support::bounds_of(cx, w.win, chip).unwrap();
+    assert!(
+        bounds.left() >= search.right(),
+        "{bounds:?} left of {search:?}"
+    );
+}
