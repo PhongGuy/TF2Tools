@@ -5,7 +5,7 @@ use std::path::Path;
 use super::*;
 use crate::archive::Budget;
 use crate::error::ArchiveError;
-use crate::test_archives::{rar_bytes, write_7z, zip_bytes};
+use crate::test_archives::{bytes_under, rar_bytes, write_7z, zip_bytes};
 
 /// Writes `bytes` as `name` in a fresh temp dir and unpacks it into `<tmp>/out` with the
 /// default budget and limits; the temp dir is returned so it outlives the result.
@@ -200,4 +200,54 @@ fn a_fourth_level_archive_is_skipped_and_nothing_inside_it_is_written() {
         !names.iter().any(|n| n == "deep.wav" || n == "l4.zip"),
         "{names:?}"
     );
+}
+
+#[test]
+fn a_real_n0_directory_in_the_download_is_not_merged_with_an_inner_archive() {
+    let inner = zip_bytes(&[("hit.wav", b"hit")]);
+    let outer = zip_bytes(&[("n0/x.wav", b"real"), ("inner.zip", &inner[..])]);
+    let (_tmp, result) = nested("outer.zip", &outer);
+    let tree = result.unwrap();
+    assert_eq!(keys(&tree), ["inner.zip/hit.wav", "n0/x.wav"]);
+    assert_eq!(std::fs::read(&tree.files[0].path).unwrap(), b"hit");
+    assert_eq!(std::fs::read(&tree.files[1].path).unwrap(), b"real");
+}
+
+/// A zip holding `count` inner zips, each with one WAV.
+fn zips_of_wavs(count: usize) -> Vec<u8> {
+    let inner = zip_bytes(&[("hit.wav", b"hit")]);
+    let names: Vec<String> = (0..count).map(|i| format!("{i:03}.zip")).collect();
+    let entries: Vec<(&str, &[u8])> = names.iter().map(|n| (n.as_str(), &inner[..])).collect();
+    zip_bytes(&entries)
+}
+
+#[test]
+fn two_hundred_fifty_six_inner_archives_open() {
+    let (_tmp, result) = nested("outer.zip", &zips_of_wavs(256));
+    assert_eq!(result.unwrap().files.len(), 256);
+}
+
+#[test]
+fn the_257th_inner_archive_fails_the_whole_unpack() {
+    let (_tmp, result) = nested("outer.zip", &zips_of_wavs(257));
+    let err = result.unwrap_err();
+    assert!(
+        matches!(err, ArchiveError::TooManyArchives { limit: 256, .. }),
+        "{err:?}"
+    );
+}
+
+#[test]
+fn inner_archives_share_one_budget_so_a_bomb_spread_over_levels_stops() {
+    let zeros = vec![0u8; 60 * 1024];
+    let a = zip_bytes(&[("a.wav", &zeros[..])]);
+    let b = zip_bytes(&[("b.wav", &zeros[..])]);
+    let tmp = tempfile::tempdir().unwrap();
+    let archive = tmp.path().join("outer.zip");
+    std::fs::write(&archive, zip_bytes(&[("a.zip", &a[..]), ("b.zip", &b[..])])).unwrap();
+    let dest = tmp.path().join("out");
+    let mut budget = Budget::new(100 * 1024, 1_000);
+    let err = extract_nested(&archive, &dest, &mut budget, NestLimits::default()).unwrap_err();
+    assert!(matches!(err, ArchiveError::TooLarge { .. }), "{err:?}");
+    assert!(bytes_under(&dest) <= 100 * 1024);
 }

@@ -13,10 +13,6 @@ pub(crate) struct NestLimits {
     /// Inner archive levels opened; the downloaded archive itself is level 0.
     pub(crate) max_depth: u32,
     /// Inner archives one unpack may find.
-    #[cfg_attr(
-        test,
-        expect(dead_code, reason = "the archive-count limit reads it next")
-    )]
     pub(crate) max_archives: u32,
 }
 
@@ -52,7 +48,8 @@ pub(crate) struct SkippedArchive {
 }
 
 /// Unpacks `archive` into `dest`, then opens every zip, 7z or RAR found inside it (by magic
-/// bytes) up to `limits.max_depth` levels down, all drawing on `budget`. An inner archive
+/// bytes) up to `limits.max_depth` levels down, all drawing on `budget`; finding more than
+/// `limits.max_archives` inner archives fails with `TooManyArchives`. An inner archive
 /// that is corrupt, encrypted or holds an unsafe path is skipped and reported; any other
 /// error fails the whole unpack and can leave `dest` partly written.
 pub(crate) fn extract_nested(
@@ -81,6 +78,7 @@ pub(crate) fn extract_nested(
     let mut tree = NestedTree::default();
     let mut queue = vec![(dest.to_path_buf(), String::new(), 0u32)];
     let mut counter = 0u32;
+    let mut found = 0u32;
     while let Some((dir, prefix, level)) = queue.pop() {
         for path in files_under(&dir)? {
             let relative = path.strip_prefix(&dir).unwrap_or(&path);
@@ -88,6 +86,14 @@ pub(crate) fn extract_nested(
             if !is_nestable(&sniff(&path)?) {
                 tree.files.push(NestedFile { path, key });
                 continue;
+            }
+            // Skipped and too-deep archives count too, so a flood of junk archives still stops.
+            found += 1;
+            if found > limits.max_archives {
+                return Err(ArchiveError::TooManyArchives {
+                    path: archive.to_path_buf(),
+                    limit: u64::from(limits.max_archives),
+                });
             }
             let inner_level = level + 1;
             let opened = if inner_level > limits.max_depth {

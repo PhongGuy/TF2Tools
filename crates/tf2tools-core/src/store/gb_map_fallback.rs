@@ -147,7 +147,8 @@ fn on_fetch(e: GbAddonFetchError) -> Result<(), GbMapSearchError> {
             | ArchiveError::Malformed { .. }
             | ArchiveError::UnsafePath { .. }
             | ArchiveError::TooLarge { .. }
-            | ArchiveError::TooManyEntries { .. },
+            | ArchiveError::TooManyEntries { .. }
+            | ArchiveError::TooManyArchives { .. },
         )
         | GbAddonFetchError::NoFiles { .. }
         | GbAddonFetchError::VirusScan { .. }
