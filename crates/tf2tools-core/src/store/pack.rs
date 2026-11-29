@@ -1,6 +1,236 @@
 //! A store sound file opened as a pack: every member listed with what TF2 makes of it.
 
+use std::collections::HashSet;
+use std::path::Path;
+use std::sync::{Arc, PoisonError};
+
+use super::download::{
+    Target, extract_dir, has_unrecorded_sound, io_at, recorded_members, save_name, target,
+};
+use super::unpack::{ListedMember, no_usable_reason, sound_members};
+use super::{DownloadProgress, StoreClient, StoreFile, StoreKind};
+use crate::error::DownloadError;
+use crate::library::GbId;
 use crate::wav::WavInfo;
+
+/// Every sound member of an open pack, and the inner archives that did not open.
+#[derive(Debug, Clone)]
+#[non_exhaustive]
+pub struct PackListing {
+    members: Vec<PackMember>,
+    skipped: Vec<PackSkip>,
+}
+
+impl PackListing {
+    /// The sound members in member-key order.
+    pub fn members(&self) -> &[PackMember] {
+        &self.members
+    }
+
+    /// The inner archives that did not open, so their sounds are missing.
+    pub fn skipped(&self) -> &[PackSkip] {
+        &self.skipped
+    }
+}
+
+/// One sound member of an open pack.
+#[derive(Debug, Clone)]
+#[non_exhaustive]
+pub struct PackMember {
+    key: String,
+    label: String,
+    size: u64,
+    verdict: MemberVerdict,
+    in_library: bool,
+}
+
+impl PackMember {
+    /// The member's path through the archives, `/`-separated; it names the member to the
+    /// other pack calls.
+    pub fn key(&self) -> &str {
+        &self.key
+    }
+
+    /// A short name that tells the member apart from its siblings.
+    pub fn label(&self) -> &str {
+        &self.label
+    }
+
+    /// The member's length in bytes.
+    pub fn size(&self) -> u64 {
+        self.size
+    }
+
+    /// What import would do with the member.
+    pub fn verdict(&self) -> &MemberVerdict {
+        &self.verdict
+    }
+
+    /// Whether the library already holds this member of the item.
+    pub fn in_library(&self) -> bool {
+        self.in_library
+    }
+}
+
+/// An inner archive of a pack that did not open, and why.
+#[derive(Debug, Clone)]
+#[non_exhaustive]
+pub struct PackSkip {
+    key: String,
+    reason: String,
+}
+
+impl PackSkip {
+    /// The archive's path through the outer archives.
+    pub fn key(&self) -> &str {
+        &self.key
+    }
+
+    /// Why it did not open.
+    pub fn reason(&self) -> &str {
+        &self.reason
+    }
+}
+
+/// A fetched and listed sound pack; its scratch dir, holding every member, lives as long as
+/// the pack does.
+#[derive(Debug)]
+pub(super) struct OpenPack {
+    _scratch: tempfile::TempDir,
+    members: Vec<ListedMember>,
+    skipped: Vec<PackSkip>,
+}
+
+impl StoreClient {
+    /// Downloads a Sounds store file and lists every sound member inside it with its verdict,
+    /// label, size and whether the library already holds it. The pack stays open, with its
+    /// members on disk under `<data>/tmp`, until another file is opened or it is closed.
+    /// WrongKind for a file of another store, NoUsableFiles for one with no sound at all.
+    pub async fn open_pack(
+        &self,
+        file: &StoreFile,
+        progress: &(dyn Fn(DownloadProgress) + Send + Sync),
+    ) -> Result<PackListing, DownloadError> {
+        let gb_id = sound_item(file)?;
+        let _turn = self.download_lock.lock().await;
+        let pack = self.ensure_pack(file, progress).await?;
+        self.pack_listing(&pack, gb_id)
+    }
+
+    /// Called with download_lock held: the open pack for `file`, fetching and listing it if
+    /// needed.
+    async fn ensure_pack(
+        &self,
+        file: &StoreFile,
+        progress: &(dyn Fn(DownloadProgress) + Send + Sync),
+    ) -> Result<Arc<OpenPack>, DownloadError> {
+        // The old pack goes before the fetch, so a failed open leaves no pack open. Its
+        // scratch dir can be large, so it is removed off the async thread.
+        let old = self.slot().take();
+        if let Some(old) = old {
+            let _ = tokio::task::spawn_blocking(move || drop(old)).await;
+        }
+
+        let tmp = self.dir.tmp_dir();
+        tokio::fs::create_dir_all(&tmp).await.map_err(io_at(&tmp))?;
+        let scratch = tempfile::Builder::new()
+            .prefix("pack-")
+            .tempdir_in(&tmp)
+            .map_err(io_at(&tmp))?;
+        let saved = scratch.path().join(save_name(file.file_name()));
+        self.fetch(StoreKind::Sounds, file, &saved, progress)
+            .await?;
+
+        // The listing owns the scratch dir, as the download import does, so a dropped future
+        // cannot remove files it is still reading; a failed listing removes it.
+        let pack = tokio::task::spawn_blocking(move || {
+            crate::panic_mark::marked(|| list_pack(scratch, &saved))
+        })
+        .await
+        .map_err(|e| DownloadError::Interrupted {
+            message: e.to_string(),
+        })??;
+        let pack = Arc::new(pack);
+        *self.slot() = Some(Arc::clone(&pack));
+        Ok(pack)
+    }
+
+    /// The listing of `pack`, with `in_library` read fresh from the database.
+    fn pack_listing(&self, pack: &OpenPack, gb_id: GbId) -> Result<PackListing, DownloadError> {
+        let recorded = recorded_members(&self.db, gb_id)?;
+        let unrecorded = has_unrecorded_sound(&self.db, gb_id)?;
+        let members = pack
+            .members
+            .iter()
+            .map(|m| PackMember {
+                key: m.key.clone(),
+                label: m.label.clone(),
+                size: m.size,
+                verdict: m.verdict.clone(),
+                in_library: unrecorded || recorded.contains(&m.key),
+            })
+            .collect();
+        Ok(PackListing {
+            members,
+            skipped: pack.skipped.clone(),
+        })
+    }
+
+    /// The open-pack slot; a panic while it was held leaves a usable value behind.
+    fn slot(&self) -> std::sync::MutexGuard<'_, Option<Arc<OpenPack>>> {
+        self.pack_slot
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+/// The GameBanana item a Sounds store file belongs to, or WrongKind.
+fn sound_item(file: &StoreFile) -> Result<GbId, DownloadError> {
+    let Some(Target::Sound(gb_id)) = target(StoreKind::Sounds, file) else {
+        return Err(DownloadError::WrongKind {
+            file_name: file.file_name().to_owned(),
+        });
+    };
+    Ok(gb_id)
+}
+
+/// The blocking half of opening a pack: list the members of `saved` inside `scratch`, then
+/// delete the download itself unless it is a member, as a bare WAV is.
+fn list_pack(scratch: tempfile::TempDir, saved: &Path) -> Result<OpenPack, DownloadError> {
+    let listing = sound_members(saved, &extract_dir(scratch.path())?)?;
+    if listing.members.is_empty() {
+        return Err(DownloadError::NoUsableFiles {
+            reason: no_usable_reason(&listing.members),
+        });
+    }
+    if !listing.members.iter().any(|m| m.path == saved) {
+        std::fs::remove_file(saved).map_err(io_at(saved))?;
+    }
+    // Keys are lossy UTF-8, so two members can share one; the first keeps it, since a key
+    // must name exactly one member.
+    let mut seen = HashSet::new();
+    let mut members = Vec::with_capacity(listing.members.len());
+    for member in listing.members {
+        if seen.insert(member.key.clone()) {
+            members.push(member);
+        } else {
+            tracing::warn!(key = %member.key, "leaving out a pack member whose key is taken");
+        }
+    }
+    let skipped = listing
+        .skipped
+        .into_iter()
+        .map(|s| PackSkip {
+            key: s.key,
+            reason: s.reason,
+        })
+        .collect();
+    Ok(OpenPack {
+        _scratch: scratch,
+        members,
+        skipped,
+    })
+}
 
 /// What import would do with one member of a sound pack.
 #[derive(Debug, Clone, PartialEq, Eq)]

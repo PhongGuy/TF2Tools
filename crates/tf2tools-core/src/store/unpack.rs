@@ -26,12 +26,14 @@ const SOUND_UNPACK_BYTES: u64 = 512 * 1024 * 1024;
 const SOUND_UNPACK_ENTRIES: u64 = 8_192;
 
 /// One sound member of a download: where it is, its member key through the archives, the
-/// short label that tells it apart from its siblings, and what import would make of it.
+/// short label that tells it apart from its siblings, its length on disk, and what import
+/// would make of it.
 #[derive(Debug)]
 pub(super) struct ListedMember {
     pub(super) path: PathBuf,
     pub(super) key: String,
     pub(super) label: String,
+    pub(super) size: u64,
     pub(super) verdict: MemberVerdict,
 }
 
@@ -55,6 +57,7 @@ pub(super) fn sound_members(saved: &Path, work: &Path) -> Result<SoundListing, D
             path: saved.to_path_buf(),
             key,
             label,
+            size: file_size(saved)?,
             verdict: MemberVerdict::Ready,
         };
         return Ok(SoundListing {
@@ -91,16 +94,17 @@ pub(super) fn sound_members(saved: &Path, work: &Path) -> Result<SoundListing, D
                     MemberVerdict::Refused(MemberRefusal::Malformed { message })
                 }
             };
-            members.push(listed(file, label, verdict));
+            members.push(listed(file, label, verdict)?);
         }
         let refused = MemberVerdict::Refused(MemberRefusal::Compressed);
-        members
-            .extend(labelled(compressed).map(|(file, label)| listed(file, label, refused.clone())));
+        for (file, label) in labelled(compressed) {
+            members.push(listed(file, label, refused.clone())?);
+        }
         members
     } else {
         labelled(vpks)
             .map(|(file, label)| listed(file, label, MemberVerdict::Ready))
-            .collect()
+            .collect::<Result<_, _>>()?
     };
     members.sort_by(|a, b| a.key.cmp(&b.key));
     Ok(SoundListing {
@@ -178,13 +182,22 @@ fn refusal(member: &ListedMember) -> Option<&MemberRefusal> {
     }
 }
 
-fn listed(file: NestedFile, label: String, verdict: MemberVerdict) -> ListedMember {
-    ListedMember {
+fn listed(
+    file: NestedFile,
+    label: String,
+    verdict: MemberVerdict,
+) -> Result<ListedMember, DownloadError> {
+    Ok(ListedMember {
+        size: file_size(&file.path)?,
         path: file.path,
         key: file.key,
         label,
         verdict,
-    }
+    })
+}
+
+fn file_size(path: &Path) -> Result<u64, DownloadError> {
+    Ok(std::fs::metadata(path).map_err(io_at(path))?.len())
 }
 
 /// Pairs each file with its label among `files`, keeping their order.

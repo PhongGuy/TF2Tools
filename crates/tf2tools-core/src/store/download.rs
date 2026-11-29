@@ -61,7 +61,7 @@ impl DownloadProgress {
 }
 
 /// The item a download imports as, settled before any request is made.
-enum Target {
+pub(super) enum Target {
     /// The item and the listed file's upload date, recorded on the imported HUD.
     GameBananaHud(GbId, Option<i64>),
     CuratedHud(String),
@@ -207,7 +207,7 @@ impl StoreClient {
     }
 
     /// Streams the file to `dest` under the kind's size cap and checks its md5.
-    async fn fetch(
+    pub(super) async fn fetch(
         &self,
         kind: StoreKind,
         file: &StoreFile,
@@ -344,7 +344,7 @@ macro_rules! from_stream_failure {
 from_stream_failure!(DownloadError, GbAddonFetchError);
 
 /// How `file` imports for `kind`, or None when the file belongs to another store.
-fn target(kind: StoreKind, file: &StoreFile) -> Option<Target> {
+pub(super) fn target(kind: StoreKind, file: &StoreFile) -> Option<Target> {
     if file.kind() != kind {
         return None;
     }
@@ -491,7 +491,10 @@ fn import_sounds(
 }
 
 /// The member keys library sounds of `gb_id` already record.
-fn recorded_members(db: &Database, gb_id: GbId) -> Result<HashSet<String>, DownloadError> {
+pub(super) fn recorded_members(
+    db: &Database,
+    gb_id: GbId,
+) -> Result<HashSet<String>, DownloadError> {
     let Ok(column) = i64::try_from(gb_id.get()) else {
         return Ok(HashSet::new());
     };
@@ -502,6 +505,23 @@ fn recorded_members(db: &Database, gb_id: GbId) -> Result<HashSet<String>, Downl
         )?
         .query_map([column], |r| r.get(0))?
         .collect()
+    })
+    .map_err(database)
+}
+
+/// Whether a library sound of `gb_id` records no member, as one imported before members
+/// were recorded does; such a sound stands for every member of its item.
+pub(super) fn has_unrecorded_sound(db: &Database, gb_id: GbId) -> Result<bool, DownloadError> {
+    let Ok(column) = i64::try_from(gb_id.get()) else {
+        return Ok(false);
+    };
+    db.read(|conn| {
+        conn.query_row(
+            "SELECT COUNT(*) > 0 FROM library_sounds
+             WHERE store_gb_id = ?1 AND store_member IS NULL",
+            [column],
+            |r| r.get(0),
+        )
     })
     .map_err(database)
 }
@@ -556,7 +576,7 @@ fn roll_back(
 
 /// A fresh directory inside the scratch dir to extract into, named so it cannot collide
 /// with the saved download.
-fn extract_dir(scratch: &Path) -> Result<PathBuf, DownloadError> {
+pub(super) fn extract_dir(scratch: &Path) -> Result<PathBuf, DownloadError> {
     let dir = tempfile::Builder::new()
         .prefix("extract-")
         .tempdir_in(scratch)

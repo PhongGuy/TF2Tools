@@ -1,0 +1,215 @@
+//! Store sound packs: opening a file to list its members, previewing one, importing a
+//! chosen few, and plain downloads that reuse an open pack.
+
+use crate::common;
+
+use common::{StoreEnv, download_requests, gb_file, sql, store_env, wav_bytes, zip_bytes};
+use tf2tools_core::{
+    DownloadError, MemberRefusal, MemberVerdict, PackListing, PackMember, PackSkip, StoreKind,
+};
+
+const GB: u64 = 93300;
+
+fn wav() -> Vec<u8> {
+    wav_bytes(1, 2, 44100, 16, 8)
+}
+
+/// 16-bit 44,100 Hz mono: listed Converted, stored as stereo.
+fn mono_44k() -> Vec<u8> {
+    wav_bytes(1, 1, 44100, 16, 8)
+}
+
+/// 22,050 Hz mono: TF2 cannot play it and import does not convert it.
+fn slow_mono() -> Vec<u8> {
+    wav_bytes(1, 1, 22050, 16, 8)
+}
+
+fn s(text: &str) -> String {
+    text.to_owned()
+}
+
+/// Records a library sound of item 93300 with `member`, or with none like a sound imported
+/// before members were recorded.
+fn seed_library_sound(env: &StoreEnv, id: &str, member: Option<&str>) {
+    sql(&env.dir)
+        .execute(
+            "INSERT INTO library_sounds (id, folder_name, name, original_filename, created_at,
+                 source, store_gb_id, sound_type, store_member)
+             VALUES (?1, ?1, 'Jeremy Kim', 'hit.wav', 'x', 'store', 93300, 'wav', ?2)",
+            rusqlite::params![id, member],
+        )
+        .unwrap();
+}
+
+/// An outer zip of: a.zip/hitsound.wav (ready), b.zip/hitsound.wav (converted),
+/// c.zip/hitsound.wav (22,050 Hz, refused), d.wav (malformed), evil.zip (an unsafe path, so
+/// skipped) and extra.mp3 (compressed, refused). Two usable members.
+fn pack() -> Vec<u8> {
+    let a = zip_bytes(&[("hitsound.wav", wav().as_slice())]);
+    let b = zip_bytes(&[("hitsound.wav", mono_44k().as_slice())]);
+    let c = zip_bytes(&[("hitsound.wav", slow_mono().as_slice())]);
+    let evil = zip_bytes(&[("../evil.wav", wav().as_slice())]);
+    zip_bytes(&[
+        ("a.zip", a.as_slice()),
+        ("b.zip", b.as_slice()),
+        ("c.zip", c.as_slice()),
+        ("d.wav", b"RIFF junk".as_slice()),
+        ("evil.zip", evil.as_slice()),
+        ("extra.mp3", b"ID3".as_slice()),
+    ])
+}
+
+fn verdict_word(verdict: &MemberVerdict) -> String {
+    match verdict {
+        MemberVerdict::Ready => s("ready"),
+        MemberVerdict::Converted => s("converted"),
+        MemberVerdict::Refused(MemberRefusal::Compressed) => s("compressed"),
+        MemberVerdict::Refused(MemberRefusal::Unsupported { found }) => {
+            format!("unsupported {} Hz", found.sample_rate())
+        }
+        MemberVerdict::Refused(MemberRefusal::Malformed { .. }) => s("malformed"),
+        other => format!("{other:?}"),
+    }
+}
+
+/// Each member as (key, label, verdict word, in library).
+fn rows(listing: &PackListing) -> Vec<(String, String, String, bool)> {
+    listing
+        .members()
+        .iter()
+        .map(|m| {
+            (
+                s(m.key()),
+                s(m.label()),
+                verdict_word(m.verdict()),
+                m.in_library(),
+            )
+        })
+        .collect()
+}
+
+fn in_library(listing: &PackListing) -> Vec<bool> {
+    listing
+        .members()
+        .iter()
+        .map(PackMember::in_library)
+        .collect()
+}
+
+/// The entries directly under `<data>/tmp`, sorted.
+fn tmp_entries(env: &StoreEnv) -> Vec<String> {
+    let mut names: Vec<String> = std::fs::read_dir(env.dir.tmp_dir())
+        .map(|dir| {
+            dir.map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+                .collect()
+        })
+        .unwrap_or_default();
+    names.sort();
+    names
+}
+
+fn assert_send_sync<T: Send + Sync + std::fmt::Debug + 'static>() {}
+
+#[test]
+fn pack_types_are_send_sync_debug() {
+    assert_send_sync::<PackListing>();
+    assert_send_sync::<PackMember>();
+    assert_send_sync::<PackSkip>();
+    assert_send_sync::<MemberVerdict>();
+    assert_send_sync::<MemberRefusal>();
+}
+
+#[tokio::test]
+async fn a_pack_lists_every_member_with_its_verdict_label_and_size() {
+    let env = store_env().await;
+    let file = gb_file(&env, StoreKind::Sounds, GB, "pack.zip", pack(), "").await;
+    let listing = env.client.open_pack(&file, &|_| {}).await.unwrap();
+    assert_eq!(
+        rows(&listing),
+        [
+            (s("a.zip/hitsound.wav"), s("a"), s("ready"), false),
+            (s("b.zip/hitsound.wav"), s("b"), s("converted"), false),
+            (
+                s("c.zip/hitsound.wav"),
+                s("c"),
+                s("unsupported 22050 Hz"),
+                false
+            ),
+            (s("d.wav"), s("d"), s("malformed"), false),
+            (s("extra.mp3"), s("extra"), s("compressed"), false),
+        ]
+    );
+    assert_eq!(listing.members()[0].size(), wav().len() as u64);
+    let skipped: Vec<&str> = listing.skipped().iter().map(PackSkip::key).collect();
+    assert_eq!(skipped, ["evil.zip"]);
+    assert!(
+        listing.skipped()[0].reason().contains("../evil.wav"),
+        "{}",
+        listing.skipped()[0].reason()
+    );
+    // The pack's scratch dir stays while it is open; the downloaded archive itself does not.
+    let entries = tmp_entries(&env);
+    assert_eq!(entries.len(), 1, "{entries:?}");
+    assert!(entries[0].starts_with("pack-"), "{entries:?}");
+    let files = common::tree(&env.dir.tmp_dir());
+    assert!(!files.iter().any(|f| f.ends_with("/pack.zip")), "{files:?}");
+    assert_eq!(count_sounds(&env), 0);
+}
+
+fn count_sounds(env: &StoreEnv) -> i64 {
+    common::count(&env.dir, "library_sounds")
+}
+
+#[tokio::test]
+async fn a_member_already_in_the_library_is_marked() {
+    let env = store_env().await;
+    seed_library_sound(&env, "s1", Some("b.zip/hitsound.wav"));
+    let file = gb_file(&env, StoreKind::Sounds, GB, "pack.zip", pack(), "").await;
+    let listing = env.client.open_pack(&file, &|_| {}).await.unwrap();
+    assert_eq!(in_library(&listing), [false, true, false, false, false]);
+}
+
+#[tokio::test]
+async fn a_sound_imported_before_members_were_recorded_marks_every_member() {
+    let env = store_env().await;
+    seed_library_sound(&env, "old", None);
+    let file = gb_file(&env, StoreKind::Sounds, GB, "pack.zip", pack(), "").await;
+    let listing = env.client.open_pack(&file, &|_| {}).await.unwrap();
+    assert_eq!(in_library(&listing), [true; 5]);
+}
+
+#[tokio::test]
+async fn a_bare_wav_tf2_cannot_play_is_listed_refused() {
+    let env = store_env().await;
+    let file = gb_file(&env, StoreKind::Sounds, GB, "slow.wav", slow_mono(), "").await;
+    let listing = env.client.open_pack(&file, &|_| {}).await.unwrap();
+    assert_eq!(
+        rows(&listing),
+        [(s("slow.wav"), s("slow"), s("unsupported 22050 Hz"), false)]
+    );
+}
+
+#[tokio::test]
+async fn a_file_from_another_store_is_not_opened_or_fetched() {
+    let env = store_env().await;
+    let file = gb_file(&env, StoreKind::Crosshairs, 9, "x.zip", pack(), "").await;
+    let result = env.client.open_pack(&file, &|_| {}).await;
+    assert!(
+        matches!(result, Err(DownloadError::WrongKind { .. })),
+        "{result:?}"
+    );
+    assert_eq!(download_requests(&env).await, 0);
+}
+
+#[tokio::test]
+async fn a_file_with_no_sound_in_it_is_refused_and_leaves_tmp_empty() {
+    let env = store_env().await;
+    let body = zip_bytes(&[("readme.txt", b"hi".as_slice())]);
+    let file = gb_file(&env, StoreKind::Sounds, GB, "pack.zip", body, "").await;
+    let result = env.client.open_pack(&file, &|_| {}).await;
+    assert!(
+        matches!(result, Err(DownloadError::NoUsableFiles { .. })),
+        "{result:?}"
+    );
+    assert!(common::tmp_is_empty(&env.dir));
+}

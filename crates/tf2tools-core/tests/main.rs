@@ -292,6 +292,7 @@ mod store_images;
 mod store_items;
 mod store_network;
 mod store_offline;
+mod store_pack;
 mod store_sync;
 mod store_types;
 mod tf2_install;

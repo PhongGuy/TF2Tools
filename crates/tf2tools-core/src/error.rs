@@ -1070,6 +1070,18 @@ pub enum DownloadError {
         /// The checksum of the bytes received.
         found: String,
     },
+    /// The key names no member of the open sound pack.
+    #[error("{key} is not in this sound pack")]
+    UnknownMember {
+        /// The member key that was asked for.
+        key: String,
+    },
+    /// The member is in the sound pack but TF2 cannot play it and import does not convert it.
+    #[error("{key} is not a sound TF2 can play")]
+    MemberRefused {
+        /// The member key that was asked for.
+        key: String,
+    },
     /// The download holds nothing this kind of item can use.
     #[error("nothing usable in this download: {reason}")]
     NoUsableFiles {
