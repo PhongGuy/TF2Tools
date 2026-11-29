@@ -181,7 +181,7 @@ pub use update::{
     Applied, InstallTarget, NotesGroup, NotesItem, NotesKind, NotesStatus, ReleaseNotes,
     StagedUpdate, UPDATE_PUBLIC_KEYS, UpdateAsset, UpdateClient, UpdateOffer, apply,
 };
-pub use wav::{WavInfo, inspect_wav};
+pub use wav::{WavInfo, inspect_wav, to_tf2_wav};
 pub use weapon_icons::weapon_inventory_images;
 pub use weapon_names::WeaponNames;
 pub use weapons::{TfClass, Weapon, WeaponSlot, weapons};
