@@ -739,6 +739,10 @@ store_grid:
     add: "加入收藏"
     remove: "取消收藏"
     save_failed: "无法保存收藏"
+    filter: "收藏"
+    missing: "已不在商店中"
+    open_page: "打开页面"
+    clear: "清除筛选"
   count:
     huds: { other: "%{shown} / %{count} 个 HUD" }
     sounds: { other: "%{shown} / %{count} 个音效" }

@@ -740,6 +740,10 @@ store_grid:
     add: "Añadir a favoritos"
     remove: "Quitar de favoritos"
     save_failed: "No se pudieron guardar los favoritos"
+    filter: "Favoritos"
+    missing: "Ya no está en la tienda"
+    open_page: "Abrir página"
+    clear: "Borrar filtros"
   count:
     huds: { one: "%{shown} de %{count} HUD", other: "%{shown} de %{count} HUDs" }
     sounds: { one: "%{shown} de %{count} sonido", other: "%{shown} de %{count} sonidos" }

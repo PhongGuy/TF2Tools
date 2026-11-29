@@ -1938,6 +1938,31 @@ pub fn store_tag_filter(kind: StoreKind) -> ElementId {
     keyed("store-tag-filter", store_slug(kind))
 }
 
+/// A store grid's Favorites toggle beside search: "store-favorites-filter:<slug>".
+pub fn store_favorites_filter(kind: StoreKind) -> ElementId {
+    keyed("store-favorites-filter", store_slug(kind))
+}
+
+/// The "No longer in the store" section under a store grid: "store-missing-favorites:<slug>".
+pub fn store_missing_favorites(kind: StoreKind) -> ElementId {
+    keyed("store-missing-favorites", store_slug(kind))
+}
+
+/// A vanished favorite's card in that section: "store-missing-card:<slug>:<id>".
+pub fn store_missing_card(kind: StoreKind, id: &StoreItemId) -> ElementId {
+    keyed("store-missing-card", &store_key(kind, id))
+}
+
+/// A vanished favorite's name on its card: "store-missing-name:<slug>:<id>".
+pub fn store_missing_name(kind: StoreKind, id: &StoreItemId) -> ElementId {
+    keyed("store-missing-name", &store_key(kind, id))
+}
+
+/// A vanished favorite's Open page button: "store-missing-open:<slug>:<id>".
+pub fn store_missing_open(kind: StoreKind, id: &StoreItemId) -> ElementId {
+    keyed("store-missing-open", &store_key(kind, id))
+}
+
 /// A category filter pill, keyed by its slug: "store-category:<slug>".
 pub fn store_category(slug: &str) -> ElementId {
     keyed("store-category", slug)

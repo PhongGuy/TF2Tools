@@ -717,6 +717,10 @@ store_grid:
     add: "Add to favorites"
     remove: "Remove from favorites"
     save_failed: "Couldn't save your favorites"
+    filter: "Favorites"
+    missing: "No longer in the store"
+    open_page: "Open page"
+    clear: "Clear filters"
   count:
     huds: { one: "%{shown} of %{count} HUD", other: "%{shown} of %{count} HUDs" }
     sounds: { one: "%{shown} of %{count} sound", other: "%{shown} of %{count} sounds" }

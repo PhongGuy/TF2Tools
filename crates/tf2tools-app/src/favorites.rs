@@ -5,16 +5,21 @@ use std::collections::HashMap;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::{ActiveTheme as _, Selectable as _, h_flex, v_flex};
 use gpui_kit::{
-    AnyElement, AnyWindowHandle, App, AppContext as _, Context, ElementId, Entity, Global,
-    IntoElement, Task, WeakEntity, div,
+    AnyElement, AnyWindowHandle, App, AppContext as _, Context, ElementId, Entity, FontWeight,
+    Global, InteractiveElement as _, IntoElement, ParentElement as _, Styled as _, Task,
+    TestSupportExt as _, WeakEntity, div, px,
 };
 use tf2tools_core::{Availability, Favorite, StoreItemId, StoreKind};
 
 use crate::i18n::tr;
+use crate::ids;
+use crate::links::gamebanana_page;
+use crate::pages::common::card_frame;
 use crate::services::{OpError, run_blocking};
 use crate::shell::toast::{ToastKind, toast};
-use crate::widgets::Named as _;
+use crate::widgets::{Named as _, labelled};
 
 type Key = (StoreKind, StoreItemId);
 
@@ -236,5 +241,102 @@ pub fn favorite_star(id: ElementId, favorite: Favorite, cx: &App) -> AnyElement 
             let win = window.window_handle();
             favorites.update(cx, |f, cx| f.toggle(favorite.clone(), win, cx));
         })
+        .into_any_element()
+}
+
+/// The "Favorites" toggle a store grid draws beside its search: a filled star while `on`.
+/// The caller attaches the click.
+pub fn favorites_toggle(id: ElementId, on: bool) -> Button {
+    let label = tr!("store_grid.favorites.filter");
+    let icon = if on {
+        IconName::StarFill
+    } else {
+        IconName::Star
+    };
+    Button::new(id)
+        .outline()
+        .h(px(36.))
+        .icon(icon)
+        .label(label.clone())
+        .named(label)
+        .selected(on)
+}
+
+/// "No longer in the store" over a muted card per vanished favorite: name, author, its star
+/// and, for a GameBanana item, Open page.
+pub fn missing_section(kind: StoreKind, favorites: &[Favorite], cx: &App) -> AnyElement {
+    let cards = favorites
+        .iter()
+        .map(|favorite| missing_card(kind, favorite, cx));
+    v_flex()
+        .id(ids::store_missing_favorites(kind))
+        .test_support()
+        .flex_none()
+        .gap_3()
+        .child(
+            div()
+                .text_sm()
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(cx.theme().muted_foreground)
+                .child(tr!("store_grid.favorites.missing")),
+        )
+        .child(h_flex().flex_wrap().gap_4().children(cards))
+        .into_any_element()
+}
+
+// A dimmed card, since the store no longer offers the item; the star stays live so the
+// player can drop it.
+fn missing_card(kind: StoreKind, favorite: &Favorite, cx: &App) -> AnyElement {
+    let id = favorite.id();
+    let theme = cx.theme();
+    let open = match id {
+        StoreItemId::GameBanana(gb) => {
+            let url = gamebanana_page(favorite.profile_url(), *gb);
+            let label = tr!("store_grid.favorites.open_page");
+            Some(
+                Button::new(ids::store_missing_open(kind, id))
+                    .ghost()
+                    .icon(IconName::ExternalLink)
+                    .label(label.clone())
+                    .named(label)
+                    .on_click(move |_, _, cx| cx.open_url(&url)),
+            )
+        }
+        StoreItemId::Curated(_) | StoreItemId::Addon(_) | _ => None,
+    };
+    card_frame(cx)
+        .id(ids::store_missing_card(kind, id))
+        .test_support()
+        .w(px(272.))
+        .p_4()
+        .opacity(0.7)
+        .child(
+            h_flex()
+                .gap_2()
+                .items_start()
+                .justify_between()
+                .child(
+                    v_flex()
+                        .min_w_0()
+                        .child(labelled(
+                            div().truncate().font_weight(FontWeight::SEMIBOLD),
+                            ids::store_missing_name(kind, id),
+                            favorite.name().to_owned(),
+                        ))
+                        .child(
+                            div()
+                                .truncate()
+                                .text_sm()
+                                .text_color(theme.muted_foreground)
+                                .child(tr!("addon_store.card.by", author = favorite.author())),
+                        ),
+                )
+                .child(favorite_star(
+                    ids::store_favorite(kind, id),
+                    favorite.clone(),
+                    cx,
+                )),
+        )
+        .children(open.map(|open| div().pt_2().child(open)))
         .into_any_element()
 }

@@ -1,13 +1,17 @@
 //! Store favorites in the app: the star, the Favorites toggle and the vanished section.
 
+use std::rc::Rc;
+
 use crate::support;
 
+use gpui_kit::div;
+use gpui_kit::prelude::*;
 use gpui_kit::test::TestWindowExt as _;
-use gpui_kit::{AnyWindowHandle, AppContext as _, ElementId, Entity, TestAppContext};
+use gpui_kit::{AnyWindowHandle, ElementId, Entity, TestAppContext};
 use tf2tools_app::favorites::Favorites;
 use tf2tools_app::ids;
 use tf2tools_app::pages::hud_store::HudStorePage;
-use tf2tools_app::store_grid::StoreGridConfig;
+use tf2tools_app::store_grid::{CardRenderer, StoreGrid, StoreGridConfig};
 use tf2tools_core::{GbId, StoreItemId, StoreKind};
 
 const GB: StoreKind = StoreKind::GameBananaHuds;
@@ -217,4 +221,169 @@ fn quick_clicks_save_the_last_state_in_click_order(cx: &mut TestAppContext) {
         Some("Remove from favorites")
     );
     assert!(starred(cx, 7));
+}
+
+/// Sounds 1-4 (likes = id), 4 tagged "Pack"; 2, 4 and the vanished 9 starred; synced once.
+/// The grid talks to `server`, so the vanished card's check never leaves the machine.
+fn sound_grid(
+    cx: &mut TestAppContext,
+    env: &support::Env,
+    server: &support::StoreServer,
+    starred: bool,
+) -> (AnyWindowHandle, Entity<StoreGrid>) {
+    let render: CardRenderer =
+        Rc::new(|card, _, _, _| div().child(card.name.clone()).into_any_element());
+    let (win, grid) = support::store_window(
+        cx,
+        env,
+        server,
+        move |env| {
+            support::seed_sounds(
+                env,
+                &[
+                    (1, "Ding", "hitsound", None),
+                    (2, "Boom", "killsound", None),
+                    (3, "Blip", "hitsound", None),
+                    (4, "Hum", "sound", None),
+                ],
+            );
+            support::set_gb_tags(env, "store_sounds", 4, &["Pack"]);
+            if starred {
+                for (key, name) in [("2", "Boom"), ("4", "Hum"), ("9", "Gone Sound")] {
+                    star_row(env, "sounds", "gb", key, name);
+                }
+            }
+            rusqlite::Connection::open(env.data.db_path())
+                .unwrap()
+                .execute(
+                    "INSERT INTO store_cache_meta (key, value) VALUES ('sounds_last_synced', 'x')",
+                    [],
+                )
+                .unwrap();
+        },
+        move |window, cx| {
+            StoreGrid::new(StoreGridConfig::new(StoreKind::Sounds), render, window, cx)
+        },
+    );
+    wait_ids_loaded(cx, &grid);
+    favorites_loaded(cx);
+    support::settle(cx, win);
+    (win, grid)
+}
+
+fn wait_ids_loaded(cx: &mut TestAppContext, grid: &Entity<StoreGrid>) {
+    support::wait_real(cx, "the grid", |cx| {
+        cx.update(|cx| grid.read(cx).is_loaded() && !grid.read(cx).is_loading())
+    });
+}
+
+fn shown_ids(cx: &mut TestAppContext, grid: &Entity<StoreGrid>) -> Vec<u64> {
+    let mut ids: Vec<u64> = cx.update(|cx| {
+        grid.read(cx)
+            .cards()
+            .iter()
+            .filter_map(|c| match &c.id {
+                StoreItemId::GameBanana(id) => Some(id.get()),
+                _ => None,
+            })
+            .collect()
+    });
+    ids.sort_unstable();
+    ids
+}
+
+fn wait_shown(cx: &mut TestAppContext, grid: &Entity<StoreGrid>, want: &[u64]) {
+    support::wait_real(cx, "the filtered grid", |cx| {
+        let done = cx.update(|cx| !grid.read(cx).is_loading());
+        done && shown_ids(cx, grid) == want
+    });
+}
+
+const S: StoreKind = StoreKind::Sounds;
+
+#[gpui_kit::test]
+fn the_favorites_toggle_shows_only_starred_cards_and_the_vanished_one(cx: &mut TestAppContext) {
+    let (env, server) = (support::env(), support::StoreServer::start());
+    let (win, grid) = sound_grid(cx, &env, &server, true);
+    assert_eq!(
+        support::label_of(cx, win, ids::store_favorites_filter(S)).as_deref(),
+        Some("Favorites")
+    );
+    assert!(!support::present(cx, win, ids::store_missing_favorites(S)));
+    support::click_id(cx, win, ids::store_favorites_filter(S));
+    wait_shown(cx, &grid, &[2, 4]);
+    assert!(cx.update(|cx| grid.read(cx).favorites_only()));
+    support::wait_real(cx, "the vanished section", |cx| {
+        support::present(cx, win, ids::store_missing_favorites(S))
+    });
+    assert!(support::present(
+        cx,
+        win,
+        ids::store_missing_card(S, &gb(9))
+    ));
+    assert!(support::present(cx, win, ids::store_favorite(S, &gb(9))));
+    assert!(support::present(
+        cx,
+        win,
+        ids::store_missing_open(S, &gb(9))
+    ));
+}
+
+#[gpui_kit::test]
+fn favorites_and_with_the_tag_and_the_tag_hides_the_vanished_section(cx: &mut TestAppContext) {
+    let (env, server) = (support::env(), support::StoreServer::start());
+    let (win, grid) = sound_grid(cx, &env, &server, true);
+    cx.update(|cx| grid.update(cx, |g, cx| g.set_favorites_only(true, cx)));
+    cx.update(|cx| grid.update(cx, |g, cx| g.set_tag(Some("Pack".into()), cx)));
+    wait_shown(cx, &grid, &[4]);
+    assert!(!support::present(cx, win, ids::store_missing_favorites(S)));
+    assert!(cx.update(|cx| grid.read(cx).missing().is_empty()));
+}
+
+#[gpui_kit::test]
+fn clear_drops_the_tag_and_the_favorites_filter(cx: &mut TestAppContext) {
+    let (env, server) = (support::env(), support::StoreServer::start());
+    let (win, grid) = sound_grid(cx, &env, &server, true);
+    cx.update(|cx| grid.update(cx, |g, cx| g.set_favorites_only(true, cx)));
+    cx.update(|cx| grid.update(cx, |g, cx| g.set_tag(Some("Nope".into()), cx)));
+    wait_shown(cx, &grid, &[]);
+    assert_eq!(
+        support::label_of(cx, win, ids::STORE_EMPTY_CLEAR).as_deref(),
+        Some("Clear filters")
+    );
+    support::click_id(cx, win, ids::STORE_EMPTY_CLEAR);
+    wait_shown(cx, &grid, &[1, 2, 3, 4]);
+    assert!(!cx.update(|cx| grid.read(cx).favorites_only()));
+}
+
+#[gpui_kit::test]
+fn no_favorites_says_the_filters_wording(cx: &mut TestAppContext) {
+    let (env, server) = (support::env(), support::StoreServer::start());
+    let (win, grid) = sound_grid(cx, &env, &server, false);
+    support::click_id(cx, win, ids::store_favorites_filter(S));
+    wait_shown(cx, &grid, &[]);
+    assert_eq!(
+        support::label_of(cx, win, ids::STORE_EMPTY).as_deref(),
+        Some("No sounds match your filters")
+    );
+}
+
+#[gpui_kit::test]
+fn unstarring_in_the_favorites_view_keeps_the_card_until_the_next_query(cx: &mut TestAppContext) {
+    let (env, server) = (support::env(), support::StoreServer::start());
+    let (win, grid) = sound_grid(cx, &env, &server, true);
+    cx.update(|cx| grid.update(cx, |g, cx| g.set_favorites_only(true, cx)));
+    wait_shown(cx, &grid, &[2, 4]);
+    cx.update(|cx| {
+        let favorites = Favorites::global(cx).unwrap();
+        let boom = favorites.read(cx).get(S, &gb(2)).cloned().unwrap();
+        favorites.update(cx, |f, cx| f.toggle(boom, win, cx));
+    });
+    wait_saved(cx, &env, "sounds", &["4", "9"]);
+    support::settle(cx, win);
+    assert_eq!(shown_ids(cx, &grid), [2, 4]);
+    cx.update(|cx| grid.update(cx, |g, cx| g.set_favorites_only(false, cx)));
+    wait_shown(cx, &grid, &[1, 2, 3, 4]);
+    cx.update(|cx| grid.update(cx, |g, cx| g.set_favorites_only(true, cx)));
+    wait_shown(cx, &grid, &[4]);
 }

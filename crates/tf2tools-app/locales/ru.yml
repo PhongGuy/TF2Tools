@@ -715,6 +715,10 @@ store_grid:
     add: "Добавить в избранное"
     remove: "Удалить из избранного"
     save_failed: "Не удалось сохранить избранное"
+    filter: "Избранное"
+    missing: "Больше нет в магазине"
+    open_page: "Открыть страницу"
+    clear: "Сбросить фильтры"
   count:
     huds: { one: "%{shown} из %{count} HUD", few: "%{shown} из %{count} HUD", many: "%{shown} из %{count} HUD" }
     sounds: { one: "%{shown} из %{count} звука", few: "%{shown} из %{count} звуков", many: "%{shown} из %{count} звуков" }
