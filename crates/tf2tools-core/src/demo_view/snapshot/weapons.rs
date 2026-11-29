@@ -1,7 +1,5 @@
 //! Which item each weapon entity is, so a player's active-weapon handle names its defindex.
 
-use std::collections::HashMap;
-
 /// The networked handle value for no entity: all 21 bits set.
 pub(crate) const NULL_HANDLE: i64 = (1 << 21) - 1;
 /// A handle's entity index takes its low 11 bits (`MAX_EDICT_BITS`) and the serial the next 10.
@@ -16,35 +14,47 @@ pub(crate) fn is_item_class<'a>(prop_names: impl IntoIterator<Item = &'a str>) -
         .any(|name| name == "m_iItemDefinitionIndex")
 }
 
-/// Each live entity's serial and, once sent, its item definition index.
+/// Each live entity's serial and, once sent, its item definition index, in a slot per entity
+/// index since every player row resolves a handle each tick.
 #[derive(Debug, Default, Clone)]
 pub(crate) struct WeaponEntities {
-    live: HashMap<u32, (u32, Option<u32>)>,
+    live: Vec<Option<(u32, Option<u32>)>>,
 }
 
 impl WeaponEntities {
     /// A new life of `entity` with `serial`; it forgets any defindex the slot held before.
     pub(crate) fn enter(&mut self, entity: u32, serial: u32) {
         if entity < MAX_ENTITIES {
-            self.live.insert(entity, (serial, None));
+            if self.live.is_empty() {
+                self.live.resize(MAX_ENTITIES as usize, None);
+            }
+            self.live[entity as usize] = Some((serial, None));
         }
     }
 
     /// Names a known entity's item; unknown entities and values outside u32 are ignored.
     pub(crate) fn set_defindex(&mut self, entity: u32, defindex: i64) {
-        if let (Some(slot), Ok(defindex)) = (self.live.get_mut(&entity), u32::try_from(defindex)) {
+        if let (Some(Some(slot)), Ok(defindex)) =
+            (self.live.get_mut(entity as usize), u32::try_from(defindex))
+        {
             slot.1 = Some(defindex);
         }
     }
 
     /// Whether `entity` is known and still waits for its defindex.
     pub(crate) fn wants_props(&self, entity: u32) -> bool {
-        self.live.get(&entity).is_some_and(|(_, d)| d.is_none())
+        self.get(entity).is_some_and(|(_, d)| d.is_none())
     }
 
     /// Forgets `entity`.
     pub(crate) fn remove(&mut self, entity: u32) {
-        self.live.remove(&entity);
+        if let Some(slot) = self.live.get_mut(entity as usize) {
+            *slot = None;
+        }
+    }
+
+    fn get(&self, entity: u32) -> Option<(u32, Option<u32>)> {
+        self.live.get(entity as usize).copied().flatten()
     }
 
     /// The defindex a handle names: index in the low 11 bits, serial in the next 10. None for
@@ -55,8 +65,8 @@ impl WeaponEntities {
         }
         let entity = u32::try_from(handle & i64::from(MAX_ENTITIES - 1)).ok()?;
         let serial = u32::try_from((handle >> INDEX_BITS) & SERIAL_MASK).ok()?;
-        match self.live.get(&entity) {
-            Some(&(s, defindex)) if s == serial => defindex,
+        match self.get(entity) {
+            Some((s, defindex)) if s == serial => defindex,
             _ => None,
         }
     }

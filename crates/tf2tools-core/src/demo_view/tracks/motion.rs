@@ -121,33 +121,38 @@ fn movement(
     (state, landed)
 }
 
-/// The world velocity at sample `k` in units/s from the track's Hermite tangents.
+/// The world velocity at sample `k` in units/s: the slope `player_at`'s monotone cubic has at
+/// that knot, which is the Hermite tangent there and needs only the knot's two neighbours.
 pub(crate) fn knot_velocity(samples: &[TrackSample], k: usize, seconds_per_tick: f32) -> [f32; 3] {
     if samples.len() < 2 || k >= samples.len() {
         return [0.; 3];
     }
-    // The same four-sample window `player_at` blends the segment starting at `k` with; the
-    // last sample borrows the final segment's window.
-    let i = k.min(samples.len() - 2);
-    let window = &samples[i.saturating_sub(1)..=(i + 2).min(samples.len() - 1)];
+    let lo = k.saturating_sub(1);
+    let window = &samples[lo..=(k + 1).min(samples.len() - 1)];
     let w = window.len();
-    let mut xs = [0f64; 4];
+    let mut xs = [0f64; 3];
     for (x, s) in xs.iter_mut().zip(window) {
         *x = f64::from(s.tick);
     }
-    let at = f64::from(samples[k].tick);
     [0, 1, 2].map(|c| {
-        let mut ys = [0f64; 4];
+        let mut ys = [0f64; 3];
         for (y, s) in ys.iter_mut().zip(window) {
             *y = f64::from(s.feet[c]);
         }
-        (hermite::monotone_slope(&xs[..w], &ys[..w], at) / f64::from(seconds_per_tick)) as f32
+        (hermite::tangent(&xs[..w], &ys[..w], w, k - lo) / f64::from(seconds_per_tick)) as f32
     })
 }
 
-// An angle in degrees wrapped to -180..180.
+// An angle in degrees wrapped to -180..180; an angle already in range skips the slow
+// `rem_euclid`, which would return it unchanged.
 fn wrap(a: f32) -> f32 {
-    (a + 180.).rem_euclid(360.) - 180.
+    let x = a + 180.;
+    let x = if (0. ..360.).contains(&x) {
+        x
+    } else {
+        x.rem_euclid(360.)
+    };
+    x - 180.
 }
 
 #[cfg(test)]
@@ -337,5 +342,51 @@ mod tests {
             .collect();
         let t = test_support::tracks(frames);
         assert_eq!(run(&t).strides, [0., 320., 640., 960.]);
+    }
+
+    #[test]
+    fn knot_velocity_is_the_blended_curve_slope_at_each_knot() {
+        // Uneven ticks with runs, stops and turns, so every tangent branch is taken.
+        let ticks = [3u32, 4, 6, 7, 10, 11, 12, 15, 16, 20];
+        let xs = [0f32, 5., 5., 9., 2., -4., -4., 1., 30., 31.];
+        let samples: Vec<TrackSample> = ticks
+            .iter()
+            .zip(xs)
+            .map(|(&t, x)| super::super::pack_sample(t, [x, x * 0.5 - 3., -x], 0., 0., 64., false))
+            .collect();
+        for n in 1..=samples.len() {
+            let s = &samples[..n];
+            for k in 0..n {
+                assert_eq!(knot_velocity(s, k, SPT), windowed(s, k, SPT), "n {n} k {k}");
+            }
+        }
+    }
+
+    // The slope of the four-sample monotone cubic `player_at` blends, read at knot `k`.
+    fn windowed(samples: &[TrackSample], k: usize, spt: f32) -> [f32; 3] {
+        if samples.len() < 2 {
+            return [0.; 3];
+        }
+        let i = k.min(samples.len() - 2);
+        let window = &samples[i.saturating_sub(1)..=(i + 2).min(samples.len() - 1)];
+        let xs: Vec<f64> = window.iter().map(|s| f64::from(s.tick)).collect();
+        let at = f64::from(samples[k].tick);
+        [0, 1, 2].map(|c| {
+            let ys: Vec<f64> = window.iter().map(|s| f64::from(s.feet[c])).collect();
+            (hermite::monotone_slope(&xs, &ys, at) / f64::from(spt)) as f32
+        })
+    }
+
+    #[test]
+    fn wrap_matches_the_plain_remainder_everywhere() {
+        let plain = |a: f32| (a + 180.).rem_euclid(360.) - 180.;
+        let mut a = -1000f32;
+        while a < 1000. {
+            assert_eq!(wrap(a).to_bits(), plain(a).to_bits(), "{a}");
+            a += 0.37;
+        }
+        for a in [-180., 180., 179.99999, -180.00002, 0., -0., 540., f32::NAN] {
+            assert_eq!(wrap(a).to_bits(), plain(a).to_bits(), "{a}");
+        }
     }
 }

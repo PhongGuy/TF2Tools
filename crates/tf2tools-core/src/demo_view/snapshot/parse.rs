@@ -9,7 +9,7 @@ use tf_demo_parser::demo::data::{DemoTick, UserInfo};
 use tf_demo_parser::demo::gameevent_gen::GameEvent;
 use tf_demo_parser::demo::message::Message;
 use tf_demo_parser::demo::message::gameevent::GameEventMessage;
-use tf_demo_parser::demo::message::packetentities::UpdateType;
+use tf_demo_parser::demo::message::packetentities::{PacketEntity, UpdateType};
 use tf_demo_parser::demo::packet::datatable::{ClassId, ParseSendTable, ServerClass};
 use tf_demo_parser::demo::packet::message::MessagePacketMeta;
 use tf_demo_parser::demo::packet::stringtable::StringTableEntry;
@@ -41,6 +41,8 @@ const ACTIVE_WEAPON: SendPropIdentifier =
 const JUMPING: SendPropIdentifier = SendPropIdentifier::new("DT_TFPlayerShared", "m_bJumping");
 const PLAYER_COND: SendPropIdentifier =
     SendPropIdentifier::new("DT_TFPlayerShared", "m_nPlayerCond");
+const ITEM_DEFINITION: SendPropIdentifier =
+    SendPropIdentifier::new("DT_ScriptCreatedItem", "m_iItemDefinitionIndex");
 const ROUND_STATE: SendPropIdentifier =
     SendPropIdentifier::new("DT_TeamplayRoundBasedRules", "m_iRoundState");
 /// The `m_fFlags` bit Source sets while a player is crouched.
@@ -125,7 +127,8 @@ struct Tracker {
     users: HashMap<u16, u32>,
     kills: Vec<KillRow>,
     weapons: WeaponEntities,
-    item_classes: HashMap<ClassId, bool>,
+    // Whether each class id is an item, filled the first time the class is seen.
+    item_classes: Vec<Option<bool>>,
 }
 
 impl MessageHandler for Tracker {
@@ -178,14 +181,7 @@ impl MessageHandler for Tracker {
                 let wanted =
                     entity.update_type == UpdateType::Enter || self.weapons.wants_props(index);
                 let defindex = if wanted {
-                    entity
-                        .props(state)
-                        .find(|prop| {
-                            prop.identifier
-                                .prop_name()
-                                .is_some_and(|name| name.as_str() == "m_iItemDefinitionIndex")
-                        })
-                        .and_then(|prop| i64::try_from(&prop.value).ok())
+                    item_definition(entity, state)
                 } else {
                     None
                 };
@@ -425,19 +421,23 @@ impl Tracker {
     // Whether a class sends a defindex, decided once per class from its flattened props; a
     // class without a send table is no item.
     fn is_item(&mut self, class: ClassId, state: &ParserState) -> bool {
-        *self.item_classes.entry(class).or_insert_with(|| {
-            state
-                .send_tables
-                .get(usize::from(class))
-                .is_some_and(|table| {
-                    let names: Vec<_> = table
-                        .flattened_props
-                        .iter()
-                        .filter_map(|p| p.identifier.prop_name())
-                        .collect();
-                    is_item_class(names.iter().map(|n| n.as_str()))
-                })
-        })
+        let at = usize::from(class);
+        if let Some(Some(known)) = self.item_classes.get(at) {
+            return *known;
+        }
+        let item = state.send_tables.get(at).is_some_and(|table| {
+            let names: Vec<_> = table
+                .flattened_props
+                .iter()
+                .filter_map(|p| p.identifier.prop_name())
+                .collect();
+            is_item_class(names.iter().map(|n| n.as_str()))
+        });
+        if self.item_classes.len() <= at {
+            self.item_classes.resize(at + 1, None);
+        }
+        self.item_classes[at] = Some(item);
+        item
     }
 
     /// One update of an item entity: Enter starts a new life, Delete forgets it, and any
@@ -512,6 +512,24 @@ pub(crate) struct Clocking {
     pub server_interval: f32,
     /// The last non-empty name each player entity was given.
     pub names: BTreeMap<u32, String>,
+}
+
+// The entity's defindex as `props` would yield it first: its own props, then on Enter its
+// baseline, read in place rather than cloned.
+fn item_definition(entity: &PacketEntity, state: &ParserState) -> Option<i64> {
+    let first = |props: &[SendProp]| {
+        props
+            .iter()
+            .find(|p| p.identifier == ITEM_DEFINITION)
+            .map(|p| i64::try_from(&p.value).ok())
+    };
+    match first(&entity.props) {
+        Some(defindex) => defindex,
+        None if entity.update_type == UpdateType::Enter => {
+            first(&entity.get_baseline_props(state)).flatten()
+        }
+        None => None,
+    }
 }
 
 // Steps packets, handing each real tick's frame to `on_frame` until it breaks or the input
@@ -740,6 +758,12 @@ mod tests {
         e.set(JUMPING, 0);
         e.set(PLAYER_COND, 1 << 3);
         assert!(!e.on_ground() && !e.jumping && !e.taunting());
+    }
+
+    #[test]
+    fn the_defindex_prop_is_the_one_items_are_recognised_by() {
+        let name = ITEM_DEFINITION.prop_name().map(|n| n.as_str().to_owned());
+        assert_eq!(name.as_deref(), Some("m_iItemDefinitionIndex"));
     }
 
     #[test]

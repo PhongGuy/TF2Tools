@@ -41,9 +41,9 @@ pub(crate) fn monotone_slope(xs: &[f64], ys: &[f64], x: f64) -> f64 {
         + (3. * t2 - 2. * t) * m1
 }
 
-// The slope at knot `k`: the adjacent secant at an end, flat at a turn or a stop, and otherwise
-// Brodlie's weighted harmonic mean of the two secants, which keeps every segment monotone.
-fn tangent(xs: &[f64], ys: &[f64], n: usize, k: usize) -> f64 {
+/// The slope at knot `k`: the adjacent secant at an end, flat at a turn or a stop, and otherwise
+/// Brodlie's weighted harmonic mean of the two secants, which keeps every segment monotone.
+pub(crate) fn tangent(xs: &[f64], ys: &[f64], n: usize, k: usize) -> f64 {
     let secant = |j: usize| (ys[j + 1] - ys[j]) / (xs[j + 1] - xs[j]);
     if k == 0 {
         return secant(0);
