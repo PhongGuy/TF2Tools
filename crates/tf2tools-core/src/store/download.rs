@@ -439,7 +439,7 @@ fn import(
 }
 
 /// Imports each sound member of a download not already recorded for `gb_id`, named
-/// `"<store name> - <label>"` when the download holds several, else the store name, or the
+/// `"<label> - <store name>"` when the download holds several, else the store name, or the
 /// label without a store row. AlreadyInLibrary when every member is in; a failed member
 /// undoes the ones imported before it, as `import_each` does.
 fn import_sounds(
@@ -466,7 +466,8 @@ fn import_sounds(
     let mut imported = Vec::with_capacity(fresh.len());
     for member in &fresh {
         let name = match &store_name {
-            Some(store) if several => format!("{store} - {}", member.label),
+            // The label leads, since a library card cuts a long name short.
+            Some(store) if several => format!("{} - {store}", member.label),
             Some(store) => store.clone(),
             None => member.label.clone(),
         };

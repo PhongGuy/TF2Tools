@@ -133,8 +133,8 @@ async fn every_playable_wav_in_an_archive_becomes_a_sound() {
     assert_eq!(
         sounds(&entries),
         [
-            (s("Jeremy Kim - a"), SoundFormat::Wav, s("a.wav")),
-            (s("Jeremy Kim - b"), SoundFormat::Wav, s("b.wav")),
+            (s("a - Jeremy Kim"), SoundFormat::Wav, s("a.wav")),
+            (s("b - Jeremy Kim"), SoundFormat::Wav, s("b.wav")),
         ]
     );
 }
@@ -419,7 +419,7 @@ async fn a_rollback_that_fails_reports_what_stayed() {
         }) => {
             assert_eq!(
                 sounds(&imported),
-                [(s("Jeremy Kim - a"), SoundFormat::Wav, s("a.wav"))]
+                [(s("a - Jeremy Kim"), SoundFormat::Wav, s("a.wav"))]
             );
             assert!(
                 matches!(*cause, DownloadError::Import(ImportError::Database { .. })),
@@ -497,7 +497,7 @@ async fn a_pack_of_same_named_wavs_imports_one_uniquely_named_sound_per_archive(
         .unwrap();
     let names: Vec<String> = sounds(&entries).into_iter().map(|(n, _, _)| n).collect();
     let want: Vec<String> = (0..11)
-        .map(|i| format!("Jeremy Kim - Sound {i:02} (by someone)"))
+        .map(|i| format!("Sound {i:02} (by someone) - Jeremy Kim"))
         .collect();
     assert_eq!(names, want);
     let members: Vec<Option<String>> = sql(&env.dir)
@@ -573,7 +573,7 @@ async fn a_pack_download_imports_only_the_members_not_in_the_library() {
             .into_iter()
             .map(|(n, _, _)| n)
             .collect::<Vec<_>>(),
-        [s("Jeremy Kim - Sound 03 (by someone)")]
+        [s("Sound 03 (by someone) - Jeremy Kim")]
     );
     assert_eq!(count(&env.dir, "library_sounds"), 11);
 }
