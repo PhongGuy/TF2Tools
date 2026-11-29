@@ -23,6 +23,7 @@ pub(crate) mod pacer;
 mod pacing_live;
 #[cfg(test)]
 mod pacing_tests;
+mod pack;
 mod sync;
 mod unpack;
 
@@ -59,6 +60,7 @@ pub use maps::{
 };
 pub(crate) use maps::{MapIndex, downloaded_names, lowercase_all};
 pub use mastercomfig::MastercomfigRelease;
+pub use pack::{MemberRefusal, MemberVerdict};
 
 const MB: u64 = 1024 * 1024;
 /// The page limit of a store whose limit is neither fixed nor derived (v5's cap).

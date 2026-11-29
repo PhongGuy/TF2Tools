@@ -1,6 +1,7 @@
 //! Picking the sound and crosshair files out of a store download, and naming the library
 //! entries they become; ported from v5's `sound_store.rs` and `crosshair_store.rs`.
 
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::fs::File;
 use std::io::Read;
@@ -9,10 +10,12 @@ use std::path::{Component, Path, PathBuf};
 use walkdir::WalkDir;
 
 use super::download::io_at;
+use super::pack::{MemberRefusal, MemberVerdict};
 use crate::archive::{
-    Budget, NestLimits, NestedFile, VPK_MAGIC, extract_archive_within, extract_nested,
+    Budget, NestLimits, NestedFile, SkippedArchive, VPK_MAGIC, extract_archive_within,
+    extract_nested,
 };
-use crate::error::{ArchiveError, DownloadError};
+use crate::error::{ArchiveError, DownloadError, WavError};
 use crate::wav::to_tf2_wav;
 
 /// How many WAV refusals a NoUsableFiles reason lists before "and N more".
@@ -22,96 +25,167 @@ const SHOWN_REFUSALS: usize = 3;
 const SOUND_UNPACK_BYTES: u64 = 512 * 1024 * 1024;
 const SOUND_UNPACK_ENTRIES: u64 = 8_192;
 
-/// One file a sound download imports: where it is, its member key through the archives,
-/// and the short label that tells it apart from its siblings.
+/// One sound member of a download: where it is, its member key through the archives, the
+/// short label that tells it apart from its siblings, and what import would make of it.
 #[derive(Debug)]
-pub(super) struct SoundMember {
+pub(super) struct ListedMember {
     pub(super) path: PathBuf,
     pub(super) key: String,
     pub(super) label: String,
+    pub(super) verdict: MemberVerdict,
 }
 
-/// The files a sound download imports, in member-key order: a bare VPK whole; else the VPKs
-/// inside; else every WAV TF2 can play. Archives inside the download are opened too, up to
-/// three levels down. Labels are drawn over every VPK, or every WAV playable or not, so a
-/// member's label does not depend on its siblings. `work` is an empty scratch directory.
-pub(super) fn sound_files(saved: &Path, work: &Path) -> Result<Vec<SoundMember>, DownloadError> {
+/// Every sound member of a download, and the inner archives that did not open.
+#[derive(Debug)]
+pub(super) struct SoundListing {
+    pub(super) members: Vec<ListedMember>,
+    pub(super) skipped: Vec<SkippedArchive>,
+}
+
+/// Every sound member of a download in member-key order, each with its verdict: a bare VPK
+/// whole; else the VPKs inside; else every WAV, MP3 and OGG. Archives inside the download are
+/// opened too, up to three levels down. Labels are drawn over every VPK, or every WAV, with
+/// MP3/OGG labelled apart, so a WAV's label never depends on which siblings are usable.
+/// `work` is an empty scratch directory.
+pub(super) fn sound_members(saved: &Path, work: &Path) -> Result<SoundListing, DownloadError> {
     if starts_with_vpk_magic(saved)? {
         let key = display_name(saved);
         let label = member_labels(&[key.as_str()]).remove(0);
-        return Ok(vec![SoundMember {
+        let member = ListedMember {
             path: saved.to_path_buf(),
             key,
             label,
-        }]);
+            verdict: MemberVerdict::Ready,
+        };
+        return Ok(SoundListing {
+            members: vec![member],
+            skipped: Vec::new(),
+        });
     }
     let mut budget = Budget::new(SOUND_UNPACK_BYTES, SOUND_UNPACK_ENTRIES);
     let tree = extract_nested(saved, work, &mut budget, NestLimits::default())?;
+
+    let (vpks, others): (Vec<NestedFile>, Vec<NestedFile>) = tree
+        .files
+        .into_iter()
+        .partition(|f| has_extension(&f.path, "vpk"));
+    let mut members: Vec<ListedMember> = if vpks.is_empty() {
+        let (wavs, rest): (Vec<NestedFile>, Vec<NestedFile>) = others
+            .into_iter()
+            .partition(|f| has_extension(&f.path, "wav"));
+        let compressed: Vec<NestedFile> = rest
+            .into_iter()
+            .filter(|f| has_extension(&f.path, "mp3") || has_extension(&f.path, "ogg"))
+            .collect();
+        let mut members = Vec::new();
+        for (file, label) in labelled(wavs) {
+            let bytes = std::fs::read(&file.path).map_err(io_at(&file.path))?;
+            // Import converts 44.1 kHz mono, so the verdict follows the converter.
+            let verdict = match to_tf2_wav(&bytes) {
+                Ok(Cow::Borrowed(_)) => MemberVerdict::Ready,
+                Ok(Cow::Owned(_)) => MemberVerdict::Converted,
+                Err(WavError::Unsupported { found }) => {
+                    MemberVerdict::Refused(MemberRefusal::Unsupported { found })
+                }
+                Err(WavError::Malformed { message }) => {
+                    MemberVerdict::Refused(MemberRefusal::Malformed { message })
+                }
+            };
+            members.push(listed(file, label, verdict));
+        }
+        let refused = MemberVerdict::Refused(MemberRefusal::Compressed);
+        members
+            .extend(labelled(compressed).map(|(file, label)| listed(file, label, refused.clone())));
+        members
+    } else {
+        labelled(vpks)
+            .map(|(file, label)| listed(file, label, MemberVerdict::Ready))
+            .collect()
+    };
+    members.sort_by(|a, b| a.key.cmp(&b.key));
+    Ok(SoundListing {
+        members,
+        skipped: tree.skipped,
+    })
+}
+
+/// The files a sound download imports: the usable members of `sound_members`, in its order.
+/// With none usable it fails with v5's reason for the refusal.
+pub(super) fn sound_files(saved: &Path, work: &Path) -> Result<Vec<ListedMember>, DownloadError> {
+    let listing = sound_members(saved, work)?;
     // A broken inner archive costs only its own sounds, so the rest of the pack still imports.
-    for skipped in &tree.skipped {
+    for skipped in &listing.skipped {
         tracing::warn!(
             archive = %skipped.key,
             reason = %skipped.reason,
             "skipping an inner archive that does not open"
         );
     }
-
-    let (vpks, others): (Vec<NestedFile>, Vec<NestedFile>) = tree
-        .files
+    if !listing.members.iter().any(|m| m.verdict.usable()) {
+        return Err(DownloadError::NoUsableFiles {
+            reason: no_usable_reason(&listing.members),
+        });
+    }
+    Ok(listing
+        .members
         .into_iter()
-        .partition(|f| has_extension(&f.path, "vpk"));
-    if !vpks.is_empty() {
-        return Ok(labelled(vpks).collect());
-    }
+        .filter(|m| m.verdict.usable())
+        .collect())
+}
 
-    let compressed = others
-        .iter()
-        .any(|f| has_extension(&f.path, "mp3") || has_extension(&f.path, "ogg"));
-    let candidates: Vec<NestedFile> = others
-        .into_iter()
-        .filter(|f| has_extension(&f.path, "wav"))
-        .collect();
-    let mut wavs = Vec::new();
-    let mut refusals = Vec::new();
-    for member in labelled(candidates) {
-        let bytes = std::fs::read(&member.path).map_err(io_at(&member.path))?;
-        // Import converts 44.1 kHz mono, so acceptance follows the converter.
-        match to_tf2_wav(&bytes) {
-            Ok(_) => wavs.push(member),
-            Err(e) => refusals.push(format!("{}: {e}", display_name(&member.path))),
-        }
-    }
-    if !wavs.is_empty() {
-        return Ok(wavs);
-    }
-
+/// Today's NoUsableFiles reason, rebuilt from a listing with no usable member.
+pub(super) fn no_usable_reason(members: &[ListedMember]) -> String {
     // v5's order: compressed audio explains a refusal better than a list of bad WAVs.
-    let reason = if compressed {
-        "this sound contains MP3/OGG files; TF2 needs 16-bit 44100 Hz stereo PCM WAV".to_owned()
-    } else if !refusals.is_empty() {
-        let mut reason = format!(
-            "no WAV here is playable in TF2: {}",
-            refusals[..refusals.len().min(SHOWN_REFUSALS)].join("; ")
-        );
-        if refusals.len() > SHOWN_REFUSALS {
-            reason.push_str(&format!(", and {} more", refusals.len() - SHOWN_REFUSALS));
-        }
-        reason
-    } else {
-        "no WAV or VPK files in this download".to_owned()
+    let refused = |m: &&ListedMember| match &m.verdict {
+        MemberVerdict::Refused(refusal) => Some(refusal.clone()),
+        MemberVerdict::Ready | MemberVerdict::Converted => None,
     };
-    Err(DownloadError::NoUsableFiles { reason })
+    if members
+        .iter()
+        .filter_map(|m| refused(&m))
+        .any(|r| r == MemberRefusal::Compressed)
+    {
+        return "this sound contains MP3/OGG files; TF2 needs 16-bit 44100 Hz stereo PCM WAV"
+            .to_owned();
+    }
+    let refusals: Vec<String> = members
+        .iter()
+        .filter_map(|m| {
+            let error = match refused(&m)? {
+                MemberRefusal::Unsupported { found } => WavError::Unsupported { found },
+                MemberRefusal::Malformed { message } => WavError::Malformed { message },
+                MemberRefusal::Compressed => return None,
+            };
+            Some(format!("{}: {error}", display_name(&m.path)))
+        })
+        .collect();
+    if refusals.is_empty() {
+        return "no WAV or VPK files in this download".to_owned();
+    }
+    let mut reason = format!(
+        "no WAV here is playable in TF2: {}",
+        refusals[..refusals.len().min(SHOWN_REFUSALS)].join("; ")
+    );
+    if refusals.len() > SHOWN_REFUSALS {
+        reason.push_str(&format!(", and {} more", refusals.len() - SHOWN_REFUSALS));
+    }
+    reason
+}
+
+fn listed(file: NestedFile, label: String, verdict: MemberVerdict) -> ListedMember {
+    ListedMember {
+        path: file.path,
+        key: file.key,
+        label,
+        verdict,
+    }
 }
 
 /// Pairs each file with its label among `files`, keeping their order.
-fn labelled(files: Vec<NestedFile>) -> impl Iterator<Item = SoundMember> {
+fn labelled(files: Vec<NestedFile>) -> impl Iterator<Item = (NestedFile, String)> {
     let keys: Vec<&str> = files.iter().map(|f| f.key.as_str()).collect();
     let labels = member_labels(&keys);
-    files.into_iter().zip(labels).map(|(f, label)| SoundMember {
-        path: f.path,
-        key: f.key,
-        label,
-    })
+    files.into_iter().zip(labels)
 }
 
 /// A short label for each member key, in input order. Each starts as its file stem; while
@@ -321,7 +395,7 @@ mod tests {
     fn sounds_in(
         name: &str,
         bytes: &[u8],
-    ) -> (tempfile::TempDir, Result<Vec<SoundMember>, DownloadError>) {
+    ) -> (tempfile::TempDir, Result<Vec<ListedMember>, DownloadError>) {
         let tmp = tempfile::tempdir().unwrap();
         let saved = tmp.path().join(name);
         std::fs::write(&saved, bytes).unwrap();
@@ -491,5 +565,138 @@ mod tests {
             .map(|m| (m.key, m.label))
             .collect();
         assert_eq!(got, [("a.zip/hitsound.wav".to_owned(), "a".to_owned())]);
+    }
+
+    use super::super::pack::{MemberRefusal, MemberVerdict};
+
+    /// Saves `bytes` as `name` in a fresh temp dir and runs `sound_members` on it.
+    fn members_in(
+        name: &str,
+        bytes: &[u8],
+    ) -> (tempfile::TempDir, Result<SoundListing, DownloadError>) {
+        let tmp = tempfile::tempdir().unwrap();
+        let saved = tmp.path().join(name);
+        std::fs::write(&saved, bytes).unwrap();
+        let result = sound_members(&saved, &tmp.path().join("work"));
+        (tmp, result)
+    }
+
+    fn keys_and_labels(listing: &SoundListing) -> Vec<(&str, &str)> {
+        listing
+            .members
+            .iter()
+            .map(|m| (m.key.as_str(), m.label.as_str()))
+            .collect()
+    }
+
+    /// A 16-bit 22,050 Hz stereo WAV, which TF2 cannot play and import does not convert.
+    fn slow_wav() -> Vec<u8> {
+        let mut wav = pcm_wav(2);
+        wav[24..28].copy_from_slice(&22_050u32.to_le_bytes());
+        wav
+    }
+
+    #[test]
+    fn sound_members_list_every_wav_and_compressed_file_with_its_verdict() {
+        let outer = zip_bytes(&[
+            (
+                "a.zip",
+                &zip_bytes(&[("hitsound.wav", &pcm_wav(2)[..])])[..],
+            ),
+            (
+                "b.zip",
+                &zip_bytes(&[("hitsound.wav", &pcm_wav(1)[..])])[..],
+            ),
+            (
+                "c.zip",
+                &zip_bytes(&[("hitsound.wav", &slow_wav()[..])])[..],
+            ),
+            ("d.wav", b"RIFF junk"),
+            ("extra.mp3", b"ID3"),
+            ("notes.txt", b"hi"),
+        ]);
+        let (_tmp, result) = members_in("pack.zip", &outer);
+        let listing = result.unwrap();
+        assert_eq!(
+            keys_and_labels(&listing),
+            [
+                ("a.zip/hitsound.wav", "a"),
+                ("b.zip/hitsound.wav", "b"),
+                ("c.zip/hitsound.wav", "c"),
+                ("d.wav", "d"),
+                ("extra.mp3", "extra"),
+            ]
+        );
+        let v: Vec<&MemberVerdict> = listing.members.iter().map(|m| &m.verdict).collect();
+        assert!(matches!(v[0], MemberVerdict::Ready), "{v:?}");
+        assert!(matches!(v[1], MemberVerdict::Converted), "{v:?}");
+        assert!(
+            matches!(v[2], MemberVerdict::Refused(MemberRefusal::Unsupported { found })
+                if found.sample_rate() == 22_050),
+            "{v:?}"
+        );
+        assert!(
+            matches!(
+                v[3],
+                MemberVerdict::Refused(MemberRefusal::Malformed { .. })
+            ),
+            "{v:?}"
+        );
+        assert!(
+            matches!(v[4], MemberVerdict::Refused(MemberRefusal::Compressed)),
+            "{v:?}"
+        );
+        assert!(listing.skipped.is_empty());
+    }
+
+    #[test]
+    fn compressed_files_are_labelled_apart_so_wav_labels_do_not_move() {
+        let outer = zip_bytes(&[("x/hit.wav", &pcm_wav(2)[..]), ("y/hit.mp3", b"ID3")]);
+        let (_tmp, result) = members_in("pack.zip", &outer);
+        assert_eq!(
+            keys_and_labels(&result.unwrap()),
+            [("x/hit.wav", "hit"), ("y/hit.mp3", "hit")]
+        );
+    }
+
+    #[test]
+    fn when_vpks_win_only_the_vpks_are_listed_and_they_are_ready() {
+        let vpk = vpk_shared(1, &[3u8; 16]);
+        let outer = zip_bytes(&[("pack/hit.vpk", &vpk[..]), ("pack/a.wav", &pcm_wav(2)[..])]);
+        let (_tmp, result) = members_in("pack.zip", &outer);
+        let listing = result.unwrap();
+        assert_eq!(keys_and_labels(&listing), [("pack/hit.vpk", "hit")]);
+        assert!(matches!(listing.members[0].verdict, MemberVerdict::Ready));
+    }
+
+    #[test]
+    fn a_bare_wav_tf2_cannot_play_is_listed_refused_but_gives_no_sound_file() {
+        let (_tmp, result) = members_in("slow.wav", &slow_wav());
+        let listing = result.unwrap();
+        assert_eq!(keys_and_labels(&listing), [("slow.wav", "slow")]);
+        assert!(matches!(
+            listing.members[0].verdict,
+            MemberVerdict::Refused(MemberRefusal::Unsupported { .. })
+        ));
+        let (_tmp2, files) = sounds_in("slow.wav", &slow_wav());
+        assert!(
+            matches!(files, Err(DownloadError::NoUsableFiles { .. })),
+            "{files:?}"
+        );
+    }
+
+    #[test]
+    fn an_inner_archive_that_does_not_open_is_listed_as_skipped() {
+        let good = zip_bytes(&[("ok.wav", &pcm_wav(2)[..])]);
+        let evil = zip_bytes(&[
+            ("fine.wav", &pcm_wav(2)[..]),
+            ("../evil.wav", &pcm_wav(2)[..]),
+        ]);
+        let outer = zip_bytes(&[("good.zip", &good[..]), ("evil.zip", &evil[..])]);
+        let (_tmp, result) = members_in("pack.zip", &outer);
+        let listing = result.unwrap();
+        assert_eq!(keys_and_labels(&listing), [("good.zip/ok.wav", "ok")]);
+        let skipped: Vec<&str> = listing.skipped.iter().map(|s| s.key.as_str()).collect();
+        assert_eq!(skipped, ["evil.zip"]);
     }
 }
