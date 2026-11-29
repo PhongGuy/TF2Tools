@@ -52,6 +52,7 @@ pub enum StubAnswer {
 pub struct StubHandle {
     pub draws: Arc<Mutex<Vec<DrawRequest>>>,
     pub scenes: Arc<Mutex<usize>>,
+    pub models: Arc<Mutex<Vec<PathBuf>>>,
     pub alive: Arc<AtomicBool>,
     pub events: async_channel::Sender<RenderEvent>,
 }
@@ -62,6 +63,10 @@ impl StubHandle {
     }
     pub fn scenes(&self) -> usize {
         *self.scenes.lock().unwrap()
+    }
+    /// Every folder `load_models` was given, in order.
+    pub fn models(&self) -> Vec<PathBuf> {
+        self.models.lock().unwrap().clone()
     }
     /// The boxes of each recorded draw, with consecutive draws sharing one `Arc` as one entry.
     pub fn players(&self) -> Vec<Arc<[PlayerDraw]>> {
@@ -96,6 +101,9 @@ impl Drop for StubRenderer {
 impl SceneRenderer for StubRenderer {
     fn load_scene(&self, _mesh: Arc<MapMesh>) {
         *self.handle.scenes.lock().unwrap() += 1;
+    }
+    fn load_models(&self, tf_dir: PathBuf) {
+        self.handle.models.lock().unwrap().push(tf_dir);
     }
     fn draw(&self, request: DrawRequest) {
         let seq = request.seq;
@@ -136,6 +144,7 @@ pub fn stub(answer: StubAnswer) -> (Box<dyn SceneRenderer>, StubHandle) {
     let handle = StubHandle {
         draws: Arc::default(),
         scenes: Arc::default(),
+        models: Arc::default(),
         alive: Arc::new(AtomicBool::new(true)),
         events,
     };

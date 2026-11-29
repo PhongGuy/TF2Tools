@@ -487,6 +487,7 @@ impl DemoViewport {
                 self.failure.get_or_insert(err);
                 cx.notify();
             }
+            RenderEvent::RigLoaded { .. } => {}
         }
     }
 

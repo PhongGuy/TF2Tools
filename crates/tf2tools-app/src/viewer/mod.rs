@@ -2,13 +2,13 @@
 //! hands each frame back as a GPUI image.
 
 use std::ops::ControlFlow;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 use std::time::Duration;
 
 use gpui_kit::RenderImage;
-use tf2tools_core::{MapMesh, PlaybackEvent, Team};
+use tf2tools_core::{MapMesh, PlaybackEvent, Team, TfClass};
 
 pub mod load;
 pub mod math;
@@ -42,6 +42,8 @@ pub struct FrameStats {
     pub readback: Duration,
     /// Building the `RenderImage`.
     pub image: Duration,
+    /// Posing the modelled players and writing their palettes.
+    pub pose: Duration,
 }
 
 /// What a renderer reports back to the UI.
@@ -56,6 +58,8 @@ pub enum RenderEvent {
     },
     /// The renderer stopped and will send nothing more.
     Failed(RendererError),
+    /// A class's rig finished loading; `loaded` means it now draws as its model.
+    RigLoaded { class: TfClass, loaded: bool },
 }
 
 /// Why a renderer stopped.
@@ -106,6 +110,8 @@ pub struct ProjectileShot {
 pub trait SceneRenderer {
     /// Replaces the scene drawn by later draws.
     fn load_scene(&self, mesh: Arc<MapMesh>);
+    /// Lets later draws pose players as class models read from `tf_dir`; until then all are boxes.
+    fn load_models(&self, tf_dir: PathBuf);
     /// Asks for a frame. Draws not yet started when a newer one arrives are dropped.
     fn draw(&self, request: DrawRequest);
     /// The renderer's events; closed once the renderer has stopped.
