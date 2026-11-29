@@ -60,7 +60,7 @@ pub(super) fn sound_card(
         in_library: state.in_library,
     };
     let button = {
-        let (item, player) = (item.clone(), player.clone());
+        let (item, player, on_tag) = (item.clone(), player.clone(), on_tag.clone());
         let label = if state.in_library {
             tr!("store_download.button.in_library")
         } else {
@@ -75,7 +75,8 @@ pub(super) fn sound_card(
             move |window, cx| {
                 // Kit buttons let clicks bubble, and the card behind opens the dialog too.
                 cx.stop_propagation();
-                open_detail(item.clone(), sound_body(player.clone()), window, cx);
+                let body = sound_body(player.clone(), on_tag.clone());
+                open_detail(item.clone(), body, window, cx);
             },
             cx,
         )
@@ -128,14 +129,15 @@ pub(super) fn sound_card(
         category_label(card.category.as_deref()),
     );
     // The grid already wraps this card in its `store_card` id, so the click target gets its own.
-    let open_player = player.clone();
+    let (open_player, open_tag) = (player.clone(), on_tag);
     card_frame(cx)
         .id(ids::SOUND_STORE_CARD_TARGET)
         .cursor_pointer()
         // v5's hover:bg-accent/50, made opaque because a hover fill replaces the card's own.
         .hover(move |card| card.bg(hover))
         .on_click(move |_, window, cx| {
-            open_detail(item.clone(), sound_body(open_player.clone()), window, cx);
+            let body = sound_body(open_player.clone(), open_tag.clone());
+            open_detail(item.clone(), body, window, cx);
         })
         .size_full()
         .flex()

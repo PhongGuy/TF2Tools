@@ -52,8 +52,10 @@ impl GameBananaTab {
                     name: card.name.clone(),
                     in_library,
                 };
+                let body_tag = Rc::clone(&on_tag);
                 let open = Rc::new(move |window: &mut Window, cx: &mut App| {
-                    open_detail(item.clone(), gamebanana_body(), window, cx);
+                    let body = gamebanana_body(Some(Rc::clone(&body_tag)));
+                    open_detail(item.clone(), body, window, cx);
                 });
                 gamebanana_card(
                     KIND,

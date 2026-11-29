@@ -4,6 +4,7 @@ use std::time::Duration;
 
 // `update_window` is a trait method on the test context.
 use gpui_kit::AppContext as _;
+use gpui_kit::component::WindowExt as _;
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{AnyWindowHandle, Entity, TestAppContext, px};
 use tf2tools_app::ids;
@@ -621,4 +622,24 @@ fn a_card_tag_takes_tab_focus_and_enter(cx: &mut TestAppContext) {
     support::press(cx, win, "enter");
     wait_tag(cx, &page, Some("Big"), 1);
     assert!(!support::present(cx, win, ids::STORE_DETAIL));
+}
+
+#[gpui_kit::test]
+fn a_detail_tag_closes_the_detail_and_filters(cx: &mut TestAppContext) {
+    let env = support::env();
+    let server = support::StoreServer::start();
+    let (win, page) = support::store_window(cx, &env, &server, seed_dots, CrosshairStorePage::new);
+    support::wait_real(cx, "the grid", |cx| {
+        cx.update(|cx| page.read(cx).grid().read(cx).is_loaded())
+    });
+    support::click_id(cx, win, ids::store_card(C, &gb(3)));
+    support::wait_real(cx, "the detail's tags", |cx| {
+        support::present(cx, win, ids::store_detail_tag("tags", 1))
+    });
+    support::click_id(cx, win, ids::store_detail_tag("tags", 1));
+    wait_tag(cx, &page, Some("Big"), 1);
+    let open = cx
+        .update_window(win, |_, w, cx| w.has_active_dialog(cx))
+        .unwrap();
+    assert!(!open, "the detail stayed open");
 }

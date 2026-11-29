@@ -1,12 +1,14 @@
 //! The HUD stores' detail bodies: what the dialog shows under the carousel.
 
+use std::rc::Rc;
+
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::tag::Tag;
 use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, Size, h_flex, v_flex};
 use gpui_kit::{
-    App, Div, InteractiveElement as _, IntoElement, ParentElement as _, SharedString, Styled as _,
-    TestSupportExt as _, div, px, transparent_black,
+    AnyElement, App, Div, InteractiveElement as _, IntoElement, ParentElement as _, SharedString,
+    Styled as _, TestSupportExt as _, Window, div, px, transparent_black,
 };
 use tf2tools_core::{StoreItem, StoreItemId};
 
@@ -15,13 +17,13 @@ use crate::counts::count_stat;
 use crate::i18n::{format, labelled, separated, tr};
 use crate::ids;
 use crate::links::gamebanana_page;
-use crate::pages::common::badge_of;
-use crate::store_detail::DetailBody;
+use crate::pages::common::{badge_of, tag_button};
+use crate::store_detail::{DetailBody, OnTag, closing_detail};
 
 /// A curated HUD: release date, flags, OS / gamemodes / resolutions, tags, socials, and its
 /// Repository button beside the name.
 pub fn curated_body() -> DetailBody {
-    DetailBody::new(|item: &StoreItem, _, cx: &mut App| {
+    DetailBody::new(|item: &StoreItem, window: &mut Window, cx: &mut App| {
         let Some(hud) = CuratedHud::from_item(item) else {
             return div().into_any_element();
         };
@@ -37,9 +39,9 @@ pub fn curated_body() -> DetailBody {
                     .as_ref()
                     .map(|d| text_row(cx, tr!("hud_store.detail.released", date = d))),
             )
-            .children(tag_row("flags", &hud.flags, false, cx))
+            .children(tag_row("flags", &hud.flags, false, None, window, cx))
             .children(trait_rows(&hud).into_iter().map(|row| text_row(cx, row)))
-            .children(tag_row("tags", &hud.tags, true, cx))
+            .children(tag_row("tags", &hud.tags, true, None, window, cx))
             .children((!socials.is_empty()).then(|| link_row(socials)))
             .into_any_element()
     })
@@ -71,8 +73,10 @@ pub fn trait_rows(hud: &CuratedHud) -> Vec<String> {
 }
 
 /// A GameBanana HUD: added date, likes and views, tags, and its GameBanana button beside the name.
-pub fn gamebanana_body() -> DetailBody {
-    DetailBody::new(|item: &StoreItem, _, cx: &mut App| {
+/// With `on_tag` each tag is a button that closes the dialog and hands its text there.
+pub fn gamebanana_body(on_tag: Option<OnTag>) -> DetailBody {
+    let on_tag = on_tag.map(closing_detail);
+    DetailBody::new(move |item: &StoreItem, window: &mut Window, cx: &mut App| {
         v_flex()
             .gap_3()
             .children(added_text(item.date_added()).map(|a| text_row(cx, a.to_string())))
@@ -93,7 +97,14 @@ pub fn gamebanana_body() -> DetailBody {
                         item.view_count(),
                     )),
             )
-            .children(tag_row("tags", item.tags(), true, cx))
+            .children(tag_row(
+                "tags",
+                item.tags(),
+                true,
+                on_tag.as_ref(),
+                window,
+                cx,
+            ))
             .into_any_element()
     })
     .with_action(|item, _, _| {
@@ -170,29 +181,45 @@ fn link_row(links: Vec<(String, String, String)>) -> impl IntoElement {
 }
 
 // v5's flags are secondary badges and its tags outline ones, the cards' badges, keyed by `row`.
+// With `on_tag` each is a tag button instead; the chips are built before the theme is borrowed.
 fn tag_row(
     row: &'static str,
     values: &[String],
     outline: bool,
-    cx: &App,
-) -> Option<impl IntoElement> {
-    let (foreground, outline_border) = (cx.theme().foreground, cx.theme().border);
-    (!values.is_empty()).then(|| {
+    on_tag: Option<&OnTag>,
+    window: &mut Window,
+    cx: &mut App,
+) -> Option<AnyElement> {
+    if values.is_empty() {
+        return None;
+    }
+    let chips: Vec<AnyElement> = values
+        .iter()
+        .enumerate()
+        .map(|(ix, v)| {
+            let id = ids::store_detail_tag(row, ix);
+            if let Some(on_tag) = on_tag {
+                return tag_button(id, v.clone(), Rc::clone(on_tag), window, cx);
+            }
+            let theme = cx.theme();
+            let (tag, border) = if outline {
+                (
+                    Tag::secondary().outline().text_color(theme.foreground),
+                    theme.border,
+                )
+            } else {
+                (Tag::secondary(), transparent_black())
+            };
+            badge_of(id, tag, border, v.clone()).into_any_element()
+        })
+        .collect();
+    Some(
         h_flex()
             .gap_1p5()
             .flex_wrap()
-            .children(values.iter().enumerate().map(move |(ix, v)| {
-                let (tag, border) = if outline {
-                    (
-                        Tag::secondary().outline().text_color(foreground),
-                        outline_border,
-                    )
-                } else {
-                    (Tag::secondary(), transparent_black())
-                };
-                badge_of(ids::store_detail_tag(row, ix), tag, border, v.clone())
-            }))
-    })
+            .children(chips)
+            .into_any_element(),
+    )
 }
 
 // A social's button label: "support" is player text from the catalogue, every other key is a

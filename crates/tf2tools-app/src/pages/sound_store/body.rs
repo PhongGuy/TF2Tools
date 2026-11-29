@@ -1,5 +1,7 @@
 //! The Sound Store's detail body: v5's sound detail under the shared file list.
 
+use std::rc::Rc;
+
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::Button;
 use gpui_kit::component::spinner::Spinner;
@@ -7,7 +9,7 @@ use gpui_kit::component::tag::Tag;
 use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, Size, h_flex, v_flex};
 use gpui_kit::{
     AnyElement, App, InteractiveElement as _, IntoElement, ParentElement as _, Styled as _,
-    TestSupportExt as _, WeakEntity, div, transparent_black,
+    TestSupportExt as _, WeakEntity, Window, div, transparent_black,
 };
 use tf2tools_core::{StoreItem, StoreItemId};
 
@@ -16,15 +18,37 @@ use crate::audio::player::{PlayState, Player};
 use crate::counts::count_stat;
 use crate::i18n::tr;
 use crate::ids;
-use crate::pages::common::badge_of;
-use crate::store_detail::DetailBody;
+use crate::pages::common::{badge_of, tag_button};
+use crate::store_detail::{DetailBody, OnTag, closing_detail};
 use crate::store_preview::{play_preview, preview_key};
 use crate::widgets::labelled;
 
 /// v5's sound detail: category badge, likes and views, a "Play Preview" / "Cancel" / "Stop Preview" button
-/// (`ids::STORE_PREVIEW`, only with a preview URL) toggling `player`, and the tags.
-pub fn sound_body(player: WeakEntity<Player>) -> DetailBody {
-    DetailBody::new(move |item: &StoreItem, _, cx: &mut App| {
+/// (`ids::STORE_PREVIEW`, only with a preview URL) toggling `player`, and the tags. With `on_tag`
+/// each tag is a button that closes the dialog and hands its text there.
+pub fn sound_body(player: WeakEntity<Player>, on_tag: Option<OnTag>) -> DetailBody {
+    let on_tag = on_tag.map(closing_detail);
+    DetailBody::new(move |item: &StoreItem, window: &mut Window, cx: &mut App| {
+        // The tags are built before the theme is borrowed, since a tag button reads `cx` itself.
+        let tags: Vec<AnyElement> = item
+            .tags()
+            .iter()
+            .enumerate()
+            .map(|(ix, t)| {
+                let id = ids::store_detail_tag("tags", ix);
+                if let Some(on_tag) = &on_tag {
+                    return tag_button(id, t.clone(), Rc::clone(on_tag), window, cx);
+                }
+                let theme = cx.theme();
+                badge_of(
+                    id,
+                    Tag::secondary().outline().text_color(theme.foreground),
+                    theme.border,
+                    t.clone(),
+                )
+                .into_any_element()
+            })
+            .collect();
         let theme = cx.theme();
         let muted = theme.muted_foreground;
         // An empty category reads as "Sound", as on the card, never as an empty badge.
@@ -54,19 +78,7 @@ pub fn sound_body(player: WeakEntity<Player>) -> DetailBody {
             .child(summary)
             // The column stretches its children; the row keeps the button as wide as its label.
             .children(preview_button(&player, item, cx).map(|b| h_flex().child(b)))
-            .child(
-                h_flex()
-                    .gap_1p5()
-                    .flex_wrap()
-                    .children(item.tags().iter().enumerate().map(|(ix, t)| {
-                        badge_of(
-                            ids::store_detail_tag("tags", ix),
-                            Tag::secondary().outline().text_color(theme.foreground),
-                            theme.border,
-                            t.clone(),
-                        )
-                    })),
-            )
+            .child(h_flex().gap_1p5().flex_wrap().children(tags))
             .into_any_element()
     })
 }

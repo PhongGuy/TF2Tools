@@ -28,6 +28,7 @@ const KIND: StoreKind = StoreKind::Crosshairs;
 pub struct CrosshairStorePage {
     grid: Entity<StoreGrid>,
     downloaded: SessionDownloads,
+    on_tag: OnTag,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -35,19 +36,20 @@ impl CrosshairStorePage {
     /// Needs the `Services` global. The grid starts loading at once.
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let downloaded = SessionDownloads::new(KIND);
+        let page = cx.entity().downgrade();
+        // A tag chip, on a card or in a detail, narrows this page's grid to that tag, replacing
+        // any tag already set.
+        let on_tag: OnTag = {
+            let page = page.clone();
+            Rc::new(move |tag: &str, _: &mut Window, cx: &mut App| {
+                if let Some(page) = page.upgrade() {
+                    let grid = page.read(cx).grid.clone();
+                    grid.update(cx, |g, cx| g.set_tag(Some(tag.to_owned()), cx));
+                }
+            })
+        };
         let render: CardRenderer = {
-            let downloaded = downloaded.clone();
-            let page = cx.entity().downgrade();
-            // A tag chip narrows this page's grid to that tag, replacing any tag already set.
-            let on_tag: OnTag = {
-                let page = page.clone();
-                Rc::new(move |tag: &str, _: &mut Window, cx: &mut App| {
-                    if let Some(page) = page.upgrade() {
-                        let grid = page.read(cx).grid.clone();
-                        grid.update(cx, |g, cx| g.set_tag(Some(tag.to_owned()), cx));
-                    }
-                })
-            };
+            let (downloaded, on_tag) = (downloaded.clone(), Rc::clone(&on_tag));
             Rc::new(move |card, image, window, cx| {
                 let in_library = downloaded.in_library(card);
                 let (page, id) = (page.clone(), card.id.clone());
@@ -82,6 +84,7 @@ impl CrosshairStorePage {
         Self {
             grid,
             downloaded,
+            on_tag,
             _subscriptions: subscriptions,
         }
     }
@@ -114,7 +117,12 @@ impl CrosshairStorePage {
         else {
             return;
         };
-        open_detail(item, gamebanana_body(), window, cx);
+        open_detail(
+            item,
+            gamebanana_body(Some(Rc::clone(&self.on_tag))),
+            window,
+            cx,
+        );
     }
 
     /// `card.in_library`, or downloaded from the store this session.

@@ -53,7 +53,7 @@ fn a_failed_listing_logs_its_raw_detail(cx: &mut TestAppContext) {
         in_library: false,
     };
     cx.update_window(win, |_, window, cx| {
-        open_detail(item, gamebanana_body(), window, cx)
+        open_detail(item, gamebanana_body(None), window, cx)
     })
     .unwrap();
     support::wait_real(cx, "the inline error", |cx| {

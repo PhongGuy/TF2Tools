@@ -39,6 +39,15 @@ use crate::widgets::scroll::scroll_beside;
 /// What a tag chip does with its tag when clicked.
 pub type OnTag = Rc<dyn Fn(&str, &mut Window, &mut App)>;
 
+/// `on_tag` for a chip inside the detail dialog: it closes the dialog, then hands the tag on, so
+/// the filtered grid is what the player sees.
+pub(crate) fn closing_detail(on_tag: OnTag) -> OnTag {
+    Rc::new(move |tag, window, cx| {
+        window.close_dialog(cx);
+        on_tag(tag, window, cx);
+    })
+}
+
 // A failed listing's height: one 22.5 px line of message, the 8 px gap and the 32 px Retry.
 const FILES_STATUS_HEIGHT: Pixels = px(62.5);
 

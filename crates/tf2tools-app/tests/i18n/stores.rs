@@ -836,7 +836,7 @@ fn the_details_window_reads_in_russian(cx: &mut TestAppContext) {
         in_library: false,
     };
     cx.update_window(win, |_, window, cx| {
-        open_detail(item, gamebanana_body(), window, cx)
+        open_detail(item, gamebanana_body(None), window, cx)
     })
     .unwrap();
     support::wait_real(cx, "the files and the link", |cx| {
@@ -1040,7 +1040,7 @@ fn a_kept_files_error_follows_a_language_switch(cx: &mut TestAppContext) {
         in_library: false,
     };
     cx.update_window(win, |_, window, cx| {
-        open_detail(item, gamebanana_body(), window, cx)
+        open_detail(item, gamebanana_body(None), window, cx)
     })
     .unwrap();
     support::wait_real(cx, "the inline error", |cx| {
