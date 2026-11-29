@@ -30,6 +30,7 @@ mod demo_view_header;
 mod demo_view_killfeed;
 mod demo_view_map_lookup;
 mod demo_view_mesh;
+mod demo_view_models;
 mod demo_view_projectiles;
 mod demo_view_rig;
 mod demo_view_snapshot;

@@ -1,13 +1,14 @@
 //! The public types can cross threads, so the app can run format work off the UI thread.
 
 use tf2tools_core::{
-    AddonEntry, AddonName, ApplyReport, ArchiveError, Assignment, BuiltinCrosshair,
-    BuiltinCrosshairs, CatalogError, CrosshairEntry, CrosshairFormat, CrosshairId, CrosshairRef,
-    FitChange, GameWeaponIcons, GbId, HudEntry, HudId, HudStatus, ImportError, InstallError,
-    InstalledCrosshairs, InstalledSound, InstalledSounds, Library, LibraryEntry, LibraryError,
-    PaintError, PaintTarget, PaintedSource, PngReadError, PngWriteError, Provenance, RgbaImage,
-    SkipReason, SkippedAssignment, SoundConflict, SoundEntry, SoundFormat, SoundId, SoundKind,
-    TfClass, VpkError, VtfError, WavError, WavInfo, Weapon, WeaponIconsError, WeaponSlot,
+    AddonEntry, AddonName, AnimInput, AnimSlot, AnimSlots, AnimSlotsError, ApplyReport,
+    ArchiveError, Assignment, BuiltinCrosshair, BuiltinCrosshairs, CatalogError, CrosshairEntry,
+    CrosshairFormat, CrosshairId, CrosshairRef, FitChange, GameWeaponIcons, GbId, HudEntry, HudId,
+    HudStatus, ImportError, InstallError, InstalledCrosshairs, InstalledSound, InstalledSounds,
+    Library, LibraryEntry, LibraryError, MoveState, PaintError, PaintTarget, PaintedSource,
+    PngReadError, PngWriteError, Provenance, RgbaImage, SkipReason, SkippedAssignment,
+    SoundConflict, SoundEntry, SoundFormat, SoundId, SoundKind, TfClass, VpkError, VtfError,
+    WavError, WavInfo, Weapon, WeaponIconsError, WeaponSlot,
 };
 
 fn assert_send_sync<T: Send + Sync + std::fmt::Debug + 'static>() {}
@@ -170,4 +171,13 @@ fn rig_types_are_send_sync_debug() {
     assert_send_sync::<tf2tools_core::Sequence>();
     assert_send_sync::<tf2tools_core::Animation>();
     assert_send_sync::<tf2tools_core::Skeleton>();
+}
+
+#[test]
+fn posing_types_are_send_sync_debug() {
+    assert_send_sync::<AnimInput>();
+    assert_send_sync::<AnimSlot>();
+    assert_send_sync::<AnimSlots>();
+    assert_send_sync::<AnimSlotsError>();
+    assert_send_sync::<MoveState>();
 }

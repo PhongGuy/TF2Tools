@@ -9,8 +9,8 @@ use tf_demo_parser::demo::data::{DemoTick, UserInfo};
 use tf_demo_parser::demo::gameevent_gen::GameEvent;
 use tf_demo_parser::demo::message::Message;
 use tf_demo_parser::demo::message::gameevent::GameEventMessage;
-use tf_demo_parser::demo::message::packetentities::UpdateType;
-use tf_demo_parser::demo::packet::datatable::{ParseSendTable, ServerClass};
+use tf_demo_parser::demo::message::packetentities::{PacketEntity, UpdateType};
+use tf_demo_parser::demo::packet::datatable::{ClassId, ParseSendTable, ServerClass};
 use tf_demo_parser::demo::packet::message::MessagePacketMeta;
 use tf_demo_parser::demo::packet::stringtable::StringTableEntry;
 use tf_demo_parser::demo::parser::MessageHandler;
@@ -25,6 +25,7 @@ use tf_demo_parser::{Demo, DemoParser, MessageType, ParserState};
 use super::kills::{Death, KillRow, PartyRow, kill_row};
 use super::pick::{SENTINEL_TICK, SnapshotPicker, Step, TickFrame, TickRow, into_snapshot};
 use super::shots::{ShotProp, Shots, is_projectile};
+use super::weapons::{NULL_HANDLE, WeaponEntities, is_item_class};
 use super::{DemoSnapshot, MAX_SNAPSHOT_BYTES};
 use crate::demo_view::tracks::MAX_KILLS;
 use crate::error::DemoSnapshotError;
@@ -35,10 +36,21 @@ use crate::weapons::TfClass;
 const FLAGS: SendPropIdentifier = SendPropIdentifier::new("DT_BasePlayer", "m_fFlags");
 const VIEW_Z: SendPropIdentifier =
     SendPropIdentifier::new("DT_LocalPlayerExclusive", "m_vecViewOffset[2]");
+const ACTIVE_WEAPON: SendPropIdentifier =
+    SendPropIdentifier::new("DT_BaseCombatCharacter", "m_hActiveWeapon");
+const JUMPING: SendPropIdentifier = SendPropIdentifier::new("DT_TFPlayerShared", "m_bJumping");
+const PLAYER_COND: SendPropIdentifier =
+    SendPropIdentifier::new("DT_TFPlayerShared", "m_nPlayerCond");
+const ITEM_DEFINITION: SendPropIdentifier =
+    SendPropIdentifier::new("DT_ScriptCreatedItem", "m_iItemDefinitionIndex");
 const ROUND_STATE: SendPropIdentifier =
     SendPropIdentifier::new("DT_TeamplayRoundBasedRules", "m_iRoundState");
 /// The `m_fFlags` bit Source sets while a player is crouched.
 const FL_DUCKING: i64 = 2;
+/// The `m_fFlags` bit Source sets while a player stands on the ground.
+const FL_ONGROUND: i64 = 1;
+/// The `m_nPlayerCond` bit for a taunt.
+const TF_COND_TAUNTING: u32 = 7;
 // Every projectile class sends its origin from one of these three tables.
 const ORIGINS: [SendPropIdentifier; 3] = [
     SendPropIdentifier::new("DT_TFBaseRocket", "m_vecOrigin"),
@@ -50,7 +62,7 @@ const PIPE_TYPE: SendPropIdentifier =
     SendPropIdentifier::new("DT_TFProjectile_Pipebomb", "m_iType");
 
 // What the game-state analyser does not keep, per player entity.
-#[derive(Default, Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy)]
 struct Extra {
     flags: i64,
     view_z: Option<f32>,
@@ -58,6 +70,48 @@ struct Extra {
     alive: bool,
     userinfo: bool,
     deleted: bool,
+    jumping: bool,
+    cond: i64,
+    active_weapon: i64,
+}
+
+impl Default for Extra {
+    fn default() -> Self {
+        Self {
+            flags: 0,
+            view_z: None,
+            connected: false,
+            alive: false,
+            userinfo: false,
+            deleted: false,
+            jumping: false,
+            cond: 0,
+            active_weapon: NULL_HANDLE,
+        }
+    }
+}
+
+impl Extra {
+    /// Takes one integer player prop; any prop but the four it follows is ignored.
+    fn set(&mut self, prop: SendPropIdentifier, value: i64) {
+        if prop == FLAGS {
+            self.flags = value;
+        } else if prop == JUMPING {
+            self.jumping = value != 0;
+        } else if prop == PLAYER_COND {
+            self.cond = value;
+        } else if prop == ACTIVE_WEAPON {
+            self.active_weapon = value;
+        }
+    }
+
+    fn on_ground(&self) -> bool {
+        self.flags & FL_ONGROUND != 0
+    }
+
+    fn taunting(&self) -> bool {
+        self.cond & (1 << TF_COND_TAUNTING) != 0
+    }
 }
 
 // Forwards everything but game events to the game-state analyser and also tracks the round
@@ -72,6 +126,9 @@ struct Tracker {
     shots: Shots,
     users: HashMap<u16, u32>,
     kills: Vec<KillRow>,
+    weapons: WeaponEntities,
+    // Whether each class id is an item, filled the first time the class is seen.
+    item_classes: Vec<Option<bool>>,
 }
 
 impl MessageHandler for Tracker {
@@ -117,6 +174,21 @@ impl MessageHandler for Tracker {
                 entity.update_type,
                 props,
             );
+            // Item props are decoded only until the entity names its defindex, so a weapon's
+            // later deltas and every other class cost a map lookup here.
+            let index = u32::from(entity.entity_index);
+            if self.is_item(entity.server_class, state) {
+                let wanted =
+                    entity.update_type == UpdateType::Enter || self.weapons.wants_props(index);
+                let defindex = if wanted {
+                    item_definition(entity, state)
+                } else {
+                    None
+                };
+                self.weapon_seen(index, entity.update_type, entity.serial_number, defindex);
+            } else if entity.update_type == UpdateType::Enter {
+                self.weapons.remove(index);
+            }
             match class.name.as_str() {
                 "CTFPlayer" => {
                     let extra = self
@@ -129,10 +201,13 @@ impl MessageHandler for Tracker {
                         UpdateType::Delta | UpdateType::Leave => {}
                     }
                     for prop in entity.props(state) {
-                        if prop.identifier == FLAGS {
-                            extra.flags = i64::try_from(&prop.value).unwrap_or_default();
-                        } else if prop.identifier == VIEW_Z {
+                        if prop.identifier == VIEW_Z {
                             extra.view_z = f32::try_from(&prop.value).ok();
+                        } else {
+                            extra.set(
+                                prop.identifier,
+                                i64::try_from(&prop.value).unwrap_or_default(),
+                            );
                         }
                     }
                 }
@@ -340,6 +415,45 @@ impl Tracker {
     /// An id from `removed_entities`.
     fn removed(&mut self, entity: u32) {
         self.shots.end(entity);
+        self.weapons.remove(entity);
+    }
+
+    // Whether a class sends a defindex, decided once per class from its flattened props; a
+    // class without a send table is no item.
+    fn is_item(&mut self, class: ClassId, state: &ParserState) -> bool {
+        let at = usize::from(class);
+        if let Some(Some(known)) = self.item_classes.get(at) {
+            return *known;
+        }
+        let item = state.send_tables.get(at).is_some_and(|table| {
+            let names: Vec<_> = table
+                .flattened_props
+                .iter()
+                .filter_map(|p| p.identifier.prop_name())
+                .collect();
+            is_item_class(names.iter().map(|n| n.as_str()))
+        });
+        if self.item_classes.len() <= at {
+            self.item_classes.resize(at + 1, None);
+        }
+        self.item_classes[at] = Some(item);
+        item
+    }
+
+    /// One update of an item entity: Enter starts a new life, Delete forgets it, and any
+    /// update that carries the defindex names it.
+    fn weapon_seen(&mut self, entity: u32, update: UpdateType, serial: u32, defindex: Option<i64>) {
+        match update {
+            UpdateType::Enter => self.weapons.enter(entity, serial),
+            UpdateType::Delete => {
+                self.weapons.remove(entity);
+                return;
+            }
+            UpdateType::Delta | UpdateType::Leave => {}
+        }
+        if let Some(defindex) = defindex {
+            self.weapons.set_defindex(entity, defindex);
+        }
     }
 
     // Every player the analyser has seen, as picker rows.
@@ -367,6 +481,10 @@ impl Tracker {
                     life_alive: player.state == PlayerState::Alive,
                     resource_alive: extra.alive,
                     in_pvs: player.in_pvs,
+                    on_ground: extra.on_ground(),
+                    jumping: extra.jumping,
+                    taunting: extra.taunting(),
+                    weapon: self.weapons.resolve(extra.active_weapon),
                 }
             })
             .collect();
@@ -394,6 +512,24 @@ pub(crate) struct Clocking {
     pub server_interval: f32,
     /// The last non-empty name each player entity was given.
     pub names: BTreeMap<u32, String>,
+}
+
+// The entity's defindex as `props` would yield it first: its own props, then on Enter its
+// baseline, read in place rather than cloned.
+fn item_definition(entity: &PacketEntity, state: &ParserState) -> Option<i64> {
+    let first = |props: &[SendProp]| {
+        props
+            .iter()
+            .find(|p| p.identifier == ITEM_DEFINITION)
+            .map(|p| i64::try_from(&p.value).ok())
+    };
+    match first(&entity.props) {
+        Some(defindex) => defindex,
+        None if entity.update_type == UpdateType::Enter => {
+            first(&entity.get_baseline_props(state)).flatten()
+        }
+        None => None,
+    }
 }
 
 // Steps packets, handing each real tick's frame to `on_frame` until it breaks or the input
@@ -605,5 +741,52 @@ mod tests {
         t.death(2, &death(10, 0));
         let next = kills_since(&t.kills, &mut seen);
         assert_eq!((next.len(), next[0].tick), (1, 2));
+    }
+
+    use super::super::weapons::handle;
+
+    #[test]
+    fn player_props_carry_ground_jump_taunt_and_the_active_weapon() {
+        let mut e = Extra::default();
+        e.set(FLAGS, FL_ONGROUND | FL_DUCKING);
+        e.set(JUMPING, 1);
+        e.set(PLAYER_COND, 1 << TF_COND_TAUNTING);
+        e.set(ACTIVE_WEAPON, handle(77, 3));
+        assert!(e.on_ground() && e.jumping && e.taunting());
+        assert_eq!(e.active_weapon, handle(77, 3));
+        e.set(FLAGS, FL_DUCKING);
+        e.set(JUMPING, 0);
+        e.set(PLAYER_COND, 1 << 3);
+        assert!(!e.on_ground() && !e.jumping && !e.taunting());
+    }
+
+    #[test]
+    fn the_defindex_prop_is_the_one_items_are_recognised_by() {
+        let name = ITEM_DEFINITION.prop_name().map(|n| n.as_str().to_owned());
+        assert_eq!(name.as_deref(), Some("m_iItemDefinitionIndex"));
+    }
+
+    #[test]
+    fn a_weapon_entity_names_its_item_once_its_defindex_arrives() {
+        let mut t = Tracker::default();
+        t.weapon_seen(60, UpdateType::Enter, 5, None);
+        assert_eq!(t.weapons.resolve(handle(60, 5)), None);
+        t.weapon_seen(60, UpdateType::Delta, 0, Some(207));
+        assert_eq!(
+            t.weapons.resolve(handle(60, 5)),
+            Some(207),
+            "a late defindex"
+        );
+        t.weapon_seen(60, UpdateType::Leave, 0, None);
+        assert_eq!(
+            t.weapons.resolve(handle(60, 5)),
+            Some(207),
+            "out of view is not gone"
+        );
+        t.weapon_seen(60, UpdateType::Delete, 0, None);
+        assert_eq!(t.weapons.resolve(handle(60, 5)), None);
+        t.weapon_seen(61, UpdateType::Enter, 2, Some(18));
+        t.removed(61);
+        assert_eq!(t.weapons.resolve(handle(61, 2)), None);
     }
 }

@@ -2,6 +2,7 @@
 //! spectator cameras, the demo header, the players at one tick, their tracks over the whole
 //! demo and the playback clock.
 
+mod anim_slots;
 mod camera;
 mod chase;
 mod clock;
@@ -16,6 +17,7 @@ mod studio;
 pub(crate) mod test_support;
 mod tracks;
 
+pub use anim_slots::AnimSlots;
 pub use camera::{CameraMode, CameraView, SpectatorCamera, TargetLife};
 pub use clock::PlaybackClock;
 pub use free_fly::{FlyInput, FreeFly};
@@ -26,8 +28,8 @@ pub use mesh::{
 pub use playback::{PlaybackEvent, read_demo_playback, read_demo_tracks};
 pub use snapshot::{DemoSnapshot, MAX_SNAPSHOT_BYTES, SnapshotPlayer, read_demo_snapshot};
 pub use studio::{
-    Animation, AutoLayer, BonePose, ClassRig, MeshGroup, Movement, PoseParam, RigBone, RigMesh,
-    Sequence, Skeleton,
+    AnimInput, AnimSlot, Animation, AutoLayer, BoneMatrix, BonePose, ClassRig, MeshGroup,
+    MoveState, Movement, PoseParam, RigBone, RigMesh, Sequence, Skeleton,
 };
 pub use tracks::{
     DemoKill, DemoTestKill, DemoTestParty, DemoTestShot, DemoTracks, EyePose, FollowPose,

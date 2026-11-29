@@ -27,6 +27,10 @@ pub(crate) fn row(entity: u32, feet: [f32; 3], yaw: f32) -> TickRow {
         life_alive: true,
         resource_alive: true,
         in_pvs: true,
+        on_ground: true,
+        jumping: false,
+        taunting: false,
+        weapon: None,
     }
 }
 
@@ -54,4 +58,20 @@ pub(crate) fn tracks_named(
 /// Tracks built from `(tick, rows)` frames at 66 tick, with no names.
 pub(crate) fn tracks(frames: Vec<(u32, Vec<TickRow>)>) -> DemoTracks {
     tracks_named(frames, BTreeMap::new())
+}
+
+/// Player 1 jumps in place: flag and airborne for ticks 10..60 on a parabola, back down at 60, ticks 0..100.
+pub(crate) fn jump_rows() -> Vec<(u32, Vec<TickRow>)> {
+    (0..100u32)
+        .map(|t| {
+            let mut r = row(1, [100., 0., 64.], 0.);
+            if (10..60).contains(&t) {
+                let u = (t - 10) as f32;
+                r.feet[2] = 64. + 4. * u - 0.08 * u * u;
+                r.on_ground = false;
+                r.jumping = true;
+            }
+            (t, vec![r])
+        })
+        .collect()
 }
