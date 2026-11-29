@@ -160,6 +160,14 @@ fn download_cases() -> Vec<(StoreKind, DownloadError, &'static str)> {
             DL_TOO_BIG_UNPACKED,
         ),
         (
+            StoreKind::Sounds,
+            DownloadError::Archive(ArchiveError::TooManyArchives {
+                path: PathBuf::from("/tmp/pack.7z"),
+                limit: 256,
+            }),
+            DL_TOO_BIG_UNPACKED,
+        ),
+        (
             GB,
             DownloadError::Import(ImportError::Archive(ArchiveError::TooManyEntries {
                 path: PathBuf::from("/tmp/hud.zip"),

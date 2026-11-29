@@ -8,21 +8,35 @@ use std::path::{Component, Path, PathBuf};
 use walkdir::WalkDir;
 
 use super::download::io_at;
-use crate::archive::{Budget, VPK_MAGIC, extract_archive, extract_archive_within};
+use crate::archive::{Budget, NestLimits, VPK_MAGIC, extract_archive_within, extract_nested};
 use crate::error::{ArchiveError, DownloadError};
 use crate::wav::to_tf2_wav;
 
 /// How many WAV refusals a NoUsableFiles reason lists before "and N more".
 const SHOWN_REFUSALS: usize = 3;
 
-/// The files a sound download imports, in path order: a bare VPK whole; else the VPKs
-/// inside; else every WAV TF2 can play. `work` is an empty scratch directory to extract into.
+/// One sound download and every archive inside it unpack to at most this much, together.
+const SOUND_UNPACK_BYTES: u64 = 512 * 1024 * 1024;
+const SOUND_UNPACK_ENTRIES: u64 = 8_192;
+
+/// The files a sound download imports, in member-key order: a bare VPK whole; else the VPKs
+/// inside; else every WAV TF2 can play. Archives inside the download are opened too, up to
+/// three levels down. `work` is an empty scratch directory to extract into.
 pub(super) fn sound_files(saved: &Path, work: &Path) -> Result<Vec<PathBuf>, DownloadError> {
     if starts_with_vpk_magic(saved)? {
         return Ok(vec![saved.to_path_buf()]);
     }
-    let root = extract_archive(saved, work)?;
-    let files = files_under(&root)?;
+    let mut budget = Budget::new(SOUND_UNPACK_BYTES, SOUND_UNPACK_ENTRIES);
+    let tree = extract_nested(saved, work, &mut budget, NestLimits::default())?;
+    // A broken inner archive costs only its own sounds, so the rest of the pack still imports.
+    for skipped in &tree.skipped {
+        tracing::warn!(
+            archive = %skipped.key,
+            reason = %skipped.reason,
+            "skipping an inner archive that does not open"
+        );
+    }
+    let files: Vec<PathBuf> = tree.files.into_iter().map(|f| f.path).collect();
 
     let vpks: Vec<PathBuf> = files
         .iter()
@@ -199,5 +213,95 @@ mod tests {
         );
         assert!(root.join("a-vpk").join("d").join("f0.txt").exists());
         assert!(!root.join("b-vpk").exists());
+    }
+
+    use crate::test_archives::{rar_bytes, write_7z, zip_bytes};
+
+    /// A 16-bit 44.1 kHz PCM WAV with `channels` channels and 441 silent frames.
+    fn pcm_wav(channels: u16) -> Vec<u8> {
+        let data = vec![0u8; 441 * 2 * usize::from(channels)];
+        let mut wav = Vec::new();
+        wav.extend_from_slice(b"RIFF");
+        wav.extend_from_slice(&(36 + data.len() as u32).to_le_bytes());
+        wav.extend_from_slice(b"WAVEfmt ");
+        wav.extend_from_slice(&16u32.to_le_bytes());
+        wav.extend_from_slice(&1u16.to_le_bytes());
+        wav.extend_from_slice(&channels.to_le_bytes());
+        wav.extend_from_slice(&44_100u32.to_le_bytes());
+        wav.extend_from_slice(&(44_100 * 2 * u32::from(channels)).to_le_bytes());
+        wav.extend_from_slice(&(2 * channels).to_le_bytes());
+        wav.extend_from_slice(&16u16.to_le_bytes());
+        wav.extend_from_slice(b"data");
+        wav.extend_from_slice(&(data.len() as u32).to_le_bytes());
+        wav.extend(data);
+        wav
+    }
+
+    /// Saves `bytes` as `name` in a fresh temp dir and runs `sound_files` on it.
+    fn sounds_in(
+        name: &str,
+        bytes: &[u8],
+    ) -> (tempfile::TempDir, Result<Vec<PathBuf>, DownloadError>) {
+        let tmp = tempfile::tempdir().unwrap();
+        let saved = tmp.path().join(name);
+        std::fs::write(&saved, bytes).unwrap();
+        let result = sound_files(&saved, &tmp.path().join("work"));
+        (tmp, result)
+    }
+
+    #[test]
+    fn a_wav_zipped_inside_a_zip_is_a_sound_file() {
+        let inner = zip_bytes(&[("hit.wav", &pcm_wav(2)[..])]);
+        let (_tmp, result) = sounds_in("download.zip", &zip_bytes(&[("inner.zip", &inner[..])]));
+        let files = result.unwrap();
+        assert_eq!(files.len(), 1, "{files:?}");
+        assert_eq!(files[0].file_name().unwrap(), "hit.wav");
+    }
+
+    #[test]
+    fn a_pack_of_inner_archives_with_one_wav_name_yields_one_file_each() {
+        let tmp = tempfile::tempdir().unwrap();
+        let rar = rar_bytes(
+            rars::ArchiveVersion::Rar50,
+            &[("hitsound.wav", &pcm_wav(2)[..])],
+        );
+        let zip = zip_bytes(&[("hitsound.wav", &pcm_wav(1)[..])]);
+        let inner_7z = tmp.path().join("c.7z");
+        write_7z(&inner_7z, &[("hitsound.wav", &pcm_wav(2)[..])]);
+        let seven = std::fs::read(&inner_7z).unwrap();
+        let outer = tmp.path().join("pack.7z");
+        write_7z(
+            &outer,
+            &[
+                ("a.rar", &rar[..]),
+                ("b.zip", &zip[..]),
+                ("c.7z", &seven[..]),
+            ],
+        );
+        let (_tmp2, result) = sounds_in("pack.7z", &std::fs::read(&outer).unwrap());
+        let files = result.unwrap();
+        assert_eq!(files.len(), 3, "{files:?}");
+        assert!(
+            files
+                .iter()
+                .all(|f| f.file_name().unwrap() == "hitsound.wav")
+        );
+        let distinct: std::collections::BTreeSet<_> = files.iter().collect();
+        assert_eq!(distinct.len(), 3);
+    }
+
+    #[test]
+    fn a_sound_unpack_allows_8192_entries() {
+        let names: Vec<String> = (0..8_193).map(|i| format!("e{i}.txt")).collect();
+        let entries: Vec<(&str, &[u8])> = names.iter().map(|n| (n.as_str(), &b""[..])).collect();
+        let (_tmp, result) = sounds_in("many.zip", &zip_bytes(&entries));
+        let err = result.unwrap_err();
+        assert!(
+            matches!(
+                err,
+                DownloadError::Archive(ArchiveError::TooManyEntries { limit: 8_192, .. })
+            ),
+            "{err:?}"
+        );
     }
 }

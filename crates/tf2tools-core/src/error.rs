@@ -182,6 +182,14 @@ pub enum ArchiveError {
         /// The cap in entries, shared by every archive of one unpack.
         limit: u64,
     },
+    /// The download holds more archives inside it than an unpack opens; nothing more was extracted.
+    #[error("{path} holds more than {limit} archives inside it")]
+    TooManyArchives {
+        /// The downloaded archive.
+        path: PathBuf,
+        /// The cap on inner archives one unpack opens.
+        limit: u64,
+    },
 }
 
 /// Why a WAV file cannot be used as a TF2 sound.
