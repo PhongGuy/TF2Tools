@@ -235,6 +235,9 @@ const M19_COLUMNS: &str = "ALTER TABLE logstf_players ADD COLUMN nickname TEXT;"
 /// The column migration 21 adds, as the schema should hold it.
 const M21_COLUMNS: &str = "ALTER TABLE logstf_logs ADD COLUMN opened_at INTEGER;";
 
+/// The column migration 25 adds, as the schema should hold it.
+const M25_COLUMNS: &str = "ALTER TABLE library_sounds ADD COLUMN store_member TEXT;";
+
 /// The GameBanana map tables and indexes migration 20 adds, as the schema should hold them.
 const M20_TABLES: &str = "
     CREATE TABLE IF NOT EXISTS store_gb_maps (
@@ -289,8 +292,8 @@ const M23_PROFILE_SLOTS: &str = "
 /// The v5 fixture's shape plus migration 10's indexes, plus migration 12's map tables,
 /// migration 13's mastercomfig tables, migration 14's add-on table, migration 15's logs.tf
 /// tables, migration 16's weapon rows, migration 17's HUD checks, migration 18's damage taken, migration 19's
-/// nicknames, migration 20's GameBanana maps, migration 21's log opened time and migration 23's
-/// profile slots: the schema v6 opens to.
+/// nicknames, migration 20's GameBanana maps, migration 21's log opened time, migration 23's
+/// profile slots and migration 25's sound pack member: the schema v6 opens to.
 pub fn current_shape() -> SchemaShape {
     let conn = v5_fixture_connection();
     conn.execute_batch(M12_TABLES).unwrap();
@@ -304,6 +307,7 @@ pub fn current_shape() -> SchemaShape {
     conn.execute_batch(M20_TABLES).unwrap();
     conn.execute_batch(M21_COLUMNS).unwrap();
     conn.execute_batch(M23_PROFILE_SLOTS).unwrap();
+    conn.execute_batch(M25_COLUMNS).unwrap();
     let mut shape = schema_shape(&conn);
     for (name, table) in M10_INDEXES {
         shape

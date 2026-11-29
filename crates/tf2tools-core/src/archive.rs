@@ -14,7 +14,7 @@ use crate::panic_mark::catching;
 
 #[path = "archive_nested.rs"]
 mod nested;
-pub(crate) use nested::{NestLimits, extract_nested};
+pub(crate) use nested::{NestLimits, NestedFile, extract_nested};
 
 const ZIP_MAGIC: [&[u8]; 2] = [b"PK\x03\x04", b"PK\x05\x06"];
 const SEVEN_Z_MAGIC: &[u8] = &[0x37, 0x7A, 0xBC, 0xAF, 0x27, 0x1C];

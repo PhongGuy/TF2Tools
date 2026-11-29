@@ -247,6 +247,18 @@ impl Library {
         name: &str,
         provenance: Provenance,
     ) -> Result<SoundEntry, ImportError> {
+        self.import_store_sound(path, name, provenance, None)
+    }
+
+    /// Imports like `import_sound` and records `member`, the download member key the file
+    /// came from. A local sound records no member, whatever `member` holds.
+    pub(crate) fn import_store_sound(
+        &self,
+        path: &Path,
+        name: &str,
+        provenance: Provenance,
+        member: Option<&str>,
+    ) -> Result<SoundEntry, ImportError> {
         let store_gb_id = match &provenance {
             Provenance::Local => None,
             Provenance::GameBanana { gb_id, .. } => Some(gb_id_column(*gb_id)?),
@@ -312,11 +324,12 @@ impl Library {
         } else {
             "local"
         };
+        let member = store_gb_id.and(member);
         let recorded = self.db.write(|conn| {
             conn.execute(
                 "INSERT INTO library_sounds (id, folder_name, name, original_filename, source,
-                     store_gb_id, sound_type, created_at)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+                     store_gb_id, sound_type, created_at, store_member)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
                 params![
                     entry.id.as_str(),
                     entry.folder_name,
@@ -325,7 +338,8 @@ impl Library {
                     source,
                     store_gb_id,
                     format.as_str(),
-                    entry.created_at
+                    entry.created_at,
+                    member
                 ],
             )
         });
@@ -626,4 +640,47 @@ fn scan_sound_conflicts(custom: &Path) -> Result<Vec<SoundConflict>, IoFailure> 
         }
     }
     Ok(conflicts)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::archive::VPK_MAGIC;
+    use crate::db::Database;
+    use crate::library::GbId;
+    use crate::paths::DataDir;
+
+    fn member_of(dir: &DataDir, id: &SoundId) -> Option<String> {
+        rusqlite::Connection::open(dir.db_path())
+            .unwrap()
+            .query_row(
+                "SELECT store_member FROM library_sounds WHERE id = ?1",
+                [id.as_str()],
+                |r| r.get(0),
+            )
+            .unwrap()
+    }
+
+    #[test]
+    fn only_a_store_sound_records_its_member() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = DataDir::at(tmp.path().join("data"));
+        let lib = Library::new(Database::open(&dir).unwrap(), dir.clone());
+        let file = tmp.path().join("hit.vpk");
+        std::fs::write(&file, VPK_MAGIC).unwrap();
+
+        let local = lib
+            .import_store_sound(&file, "local", Provenance::Local, Some("x.zip/hit.wav"))
+            .unwrap();
+        assert_eq!(member_of(&dir, local.id()), None);
+
+        let store = Provenance::GameBanana {
+            gb_id: GbId::new(1),
+            author: String::new(),
+        };
+        let gb = lib
+            .import_store_sound(&file, "store", store, Some("x.zip/hit.vpk"))
+            .unwrap();
+        assert_eq!(member_of(&dir, gb.id()).as_deref(), Some("x.zip/hit.vpk"));
+    }
 }
