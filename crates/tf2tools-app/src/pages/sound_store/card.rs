@@ -1,5 +1,7 @@
 //! The Sound Store's card: v5's `SoundStoreCard` as a fixed-height text card.
 
+use std::rc::Rc;
+
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::spinner::Spinner;
@@ -18,8 +20,8 @@ use crate::audio::player::{PlayState, Player};
 use crate::counts::count_stat;
 use crate::i18n::tr;
 use crate::ids;
-use crate::pages::common::{badge_rows, card_frame, tag_badge};
-use crate::store_detail::{DetailItem, open_detail};
+use crate::pages::common::{badge_rows, card_frame, tag_badge, tag_button};
+use crate::store_detail::{DetailItem, OnTag, open_detail};
 use crate::store_download::download_button;
 use crate::store_preview::play_preview;
 use crate::widgets::labelled;
@@ -40,12 +42,14 @@ pub(super) struct CardState {
     pub in_library: bool,
 }
 
-/// One sound card's content (everything inside the shared `store_card` cell).
+/// One sound card's content (everything inside the shared `store_card` cell). With `on_tag`
+/// each tag is a button handing its text there; the category badge stays plain.
 pub(super) fn sound_card(
     card: &StoreCard,
     state: CardState,
     player: &WeakEntity<Player>,
-    _window: &mut Window,
+    on_tag: Option<OnTag>,
+    window: &mut Window,
     cx: &mut App,
 ) -> AnyElement {
     let play = play_button(card, state, player);
@@ -76,6 +80,29 @@ pub(super) fn sound_card(
             cx,
         )
     };
+    // The tags are built before the theme is borrowed, since a tag button reads `cx` itself.
+    let tags: Vec<AnyElement> = card
+        .tags
+        .iter()
+        .take(CARD_TAGS)
+        .enumerate()
+        .map(|(ix, t)| {
+            let id = ids::store_card_tag(StoreKind::Sounds, &card.id, ix);
+            match &on_tag {
+                Some(on_tag) => tag_button(id, t.clone(), Rc::clone(on_tag), window, cx),
+                None => {
+                    let theme = cx.theme();
+                    tag_badge(
+                        id,
+                        Tag::secondary().outline().text_color(theme.foreground),
+                        theme.border,
+                        t.clone(),
+                    )
+                    .into_any_element()
+                }
+            }
+        })
+        .collect();
     let theme = cx.theme();
     let hover = crate::theme::card_hover(theme);
     // The muted header is the card's image area, so tests and the pilot find it by that id.
@@ -178,16 +205,7 @@ pub(super) fn sound_card(
                                 px(6.),
                             )
                             .child(badge)
-                            .children(
-                                card.tags.iter().take(CARD_TAGS).enumerate().map(|(ix, t)| {
-                                    tag_badge(
-                                        ids::store_card_tag(StoreKind::Sounds, &card.id, ix),
-                                        Tag::secondary().outline().text_color(theme.foreground),
-                                        theme.border,
-                                        t.clone(),
-                                    )
-                                }),
-                            ),
+                            .children(tags),
                         )
                         .child(
                             h_flex()

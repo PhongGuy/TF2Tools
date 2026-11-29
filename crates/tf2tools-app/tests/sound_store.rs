@@ -580,3 +580,26 @@ fn the_page_names_gamebanana_as_its_source(cx: &mut TestAppContext) {
         Some("Hitsounds and killsounds from GameBanana.")
     );
 }
+
+#[gpui_kit::test]
+fn a_sound_card_tag_filters_the_store_without_opening_the_detail(cx: &mut TestAppContext) {
+    let env = support::env();
+    let server = support::StoreServer::start();
+    let w = support::sound_store_window(cx, &env, &server, |env| {
+        seed(env);
+        support::set_gb_tags(env, "store_sounds", 2, &["Purity: Fun", "Loud"]);
+    });
+    support::click_id(cx, w.win, ids::store_card_tag(S, &gb(2), 1));
+    let page = w.page.clone();
+    support::wait_real(cx, "the tag filter", |cx| {
+        cx.update(|cx| {
+            let grid = page.read(cx).grid().read(cx);
+            grid.tag() == Some("Loud") && grid.shown() == Some(1) && !grid.is_loading()
+        })
+    });
+    assert!(!support::present(cx, w.win, ids::STORE_DETAIL));
+    assert_eq!(
+        support::label_of(cx, w.win, ids::STORE_COUNT).as_deref(),
+        Some("1 of 3 sounds")
+    );
+}

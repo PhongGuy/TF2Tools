@@ -13,7 +13,7 @@ use tf2tools_core::{StoreCard, StoreKind};
 
 use super::bodies::gamebanana_body;
 use crate::gb_card::gamebanana_card;
-use crate::store_detail::{DetailItem, open_detail};
+use crate::store_detail::{DetailItem, OnTag, open_detail};
 use crate::store_download::SessionDownloads;
 use crate::store_grid::{CardRenderer, StoreGrid, StoreGridConfig};
 use crate::sync::sync_hub;
@@ -34,6 +34,16 @@ impl GameBananaTab {
         let downloaded = SessionDownloads::new(KIND);
         let render: CardRenderer = {
             let downloaded = downloaded.clone();
+            // A tag chip narrows this tab's grid to that tag, replacing any tag already set.
+            let on_tag: OnTag = {
+                let tab = cx.entity().downgrade();
+                Rc::new(move |tag: &str, _: &mut Window, cx: &mut App| {
+                    if let Some(tab) = tab.upgrade() {
+                        let grid = tab.read(cx).grid.clone();
+                        grid.update(cx, |g, cx| g.set_tag(Some(tag.to_owned()), cx));
+                    }
+                })
+            };
             Rc::new(move |card, image, window, cx| {
                 let in_library = downloaded.in_library(card);
                 let item = DetailItem {
@@ -52,7 +62,7 @@ impl GameBananaTab {
                     in_library,
                     IconName::Paintbrush,
                     open,
-                    None,
+                    Some(Rc::clone(&on_tag)),
                     window,
                     cx,
                 )
