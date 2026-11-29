@@ -41,6 +41,7 @@ use wiremock::{Mock, MockServer, ResponseTemplate};
 
 pub mod demo_viewer;
 pub mod demostf;
+pub mod fake_rig;
 pub mod fonts;
 pub mod graphics;
 pub mod hud_copies;

@@ -24,7 +24,7 @@ use tf2tools_app::shell::route::Page;
 use tf2tools_app::viewer::pointer::{FallbackLock, LockMode, PointerLock, PointerLockFactory};
 use tf2tools_app::viewer::viewport::{Clock, DemoViewport, PlaybackState};
 use tf2tools_app::viewer::{
-    DrawRequest, FrameStats, PlaybackReader, PlayerBox, RenderEvent, RendererError,
+    DrawRequest, FrameStats, PlaybackReader, PlayerDraw, RenderEvent, RendererError,
     RendererFactory, SceneRenderer,
 };
 use tf2tools_core::{
@@ -64,8 +64,8 @@ impl StubHandle {
         *self.scenes.lock().unwrap()
     }
     /// The boxes of each recorded draw, with consecutive draws sharing one `Arc` as one entry.
-    pub fn players(&self) -> Vec<Arc<[PlayerBox]>> {
-        let mut sent: Vec<Arc<[PlayerBox]>> = Vec::new();
+    pub fn players(&self) -> Vec<Arc<[PlayerDraw]>> {
+        let mut sent: Vec<Arc<[PlayerDraw]>> = Vec::new();
         for draw in self.draws.lock().unwrap().iter() {
             if !sent
                 .last()

@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 use crate::support::demo_view_fixtures::{BspOptions, bsp};
 use tf2tools_app::viewer::renderer::join_render_workers;
 use tf2tools_app::viewer::{DrawRequest, RenderEvent, Renderer, SceneRenderer, math};
-use tf2tools_app::viewer::{PlayerBox, ProjectileShot};
+use tf2tools_app::viewer::{PlayerBox, PlayerDraw, ProjectileShot};
 use tf2tools_core::Team;
 use tf2tools_core::load_map_mesh;
 
@@ -145,12 +145,12 @@ fn centre_with_a_red_box(view_proj: [[f32; 4]; 4]) -> (u8, u8, u8) {
         height: 48,
         view_proj,
         seq: 1,
-        players: Arc::from([PlayerBox {
+        players: Arc::from([PlayerDraw::from(PlayerBox {
             feet: [50., 32., 100.],
             yaw_deg: 0.,
             ducked: false,
             team: Team::Red,
-        }]),
+        })]),
         projectiles: Arc::from([]),
     });
     let RenderEvent::Frame { image, .. } = next_event(&events, "the frame") else {
@@ -196,7 +196,7 @@ fn centre_of(
         height: 48,
         view_proj: math::view_proj([50., 32., 200.], 0., 89., 64. / 48.),
         seq,
-        players: boxes,
+        players: boxes.iter().copied().map(PlayerDraw::from).collect(),
         projectiles: Arc::from([]),
     });
     let RenderEvent::Frame { image, .. } = next_event(events, "the frame") else {
@@ -298,7 +298,7 @@ fn a_shot_draws_lighter_than_its_box_and_moves_under_unchanged_boxes() {
     let (renderer, events) = ready_renderer();
     let boxed = centre_of(&renderer, &events, Arc::from([standing(Team::Red, 50.)]), 1);
     // One box list for both frames, so only the shots tell them apart.
-    let none: Arc<[PlayerBox]> = Arc::from([]);
+    let none: Arc<[PlayerDraw]> = Arc::from([]);
     let centre = |seq: u64, x: f32| {
         let shot = ProjectileShot {
             position: [x, 32., 150.],

@@ -302,7 +302,7 @@ fn a_viewport_with_players_sends_their_boxes_and_starts_at_the_red_eye(cx: &mut 
     );
     let sent = stub.players();
     assert_eq!(sent.len(), 1);
-    let teams: Vec<Team> = sent[0].iter().map(|b| b.team).collect();
+    let teams: Vec<Team> = sent[0].iter().map(|b| b.body.team).collect();
     assert_eq!(teams, [Team::Blue, Team::Red]);
     let (origin, yaw, pitch) = cx.update(|cx| {
         let camera = viewport.read(cx).camera();
@@ -354,7 +354,7 @@ fn every_draw_carries_the_snapshot_boxes(cx: &mut TestAppContext) {
     let draws = stub.draws();
     assert!(draws.len() >= 2, "{draws:?}");
     for draw in &draws {
-        let teams: Vec<Team> = draw.players.iter().map(|b| b.team).collect();
+        let teams: Vec<Team> = draw.players.iter().map(|b| b.body.team).collect();
         assert_eq!(teams, [Team::Blue, Team::Red], "draw {}", draw.seq);
     }
     // One set of boxes, shared by every draw rather than rebuilt for each.
@@ -684,7 +684,7 @@ fn tracks_start_paused_at_the_first_tick_and_draw_its_boxes(cx: &mut TestAppCont
     assert!((state.total_seconds - 200. / 66.).abs() < 1e-6);
     let last = stub.draws().last().cloned().expect("a draw");
     assert_eq!(last.players.len(), 2);
-    assert_eq!(last.players[0].feet[0], 0.);
+    assert_eq!(last.players[0].body.feet[0], 0.);
 }
 
 #[gpui_kit::test]
@@ -710,7 +710,7 @@ fn tracks_start_at_the_shown_snapshot_tick(cx: &mut TestAppContext) {
     on(cx, &viewport, |v, cx| v.set_tracks(walking_tracks(), cx));
     support::settle(cx, win);
     assert_eq!(playback(cx, &viewport).tick, 1100.);
-    let x = stub.draws().last().unwrap().players[0].feet[0];
+    let x = stub.draws().last().unwrap().players[0].body.feet[0];
     assert!((x - 100.).abs() < 0.5, "{x}");
 }
 
@@ -732,7 +732,7 @@ fn play_advances_the_tick_and_moves_the_boxes_on_each_frame(cx: &mut TestAppCont
         .draws()
         .iter()
         .filter(|d| !d.players.is_empty())
-        .map(|d| d.players[0].feet[0])
+        .map(|d| d.players[0].body.feet[0])
         .collect();
     assert!(xs.len() >= 5, "{xs:?}");
     assert!(xs.windows(2).all(|w| w[0] <= w[1]), "{xs:?}");
@@ -767,7 +767,7 @@ fn a_paused_seek_draws_once_at_the_new_tick(cx: &mut TestAppContext) {
     next_frames(cx, win, 4);
     let draws = stub.draws();
     assert_eq!(draws.len(), before + 1, "{:?}", &draws[before..]);
-    let x = draws.last().unwrap().players[0].feet[0];
+    let x = draws.last().unwrap().players[0].body.feet[0];
     assert!((x - 150.).abs() < 0.5, "{x}");
     let state = playback(cx, &viewport);
     assert_eq!(state.tick, 1150.);
@@ -845,6 +845,6 @@ fn a_seek_to_the_last_tick_while_playing_reports_and_draws_the_pause(cx: &mut Te
     let last = *seen.lock().unwrap().last().expect("an event");
     assert!(!last.playing, "{last:?}");
     assert_eq!(last.tick, 1200.);
-    let x = stub.draws().last().expect("a draw").players[0].feet[0];
+    let x = stub.draws().last().expect("a draw").players[0].body.feet[0];
     assert!((x - 200.).abs() < 1e-3, "{x}");
 }

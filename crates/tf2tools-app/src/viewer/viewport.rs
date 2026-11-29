@@ -20,7 +20,7 @@ use tf2tools_core::{
 
 use super::pointer::PointerLock;
 use super::{
-    DrawRequest, PlayerBox, ProjectileShot, RenderEvent, RendererError, SceneRenderer, math,
+    DrawRequest, PlayerDraw, ProjectileShot, RenderEvent, RendererError, SceneRenderer, math,
 };
 use crate::ids;
 
@@ -129,7 +129,7 @@ pub struct DemoViewport {
     /// The state last reported by `CameraMoved`.
     reported: CameraState,
     /// The boxes at the shown tick, shared by every draw so the worker uploads them once.
-    boxes: Arc<[PlayerBox]>,
+    boxes: Arc<[PlayerDraw]>,
     /// The projectiles at the shown tick, sized for the eye and shared like the boxes.
     shots: Arc<[ProjectileShot]>,
     /// The tick and hidden player the boxes were built for, once tracks drive them.
@@ -231,7 +231,7 @@ impl DemoViewport {
             mesh,
             view,
             settling: false,
-            boxes: math::player_boxes(snapshot),
+            boxes: draws(&math::player_boxes(snapshot)),
             shots: Arc::from([]),
             boxes_for: None,
             shots_for: None,
@@ -449,7 +449,7 @@ impl DemoViewport {
         if let Some(tracks) = tracks {
             let key = (tick, self.view.hidden());
             if self.boxes_for != Some(key) {
-                self.boxes = math::player_boxes_except(Some(&tracks.at(tick)), key.1);
+                self.boxes = draws(&math::player_boxes_except(Some(&tracks.at(tick)), key.1));
                 self.boxes_for = Some(key);
             }
         }
@@ -764,4 +764,9 @@ impl Render for DemoViewport {
         }
         view
     }
+}
+
+// Boxes as players to draw, with no pose input yet.
+fn draws(boxes: &[super::PlayerBox]) -> Arc<[PlayerDraw]> {
+    boxes.iter().copied().map(PlayerDraw::from).collect()
 }

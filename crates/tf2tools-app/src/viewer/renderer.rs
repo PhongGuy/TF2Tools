@@ -14,7 +14,7 @@ use wgpu::util::DeviceExt as _;
 
 use super::math::{padded_row_bytes, player_box_vertices, projectile_vertices, unpad_rows};
 use super::{
-    DrawRequest, FrameStats, PlayerBox, ProjectileShot, RenderEvent, RendererError,
+    DrawRequest, FrameStats, PlayerDraw, ProjectileShot, RenderEvent, RendererError,
     RendererFactory, SceneRenderer,
 };
 
@@ -357,7 +357,7 @@ struct Targets {
 }
 
 // The boxes and shots one player-buffer write was made from.
-type WrittenScene = (Arc<[PlayerBox]>, Arc<[ProjectileShot]>);
+type WrittenScene = (Arc<[PlayerDraw]>, Arc<[ProjectileShot]>);
 
 // The one player vertex buffer, reused across draws: its byte capacity, how many vertices
 // the last write holds, and which boxes and shots those were.
@@ -566,7 +566,7 @@ impl Gpu {
     // Writes 36 `[position, colour]` vertices a box, then 24 a shot, into the one player
     // buffer, growing it to the next power of two only when too small. The same boxes and
     // shots as last time write nothing.
-    fn set_players(&mut self, boxes: &Arc<[PlayerBox]>, shots: &Arc<[ProjectileShot]>) {
+    fn set_players(&mut self, boxes: &Arc<[PlayerDraw]>, shots: &Arc<[ProjectileShot]>) {
         if self
             .players
             .written
@@ -579,7 +579,9 @@ impl Gpu {
         }
         let vertices = boxes.len() * 36 + shots.len() * 24;
         let mut bytes = Vec::with_capacity(vertices * VERTEX_STRIDE as usize);
-        let box_vertices = boxes.iter().flat_map(player_box_vertices);
+        let box_vertices = boxes
+            .iter()
+            .flat_map(|draw| player_box_vertices(&draw.body));
         for vertex in box_vertices.chain(shots.iter().flat_map(projectile_vertices)) {
             for value in vertex.position.iter().chain(&vertex.color) {
                 bytes.extend_from_slice(&value.to_ne_bytes());

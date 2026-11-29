@@ -14,6 +14,7 @@ pub mod load;
 pub mod math;
 pub mod pointer;
 pub mod renderer;
+pub mod rig;
 pub mod skin;
 pub mod stats;
 pub mod viewport;
@@ -21,14 +22,14 @@ pub mod viewport;
 pub use renderer::{Renderer, join_render_workers, wgpu_renderers};
 
 /// One frame to draw: its pixel size, the camera, a sequence number the frame echoes back,
-/// and the player boxes and projectiles to draw in it.
+/// and the players and projectiles to draw in it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct DrawRequest {
     pub width: u32,
     pub height: u32,
     pub view_proj: [[f32; 4]; 4],
     pub seq: u64,
-    pub players: Arc<[PlayerBox]>,
+    pub players: Arc<[PlayerDraw]>,
     pub projectiles: Arc<[ProjectileShot]>,
 }
 
@@ -73,6 +74,20 @@ pub struct PlayerBox {
     pub yaw_deg: f32,
     pub ducked: bool,
     pub team: Team,
+}
+
+/// One player to draw: its box, and its pose input once tracks drive the players, which draws
+/// the class model instead when that class's rig is loaded.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PlayerDraw {
+    pub body: PlayerBox,
+    pub anim: Option<tf2tools_core::AnimInput>,
+}
+
+impl From<PlayerBox> for PlayerDraw {
+    fn from(body: PlayerBox) -> Self {
+        Self { body, anim: None }
+    }
 }
 
 /// One projectile drawn as an octahedron: where it is, its unit heading, whether it lies long
