@@ -12,7 +12,7 @@ use crate::demo_view::studio::{AnimInput, AnimSlot, MoveState};
 /// The most weapon changes one slot lookup walks back over.
 const MAX_WEAPON_WALK: usize = 64;
 /// The lookback in ticks when the tick length is unusable.
-const FALLBACK_TICKS: f64 = 66.;
+pub(super) const FALLBACK_TICKS: f64 = 66.;
 
 impl DemoTracks {
     /// Player `id`'s animation input at the fractional `tick`, or None where `at` would not draw

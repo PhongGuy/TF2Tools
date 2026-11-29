@@ -7,6 +7,8 @@ use super::{
 use crate::demo_view::studio::MoveState;
 use crate::demo_view::studio::pose::MOVE_SPEED;
 
+use super::anim::FALLBACK_TICKS;
+
 /// How fast the feet turn toward their goal at full stretch, in degrees a second.
 pub(crate) const TURN_RATE: f32 = 720.;
 /// Above this 3D speed, in units/s, the feet goal is the eye yaw (SDK `ComputePoseParam_AimYaw`).
@@ -22,6 +24,13 @@ const JUMP_FLOAT_AFTER_S: f32 = 0.5;
 
 /// Fills every sample's feet yaw, state bits and landing mark, and the run's checkpoints.
 pub(crate) fn annotate(run: &mut TrackRun, seconds_per_tick: f32) {
+    // An unusable tick length falls back to 66 ticks a second, as `anim_input` does, so a jump
+    // still ages and a velocity never divides by zero.
+    let seconds_per_tick = if seconds_per_tick.is_finite() && seconds_per_tick > 0. {
+        seconds_per_tick
+    } else {
+        (1. / FALLBACK_TICKS) as f32
+    };
     run.strides.clear();
     let Some(first) = run.samples.first() else {
         return;
@@ -250,6 +259,18 @@ mod tests {
             .map(|x| x.tick)
             .collect();
         assert_eq!(landed, [60]);
+    }
+
+    #[test]
+    fn an_unusable_tick_length_still_lets_a_jump_float_and_land() {
+        let t = test_support::tracks(test_support::jump_rows());
+        for bad in [f32::NAN, 0., -1., f32::INFINITY] {
+            let mut r = run(&t).clone();
+            annotate(&mut r, bad);
+            let s = &r.samples;
+            assert_eq!(state(&s[44]), MoveState::JumpFloat, "{bad}");
+            assert_eq!(state(&s[61]), MoveState::Stand, "{bad}");
+        }
     }
 
     #[test]

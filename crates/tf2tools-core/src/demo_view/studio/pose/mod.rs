@@ -241,7 +241,7 @@ fn finite(input: &AnimInput) -> AnimInput {
         jump: input.jump.map(f),
         stride: d(input.stride),
         time: d(input.time),
-        since_change: f(input.since_change),
+        since_change: f(input.since_change).max(0.),
         since_landed: input.since_landed.map(f),
         ..*input
     }
@@ -634,6 +634,10 @@ mod tests {
         assert!(near(&rig.root(&at(0.)), &[0., 0., 0.], 1e-4));
         assert!(near(&rig.root(&at(0.1)), &[5., 0., 0.], 1e-4));
         assert!(near(&rig.root(&at(0.2)), &[10., 0., 0.], 1e-4));
+        assert!(
+            near(&rig.root(&at(-0.1)), &rig.root(&at(0.)), 1e-6),
+            "a negative age poses as a fresh change"
+        );
         let same = AnimInput {
             prev_slot: Some(AnimSlot::Primary),
             since_change: 0.05,
