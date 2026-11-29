@@ -18,7 +18,7 @@ use crate::shell::CONTENT_PADDING;
 use crate::shell::route::Page;
 use crate::store_detail::{DetailItem, OnTag, open_detail};
 use crate::store_download::SessionDownloads;
-use crate::store_grid::{CardRenderer, StoreGrid, StoreGridConfig};
+use crate::store_grid::{CardRenderer, StoreGrid, StoreGridConfig, tag_handler};
 use crate::sync::sync_hub;
 use crate::widgets::sync_banner::sync_banner;
 
@@ -39,15 +39,7 @@ impl CrosshairStorePage {
         let page = cx.entity().downgrade();
         // A tag chip, on a card or in a detail, narrows this page's grid to that tag, replacing
         // any tag already set.
-        let on_tag: OnTag = {
-            let page = page.clone();
-            Rc::new(move |tag: &str, _: &mut Window, cx: &mut App| {
-                if let Some(page) = page.upgrade() {
-                    let grid = page.read(cx).grid.clone();
-                    grid.update(cx, |g, cx| g.set_tag(Some(tag.to_owned()), cx));
-                }
-            })
-        };
+        let on_tag = tag_handler(page.clone(), |page: &Self| &page.grid);
         let render: CardRenderer = {
             let (downloaded, on_tag) = (downloaded.clone(), Rc::clone(&on_tag));
             Rc::new(move |card, image, window, cx| {
@@ -65,7 +57,7 @@ impl CrosshairStorePage {
                     in_library,
                     IconName::Crosshair,
                     open,
-                    Some(Rc::clone(&on_tag)),
+                    Rc::clone(&on_tag),
                     window,
                     cx,
                 )

@@ -20,9 +20,8 @@ use crate::ids;
 use crate::pages::common::filter_badge;
 use crate::shell::CONTENT_PADDING;
 use crate::shell::route::Page;
-use crate::store_detail::OnTag;
 use crate::store_download::SessionDownloads;
-use crate::store_grid::{CardRenderer, CardSize, StoreGrid, StoreGridConfig};
+use crate::store_grid::{CardRenderer, CardSize, StoreGrid, StoreGridConfig, tag_handler};
 use crate::store_preview::{parse_preview_key, preview_key};
 use crate::sync::sync_hub;
 use crate::widgets::card_grid::GRID_GAP;
@@ -60,21 +59,13 @@ impl SoundStorePage {
         let render: CardRenderer = {
             let downloaded = downloaded.clone();
             // A tag chip narrows this page's grid to that tag, replacing any tag already set.
-            let on_tag: OnTag = {
-                let page = cx.entity().downgrade();
-                Rc::new(move |tag: &str, _: &mut Window, cx: &mut App| {
-                    if let Some(page) = page.upgrade() {
-                        let grid = page.read(cx).grid.clone();
-                        grid.update(cx, |g, cx| g.set_tag(Some(tag.to_owned()), cx));
-                    }
-                })
-            };
+            let on_tag = tag_handler(cx.entity().downgrade(), |page: &Self| &page.grid);
             Rc::new(move |card, _, window, cx| {
                 let state = CardState {
                     playing: card_playing(&weak, card, cx),
                     in_library: downloaded.in_library(card),
                 };
-                sound_card(card, state, &weak, Some(Rc::clone(&on_tag)), window, cx)
+                sound_card(card, state, &weak, Rc::clone(&on_tag), window, cx)
             })
         };
         let config = StoreGridConfig {

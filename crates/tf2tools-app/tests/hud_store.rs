@@ -1005,3 +1005,24 @@ fn a_curated_detail_tag_closes_the_detail_and_selects_the_tag(cx: &mut TestAppCo
             .contains(first.as_str())
     }));
 }
+
+#[gpui_kit::test]
+fn a_curated_detail_flag_closes_the_detail_and_selects_the_flag(cx: &mut TestAppContext) {
+    let env = support::env();
+    let server = support::StoreServer::start();
+    let (win, _page, tab) = open(cx, &env, &server);
+    support::click_id(cx, win, ids::STORE_FILTER_CLEAR);
+    support::click_id(cx, win, ids::store_card(CURATED, &cid("rayshud")));
+    let first = support::label_of(cx, win, ids::store_detail_tag("flags", 0)).expect("a flag");
+    support::click_id(cx, win, ids::store_detail_tag("flags", 0));
+    let open = cx
+        .update_window(win, |_, w, cx| w.has_active_dialog(cx))
+        .unwrap();
+    assert!(!open, "the detail stayed open");
+    assert!(cx.update(|cx| {
+        tab.read(cx)
+            .filter()
+            .selected(Facet::Flag)
+            .contains(first.as_str())
+    }));
+}

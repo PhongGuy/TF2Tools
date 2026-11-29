@@ -42,13 +42,13 @@ pub(super) struct CardState {
     pub in_library: bool,
 }
 
-/// One sound card's content (everything inside the shared `store_card` cell). With `on_tag`
-/// each tag is a button handing its text there; the category badge stays plain.
+/// One sound card's content (everything inside the shared `store_card` cell). Each tag is a
+/// button handing its text to `on_tag`; the category badge stays plain.
 pub(super) fn sound_card(
     card: &StoreCard,
     state: CardState,
     player: &WeakEntity<Player>,
-    on_tag: Option<OnTag>,
+    on_tag: OnTag,
     window: &mut Window,
     cx: &mut App,
 ) -> AnyElement {
@@ -60,7 +60,7 @@ pub(super) fn sound_card(
         in_library: state.in_library,
     };
     let button = {
-        let (item, player, on_tag) = (item.clone(), player.clone(), on_tag.clone());
+        let (item, player, on_tag) = (item.clone(), player.clone(), Rc::clone(&on_tag));
         let label = if state.in_library {
             tr!("store_download.button.in_library")
         } else {
@@ -75,7 +75,7 @@ pub(super) fn sound_card(
             move |window, cx| {
                 // Kit buttons let clicks bubble, and the card behind opens the dialog too.
                 cx.stop_propagation();
-                let body = sound_body(player.clone(), on_tag.clone());
+                let body = sound_body(player.clone(), Some(Rc::clone(&on_tag)));
                 open_detail(item.clone(), body, window, cx);
             },
             cx,
@@ -89,19 +89,7 @@ pub(super) fn sound_card(
         .enumerate()
         .map(|(ix, t)| {
             let id = ids::store_card_tag(StoreKind::Sounds, &card.id, ix);
-            match &on_tag {
-                Some(on_tag) => tag_button(id, t.clone(), Rc::clone(on_tag), window, cx),
-                None => {
-                    let theme = cx.theme();
-                    tag_badge(
-                        id,
-                        Tag::secondary().outline().text_color(theme.foreground),
-                        theme.border,
-                        t.clone(),
-                    )
-                    .into_any_element()
-                }
-            }
+            tag_button(id, t.clone(), Rc::clone(&on_tag), window, cx)
         })
         .collect();
     let theme = cx.theme();
@@ -136,7 +124,7 @@ pub(super) fn sound_card(
         // v5's hover:bg-accent/50, made opaque because a hover fill replaces the card's own.
         .hover(move |card| card.bg(hover))
         .on_click(move |_, window, cx| {
-            let body = sound_body(open_player.clone(), open_tag.clone());
+            let body = sound_body(open_player.clone(), Some(Rc::clone(&open_tag)));
             open_detail(item.clone(), body, window, cx);
         })
         .size_full()

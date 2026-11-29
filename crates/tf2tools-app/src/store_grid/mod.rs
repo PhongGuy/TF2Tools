@@ -17,7 +17,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, Entity, FontWeight, InteractiveElement as _,
     IntoElement, ParentElement as _, Pixels, Render, SharedString, StatefulInteractiveElement as _,
-    Styled as _, Subscription, Task, TestSupportExt as _, Window, div, point, px,
+    Styled as _, Subscription, Task, TestSupportExt as _, WeakEntity, Window, div, point, px,
 };
 use tf2tools_core::{StoreCard, StoreKind, StoreQuery, StoreSort};
 
@@ -30,6 +30,7 @@ use crate::pages::common::{
 };
 use crate::remote_images::{ImageKey, RemoteImage, RemoteImages};
 use crate::services::run_blocking;
+use crate::store_detail::OnTag;
 use crate::store_download::SessionDownloads;
 use crate::store_messages::read_failed;
 use crate::sync::{SyncEvent, SyncHub, sync_hub};
@@ -1067,6 +1068,20 @@ impl StoreGrid {
                     .into_any_element()
             })
     }
+}
+
+/// A tag chip handler that narrows `page`'s store grid, found by `grid`, to the clicked tag,
+/// replacing any tag already set. Holds the page weakly, so a closed page ignores the click.
+pub(crate) fn tag_handler<P: 'static>(
+    page: WeakEntity<P>,
+    grid: fn(&P) -> &Entity<StoreGrid>,
+) -> OnTag {
+    Rc::new(move |tag: &str, _: &mut Window, cx: &mut App| {
+        if let Some(page) = page.upgrade() {
+            let grid = grid(page.read(cx)).clone();
+            grid.update(cx, |g, cx| g.set_tag(Some(tag.to_owned()), cx));
+        }
+    })
 }
 
 // Whether two search texts are the same query: equal, or both blank, since a blank search is
