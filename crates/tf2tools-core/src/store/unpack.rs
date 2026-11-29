@@ -450,7 +450,7 @@ mod tests {
     #[test]
     fn sound_files_carry_keys_and_labels_from_every_wav_candidate() {
         // outer zip: a.zip/hitsound.wav (stereo), b.zip/hitsound.wav (stereo),
-        // c.zip/hitsound.wav (8-bit or 22.05 kHz, refused). Only a and b come back,
+        // c.zip/hitsound.wav (22.05 kHz stereo, refused). Only a and b come back,
         // with keys "a.zip/hitsound.wav", "b.zip/hitsound.wav" and labels "a", "b".
         let good = pcm_wav(2);
         let mut bad = pcm_wav(2);
