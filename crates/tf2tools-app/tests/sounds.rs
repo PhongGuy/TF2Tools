@@ -274,7 +274,8 @@ fn an_installed_library_wav_shows_its_name(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn an_installed_vpk_shows_the_vpk_badge(cx: &mut TestAppContext) {
+fn a_legacy_vpk_install_shows_the_vpk_badge(cx: &mut TestAppContext) {
+    // Older versions left the sound's VPK beside the slot; only that form carries the badge.
     let env = support::env();
     let s = support::shell_window(cx, &env, found(&env));
     let pak = support::vpk_bytes(&[("sound/ui/killsound.wav", &wav(441))]);
@@ -283,6 +284,7 @@ fn an_installed_vpk_shows_the_vpk_badge(cx: &mut TestAppContext) {
         .library
         .install_sound(boom.id(), SoundKind::Killsound, &tf2(&env))
         .unwrap();
+    std::fs::write(env.game.join("tf/custom/tf2tools-killsound.vpk"), &pak).unwrap();
     let _page = open_sounds(cx, &s);
     let kill = SoundKind::Killsound;
     assert_eq!(
@@ -695,7 +697,7 @@ fn hit_installs_a_library_sound_as_the_hitsound(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn kill_installs_a_vpk_as_the_killsound(cx: &mut TestAppContext) {
+fn kill_installs_a_vpk_as_the_killsound_wav(cx: &mut TestAppContext) {
     let env = support::env();
     let s = support::shell_window(cx, &env, found(&env));
     let pak = support::vpk_bytes(&[("sound/ui/killsound.wav", &wav(441))]);
@@ -709,11 +711,18 @@ fn kill_installs_a_vpk_as_the_killsound(cx: &mut TestAppContext) {
         support::label_of(cx, s.win, ids::TOAST).as_deref(),
         Some("Killsound installed")
     );
-    assert!(env.game.join("tf/custom/tf2tools-killsound.vpk").is_file());
-    assert_eq!(
-        support::label_of(cx, s.win, ids::sound_slot_vpk(SoundKind::Killsound)).as_deref(),
-        Some("VPK")
+    let custom = env.game.join("tf/custom");
+    assert!(
+        custom
+            .join("tf2tools-sounds/sound/ui/killsound.wav")
+            .is_file()
     );
+    assert!(!custom.join("tf2tools-killsound.vpk").exists());
+    assert!(!support::present(
+        cx,
+        s.win,
+        ids::sound_slot_vpk(SoundKind::Killsound)
+    ));
 }
 
 // Sets the shared TF2 state, as Settings or a recheck would.

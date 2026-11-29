@@ -487,6 +487,42 @@ impl Library {
             .map_err(install_db)
     }
 
+    /// Turns each `tf2tools-<kind>.vpk` an older version left into the slot's loose WAV,
+    /// when the kind's install setting names a VPK library sound. Settings and the active
+    /// profile are untouched; a VPK no library sound accounts for is left alone.
+    pub fn repair_sound_vpks(&self, tf2: &Tf2Install) -> Result<(), InstallError> {
+        let custom = game_custom_dir(tf2)?;
+        for kind in SoundKind::ALL {
+            if !kind.vpk_target(&custom).is_file() {
+                continue;
+            }
+            // The setting names a folder; only a library VPK sound in it can be re-placed.
+            let folder = self
+                .db
+                .read(|conn| {
+                    let Some(folder) = read_setting(conn, &kind.setting_key())? else {
+                        return Ok(None);
+                    };
+                    conn.query_row(
+                        "SELECT sound_type FROM library_sounds WHERE folder_name = ?1 \
+                         ORDER BY id LIMIT 1",
+                        [&folder],
+                        |r| r.get::<_, String>(0),
+                    )
+                    .optional()
+                    .map(|t| t.map(|t| (folder, SoundFormat::from_column(&t))))
+                })
+                .map_err(install_db)?;
+            let Some((folder, SoundFormat::Vpk)) = folder else {
+                continue;
+            };
+            if let Some(src) = self.sound_file(&folder, SoundFormat::Vpk)? {
+                place_sound(&folder, SoundFormat::Vpk, &src, kind, &custom)?;
+            }
+        }
+        Ok(())
+    }
+
     /// Scans `tf/custom` for the installed hitsound and killsound, which library sound
     /// each is, and other folders whose sounds may override them.
     pub fn installed_sounds(&self, tf2: &Tf2Install) -> Result<InstalledSounds, LibraryError> {

@@ -482,3 +482,97 @@ fn installing_a_vpk_over_a_vpk_removes_the_stale_sound_cache() {
         .unwrap();
     assert_eq!(tree(&custom), [format!("{UI}/hitsound.wav")]);
 }
+
+/// The bytes of a sound's own file in its library folder.
+fn library_bytes(env: &LibraryEnv, sound: &SoundEntry) -> Vec<u8> {
+    let folder = env
+        .dir
+        .library_dir(LibraryKind::Sounds)
+        .join(sound.folder_name());
+    let file = fs::read_dir(&folder)
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .find(|p| p.is_file())
+        .unwrap();
+    fs::read(file).unwrap()
+}
+
+#[test]
+fn repair_turns_a_managed_legacy_vpk_into_the_slot_wav() {
+    let env = library_env();
+    let sound = import_vpk(&env, "Pack");
+    let custom = env.tf2.custom_dir();
+    write_file(
+        &custom.join("tf2tools-killsound.vpk"),
+        &library_bytes(&env, &sound),
+    );
+    write_file(&custom.join("tf2tools-killsound.vpk.sound.cache"), b"cache");
+    set_setting(&env.dir, "installed_killsound_folder", sound.folder_name());
+    set_setting(&env.dir, "active_profile_id", "7");
+    env.lib.repair_sound_vpks(&env.tf2).unwrap();
+    assert_eq!(tree(&custom), [format!("{UI}/killsound.wav")]);
+    assert_eq!(
+        fs::read(custom.join(UI).join("killsound.wav")).unwrap(),
+        good_wav()
+    );
+    assert_eq!(setting(&env.dir, "active_profile_id").as_deref(), Some("7"));
+    assert_eq!(
+        setting(&env.dir, "installed_killsound_folder").as_deref(),
+        Some(sound.folder_name())
+    );
+    let kill = env.lib.installed_sounds(&env.tf2).unwrap();
+    let kill = kill.slot(SoundKind::Killsound);
+    assert_eq!(kill.active(), Some(SoundFormat::Wav));
+    assert_eq!(kill.managed(), Some(sound.id()));
+}
+
+#[test]
+fn repair_leaves_an_unmanaged_legacy_vpk_alone() {
+    // The hitsound VPK has no install setting; the killsound one names a WAV sound.
+    let env = library_env();
+    let wav_sound = import_wav(&env, "Ding");
+    let custom = env.tf2.custom_dir();
+    write_file(&custom.join("tf2tools-hitsound.vpk"), b"hit");
+    write_file(&custom.join("tf2tools-killsound.vpk"), b"kill");
+    set_setting(
+        &env.dir,
+        "installed_killsound_folder",
+        wav_sound.folder_name(),
+    );
+    env.lib.repair_sound_vpks(&env.tf2).unwrap();
+    assert_eq!(
+        tree(&custom),
+        ["tf2tools-hitsound.vpk", "tf2tools-killsound.vpk"]
+    );
+    assert_eq!(
+        fs::read(custom.join("tf2tools-hitsound.vpk")).unwrap(),
+        b"hit"
+    );
+    let scan = env.lib.installed_sounds(&env.tf2).unwrap();
+    assert_eq!(
+        scan.slot(SoundKind::Hitsound).active(),
+        Some(SoundFormat::Vpk)
+    );
+    assert_eq!(
+        scan.slot(SoundKind::Killsound).active(),
+        Some(SoundFormat::Vpk)
+    );
+
+    // A setting naming a folder no library sound has is unmanaged too.
+    set_setting(&env.dir, "installed_hitsound_folder", "gone-folder");
+    env.lib.repair_sound_vpks(&env.tf2).unwrap();
+    assert_eq!(
+        tree(&custom),
+        ["tf2tools-hitsound.vpk", "tf2tools-killsound.vpk"]
+    );
+}
+
+#[test]
+fn repair_with_nothing_installed_is_a_no_op() {
+    let env = library_env();
+    import_vpk(&env, "Pack");
+    set_setting(&env.dir, "active_profile_id", "7");
+    env.lib.repair_sound_vpks(&env.tf2).unwrap();
+    assert!(tree(&env.tf2.custom_dir()).is_empty());
+    assert_eq!(setting(&env.dir, "active_profile_id").as_deref(), Some("7"));
+}
