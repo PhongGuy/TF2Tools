@@ -19,7 +19,7 @@ const SHOWN_REFUSALS: usize = 3;
 const SOUND_UNPACK_BYTES: u64 = 512 * 1024 * 1024;
 const SOUND_UNPACK_ENTRIES: u64 = 8_192;
 
-/// The files a sound download imports, in path order: a bare VPK whole; else the VPKs
+/// The files a sound download imports, in member-key order: a bare VPK whole; else the VPKs
 /// inside; else every WAV TF2 can play. Archives inside the download are opened too, up to
 /// three levels down. `work` is an empty scratch directory to extract into.
 pub(super) fn sound_files(saved: &Path, work: &Path) -> Result<Vec<PathBuf>, DownloadError> {
@@ -30,7 +30,11 @@ pub(super) fn sound_files(saved: &Path, work: &Path) -> Result<Vec<PathBuf>, Dow
     let tree = extract_nested(saved, work, &mut budget, NestLimits::default())?;
     // A broken inner archive costs only its own sounds, so the rest of the pack still imports.
     for skipped in &tree.skipped {
-        tracing::warn!(archive = %skipped.key, reason = %skipped.reason, "skipping an inner archive that does not open");
+        tracing::warn!(
+            archive = %skipped.key,
+            reason = %skipped.reason,
+            "skipping an inner archive that does not open"
+        );
     }
     let files: Vec<PathBuf> = tree.files.into_iter().map(|f| f.path).collect();
 
