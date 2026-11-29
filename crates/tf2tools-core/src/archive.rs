@@ -12,6 +12,12 @@ use crate::error::{ArchiveError, VpkError};
 use crate::pak;
 use crate::panic_mark::catching;
 
+#[path = "archive_nested.rs"]
+#[cfg_attr(not(test), expect(dead_code, reason = "sound downloads call it next"))]
+mod nested;
+#[expect(unused_imports, reason = "sound downloads use them next")]
+pub(crate) use nested::{NestLimits, NestedFile, NestedTree, extract_nested};
+
 const ZIP_MAGIC: [&[u8]; 2] = [b"PK\x03\x04", b"PK\x05\x06"];
 const SEVEN_Z_MAGIC: &[u8] = &[0x37, 0x7A, 0xBC, 0xAF, 0x27, 0x1C];
 /// The VPK header magic, `0x55AA1234` little-endian.
@@ -115,6 +121,14 @@ pub(crate) fn extract_archive_within(
         return Ok(archive.to_path_buf());
     }
     find_content_root(dest)
+}
+
+/// Whether `header` starts like a zip, 7z or RAR: an archive worth opening when found
+/// inside another. VPKs are left whole.
+pub(crate) fn is_nestable(header: &[u8]) -> bool {
+    ZIP_MAGIC.iter().any(|m| header.starts_with(m))
+        || header.starts_with(SEVEN_Z_MAGIC)
+        || header.starts_with(RAR_MAGIC)
 }
 
 /// Descends while a directory holds exactly one entry and that entry is a directory.
