@@ -551,3 +551,74 @@ fn the_search_waits_out_the_debounce(cx: &mut TestAppContext) {
     });
     assert_eq!(shown_ids(cx, &page), [gb(2)]);
 }
+
+/// Crosshairs 1-3, with 1 and 3 tagged "Dot" and 3 also "Big".
+fn seed_dots(env: &support::Env) {
+    seed(env);
+    support::set_gb_tags(env, "store_crosshairs", 1, &["Dot"]);
+    support::set_gb_tags(env, "store_crosshairs", 3, &["Dot", "Big"]);
+}
+
+fn grid_ids(cx: &mut TestAppContext, page: &Entity<CrosshairStorePage>) -> Vec<StoreItemId> {
+    cx.update(|cx| {
+        page.read(cx)
+            .grid()
+            .read(cx)
+            .cards()
+            .iter()
+            .map(|c| c.id.clone())
+            .collect()
+    })
+}
+
+fn wait_tag(cx: &mut TestAppContext, page: &Entity<CrosshairStorePage>, tag: Option<&str>, n: u64) {
+    support::wait_real(cx, "the tag filter", |cx| {
+        cx.update(|cx| {
+            let grid = page.read(cx).grid().read(cx);
+            grid.tag() == tag && grid.shown() == Some(n) && !grid.is_loading()
+        })
+    });
+}
+
+#[gpui_kit::test]
+fn a_card_tag_filters_the_store_without_opening_the_detail(cx: &mut TestAppContext) {
+    let env = support::env();
+    let server = support::StoreServer::start();
+    let (win, page) = support::store_window(cx, &env, &server, seed_dots, CrosshairStorePage::new);
+    support::wait_real(cx, "the grid", |cx| {
+        cx.update(|cx| page.read(cx).grid().read(cx).is_loaded())
+    });
+    assert_eq!(
+        support::label_of(cx, win, ids::store_card_tag(C, &gb(1), 0)).as_deref(),
+        Some("Dot")
+    );
+    support::click_id(cx, win, ids::store_card_tag(C, &gb(1), 0));
+    wait_tag(cx, &page, Some("Dot"), 2);
+    assert!(
+        !support::present(cx, win, ids::STORE_DETAIL),
+        "the card opened its detail"
+    );
+    assert_eq!(grid_ids(cx, &page), [gb(3), gb(1)]);
+    assert_eq!(
+        support::label_of(cx, win, ids::STORE_COUNT).as_deref(),
+        Some("2 of 3 crosshairs")
+    );
+    // Another tag replaces the first.
+    support::click_id(cx, win, ids::store_card_tag(C, &gb(3), 1));
+    wait_tag(cx, &page, Some("Big"), 1);
+    assert_eq!(grid_ids(cx, &page), [gb(3)]);
+}
+
+#[gpui_kit::test]
+fn a_card_tag_takes_tab_focus_and_enter(cx: &mut TestAppContext) {
+    let env = support::env();
+    let server = support::StoreServer::start();
+    let (win, page) = support::store_window(cx, &env, &server, seed_dots, CrosshairStorePage::new);
+    support::wait_real(cx, "the grid", |cx| {
+        cx.update(|cx| page.read(cx).grid().read(cx).is_loaded())
+    });
+    support::tab_to(cx, win, ids::store_card_tag(C, &gb(3), 1), 64);
+    support::press(cx, win, "enter");
+    wait_tag(cx, &page, Some("Big"), 1);
+    assert!(!support::present(cx, win, ids::STORE_DETAIL));
+}

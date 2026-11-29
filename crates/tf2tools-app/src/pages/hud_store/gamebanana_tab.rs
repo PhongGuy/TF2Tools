@@ -34,7 +34,7 @@ impl GameBananaTab {
         let downloaded = SessionDownloads::new(KIND);
         let render: CardRenderer = {
             let downloaded = downloaded.clone();
-            Rc::new(move |card, image, _, cx| {
+            Rc::new(move |card, image, window, cx| {
                 let in_library = downloaded.in_library(card);
                 let item = DetailItem {
                     kind: KIND,
@@ -52,6 +52,8 @@ impl GameBananaTab {
                     in_library,
                     IconName::Paintbrush,
                     open,
+                    None,
+                    window,
                     cx,
                 )
             })

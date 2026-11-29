@@ -16,7 +16,7 @@ use crate::ids;
 use crate::pages::hud_store::bodies::gamebanana_body;
 use crate::shell::CONTENT_PADDING;
 use crate::shell::route::Page;
-use crate::store_detail::{DetailItem, open_detail};
+use crate::store_detail::{DetailItem, OnTag, open_detail};
 use crate::store_download::SessionDownloads;
 use crate::store_grid::{CardRenderer, StoreGrid, StoreGridConfig};
 use crate::sync::sync_hub;
@@ -38,7 +38,17 @@ impl CrosshairStorePage {
         let render: CardRenderer = {
             let downloaded = downloaded.clone();
             let page = cx.entity().downgrade();
-            Rc::new(move |card, image, _, cx| {
+            // A tag chip narrows this page's grid to that tag, replacing any tag already set.
+            let on_tag: OnTag = {
+                let page = page.clone();
+                Rc::new(move |tag: &str, _: &mut Window, cx: &mut App| {
+                    if let Some(page) = page.upgrade() {
+                        let grid = page.read(cx).grid.clone();
+                        grid.update(cx, |g, cx| g.set_tag(Some(tag.to_owned()), cx));
+                    }
+                })
+            };
+            Rc::new(move |card, image, window, cx| {
                 let in_library = downloaded.in_library(card);
                 let (page, id) = (page.clone(), card.id.clone());
                 let open = Rc::new(move |window: &mut Window, cx: &mut App| {
@@ -46,7 +56,17 @@ impl CrosshairStorePage {
                         page.update(cx, |page, cx| page.open(&id, window, cx));
                     }
                 });
-                gamebanana_card(KIND, card, image, in_library, IconName::Crosshair, open, cx)
+                gamebanana_card(
+                    KIND,
+                    card,
+                    image,
+                    in_library,
+                    IconName::Crosshair,
+                    open,
+                    Some(Rc::clone(&on_tag)),
+                    window,
+                    cx,
+                )
             })
         };
         let config = StoreGridConfig::new(KIND).image_card(px(268.5));

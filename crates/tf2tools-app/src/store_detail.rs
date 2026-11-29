@@ -36,6 +36,9 @@ use crate::widgets::dialog_frame::{DETAIL_WIDTH, DIALOG_WIDTH, DialogFrame, cont
 use crate::widgets::labelled;
 use crate::widgets::scroll::scroll_beside;
 
+/// What a tag chip does with its tag when clicked.
+pub type OnTag = Rc<dyn Fn(&str, &mut Window, &mut App)>;
+
 // A failed listing's height: one 22.5 px line of message, the 8 px gap and the 32 px Retry.
 const FILES_STATUS_HEIGHT: Pixels = px(62.5);
 
