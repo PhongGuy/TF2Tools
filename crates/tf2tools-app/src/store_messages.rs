@@ -133,7 +133,9 @@ fn download_message(kind: StoreKind, err: &DownloadError) -> SharedString {
 fn archive_message(err: &ArchiveError) -> SharedString {
     match err {
         ArchiveError::Encrypted { .. } => download_locked(),
-        ArchiveError::TooLarge { .. } | ArchiveError::TooManyEntries { .. } => unpack_too_large(),
+        ArchiveError::TooLarge { .. }
+        | ArchiveError::TooManyEntries { .. }
+        | ArchiveError::TooManyArchives { .. } => unpack_too_large(),
         ArchiveError::Io { .. }
         | ArchiveError::Malformed { .. }
         | ArchiveError::UnsafePath { .. }

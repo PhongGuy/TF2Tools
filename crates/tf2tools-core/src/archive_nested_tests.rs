@@ -229,10 +229,11 @@ fn two_hundred_fifty_six_inner_archives_open() {
 
 #[test]
 fn the_257th_inner_archive_fails_the_whole_unpack() {
-    let (_tmp, result) = nested("outer.zip", &zips_of_wavs(257));
+    let (tmp, result) = nested("outer.zip", &zips_of_wavs(257));
     let err = result.unwrap_err();
+    let outer = tmp.path().join("outer.zip");
     assert!(
-        matches!(err, ArchiveError::TooManyArchives { limit: 256, .. }),
+        matches!(&err, ArchiveError::TooManyArchives { path, limit: 256 } if *path == outer),
         "{err:?}"
     );
 }
