@@ -750,6 +750,7 @@ mod tests {
         "sound_store.category.killsounds",
         "sounds.button.hit",
         "sounds.button.kill",
+        "store_grid.tag",
     ];
 
     #[test]
@@ -1053,6 +1054,7 @@ mod tests {
         "sounds.button.kill",
         "sounds.menu.hitsound_in",
         "sounds.menu.killsound_in",
+        "store_grid.tag",
     ];
 
     #[test]
@@ -1771,6 +1773,11 @@ mod tests {
 
     // (file under src, exact literal, why it is not translated).
     const ALLOWED: &[(&str, &str, &str)] = &[
+        (
+            "gb_card.rs",
+            "each argument is a separate part of the card",
+            MAKER_LINT,
+        ),
         (
             "pages/graphics/model.rs",
             "GitHub",
