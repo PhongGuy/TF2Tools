@@ -1,6 +1,7 @@
 //! Picking the sound and crosshair files out of a store download, and naming the library
 //! entries they become; ported from v5's `sound_store.rs` and `crosshair_store.rs`.
 
+use std::collections::HashMap;
 use std::fs::File;
 use std::io::Read;
 use std::path::{Component, Path, PathBuf};
@@ -124,12 +125,13 @@ pub(super) fn member_labels(keys: &[&str]) -> Vec<String> {
     let mut levels = vec![0usize; keys.len()];
     let mut labels: Vec<String> = parts.iter().map(|p| label_at(p, 0)).collect();
     for _ in 0..keys.len() * (max_parts + 2) {
+        let mut counts: HashMap<&str, usize> = HashMap::new();
+        for label in &labels {
+            *counts.entry(label.as_str()).or_default() += 1;
+        }
         let mut moved = false;
         for i in 0..keys.len() {
-            let shared = labels
-                .iter()
-                .enumerate()
-                .any(|(j, other)| j != i && *other == labels[i]);
+            let shared = counts[labels[i].as_str()] > 1;
             if (shared || labels[i].is_empty()) && levels[i] <= parts[i].len() {
                 levels[i] += 1;
                 moved = true;
@@ -473,5 +475,23 @@ mod tests {
                 ("b.zip/hitsound.wav".to_owned(), "b".to_owned()),
             ]
         );
+    }
+
+    #[test]
+    fn a_refused_wav_still_shapes_its_siblings_labels() {
+        let good = pcm_wav(2);
+        let mut bad = pcm_wav(2);
+        bad[24..28].copy_from_slice(&22_050u32.to_le_bytes()); // 22.05 kHz stereo: refused
+        let outer = zip_bytes(&[
+            ("a.zip", &zip_bytes(&[("hitsound.wav", &good[..])])[..]),
+            ("b.zip", &zip_bytes(&[("hitsound.wav", &bad[..])])[..]),
+        ]);
+        let (_tmp, result) = sounds_in("pack.zip", &outer);
+        let got: Vec<(String, String)> = result
+            .unwrap()
+            .into_iter()
+            .map(|m| (m.key, m.label))
+            .collect();
+        assert_eq!(got, [("a.zip/hitsound.wav".to_owned(), "a".to_owned())]);
     }
 }
