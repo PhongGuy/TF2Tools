@@ -133,17 +133,13 @@ pub(super) fn sound_files(saved: &Path, work: &Path) -> Result<Vec<ListedMember>
         .collect())
 }
 
-/// Today's NoUsableFiles reason, rebuilt from a listing with no usable member.
+/// The NoUsableFiles reason for a listing with no usable member.
 pub(super) fn no_usable_reason(members: &[ListedMember]) -> String {
     // v5's order: compressed audio explains a refusal better than a list of bad WAVs.
-    let refused = |m: &&ListedMember| match &m.verdict {
-        MemberVerdict::Refused(refusal) => Some(refusal.clone()),
-        MemberVerdict::Ready | MemberVerdict::Converted => None,
-    };
     if members
         .iter()
-        .filter_map(|m| refused(&m))
-        .any(|r| r == MemberRefusal::Compressed)
+        .filter_map(refusal)
+        .any(|r| *r == MemberRefusal::Compressed)
     {
         return "this sound contains MP3/OGG files; TF2 needs 16-bit 44100 Hz stereo PCM WAV"
             .to_owned();
@@ -151,9 +147,11 @@ pub(super) fn no_usable_reason(members: &[ListedMember]) -> String {
     let refusals: Vec<String> = members
         .iter()
         .filter_map(|m| {
-            let error = match refused(&m)? {
-                MemberRefusal::Unsupported { found } => WavError::Unsupported { found },
-                MemberRefusal::Malformed { message } => WavError::Malformed { message },
+            let error = match refusal(m)? {
+                MemberRefusal::Unsupported { found } => WavError::Unsupported { found: *found },
+                MemberRefusal::Malformed { message } => WavError::Malformed {
+                    message: message.clone(),
+                },
                 MemberRefusal::Compressed => return None,
             };
             Some(format!("{}: {error}", display_name(&m.path)))
@@ -170,6 +168,14 @@ pub(super) fn no_usable_reason(members: &[ListedMember]) -> String {
         reason.push_str(&format!(", and {} more", refusals.len() - SHOWN_REFUSALS));
     }
     reason
+}
+
+/// Why import refuses `member`, or None when it is usable.
+fn refusal(member: &ListedMember) -> Option<&MemberRefusal> {
+    match &member.verdict {
+        MemberVerdict::Refused(refusal) => Some(refusal),
+        MemberVerdict::Ready | MemberVerdict::Converted => None,
+    }
 }
 
 fn listed(file: NestedFile, label: String, verdict: MemberVerdict) -> ListedMember {
