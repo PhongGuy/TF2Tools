@@ -295,6 +295,65 @@ mod tests {
     }
 
     #[test]
+    fn the_slot_switches_on_the_tick_the_weapon_changes() {
+        let t = runner(100, |t| Some(if t < 40 { 13 } else { 23 }));
+        let slot = |k: f64| {
+            t.anim_input(PlayerId(1), k, &slots())
+                .expect("alive")
+                .slot()
+        };
+        assert_eq!(slot(39.9), Some(AnimSlot::Primary));
+        assert_eq!(slot(40.), Some(AnimSlot::Secondary));
+        assert_eq!(slot(40.5), Some(AnimSlot::Secondary));
+    }
+
+    #[test]
+    fn a_jump_starts_and_lands_on_its_own_samples() {
+        let t = test_support::tracks(test_support::jump_rows());
+        let state = |k: f64| {
+            t.anim_input(PlayerId(1), k, &slots())
+                .expect("alive")
+                .state()
+        };
+        assert_eq!(state(9.5), MoveState::Stand);
+        assert_eq!(state(10.), MoveState::JumpStart, "the first jumping sample");
+        assert_eq!(state(59.5), MoveState::JumpFloat);
+        assert_eq!(state(60.), MoveState::Stand, "the landing sample");
+    }
+
+    #[test]
+    fn a_repeated_tick_never_puts_two_samples_on_one_tick() {
+        // A frame repeating tick 20 in place has no speed for the teleport guard to catch, so
+        // only the builder's tick guard keeps a zero-length segment out of the run.
+        let frames = (0..40u32)
+            .flat_map(|t| {
+                let r = (
+                    t,
+                    vec![test_support::row(1, [100. + 5. * t as f32, 0., 64.], 0.)],
+                );
+                let again = (t == 20).then(|| r.clone());
+                std::iter::once(r).chain(again)
+            })
+            .collect();
+        let t = test_support::tracks(frames);
+        for run in &t.players[0].runs {
+            let s = &run.samples;
+            assert!(
+                s.windows(2).all(|w| w[0].tick < w[1].tick),
+                "ticks strictly increase"
+            );
+        }
+        for k in [19.5, 20., 20.5] {
+            let a = t.anim_input(PlayerId(1), k, &slots()).expect("alive");
+            assert!(
+                a.stride().is_finite() && a.feet_yaw().is_finite(),
+                "tick {k}"
+            );
+            assert!(a.velocity().iter().all(|v| v.is_finite()), "tick {k}");
+        }
+    }
+
+    #[test]
     fn seeking_and_playing_reach_the_same_inputs_and_poses() {
         let mut rows = test_support::jump_rows();
         for (t, row) in &mut rows {
