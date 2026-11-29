@@ -32,13 +32,20 @@ const SEED: &str = r#"
 "#;
 
 fn env() -> (TempDir, StoreClient) {
+    env_with("")
+}
+
+/// A fresh store holding SEED, then `extra` run on the same database.
+fn env_with(extra: &str) -> (TempDir, StoreClient) {
     let (tmp, dir) = temp_data_dir();
     let client = StoreClient::new(
         Database::open(&dir).unwrap(),
         dir.clone(),
         Endpoints::default(),
     );
-    sql(&dir).execute_batch(SEED).unwrap();
+    let conn = sql(&dir);
+    conn.execute_batch(SEED).unwrap();
+    conn.execute_batch(extra).unwrap();
     (tmp, client)
 }
 
@@ -287,4 +294,154 @@ fn an_empty_preview_url_is_no_preview() {
     let card = |name: &str| cards.iter().find(|c| c.name == name).unwrap().clone();
     assert!(card("Alpha Ding").has_preview);
     assert!(!card("Beta Boom").has_preview, "an empty URL plays nothing");
+}
+
+// Row 3 keeps its malformed 'not json' list from SEED, so every tag query below also proves
+// one bad row cannot fail a page.
+const TAGS: &str = r#"
+    UPDATE store_sounds SET tags_json = '["Fun","Pack"]' WHERE gb_id = 1;
+    UPDATE store_sounds SET tags_json = '["Funny"]' WHERE gb_id = 2;
+    UPDATE store_sounds SET tags_json = '["Pack","100%_\\"]' WHERE gb_id = 4;
+    UPDATE store_sounds SET tags_json = '["pack"]' WHERE gb_id = 5;
+    UPDATE store_crosshairs SET tags_json = '["Dot"]' WHERE gb_id = 10;
+    UPDATE store_huds_gb SET tags_json = '["Minimal"]' WHERE gb_id = 20;
+"#;
+
+fn tagged() -> (TempDir, StoreClient) {
+    env_with(TAGS)
+}
+
+fn by_tag(tag: &str) -> StoreQuery {
+    StoreQuery::new(StoreSort::MostLiked, 60).with_tag(tag)
+}
+
+#[test]
+fn tag_matches_one_whole_tag_exactly_and_case_sensitively() {
+    let (_tmp, client) = tagged();
+    assert_eq!(sounds(&client, &by_tag("Pack")), [1, 4]);
+    assert_eq!(sounds(&client, &by_tag("pack")), [5]);
+    assert_eq!(sounds(&client, &by_tag("Fun")), [1]);
+    assert_eq!(sounds(&client, &by_tag("Funny")), [2]);
+    assert!(sounds(&client, &by_tag("Fu")).is_empty());
+    assert!(sounds(&client, &by_tag("not json")).is_empty());
+}
+
+#[test]
+fn tag_wildcards_match_literally_and_a_blank_tag_is_no_filter() {
+    let (_tmp, client) = tagged();
+    assert_eq!(sounds(&client, &by_tag("100%_\\")), [4]);
+    assert!(sounds(&client, &by_tag("%")).is_empty());
+    assert!(sounds(&client, &by_tag("_")).is_empty());
+    assert_eq!(sounds(&client, &by_tag("  ")), [3, 2, 1, 4, 5]);
+}
+
+#[test]
+fn tag_combines_with_search_and_category() {
+    let (_tmp, client) = tagged();
+    assert_eq!(
+        sounds(&client, &by_tag("Pack").with_category("hitsound")),
+        [1, 4]
+    );
+    assert!(sounds(&client, &by_tag("Pack").with_category("killsound")).is_empty());
+    assert_eq!(sounds(&client, &by_tag("Pack").with_search("delta")), [4]);
+}
+
+#[test]
+fn tag_count_equals_the_cards_paged_to_the_end() {
+    let (_tmp, client) = tagged();
+    let mut q = StoreQuery::new(StoreSort::MostLiked, 1).with_tag("Pack");
+    let mut paged = Vec::new();
+    for _ in 0..10 {
+        let page = client.store_cards(StoreKind::Sounds, &q).unwrap();
+        let Some(last) = page.last() else { break };
+        q = q.clone().with_after(last.cursor.clone());
+        paged.extend(ids(&page));
+    }
+    assert_eq!(paged, [1, 4]);
+    assert_eq!(client.store_count(StoreKind::Sounds, &q).unwrap(), 2);
+    assert_eq!(
+        client
+            .store_count(StoreKind::Sounds, &by_tag("Fu"))
+            .unwrap(),
+        0
+    );
+}
+
+#[test]
+fn tag_filters_the_crosshair_and_hud_stores() {
+    let (_tmp, client) = tagged();
+    let cards = |kind, tag| ids(&client.store_cards(kind, &by_tag(tag)).unwrap());
+    assert_eq!(cards(StoreKind::Crosshairs, "Dot"), [10]);
+    assert!(cards(StoreKind::Crosshairs, "Minimal").is_empty());
+    assert_eq!(cards(StoreKind::GameBananaHuds, "Minimal"), [20]);
+}
+
+// 20,000 sounds: every row carries one of 8 common tags, a third are Funny and one in 200 is
+// Chiptune, so the rare and common tag cases mirror the rare and common search cases.
+const BULK: &str = r#"
+    WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 20000)
+    INSERT INTO store_sounds (gb_id, name, author, category, like_count, view_count,
+        tags_json, date_added, fetched_at)
+    SELECT 1000 + i, 'Sound ' || i, 'author ' || (i % 500),
+        CASE i % 3 WHEN 0 THEN 'hitsound' WHEN 1 THEN 'killsound' ELSE 'sound' END,
+        i % 97, i % 89,
+        '["' || CASE i % 8 WHEN 0 THEN 'Hitsound' WHEN 1 THEN 'Killsound' WHEN 2 THEN 'Meme'
+            WHEN 3 THEN 'Retro' WHEN 4 THEN 'Voice' WHEN 5 THEN 'Music' WHEN 6 THEN 'Pack'
+            ELSE 'Classic' END || '"'
+            || CASE WHEN i % 3 = 0 THEN ',"Funny"' ELSE '' END
+            || CASE WHEN i % 200 = 0 THEN ',"Chiptune"' ELSE '' END || ']',
+        i, 'x'
+    FROM n;
+    ANALYZE;
+"#;
+
+/// The median of 25 timed runs of `f`, in milliseconds, after one warm-up run.
+fn median_ms(mut f: impl FnMut()) -> f64 {
+    f();
+    let mut runs: Vec<f64> = (0..25)
+        .map(|_| {
+            let start = std::time::Instant::now();
+            f();
+            start.elapsed().as_secs_f64() * 1000.0
+        })
+        .collect();
+    runs.sort_by(f64::total_cmp);
+    runs[runs.len() / 2]
+}
+
+#[test]
+#[ignore = "timing; run with --release -- --ignored --nocapture"]
+fn tag_pages_cost_no_more_than_search_pages_on_20000_sounds() {
+    let (_tmp, client) = env_with(BULK);
+    let base = || StoreQuery::new(StoreSort::MostLiked, 60);
+    let cases = [
+        ("search_rare", base().with_search("zq")),
+        ("search_common", base().with_search("Sound 1")),
+        ("tag_rare", base().with_tag("Chiptune")),
+        ("tag_common", base().with_tag("Funny")),
+    ];
+    let mut medians = std::collections::HashMap::new();
+    for (name, q) in &cases {
+        let page = median_ms(|| {
+            client.store_cards(StoreKind::Sounds, q).unwrap();
+        });
+        let count = median_ms(|| {
+            client.store_count(StoreKind::Sounds, q).unwrap();
+        });
+        let rows = client.store_count(StoreKind::Sounds, q).unwrap();
+        println!("case={name} page_median_ms={page:.3} count_median_ms={count:.3} rows={rows}");
+        medians.insert(*name, (page, count));
+    }
+    for (tag, search) in [("tag_rare", "search_rare"), ("tag_common", "search_common")] {
+        let (tag_page, tag_count) = medians[tag];
+        let (search_page, search_count) = medians[search];
+        assert!(
+            tag_page <= 2.0 * search_page + 20.0,
+            "{tag} page {tag_page} ms vs {search} {search_page} ms"
+        );
+        assert!(
+            tag_count <= 2.0 * search_count + 20.0,
+            "{tag} count {tag_count} ms vs {search} {search_count} ms"
+        );
+    }
 }

@@ -1,5 +1,5 @@
 //! Paged reads of the GameBanana stores for the virtualized grids: one sort, optional
-//! search and category filters, and a keyset cursor that continues after the last card.
+//! search, category and tag filters, and a keyset cursor that continues after the last card.
 
 use rusqlite::types::Value;
 
@@ -48,6 +48,9 @@ pub struct StoreQuery {
     pub search: Option<String>,
     /// The sound category to keep; ignored by the other stores.
     pub category: Option<String>,
+    /// GameBanana tag matched exactly and case-sensitively against one of the card's tags;
+    /// blank means no filter.
+    pub tag: Option<String>,
     /// Continue after this card; `None` reads the first page.
     pub after: Option<StoreCursor>,
     /// The most cards to return.
@@ -61,6 +64,7 @@ impl StoreQuery {
             sort,
             search: None,
             category: None,
+            tag: None,
             after: None,
             limit,
         }
@@ -75,6 +79,12 @@ impl StoreQuery {
     /// Keep only sounds in `category`.
     pub fn with_category(mut self, category: impl Into<String>) -> Self {
         self.category = Some(category.into());
+        self
+    }
+
+    /// Keep only cards carrying exactly `tag`.
+    pub fn with_tag(mut self, tag: impl Into<String>) -> Self {
+        self.tag = Some(tag.into());
         self
     }
 
@@ -211,12 +221,21 @@ pub(super) fn cards_sql(
         params.push(Value::Text(category.clone()));
     }
     let search = q.search.as_deref().filter(|t| !t.trim().is_empty());
-    let searching = search.is_some();
+    let tag = q.tag.as_deref().filter(|t| !t.trim().is_empty());
+    let filtering = search.is_some() || tag.is_some();
     if let Some(text) = search {
         let pattern = like_pattern(text);
         filters.push("(s.name LIKE ? ESCAPE '\\' OR s.author LIKE ? ESCAPE '\\')".to_owned());
         params.push(Value::Text(pattern.clone()));
         params.push(Value::Text(pattern));
+    }
+    // json_valid first, so one malformed cached list drops its row instead of failing the page.
+    if let Some(tag) = tag {
+        filters.push(
+            "json_valid(s.tags_json) AND EXISTS (SELECT 1 FROM json_each(s.tags_json) WHERE value = ?)"
+                .to_owned(),
+        );
+        params.push(Value::Text(tag.to_owned()));
     }
     if count {
         let clause = where_clause(&filters);
@@ -228,9 +247,9 @@ pub(super) fn cards_sql(
         params.push(Value::Integer(after.gb_id));
     }
     let clause = where_clause(&filters);
-    // LIKE cannot use an index, so a search scans the table once and top-N sorts the matches;
-    // walking the sort index instead visits every row through a lookup when the term is rare.
-    let scan = if searching { " NOT INDEXED" } else { "" };
+    // Neither LIKE nor a tag lookup can use an index, so a filtered page scans the table once
+    // and top-N sorts the matches; walking the sort index instead visits every row when rare.
+    let scan = if filtering { " NOT INDEXED" } else { "" };
     params.push(Value::Integer(i64::from(q.limit)));
     let sql = format!(
         "SELECT s.gb_id, s.name, s.author, s.thumbnail_url, s.tags_json, s.like_count,
@@ -349,6 +368,54 @@ mod tests {
         assert_index_plans(&db, "seeded");
         let q = StoreQuery::new(StoreSort::MostLiked, 60);
         assert!(cards_sql(StoreKind::CuratedHuds, &q, false).is_none());
+    }
+
+    #[test]
+    fn the_bundled_sqlite_has_the_json_functions() {
+        let tmp = tempfile::tempdir().unwrap();
+        let db = Database::open(&DataDir::at(tmp.path().join("data"))).unwrap();
+        let n: i64 = db
+            .read(|c| {
+                c.query_row("SELECT COUNT(*) FROM json_each('[\"a\",\"b\"]')", [], |r| {
+                    r.get(0)
+                })
+            })
+            .unwrap();
+        assert_eq!(n, 2);
+    }
+
+    // A tag filter cannot use an index either, so like search it reads the table once.
+    #[test]
+    fn a_tag_page_scans_the_table_once_instead_of_walking_a_sort_index() {
+        let tmp = tempfile::tempdir().unwrap();
+        let db = Database::open(&DataDir::at(tmp.path().join("data"))).unwrap();
+        seed(&db);
+        let cursor = StoreCursor { key: 5, gb_id: 9 };
+        for kind in [
+            StoreKind::Sounds,
+            StoreKind::Crosshairs,
+            StoreKind::GameBananaHuds,
+        ] {
+            for sort in [
+                StoreSort::MostLiked,
+                StoreSort::MostViewed,
+                StoreSort::Newest,
+            ] {
+                for after in [None, Some(cursor.clone())] {
+                    for category in [None, Some("hitsound")] {
+                        let mut q = StoreQuery::new(sort, 60).with_tag("Pack");
+                        q.after = after.clone();
+                        q.category = category.map(str::to_owned);
+                        let (sql, params) = cards_sql(kind, &q, false).unwrap();
+                        let plan = plan(&db, &sql, &params);
+                        let at = format!("{kind:?} {sort:?} after={after:?} category={category:?}");
+                        assert!(plan.contains("SCAN s"), "{at}: {plan}");
+                        assert!(!plan.contains("SCAN s USING"), "{at}: {plan}");
+                        assert!(!plan.contains("SEARCH s"), "{at}: {plan}");
+                    }
+                }
+            }
+        }
     }
 
     // A LIKE filter cannot use an index, so walking a sort index for it visits every row
