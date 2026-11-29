@@ -1,9 +1,10 @@
 //! The real wgpu worker on this machine's GPU: lavapipe in CI's Linux jobs, WARP on Windows.
 //! No adapter is a failure to fix, never a skip.
 
-use std::path::PathBuf;
+use std::collections::HashSet;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use crate::support::demo_view_fixtures::{BspOptions, bsp};
@@ -13,7 +14,7 @@ use tf2tools_app::viewer::rig::RigLoader;
 use tf2tools_app::viewer::{DrawRequest, RenderEvent, Renderer, SceneRenderer, math};
 use tf2tools_app::viewer::{FrameStats, PlayerBox, PlayerDraw, ProjectileShot};
 use tf2tools_core::load_map_mesh;
-use tf2tools_core::{Team, TfClass};
+use tf2tools_core::{AnimSlots, Team, Tf2Install, TfClass, read_demo_tracks};
 
 // The GPU tests take turns: the NVIDIA Vulkan/EGL driver deadlocks when one device is torn
 // down while another comes up, and a quit join stops every live worker in the process.
@@ -559,6 +560,72 @@ fn the_palette_grows_for_many_models_and_each_keeps_its_own_block() {
     many.push(posed(Team::Blue, [50., 32., 100.]));
     let ((r, _, b), _) = frame_of(&renderer, &events, Arc::from(many), 2, &mut rigs);
     assert!(b > r, "the BLU model after growing: {:?}", (r, b));
+    drop(renderer);
+    wait_closed(&events);
+}
+
+#[test]
+#[ignore = "needs a TF2 install and the koth demo; run with --release"]
+fn the_worker_poses_the_koth_players_at_p95_within_a_millisecond() {
+    let _turn = one_at_a_time();
+    let game = std::env::var("TF2TOOLS_TF2_GAME").expect("TF2TOOLS_TF2_GAME names the TF2 folder");
+    let tf = Tf2Install::from_path(Path::new(&game))
+        .expect("a TF2 install")
+        .tf_dir();
+    let dem = std::env::var("TF2TOOLS_DEMO").expect("TF2TOOLS_DEMO names the koth demo");
+    let tracks = read_demo_tracks(Path::new(&dem), &AtomicBool::new(false)).expect("tracks");
+    let slots = AnimSlots::read(&tf).unwrap_or_default();
+    let (renderer, events) = ready_with(tf2tools_app::viewer::rig::core_rigs(), false);
+    renderer.load_models(tf);
+    let (first, last) = (
+        f64::from(tracks.first_tick()),
+        f64::from(tracks.last_tick()),
+    );
+    let draws: Vec<Arc<[PlayerDraw]>> = (0..600)
+        .map(|i| {
+            math::player_draws(
+                &tracks,
+                first + (last - first) * f64::from(i) / 600.,
+                None,
+                &slots,
+            )
+        })
+        .collect();
+    let wanted: HashSet<TfClass> = draws
+        .iter()
+        .flat_map(|d| d.iter().filter_map(|p| p.anim.map(|a| a.class())))
+        .collect();
+    // The first pass asks for every class shown; the second, with all loaded, is measured.
+    let (mut rigs, mut seq) = (Vec::new(), 0);
+    for players in &draws {
+        seq += 1;
+        frame_of(&renderer, &events, Arc::clone(players), seq, &mut rigs);
+    }
+    let mut loaded = HashSet::new();
+    while loaded.len() < wanted.len() {
+        let (class, ok) = next_rig(&events, &mut rigs);
+        assert!(ok, "{class:?} did not load");
+        loaded.insert(class);
+    }
+    let mut poses: Vec<Duration> = Vec::new();
+    for players in &draws {
+        seq += 1;
+        poses.push(
+            frame_of(&renderer, &events, Arc::clone(players), seq, &mut rigs)
+                .1
+                .pose,
+        );
+    }
+    poses.sort_unstable();
+    let rank = |p: usize| poses[(poses.len() * p).div_ceil(100) - 1];
+    println!(
+        "worker pose: {} classes, p50 {:?} p95 {:?} max {:?}",
+        wanted.len(),
+        rank(50),
+        rank(95),
+        rank(100)
+    );
+    assert!(rank(95) <= Duration::from_millis(1), "p95 {:?}", rank(95));
     drop(renderer);
     wait_closed(&events);
 }

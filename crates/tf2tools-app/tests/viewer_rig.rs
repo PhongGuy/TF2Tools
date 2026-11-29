@@ -1,13 +1,16 @@
 //! The rig seam: class rigs read from a TF2 folder, and players posed into palette blocks.
 
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
+use std::time::Instant;
 
 use crate::support::fake_rig::{FakeRig, pose_input};
-use tf2tools_app::viewer::math::{BLU, RED};
+use tf2tools_app::viewer::math::{self, BLU, RED};
 use tf2tools_app::viewer::rig::{Rig, core_rigs, pose_palettes};
 use tf2tools_app::viewer::skin::{self, PALETTE_BLOCK};
 use tf2tools_app::viewer::{PlayerBox, PlayerDraw};
-use tf2tools_core::{Team, TfClass};
+use tf2tools_core::{AnimSlots, Team, Tf2Install, TfClass, read_demo_tracks};
 
 fn floats(bytes: &[u8]) -> Vec<f32> {
     bytes
@@ -51,4 +54,64 @@ fn players_pose_into_aligned_blocks_in_their_team_colour() {
         let bone = skin::compose(&world, &FakeRig::bone([10., 0., 0.]));
         assert_eq!(block[4..16], bone.concat()[..]);
     }
+}
+
+fn real_tf() -> PathBuf {
+    let game = std::env::var("TF2TOOLS_TF2_GAME").expect("TF2TOOLS_TF2_GAME names the TF2 folder");
+    Tf2Install::from_path(Path::new(&game))
+        .expect("a TF2 install")
+        .tf_dir()
+}
+
+#[test]
+#[ignore = "needs a TF2 install; run with --release"]
+fn all_nine_rigs_with_their_gpu_meshes_fit_in_64_mb() {
+    let (tf, loader) = (real_tf(), core_rigs());
+    let mut total = skin::palette_stride(256) as usize * 32;
+    for class in TfClass::ALL {
+        let started = Instant::now();
+        let rig = loader(&tf, class).unwrap_or_else(|e| panic!("{class:?}: {e}"));
+        let ms = started.elapsed().as_secs_f64() * 1e3;
+        let (heap, gpu) = (rig.heap_bytes(), rig.mesh().gpu_bytes());
+        println!(
+            "{class:?}: {} bones, load {ms:.1} ms, heap {heap} B, gpu {gpu} B",
+            rig.bones()
+        );
+        assert!(
+            rig.bones() <= skin::MAX_BONES && !rig.mesh().ranges().is_empty(),
+            "{class:?}"
+        );
+        total += heap + gpu;
+    }
+    println!("nine rigs: {:.1} MiB", total as f64 / f64::from(1 << 20));
+    assert!(total <= 64 << 20, "{total} B");
+}
+
+#[test]
+#[ignore = "needs a TF2 install and the koth demo"]
+fn koth_moments_for_pilot_qa() {
+    let dem = std::env::var("TF2TOOLS_DEMO").expect("TF2TOOLS_DEMO names the koth demo");
+    let tracks = read_demo_tracks(Path::new(&dem), &AtomicBool::new(false)).expect("tracks");
+    let slots = AnimSlots::read(&real_tf()).unwrap_or_default();
+    let (first, last) = (tracks.first_tick(), tracks.last_tick());
+    let (mut up, mut down, mut landing) = (None, None, None);
+    for tick in (first..=last).step_by(33) {
+        for draw in math::player_draws(&tracks, f64::from(tick), None, &slots).iter() {
+            let Some(a) = draw.anim else { continue };
+            let seen = (tick, a.class(), a.team());
+            if a.eye_pitch() <= -80. {
+                up.get_or_insert(seen);
+            }
+            if a.eye_pitch() >= 80. {
+                down.get_or_insert(seen);
+            }
+            if a.since_landed().is_some_and(|s| s < 0.1) {
+                landing.get_or_insert(seen);
+            }
+        }
+    }
+    println!(
+        "ticks {first}..{last}; looking up {up:?}; looking down {down:?}; landing {landing:?}"
+    );
+    assert!(up.is_some() && down.is_some() && landing.is_some());
 }
