@@ -1922,6 +1922,16 @@ pub fn store_description(kind: StoreKind, id: &StoreItemId) -> ElementId {
     keyed("store-description", &store_key(kind, id))
 }
 
+/// A store card's favorite star: "store-favorite:<slug>:<id>", keyed as `store_card`.
+pub fn store_favorite(kind: StoreKind, id: &StoreItemId) -> ElementId {
+    keyed("store-favorite", &store_key(kind, id))
+}
+
+/// The favorite star in an item's detail header: "store-detail-favorite:<slug>:<id>".
+pub fn store_detail_favorite(kind: StoreKind, id: &StoreItemId) -> ElementId {
+    keyed("store-detail-favorite", &store_key(kind, id))
+}
+
 /// A store grid's active "Tag: <name>" chip beside search, keyed by the store's slug:
 /// "store-tag-filter:<slug>"; a click clears the tag.
 pub fn store_tag_filter(kind: StoreKind) -> ElementId {

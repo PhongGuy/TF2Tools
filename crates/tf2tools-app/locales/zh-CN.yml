@@ -735,6 +735,10 @@ maps:
       sync: "同步"
 
 store_grid:
+  favorites:
+    add: "加入收藏"
+    remove: "取消收藏"
+    save_failed: "无法保存收藏"
   count:
     huds: { other: "%{shown} / %{count} 个 HUD" }
     sounds: { other: "%{shown} / %{count} 个音效" }

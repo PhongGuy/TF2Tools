@@ -1269,7 +1269,8 @@ pub fn hud_zip_bytes(name: &str) -> Vec<u8> {
     zip.finish().unwrap().into_inner()
 }
 
-/// Points the installed services at `server`, starts the bridge and installs `StoreDownloads`.
+/// Points the installed services at `server`, starts the bridge and installs `StoreDownloads`
+/// and `Favorites`.
 /// Tokio workers wake the download tasks, so the test executor must allow real parking.
 pub fn store_ready(cx: &mut TestAppContext, server: &StoreServer) {
     cx.executor().allow_parking();
@@ -1280,6 +1281,7 @@ pub fn store_ready(cx: &mut TestAppContext, server: &StoreServer) {
             tokio_bridge::init(cx);
         }
         StoreDownloads::install(cx);
+        tf2tools_app::favorites::Favorites::install(cx);
     });
 }
 

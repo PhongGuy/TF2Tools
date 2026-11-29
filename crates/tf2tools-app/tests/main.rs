@@ -253,6 +253,7 @@ mod startup;
 mod store_detail;
 mod store_download;
 mod store_error;
+mod store_favorites;
 mod store_feed;
 mod store_first_sync;
 mod store_grid;

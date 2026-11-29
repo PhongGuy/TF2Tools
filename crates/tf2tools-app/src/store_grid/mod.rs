@@ -21,6 +21,7 @@ use gpui_kit::{
 };
 use tf2tools_core::{StoreCard, StoreKind, StoreQuery, StoreSort};
 
+use crate::favorites::Favorites;
 use crate::i18n::{self, Phrase, counted_plural, tr};
 use crate::ids;
 use crate::library_events::{LibraryChanged, LibraryEvents};
@@ -290,6 +291,10 @@ impl StoreGrid {
                 },
             ),
         ];
+        // Stars redraw wherever a favorite flips, on this grid or in a detail dialog.
+        if let Some(favorites) = Favorites::global(cx) {
+            subscriptions.push(cx.observe(&favorites, |_, _, cx| cx.notify()));
+        }
         // Image cards redraw as thumbnails arrive, and hand their wants back when the grid goes.
         let viewer = format!("store-grid:{}", cx.entity_id());
         let images = RemoteImages::global(cx);

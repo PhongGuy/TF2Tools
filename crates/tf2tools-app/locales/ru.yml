@@ -711,6 +711,10 @@ maps:
       sync: "Синхронизировать"
 
 store_grid:
+  favorites:
+    add: "Добавить в избранное"
+    remove: "Удалить из избранного"
+    save_failed: "Не удалось сохранить избранное"
   count:
     huds: { one: "%{shown} из %{count} HUD", few: "%{shown} из %{count} HUD", many: "%{shown} из %{count} HUD" }
     sounds: { one: "%{shown} из %{count} звука", few: "%{shown} из %{count} звуков", many: "%{shown} из %{count} звуков" }

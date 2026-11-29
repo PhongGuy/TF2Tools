@@ -16,6 +16,7 @@ pub mod crash;
 pub mod crosshair_repair;
 pub mod crosshair_sync;
 pub mod diagnostics;
+pub mod favorites;
 pub mod folder_load;
 pub mod font_check;
 pub mod gb_addon_installs;

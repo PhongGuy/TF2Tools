@@ -713,6 +713,10 @@ maps:
       sync: "Sync"
 
 store_grid:
+  favorites:
+    add: "Add to favorites"
+    remove: "Remove from favorites"
+    save_failed: "Couldn't save your favorites"
   count:
     huds: { one: "%{shown} of %{count} HUD", other: "%{shown} of %{count} HUDs" }
     sounds: { one: "%{shown} of %{count} sound", other: "%{shown} of %{count} sounds" }

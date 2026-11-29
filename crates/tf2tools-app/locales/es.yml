@@ -736,6 +736,10 @@ maps:
       sync: "Sincronizar"
 
 store_grid:
+  favorites:
+    add: "Añadir a favoritos"
+    remove: "Quitar de favoritos"
+    save_failed: "No se pudieron guardar los favoritos"
   count:
     huds: { one: "%{shown} de %{count} HUD", other: "%{shown} de %{count} HUDs" }
     sounds: { one: "%{shown} de %{count} sonido", other: "%{shown} de %{count} sonidos" }

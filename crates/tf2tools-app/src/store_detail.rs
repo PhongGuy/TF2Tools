@@ -14,8 +14,9 @@ use gpui_kit::{
     StatefulInteractiveElement as _, Styled as _, Subscription, Task, TestSupportExt as _, Window,
     div, px, transparent_black,
 };
-use tf2tools_core::{StoreFile, StoreItem, StoreItemId, StoreKind};
+use tf2tools_core::{Favorite, StoreFile, StoreItem, StoreItemId, StoreKind};
 
+use crate::favorites::{Favorites, favorite_star};
 use crate::i18n::{Phrase, tr};
 use crate::ids;
 use crate::local_messages::describe_store_status;
@@ -173,6 +174,9 @@ impl StoreDetail {
                     cx.notify();
                 }
             }));
+        }
+        if let Some(favorites) = Favorites::global(cx) {
+            subscriptions.push(cx.observe(&favorites, |_, _, cx| cx.notify()));
         }
         let (kind, id) = (item.kind, item.id.clone());
         let read = run_blocking(cx, move |s| {
@@ -462,6 +466,13 @@ impl Render for StoreDetail {
             ),
             None => (None, None),
         };
+        // The star snapshots the store row; with no row yet it can only unstar a cached favorite.
+        let (kind, id) = (self.item.kind, &self.item.id);
+        let favorite = match self.store_item.as_ref() {
+            Some(row) => Some(Favorite::from_item(kind, row)),
+            None => Favorites::global(cx).and_then(|f| f.read(cx).get(kind, id).cloned()),
+        };
+        let star = favorite.map(|f| favorite_star(ids::store_detail_favorite(kind, id), f, cx));
         // The files sit right under the title so they stay on screen above a tall carousel.
         // v5 caps the dialog at 90% of the window (`max-h-[90vh]`) and scrolls its body; here
         // the header stays, so the bar in the box padding starts below the close X.
@@ -493,7 +504,7 @@ impl Render for StoreDetail {
                 self.item.name.clone().into(),
                 badge.map(IntoElement::into_any_element),
                 author.map(IntoElement::into_any_element),
-                action,
+                star.into_iter().chain(action),
                 window,
                 cx,
             ))
