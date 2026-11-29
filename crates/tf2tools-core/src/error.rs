@@ -1126,6 +1126,41 @@ pub enum DownloadError {
     },
 }
 
+/// Why a member of the open sound pack could not be handed back for preview.
+#[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
+pub enum PackAudioError {
+    /// No pack is open, or the open pack is another file.
+    #[error("this sound pack is not open")]
+    NotOpen,
+    /// The key names no member of the open pack.
+    #[error("{key} is not in this sound pack")]
+    UnknownMember {
+        /// The member key that was asked for.
+        key: String,
+    },
+    /// The member is a VPK, which holds sounds but is not one itself.
+    #[error("{key} is a VPK, not a sound")]
+    NotAudio {
+        /// The member key that was asked for.
+        key: String,
+    },
+    /// The member is longer than a preview reads.
+    #[error("this sound is larger than {limit} bytes")]
+    TooLarge {
+        /// The largest member a preview reads, in bytes.
+        limit: u64,
+    },
+    /// The member's file could not be read.
+    #[error("cannot read {path}: {source}")]
+    Io {
+        /// The file that failed.
+        path: PathBuf,
+        /// The underlying I/O error.
+        source: std::io::Error,
+    },
+}
+
 /// Why an add-on's newest file could not be made ready to install.
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]

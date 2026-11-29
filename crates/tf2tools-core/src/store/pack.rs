@@ -1,6 +1,6 @@
 //! A store sound file opened as a pack: every member listed with what TF2 makes of it.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::sync::{Arc, PoisonError};
 
@@ -9,7 +9,7 @@ use super::download::{
 };
 use super::unpack::{ListedMember, no_usable_reason, sound_members};
 use super::{DownloadProgress, StoreClient, StoreFile, StoreKind};
-use crate::error::DownloadError;
+use crate::error::{DownloadError, PackAudioError};
 use crate::library::GbId;
 use crate::wav::WavInfo;
 
@@ -99,8 +99,13 @@ pub(super) struct OpenPack {
     _scratch: tempfile::TempDir,
     file: StoreFile,
     members: Vec<ListedMember>,
+    /// Each member's position in `members` by key; the only way a caller's key reaches a file.
+    index: HashMap<String, usize>,
     skipped: Vec<PackSkip>,
 }
+
+/// The largest member `pack_audio` reads; a preview never needs more.
+pub(crate) const PACK_AUDIO_LIMIT: u64 = 16 * 1024 * 1024;
 
 impl StoreClient {
     /// Downloads a Sounds store file, unless it is already the open pack, and lists every sound
@@ -186,6 +191,38 @@ impl StoreClient {
         })
     }
 
+    /// The original bytes of member `key` of the open pack `file`, for preview; refused members
+    /// are returned too. Never waits behind a download.
+    /// NotOpen unless `file` is the open pack, UnknownMember for a key it does not list,
+    /// NotAudio for a VPK, TooLarge past 16 MiB, Io when the member cannot be read.
+    pub async fn pack_audio(&self, file: &StoreFile, key: &str) -> Result<Vec<u8>, PackAudioError> {
+        let pack = self.slot().clone().ok_or(PackAudioError::NotOpen)?;
+        if !same_file(&pack.file, file) {
+            return Err(PackAudioError::NotOpen);
+        }
+        let unknown = || PackAudioError::UnknownMember {
+            key: key.to_owned(),
+        };
+        let member = &pack.members[*pack.index.get(key).ok_or_else(unknown)?];
+        if member.vpk {
+            return Err(PackAudioError::NotAudio {
+                key: key.to_owned(),
+            });
+        }
+        // The size is checked before reading so an oversized member is refused, not cut short.
+        let io = |source| PackAudioError::Io {
+            path: member.path.clone(),
+            source,
+        };
+        let size = tokio::fs::metadata(&member.path).await.map_err(io)?.len();
+        if size > PACK_AUDIO_LIMIT {
+            return Err(PackAudioError::TooLarge {
+                limit: PACK_AUDIO_LIMIT,
+            });
+        }
+        tokio::fs::read(&member.path).await.map_err(io)
+    }
+
     /// Closes the open pack; its scratch dir goes once no reader still holds the pack. A no-op
     /// when no pack is open.
     pub fn close_pack(&self) {
@@ -244,6 +281,11 @@ fn list_pack(
             tracing::warn!(key = %member.key, "leaving out a pack member whose key is taken");
         }
     }
+    let index = members
+        .iter()
+        .enumerate()
+        .map(|(i, m)| (m.key.clone(), i))
+        .collect();
     let skipped = listing
         .skipped
         .into_iter()
@@ -256,6 +298,7 @@ fn list_pack(
         _scratch: scratch,
         file,
         members,
+        index,
         skipped,
     })
 }

@@ -35,6 +35,8 @@ pub(super) struct ListedMember {
     pub(super) label: String,
     pub(super) size: u64,
     pub(super) verdict: MemberVerdict,
+    /// A VPK, which holds sounds rather than being one.
+    pub(super) vpk: bool,
 }
 
 /// Every sound member of a download, and the inner archives that did not open.
@@ -59,6 +61,7 @@ pub(super) fn sound_members(saved: &Path, work: &Path) -> Result<SoundListing, D
             label,
             size: file_size(saved)?,
             verdict: MemberVerdict::Ready,
+            vpk: true,
         };
         return Ok(SoundListing {
             members: vec![member],
@@ -189,6 +192,7 @@ fn listed(
 ) -> Result<ListedMember, DownloadError> {
     Ok(ListedMember {
         size: file_size(&file.path)?,
+        vpk: has_extension(&file.path, "vpk"),
         path: file.path,
         key: file.key,
         label,

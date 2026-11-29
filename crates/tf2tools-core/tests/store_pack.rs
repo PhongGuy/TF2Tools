@@ -3,10 +3,14 @@
 
 use crate::common;
 
-use common::{StoreEnv, download_requests, gb_file, sql, store_env, wav_bytes, zip_bytes};
+use std::time::Duration;
+
+use common::{
+    StoreEnv, download_requests, gb_file, sql, store_env, vpk_bytes, wav_bytes, zip_bytes,
+};
 use tf2tools_core::{
-    DownloadError, MemberRefusal, MemberVerdict, PackListing, PackMember, PackSkip, StoreFile,
-    StoreKind,
+    DownloadError, GbId, MemberRefusal, MemberVerdict, PackAudioError, PackListing, PackMember,
+    PackSkip, StoreFile, StoreItemId, StoreKind,
 };
 use wiremock::matchers::{method, path};
 use wiremock::{Mock, ResponseTemplate};
@@ -273,4 +277,161 @@ async fn closing_the_pack_empties_tmp_and_the_next_open_fetches_again() {
     env.client.close_pack();
     env.client.open_pack(&file, &|_| {}).await.unwrap();
     env.server.verify().await;
+}
+
+#[tokio::test]
+async fn a_member_plays_from_its_original_bytes_even_when_refused() {
+    let env = store_env().await;
+    let file = gb_file(&env, StoreKind::Sounds, GB, "pack.zip", pack(), "").await;
+    env.client.open_pack(&file, &|_| {}).await.unwrap();
+    let converted = env
+        .client
+        .pack_audio(&file, "b.zip/hitsound.wav")
+        .await
+        .unwrap();
+    assert_eq!(converted, mono_44k());
+    let refused = env
+        .client
+        .pack_audio(&file, "c.zip/hitsound.wav")
+        .await
+        .unwrap();
+    assert_eq!(refused, mpeg_wav());
+    assert_eq!(
+        env.client.pack_audio(&file, "extra.mp3").await.unwrap(),
+        b"ID3"
+    );
+}
+
+#[tokio::test]
+async fn a_member_over_16_mib_is_refused_not_cut_short() {
+    let env = store_env().await;
+    let big = wav_bytes(1, 2, 44100, 16, 16 * 1024 * 1024);
+    let file = gb_file(&env, StoreKind::Sounds, GB, "big.wav", big, "").await;
+    env.client.open_pack(&file, &|_| {}).await.unwrap();
+    let result = env.client.pack_audio(&file, "big.wav").await;
+    assert!(
+        matches!(result, Err(PackAudioError::TooLarge { limit }) if limit == 16 * 1024 * 1024),
+        "{result:?}"
+    );
+}
+
+#[tokio::test]
+async fn a_vpk_member_is_not_audio() {
+    let env = store_env().await;
+    let vpk = vpk_bytes(&[("sound/ui/hitsound.wav", wav().as_slice())]);
+    let body = zip_bytes(&[("pack/hit.vpk", vpk.as_slice())]);
+    let file = gb_file(&env, StoreKind::Sounds, GB, "pack.zip", body, "").await;
+    env.client.open_pack(&file, &|_| {}).await.unwrap();
+    let result = env.client.pack_audio(&file, "pack/hit.vpk").await;
+    assert!(
+        matches!(result, Err(PackAudioError::NotAudio { .. })),
+        "{result:?}"
+    );
+}
+
+#[tokio::test]
+async fn a_key_outside_the_pack_is_unknown() {
+    let env = store_env().await;
+    let file = gb_file(&env, StoreKind::Sounds, GB, "pack.zip", pack(), "").await;
+    env.client.open_pack(&file, &|_| {}).await.unwrap();
+    for key in ["nope.wav", "evil.zip", "../../tf2tools.db", "a.zip"] {
+        let result = env.client.pack_audio(&file, key).await;
+        assert!(
+            matches!(&result, Err(PackAudioError::UnknownMember { key: k }) if k == key),
+            "{key}: {result:?}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn audio_from_a_file_that_is_not_the_open_pack_is_not_open() {
+    let env = store_env().await;
+    let a = gb_file(&env, StoreKind::Sounds, GB, "pack.zip", pack(), "").await;
+    let b = gb_file(&env, StoreKind::Sounds, 93301, "pack.zip", pack(), "").await;
+    let none = env.client.pack_audio(&a, "a.zip/hitsound.wav").await;
+    assert!(matches!(none, Err(PackAudioError::NotOpen)), "{none:?}");
+    env.client.open_pack(&a, &|_| {}).await.unwrap();
+    let other = env.client.pack_audio(&b, "a.zip/hitsound.wav").await;
+    assert!(matches!(other, Err(PackAudioError::NotOpen)), "{other:?}");
+}
+
+/// A Sound item whose only file lives on a loopback port nothing listens on (bound, then
+/// released), so fetching it fails with a refused connection.
+async fn unreachable_file(env: &StoreEnv, gb_id: u64) -> StoreFile {
+    let port = {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.local_addr().unwrap().port()
+    };
+    let listing = serde_json::json!({"_idRow": gb_id, "_sName": "x", "_aFiles": [{
+        "_idRow": 1, "_sFile": "pack.zip", "_nFilesize": 1,
+        "_sDownloadUrl": format!("http://127.0.0.1:{port}/dl/closed")
+    }]});
+    Mock::given(method("GET"))
+        .and(path(format!("/apiv11/Sound/{gb_id}")))
+        .respond_with(ResponseTemplate::new(200).set_body_json(listing))
+        .mount(&env.server)
+        .await;
+    let id = StoreItemId::GameBanana(GbId::new(gb_id));
+    env.client
+        .item_files(StoreKind::Sounds, &id)
+        .await
+        .unwrap()
+        .remove(0)
+}
+
+#[tokio::test]
+async fn offline_the_open_pack_keeps_working_and_a_new_one_fails_retryably() {
+    let env = store_env().await;
+    let a = gb_file(&env, StoreKind::Sounds, GB, "pack.zip", pack(), "").await;
+    env.client.open_pack(&a, &|_| {}).await.unwrap();
+    env.server.reset().await; // every download URL now answers 404
+    let again = env.client.open_pack(&a, &|_| {}).await.unwrap();
+    assert_eq!(again.members().len(), 5);
+    let bytes = env
+        .client
+        .pack_audio(&a, "a.zip/hitsound.wav")
+        .await
+        .unwrap();
+    assert_eq!(bytes, wav());
+
+    let b = unreachable_file(&env, 93301).await;
+    let result = env.client.open_pack(&b, &|_| {}).await;
+    assert!(
+        matches!(result, Err(DownloadError::Network { .. })),
+        "{result:?}"
+    );
+    // Opening another file let go of the old pack first.
+    let gone = env.client.pack_audio(&a, "a.zip/hitsound.wav").await;
+    assert!(matches!(gone, Err(PackAudioError::NotOpen)), "{gone:?}");
+    assert!(common::tmp_is_empty(&env.dir));
+}
+
+#[tokio::test]
+async fn a_preview_does_not_wait_behind_a_download() {
+    let env = store_env().await;
+    let a = gb_file(&env, StoreKind::Sounds, GB, "pack.zip", pack(), "").await;
+    env.client.open_pack(&a, &|_| {}).await.unwrap();
+    // A download of another item holds the download lock for five seconds.
+    let delayed = ResponseTemplate::new(200)
+        .set_body_bytes(wav())
+        .set_delay(Duration::from_secs(5));
+    Mock::given(method("GET"))
+        .and(path("/dl/93302"))
+        .respond_with(delayed)
+        .with_priority(1)
+        .mount(&env.server)
+        .await;
+    let slow = gb_file(&env, StoreKind::Sounds, 93302, "slow.wav", wav(), "").await;
+    let client = env.client.clone();
+    let blocked =
+        tokio::spawn(async move { client.download(StoreKind::Sounds, &slow, &|_| {}).await });
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    let preview = tokio::time::timeout(
+        Duration::from_secs(1),
+        env.client.pack_audio(&a, "a.zip/hitsound.wav"),
+    )
+    .await
+    .expect("pack_audio waited for the download lock");
+    assert_eq!(preview.unwrap(), wav());
+    blocked.abort();
 }
