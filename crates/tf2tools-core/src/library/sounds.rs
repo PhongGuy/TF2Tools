@@ -641,3 +641,46 @@ fn scan_sound_conflicts(custom: &Path) -> Result<Vec<SoundConflict>, IoFailure> 
     }
     Ok(conflicts)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::archive::VPK_MAGIC;
+    use crate::db::Database;
+    use crate::library::GbId;
+    use crate::paths::DataDir;
+
+    fn member_of(dir: &DataDir, id: &SoundId) -> Option<String> {
+        rusqlite::Connection::open(dir.db_path())
+            .unwrap()
+            .query_row(
+                "SELECT store_member FROM library_sounds WHERE id = ?1",
+                [id.as_str()],
+                |r| r.get(0),
+            )
+            .unwrap()
+    }
+
+    #[test]
+    fn only_a_store_sound_records_its_member() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = DataDir::at(tmp.path().join("data"));
+        let lib = Library::new(Database::open(&dir).unwrap(), dir.clone());
+        let file = tmp.path().join("hit.vpk");
+        std::fs::write(&file, VPK_MAGIC).unwrap();
+
+        let local = lib
+            .import_store_sound(&file, "local", Provenance::Local, Some("x.zip/hit.wav"))
+            .unwrap();
+        assert_eq!(member_of(&dir, local.id()), None);
+
+        let store = Provenance::GameBanana {
+            gb_id: GbId::new(1),
+            author: String::new(),
+        };
+        let gb = lib
+            .import_store_sound(&file, "store", store, Some("x.zip/hit.vpk"))
+            .unwrap();
+        assert_eq!(member_of(&dir, gb.id()).as_deref(), Some("x.zip/hit.vpk"));
+    }
+}

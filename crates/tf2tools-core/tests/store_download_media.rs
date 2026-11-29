@@ -456,3 +456,178 @@ async fn a_failed_crosshair_entry_rolls_back_the_others() {
     assert_eq!(count(&env.dir, "library_crosshairs"), 0);
     assert!(tree(&env.dir.library_dir(LibraryKind::Crosshairs)).is_empty());
 }
+
+/// An outer 7z of 14 inner archives (rar, zip, 7z in turn), each holding one `hitsound.wav`:
+/// 11 playable, 3 at 22,050 Hz mono that TF2 cannot play, like GameBanana sound 24579.
+fn pack_like_24579() -> Vec<u8> {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut inner: Vec<(String, Vec<u8>)> = Vec::new();
+    for i in 0..14 {
+        let body = if i < 11 { wav() } else { mono() };
+        let entries = [("hitsound.wav", body.as_slice())];
+        let (ext, bytes) = match i % 3 {
+            0 => (
+                "rar",
+                common::rar_bytes(rars::ArchiveVersion::Rar50, &entries, None),
+            ),
+            1 => ("zip", zip_bytes(&entries)),
+            _ => {
+                let path = tmp.path().join(format!("{i}.7z"));
+                common::write_7z(&path, &entries);
+                ("7z", std::fs::read(&path).unwrap())
+            }
+        };
+        inner.push((format!("Sound {i:02} (by someone).{ext}"), bytes));
+    }
+    let outer = tmp.path().join("pack.7z");
+    let entries: Vec<(&str, &[u8])> = inner
+        .iter()
+        .map(|(n, b)| (n.as_str(), b.as_slice()))
+        .collect();
+    common::write_7z(&outer, &entries);
+    std::fs::read(&outer).unwrap()
+}
+
+#[tokio::test]
+async fn a_pack_of_same_named_wavs_imports_one_uniquely_named_sound_per_archive() {
+    let env = store_env().await;
+    seed_store_rows(&env);
+    let entries = fetch(&env, StoreKind::Sounds, 93300, "pack.7z", pack_like_24579())
+        .await
+        .unwrap();
+    let names: Vec<String> = sounds(&entries).into_iter().map(|(n, _, _)| n).collect();
+    let want: Vec<String> = (0..11)
+        .map(|i| format!("Jeremy Kim - Sound {i:02} (by someone)"))
+        .collect();
+    assert_eq!(names, want);
+    let members: Vec<Option<String>> = sql(&env.dir)
+        .prepare("SELECT store_member FROM library_sounds ORDER BY store_member")
+        .unwrap()
+        .query_map([], |r| r.get(0))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap();
+    assert_eq!(members.len(), 11);
+    assert!(
+        members
+            .iter()
+            .all(|m| m.as_deref().is_some_and(|k| k.ends_with("/hitsound.wav")))
+    );
+}
+
+#[tokio::test]
+async fn downloading_the_same_pack_again_is_refused_and_adds_nothing() {
+    let env = store_env().await;
+    seed_store_rows(&env);
+    let file = gb_file(
+        &env,
+        StoreKind::Sounds,
+        93300,
+        "pack.7z",
+        pack_like_24579(),
+        "",
+    )
+    .await;
+    env.client
+        .download(StoreKind::Sounds, &file, &|_| {})
+        .await
+        .unwrap();
+    let again = env.client.download(StoreKind::Sounds, &file, &|_| {}).await;
+    assert!(
+        matches!(again, Err(DownloadError::AlreadyInLibrary { .. })),
+        "{again:?}"
+    );
+    assert_eq!(count(&env.dir, "library_sounds"), 11);
+    assert!(tmp_is_empty(&env.dir));
+}
+
+#[tokio::test]
+async fn a_pack_download_imports_only_the_members_not_in_the_library() {
+    let env = store_env().await;
+    seed_store_rows(&env);
+    let file = gb_file(
+        &env,
+        StoreKind::Sounds,
+        93300,
+        "pack.7z",
+        pack_like_24579(),
+        "",
+    )
+    .await;
+    let first = env
+        .client
+        .download(StoreKind::Sounds, &file, &|_| {})
+        .await
+        .unwrap();
+    let LibraryEntry::Sound(gone) = &first[3] else {
+        unreachable!()
+    };
+    env.lib.delete_sound(gone.id(), None).unwrap();
+    let second = env
+        .client
+        .download(StoreKind::Sounds, &file, &|_| {})
+        .await
+        .unwrap();
+    assert_eq!(
+        sounds(&second)
+            .into_iter()
+            .map(|(n, _, _)| n)
+            .collect::<Vec<_>>(),
+        [s("Jeremy Kim - Sound 03 (by someone)")]
+    );
+    assert_eq!(count(&env.dir, "library_sounds"), 11);
+}
+
+#[tokio::test]
+async fn a_sound_imported_before_members_were_recorded_refuses_the_whole_item_unfetched() {
+    let env = store_env().await;
+    seed_store_rows(&env);
+    sql(&env.dir)
+        .execute_batch(
+            "INSERT INTO library_sounds (id, folder_name, name, original_filename, created_at,
+                 source, store_gb_id, sound_type)
+             VALUES ('old', 'old-folder', 'Jeremy Kim', 'hit.wav', 'x', 'store', 93300, 'wav');",
+        )
+        .unwrap();
+    let file = gb_file(
+        &env,
+        StoreKind::Sounds,
+        93300,
+        "pack.7z",
+        pack_like_24579(),
+        "",
+    )
+    .await;
+    let result = env.client.download(StoreKind::Sounds, &file, &|_| {}).await;
+    assert!(
+        matches!(result, Err(DownloadError::AlreadyInLibrary { .. })),
+        "{result:?}"
+    );
+    assert_eq!(common::download_requests(&env).await, 0);
+    assert_eq!(count(&env.dir, "library_sounds"), 1);
+}
+
+#[tokio::test]
+async fn a_single_file_download_records_its_member_and_keeps_the_store_name() {
+    let env = store_env().await;
+    seed_store_rows(&env);
+    let file = gb_file(&env, StoreKind::Sounds, 93300, "hit.wav", wav(), "").await;
+    let entries = env
+        .client
+        .download(StoreKind::Sounds, &file, &|_| {})
+        .await
+        .unwrap();
+    assert_eq!(
+        sounds(&entries),
+        [(s("Jeremy Kim"), SoundFormat::Wav, s("hit.wav"))]
+    );
+    let member: Option<String> = sql(&env.dir)
+        .query_row("SELECT store_member FROM library_sounds", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(member.as_deref(), Some("hit.wav"));
+    let again = env.client.download(StoreKind::Sounds, &file, &|_| {}).await;
+    assert!(
+        matches!(again, Err(DownloadError::AlreadyInLibrary { .. })),
+        "{again:?}"
+    );
+}

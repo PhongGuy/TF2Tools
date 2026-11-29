@@ -27,9 +27,7 @@ const SOUND_UNPACK_ENTRIES: u64 = 8_192;
 #[derive(Debug)]
 pub(super) struct SoundMember {
     pub(super) path: PathBuf,
-    #[cfg_attr(not(test), expect(dead_code, reason = "download reads it next"))]
     pub(super) key: String,
-    #[cfg_attr(not(test), expect(dead_code, reason = "download reads it next"))]
     pub(super) label: String,
 }
 
