@@ -1,6 +1,7 @@
 //! Sound library: importing a WAV or a VPK sound pack with its provenance, renaming,
 //! deleting, reading the bytes to play, and installing them as the hitsound or killsound.
 
+use std::borrow::Cow;
 use std::path::{Path, PathBuf};
 
 use rusqlite::{OptionalExtension, params};
@@ -14,7 +15,7 @@ use crate::error::{ImportError, InstallError, LibraryError};
 use crate::pak::first_wav_in_vpk;
 use crate::paths::LibraryKind;
 use crate::tf2::Tf2Install;
-use crate::wav::inspect_wav;
+use crate::wav::to_tf2_wav;
 
 /// v5's managed folder under `tf/custom` that holds installed WAV sounds.
 const SOUNDS_DIR: &str = "tf2tools-sounds";
@@ -237,9 +238,9 @@ impl Library {
             .map_err(library_db)
     }
 
-    /// Imports a `.wav` (which must be TF2-playable) or a `.vpk` (which must carry the VPK
-    /// magic) into `library/sounds/<slug>-<id8>/` and records it. Curated provenance is
-    /// refused, since only HUDs come from the curated store.
+    /// Imports a `.wav` (TF2-playable, or 44.1 kHz mono stored as stereo) or a `.vpk`
+    /// (with the VPK magic) into `library/sounds/<slug>-<id8>/` and records it. Curated
+    /// provenance is refused, since only HUDs come from the curated store.
     pub fn import_sound(
         &self,
         path: &Path,
@@ -258,14 +259,19 @@ impl Library {
             .extension()
             .map(|e| e.to_string_lossy().to_lowercase())
             .unwrap_or_default();
-        let format = match ext.as_str() {
+        // A WAV is read once and stored as TF2 plays it (mono turned stereo); a VPK is copied.
+        let (format, wav) = match ext.as_str() {
             "vpk" => {
                 check_vpk_magic(path)?;
-                SoundFormat::Vpk
+                (SoundFormat::Vpk, None)
             }
             "wav" => {
-                inspect_wav(&std::fs::read(path).map_err(io_at(path))?)?;
-                SoundFormat::Wav
+                let bytes = std::fs::read(path).map_err(io_at(path))?;
+                let converted = match to_tf2_wav(&bytes)? {
+                    Cow::Owned(stereo) => Some(stereo),
+                    Cow::Borrowed(_) => None,
+                };
+                (SoundFormat::Wav, Some(converted.unwrap_or(bytes)))
             }
             _ => return Err(unsupported()),
         };
@@ -280,9 +286,11 @@ impl Library {
         let dest = self.dir.library_dir(LibraryKind::Sounds).join(&folder);
         let copied = create_dir_all(&dest).and_then(|()| {
             let target = dest.join(&original_filename);
-            std::fs::copy(path, &target)
-                .map(drop)
-                .map_err(io_at(&target))
+            match &wav {
+                Some(bytes) => std::fs::write(&target, bytes),
+                None => std::fs::copy(path, &target).map(drop),
+            }
+            .map_err(io_at(&target))
         });
         if let Err(failure) = copied {
             let _ = remove_dir_if_present(&dest);
