@@ -6,11 +6,11 @@ use crate::common;
 use std::time::Duration;
 
 use common::{
-    StoreEnv, download_requests, gb_file, sql, store_env, vpk_bytes, wav_bytes, zip_bytes,
+    StoreEnv, download_requests, gb_file, sql, store_env, tree, vpk_bytes, wav_bytes, zip_bytes,
 };
 use tf2tools_core::{
-    DownloadError, GbId, MemberRefusal, MemberVerdict, PackAudioError, PackListing, PackMember,
-    PackSkip, StoreFile, StoreItemId, StoreKind,
+    DownloadError, GbId, ImportError, LibraryEntry, LibraryKind, MemberRefusal, MemberVerdict,
+    PackAudioError, PackListing, PackMember, PackSkip, StoreFile, StoreItemId, StoreKind,
 };
 use wiremock::matchers::{method, path};
 use wiremock::{Mock, ResponseTemplate};
@@ -434,4 +434,238 @@ async fn a_preview_does_not_wait_behind_a_download() {
     .expect("pack_audio waited for the download lock");
     assert_eq!(preview.unwrap(), wav());
     blocked.abort();
+}
+
+fn seed_store_row(env: &StoreEnv) {
+    sql(&env.dir)
+        .execute_batch(
+            "INSERT INTO store_sounds (gb_id, name, author, fetched_at)
+             VALUES (93300, 'Jeremy Kim', 'legend', 'x');",
+        )
+        .unwrap();
+}
+
+fn names(entries: &[LibraryEntry]) -> Vec<String> {
+    entries
+        .iter()
+        .map(|e| match e {
+            LibraryEntry::Sound(sound) => s(sound.name()),
+            other => panic!("not a sound: {other:?}"),
+        })
+        .collect()
+}
+
+fn keys(list: &[&str]) -> Vec<String> {
+    list.iter().map(|k| s(k)).collect()
+}
+
+/// Fails every library_sounds insert after the first, as a full disk would.
+const FAIL_SECOND_SOUND: &str = "CREATE TRIGGER fail_second_sound BEFORE INSERT ON library_sounds
+    WHEN (SELECT COUNT(*) FROM library_sounds) >= 1
+    BEGIN SELECT RAISE(ABORT, 'disk full'); END;";
+
+#[tokio::test]
+async fn a_selection_imports_only_its_members_named_by_the_whole_pack() {
+    let env = store_env().await;
+    seed_store_row(&env);
+    let file = pack_file(&env, GB, "pack.zip", pack(), 1).await;
+    env.client.open_pack(&file, &|_| {}).await.unwrap();
+    let entries = env
+        .client
+        .download_members(&file, &keys(&["b.zip/hitsound.wav"]), &|_| {})
+        .await
+        .unwrap();
+    // Two usable members in the pack, so the label leads even for a selection of one.
+    assert_eq!(names(&entries), [s("b - Jeremy Kim")]);
+    let member: Option<String> = sql(&env.dir)
+        .query_row("SELECT store_member FROM library_sounds", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(member.as_deref(), Some("b.zip/hitsound.wav"));
+    let listing = env.client.open_pack(&file, &|_| {}).await.unwrap();
+    assert_eq!(in_library(&listing), [false, true, false, false, false]);
+    env.server.verify().await;
+}
+
+#[tokio::test]
+async fn a_pack_with_one_usable_member_names_it_after_the_store_item() {
+    let env = store_env().await;
+    seed_store_row(&env);
+    let a = zip_bytes(&[("hitsound.wav", wav().as_slice())]);
+    // The MPEG WAV stays refused whatever conversions import gains, so a is the only usable one.
+    let c = zip_bytes(&[("hitsound.wav", mpeg_wav().as_slice())]);
+    let body = zip_bytes(&[("a.zip", a.as_slice()), ("c.zip", c.as_slice())]);
+    let file = gb_file(&env, StoreKind::Sounds, GB, "pack.zip", body, "").await;
+    let entries = env
+        .client
+        .download_members(&file, &keys(&["a.zip/hitsound.wav"]), &|_| {})
+        .await
+        .unwrap();
+    assert_eq!(names(&entries), [s("Jeremy Kim")]);
+}
+
+#[tokio::test]
+async fn download_members_opens_the_pack_itself_and_dedupes_keys() {
+    let env = store_env().await;
+    seed_store_row(&env);
+    let file = pack_file(&env, GB, "pack.zip", pack(), 1).await;
+    let entries = env
+        .client
+        .download_members(
+            &file,
+            &keys(&["a.zip/hitsound.wav", "a.zip/hitsound.wav"]),
+            &|_| {},
+        )
+        .await
+        .unwrap();
+    assert_eq!(names(&entries), [s("a - Jeremy Kim")]);
+    let listing = env.client.open_pack(&file, &|_| {}).await.unwrap();
+    assert_eq!(in_library(&listing), [true, false, false, false, false]);
+    env.server.verify().await;
+}
+
+#[tokio::test]
+async fn an_unknown_or_refused_key_fails_the_selection_before_any_write() {
+    let env = store_env().await;
+    seed_store_row(&env);
+    let file = gb_file(&env, StoreKind::Sounds, GB, "pack.zip", pack(), "").await;
+    let unknown = env
+        .client
+        .download_members(&file, &keys(&["a.zip/hitsound.wav", "nope.wav"]), &|_| {})
+        .await;
+    assert!(
+        matches!(&unknown, Err(DownloadError::UnknownMember { key }) if key == "nope.wav"),
+        "{unknown:?}"
+    );
+    let refused = env
+        .client
+        .download_members(
+            &file,
+            &keys(&["a.zip/hitsound.wav", "c.zip/hitsound.wav"]),
+            &|_| {},
+        )
+        .await;
+    assert!(
+        matches!(&refused, Err(DownloadError::MemberRefused { key }) if key == "c.zip/hitsound.wav"),
+        "{refused:?}"
+    );
+    assert_eq!(count_sounds(&env), 0);
+}
+
+#[tokio::test]
+async fn a_selection_already_in_the_library_is_refused() {
+    let env = store_env().await;
+    seed_store_row(&env);
+    let file = gb_file(&env, StoreKind::Sounds, GB, "pack.zip", pack(), "").await;
+    let selection = keys(&["a.zip/hitsound.wav"]);
+    env.client
+        .download_members(&file, &selection, &|_| {})
+        .await
+        .unwrap();
+    let again = env
+        .client
+        .download_members(&file, &selection, &|_| {})
+        .await;
+    assert!(
+        matches!(again, Err(DownloadError::AlreadyInLibrary { .. })),
+        "{again:?}"
+    );
+    assert_eq!(count_sounds(&env), 1);
+}
+
+#[tokio::test]
+async fn a_legacy_row_without_a_member_makes_every_member_present() {
+    let env = store_env().await;
+    seed_store_row(&env);
+    seed_library_sound(&env, "old", None);
+    let file = gb_file(&env, StoreKind::Sounds, GB, "pack.zip", pack(), "").await;
+    let result = env
+        .client
+        .download_members(&file, &keys(&["a.zip/hitsound.wav"]), &|_| {})
+        .await;
+    assert!(
+        matches!(result, Err(DownloadError::AlreadyInLibrary { .. })),
+        "{result:?}"
+    );
+    assert_eq!(count_sounds(&env), 1);
+}
+
+#[tokio::test]
+async fn a_failure_mid_selection_rolls_back_every_member_of_it() {
+    let env = store_env().await;
+    seed_store_row(&env);
+    sql(&env.dir).execute_batch(FAIL_SECOND_SOUND).unwrap();
+    let file = gb_file(&env, StoreKind::Sounds, GB, "pack.zip", pack(), "").await;
+    let result = env
+        .client
+        .download_members(
+            &file,
+            &keys(&["a.zip/hitsound.wav", "b.zip/hitsound.wav"]),
+            &|_| {},
+        )
+        .await;
+    assert!(
+        matches!(
+            &result,
+            Err(DownloadError::Import(ImportError::Database { .. }))
+        ),
+        "{result:?}"
+    );
+    assert_eq!(count_sounds(&env), 0);
+    assert!(tree(&env.dir.library_dir(LibraryKind::Sounds)).is_empty());
+    // The pack stays open, so a retry needs no fetch.
+    sql(&env.dir)
+        .execute_batch("DROP TRIGGER fail_second_sound;")
+        .unwrap();
+    let entries = env
+        .client
+        .download_members(
+            &file,
+            &keys(&["a.zip/hitsound.wav", "b.zip/hitsound.wav"]),
+            &|_| {},
+        )
+        .await
+        .unwrap();
+    assert_eq!(names(&entries), [s("a - Jeremy Kim"), s("b - Jeremy Kim")]);
+    assert_eq!(download_requests(&env).await, 1);
+}
+
+#[tokio::test]
+async fn download_members_of_another_file_fetches_it_and_replaces_the_pack() {
+    let env = store_env().await;
+    let a = pack_file(&env, GB, "pack.zip", pack(), 1).await;
+    let b = pack_file(&env, 93301, "other.zip", pack(), 1).await;
+    env.client.open_pack(&a, &|_| {}).await.unwrap();
+    let entries = env
+        .client
+        .download_members(&b, &keys(&["a.zip/hitsound.wav"]), &|_| {})
+        .await
+        .unwrap();
+    // No store row for 93301, so the member is named by its label.
+    assert_eq!(names(&entries), [s("a")]);
+    let old = env.client.pack_audio(&a, "a.zip/hitsound.wav").await;
+    assert!(matches!(old, Err(PackAudioError::NotOpen)), "{old:?}");
+    assert_eq!(
+        env.client
+            .pack_audio(&b, "a.zip/hitsound.wav")
+            .await
+            .unwrap(),
+        wav()
+    );
+    assert_eq!(tmp_entries(&env).len(), 1);
+    env.server.verify().await;
+}
+
+#[tokio::test]
+async fn download_members_of_a_file_from_another_store_is_refused_unfetched() {
+    let env = store_env().await;
+    let file = gb_file(&env, StoreKind::Crosshairs, 9, "x.zip", pack(), "").await;
+    let result = env
+        .client
+        .download_members(&file, &keys(&["a.zip/hitsound.wav"]), &|_| {})
+        .await;
+    assert!(
+        matches!(result, Err(DownloadError::WrongKind { .. })),
+        "{result:?}"
+    );
+    assert_eq!(download_requests(&env).await, 0);
 }

@@ -9,7 +9,7 @@ use rusqlite::OptionalExtension;
 use tokio::io::AsyncWriteExt;
 
 use super::http::NetFailure;
-use super::unpack::{crosshair_files, entry_name, sound_files};
+use super::unpack::{ListedMember, crosshair_files, entry_name, sound_files};
 use super::{StoreClient, StoreFile, StoreItemId, StoreKind};
 use crate::db::Database;
 use crate::error::{DownloadError, GbAddonFetchError, LibraryError};
@@ -39,6 +39,16 @@ impl DownloadProgress {
     pub(crate) fn starting() -> Self {
         Self {
             phase: DownloadPhase::Downloading,
+            downloaded: 0,
+            total: None,
+        }
+    }
+
+    /// A download whose file is on disk and whose import starts now; nothing was received
+    /// for it, as when an open pack is reused.
+    pub(crate) fn importing() -> Self {
+        Self {
+            phase: DownloadPhase::Importing,
             downloaded: 0,
             total: None,
         }
@@ -438,10 +448,8 @@ fn import(
     Ok(vec![entry])
 }
 
-/// Imports each sound member of a download not already recorded for `gb_id`, named
-/// `"<label> - <store name>"` when the download holds several, else the store name, or the
-/// label without a store row. AlreadyInLibrary when every member is in; a failed member
-/// undoes the ones imported before it, as `import_each` does.
+/// Imports each usable sound member of a download not already in the library, as
+/// `import_members` does.
 fn import_sounds(
     library: &Library,
     db: &Database,
@@ -449,22 +457,44 @@ fn import_sounds(
     saved: &Path,
     scratch: &Path,
 ) -> Result<Vec<LibraryEntry>, DownloadError> {
-    let members = sound_files(saved, &extract_dir(scratch)?)?;
+    let usable = sound_files(saved, &extract_dir(scratch)?)?;
+    let members: Vec<&ListedMember> = usable.iter().collect();
+    import_members(library, db, gb_id, &members, usable.len())
+}
+
+/// Imports each of `members` not already in the library for `gb_id`, named
+/// `"<label> - <store name>"` when the pack holds more than one usable member
+/// (`usable_count`), else the store name, or the label without a store row.
+/// AlreadyInLibrary when every member is in, which a sound recording no member makes so;
+/// a failed member undoes the ones imported before it, as `import_each` does.
+pub(super) fn import_members(
+    library: &Library,
+    db: &Database,
+    gb_id: GbId,
+    members: &[&ListedMember],
+    usable_count: usize,
+) -> Result<Vec<LibraryEntry>, DownloadError> {
     let (store_name, author) = media_row(db, StoreKind::Sounds, gb_id)?;
-    // Naming counts every usable member, so a re-download names a member as the first did.
-    let several = members.len() > 1;
+    // Naming counts every usable member of the pack, so any selection names a member as a
+    // whole download does.
+    let several = usable_count > 1;
     let present = recorded_members(db, gb_id)?;
-    let fresh: Vec<_> = members
-        .into_iter()
-        .filter(|member| !present.contains(&member.key))
-        .collect();
+    let fresh: Vec<&ListedMember> = if has_unrecorded_sound(db, gb_id)? {
+        Vec::new()
+    } else {
+        members
+            .iter()
+            .copied()
+            .filter(|member| !present.contains(&member.key))
+            .collect()
+    };
     if fresh.is_empty() {
         return Err(DownloadError::AlreadyInLibrary {
             what: format!("GameBanana item {gb_id}"),
         });
     }
     let mut imported = Vec::with_capacity(fresh.len());
-    for member in &fresh {
+    for member in fresh {
         let name = match &store_name {
             // The label leads, since a library card cuts a long name short.
             Some(store) if several => format!("{} - {store}", member.label),

@@ -5,12 +5,13 @@ use std::path::Path;
 use std::sync::{Arc, PoisonError};
 
 use super::download::{
-    Target, extract_dir, has_unrecorded_sound, io_at, recorded_members, save_name, target,
+    Target, extract_dir, has_unrecorded_sound, import_members, io_at, recorded_members, save_name,
+    target,
 };
 use super::unpack::{ListedMember, no_usable_reason, sound_members};
 use super::{DownloadProgress, StoreClient, StoreFile, StoreKind};
 use crate::error::{DownloadError, PackAudioError};
-use crate::library::GbId;
+use crate::library::{GbId, Library, LibraryEntry};
 use crate::wav::WavInfo;
 
 /// Every sound member of an open pack, and the inner archives that did not open.
@@ -102,6 +103,8 @@ pub(super) struct OpenPack {
     /// Each member's position in `members` by key; the only way a caller's key reaches a file.
     index: HashMap<String, usize>,
     skipped: Vec<PackSkip>,
+    /// How many members import takes, which decides how every member is named.
+    usable_count: usize,
 }
 
 /// The largest member `pack_audio` reads; a preview never needs more.
@@ -122,6 +125,50 @@ impl StoreClient {
         let _turn = self.download_lock.lock().await;
         let pack = self.ensure_pack(file, progress).await?;
         self.pack_listing(&pack, gb_id)
+    }
+
+    /// Imports the members `keys` name from `file`, opening it as the pack first unless it is
+    /// already the open pack; a repeated key counts once and the pack stays open.
+    /// WrongKind for a file of another store, UnknownMember for a key the pack does not list,
+    /// MemberRefused for a member TF2 cannot play, both before any import; AlreadyInLibrary
+    /// when every chosen member is in the library.
+    pub async fn download_members(
+        &self,
+        file: &StoreFile,
+        keys: &[String],
+        progress: &(dyn Fn(DownloadProgress) + Send + Sync),
+    ) -> Result<Vec<LibraryEntry>, DownloadError> {
+        let gb_id = sound_item(file)?;
+        let _turn = self.download_lock.lock().await;
+        let pack = self.ensure_pack(file, progress).await?;
+        // Every key is checked before anything is written, so a bad one costs no rollback.
+        let mut seen = HashSet::new();
+        let mut chosen = Vec::with_capacity(keys.len());
+        for key in keys.iter().filter(|k| seen.insert(k.as_str())) {
+            let Some(&at) = pack.index.get(key) else {
+                return Err(DownloadError::UnknownMember { key: key.clone() });
+            };
+            if !pack.members[at].verdict.usable() {
+                return Err(DownloadError::MemberRefused { key: key.clone() });
+            }
+            chosen.push(at);
+        }
+
+        progress(DownloadProgress::importing());
+        let library = Library::new(self.db.clone(), self.dir.clone());
+        let db = self.db.clone();
+        // The import holds the pack, so a close meanwhile cannot remove the members it reads.
+        tokio::task::spawn_blocking(move || {
+            crate::panic_mark::marked(|| {
+                let members: Vec<&ListedMember> =
+                    chosen.iter().map(|&at| &pack.members[at]).collect();
+                import_members(&library, &db, gb_id, &members, pack.usable_count)
+            })
+        })
+        .await
+        .map_err(|e| DownloadError::Interrupted {
+            message: e.to_string(),
+        })?
     }
 
     /// Called with download_lock held: the open pack for `file`, reused when it is already
@@ -267,6 +314,12 @@ fn list_pack(
             reason: no_usable_reason(&listing.members),
         });
     }
+    // Counted as a plain download counts, before duplicate keys are dropped.
+    let usable_count = listing
+        .members
+        .iter()
+        .filter(|m| m.verdict.usable())
+        .count();
     if !listing.members.iter().any(|m| m.path == saved) {
         std::fs::remove_file(saved).map_err(io_at(saved))?;
     }
@@ -300,6 +353,7 @@ fn list_pack(
         members,
         index,
         skipped,
+        usable_count,
     })
 }
 
