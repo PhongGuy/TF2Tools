@@ -4,8 +4,10 @@
 use rusqlite::{Connection, OptionalExtension, Row, params};
 
 use super::cards::{database as query_database, like_pattern, where_clause};
+use super::pacer::Priority;
 use super::{AddonCard, AddonSection, StoreCard, StoreClient, StoreItem, StoreItemId, StoreKind};
-use crate::error::{FavoriteError, QueryError};
+use super::{AddonProfile, gamebanana};
+use crate::error::{BrowseError, CheckFavoriteError, FavoriteError, FilesError, QueryError};
 use crate::library::{AddonName, GbId};
 
 /// One starred store item as its snapshot keeps it: enough to draw a card after the store
@@ -161,6 +163,16 @@ impl Favorite {
             profile_url: self.profile_url.clone(),
         })
     }
+}
+
+/// Whether a starred item can still be downloaded from where it came from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum Availability {
+    /// The item still has a file to download.
+    Available,
+    /// The item or its file is gone.
+    Unavailable,
 }
 
 /// The `(source, item_key)` columns an id is stored under.
@@ -445,4 +457,122 @@ fn read_favorite(kind: StoreKind, r: &Row<'_>) -> rusqlite::Result<Option<Favori
         mature: r.get(7)?,
         added_at: r.get(8)?,
     }))
+}
+
+impl StoreClient {
+    /// Asks the item's source whether starred item `id` of `kind` is still downloadable.
+    /// GameBanana items read their profile page; curated HUDs and mastercomfig add-ons send a
+    /// one-byte ranged GET to their archive, from the store row or else the snapshot. An
+    /// error means the answer is unknown, never that the item is gone.
+    pub async fn check_favorite(
+        &self,
+        kind: StoreKind,
+        id: &StoreItemId,
+    ) -> Result<Availability, CheckFavoriteError> {
+        let (source, item_key) = key_of(id);
+        let starred = self
+            .db
+            .read(|conn| {
+                conn.query_row(
+                    "SELECT 1 FROM store_favorites WHERE kind = ?1 AND source = ?2 AND item_key = ?3",
+                    params![kind.key(), source, item_key],
+                    |_| Ok(()),
+                )
+                .optional()
+            })
+            .map_err(|e| CheckFavoriteError::Database {
+                message: e.to_string(),
+            })?;
+        if starred.is_none() {
+            return Err(CheckFavoriteError::NotFavorite {
+                what: id.describe(),
+            });
+        }
+        let model = match (kind, id) {
+            (StoreKind::Addons, StoreItemId::GameBanana(_)) => Some("Mod"),
+            (_, StoreItemId::GameBanana(_)) => gamebanana::model(kind),
+            _ => None,
+        };
+        match (model, id) {
+            (Some(model), StoreItemId::GameBanana(gb)) => {
+                let profile = self
+                    .addon_catalog()
+                    .profile_of(model, *gb, Priority::Interactive)
+                    .await;
+                profile_availability(profile)
+            }
+            _ => self.probe_favorite(kind, id).await,
+        }
+    }
+
+    /// Probes the archive a curated HUD or mastercomfig add-on downloads from; an item
+    /// with no address anywhere is unavailable.
+    async fn probe_favorite(
+        &self,
+        kind: StoreKind,
+        id: &StoreItemId,
+    ) -> Result<Availability, CheckFavoriteError> {
+        let url = match self.item_files(kind, id).await {
+            Ok(files) => match files.into_iter().next() {
+                Some(file) => file.url().to_owned(),
+                None => return Ok(Availability::Unavailable),
+            },
+            Err(FilesError::NotInStore { .. }) => return Ok(Availability::Unavailable),
+            Err(e) => return Err(files_failure(e)),
+        };
+        match self.http.probe(&url).await? {
+            200 | 206 | 416 => Ok(Availability::Available),
+            404 | 410 | 451 => Ok(Availability::Unavailable),
+            429 => Err(CheckFavoriteError::RateLimited { url }),
+            status => Err(CheckFavoriteError::Http { url, status }),
+        }
+    }
+}
+
+/// A profile with files is available; one with none, or a trashed, missing or deleted
+/// item, is not. Any other failure leaves the answer unknown.
+fn profile_availability(
+    profile: Result<AddonProfile, BrowseError>,
+) -> Result<Availability, CheckFavoriteError> {
+    match profile {
+        Ok(profile) if profile.files().is_empty() => Ok(Availability::Unavailable),
+        Ok(_) => Ok(Availability::Available),
+        Err(
+            BrowseError::Gone { .. }
+            | BrowseError::Http {
+                status: 404 | 410, ..
+            },
+        ) => Ok(Availability::Unavailable),
+        Err(BrowseError::RateLimited { url }) => Err(CheckFavoriteError::RateLimited { url }),
+        Err(BrowseError::Throttled { url }) => Err(CheckFavoriteError::Throttled { url }),
+        Err(BrowseError::Http { url, status }) => Err(CheckFavoriteError::Http { url, status }),
+        Err(BrowseError::Network { url, message }) => {
+            Err(CheckFavoriteError::Network { url, message })
+        }
+        Err(BrowseError::Malformed { url, message }) => {
+            Err(CheckFavoriteError::Malformed { url, message })
+        }
+        Err(BrowseError::TooLarge { url, limit }) => Err(CheckFavoriteError::Malformed {
+            url,
+            message: format!("more than {limit} bytes"),
+        }),
+    }
+}
+
+/// Reading a curated or mastercomfig address touches only the database, but every
+/// variant maps across so none is lost.
+fn files_failure(e: FilesError) -> CheckFavoriteError {
+    match e {
+        FilesError::NotInStore { what } => CheckFavoriteError::NotFavorite { what },
+        FilesError::RateLimited { url } => CheckFavoriteError::RateLimited { url },
+        FilesError::Throttled { url } => CheckFavoriteError::Throttled { url },
+        FilesError::Http { url, status } => CheckFavoriteError::Http { url, status },
+        FilesError::Network { url, message } => CheckFavoriteError::Network { url, message },
+        FilesError::Malformed { url, message } => CheckFavoriteError::Malformed { url, message },
+        FilesError::TooLarge { url, limit } => CheckFavoriteError::Malformed {
+            url,
+            message: format!("more than {limit} bytes"),
+        },
+        FilesError::Database { message } => CheckFavoriteError::Database { message },
+    }
 }

@@ -141,9 +141,9 @@ pub(crate) fn parse_record(record: &Value) -> Option<AddonRecord> {
     })
 }
 
-/// The ProfilePage URL of mod `id`.
-pub(crate) fn profile_url(base: &str, id: GbId) -> String {
-    format!("{base}/Mod/{id}/ProfilePage")
+/// The ProfilePage URL of item `id` under API `model` (`Mod` or `Sound`).
+pub(crate) fn profile_url(base: &str, model: &str, id: GbId) -> String {
+    format!("{base}/{model}/{id}/ProfilePage")
 }
 
 /// A parsed ProfilePage plus whether GameBanana has trashed, withheld or hidden the item.

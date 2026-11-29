@@ -46,7 +46,7 @@ pub use addon_catalog::{
 pub use addon_sections::AddonSection;
 pub use cards::{StoreCard, StoreCursor, StoreQuery, StoreSort};
 pub use download::{DownloadPhase, DownloadProgress};
-pub use favorites::Favorite;
+pub use favorites::{Availability, Favorite};
 pub use gb_addon_download::GbAddonDownload;
 pub use gb_map_cards::{GbMapCard, GbMapCursor, GbMapLibrary, GbMapQuery, GbMapShow, GbMapSort};
 pub use gb_map_download::GbMapDownload;

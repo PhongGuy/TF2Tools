@@ -8,9 +8,9 @@ use std::task::Poll;
 use std::time::Duration;
 
 use crate::error::{
-    ApplyModulesError, BrowseError, DownloadError, FilesError, GbAddonFetchError, ImageError,
-    InstallMastercomfigError, LogsSyncError, MapDownloadError, ModuleCatalogError, PreviewError,
-    ResolveError, SyncError,
+    ApplyModulesError, BrowseError, CheckFavoriteError, DownloadError, FilesError,
+    GbAddonFetchError, ImageError, InstallMastercomfigError, LogsSyncError, MapDownloadError,
+    ModuleCatalogError, PreviewError, ResolveError, SyncError,
 };
 
 /// Identifies the app to GameBanana and GitHub; never carries user data.
@@ -37,6 +37,9 @@ fn accept(url: &str, response: reqwest::Response) -> Result<Body, NetFailure> {
         response,
     })
 }
+
+/// The longest a favorite's availability probe may take from send to headers.
+pub(crate) const PROBE_TIMEOUT: Duration = Duration::from_secs(15);
 
 /// The longest Retry-After honoured, so a server cannot park a request for hours.
 const RETRY_AFTER_CAP: Duration = Duration::from_secs(60);
@@ -127,6 +130,29 @@ from_net_failure!(
     PreviewError: url => Self::UntrustedUrl { url },
     ImageError: url => Self::UntrustedUrl { url },
 );
+
+/// A probe refuses an address that is neither https nor loopback, so that refusal is
+/// named for what it is; an oversized body is a malformed answer.
+impl From<NetFailure> for CheckFavoriteError {
+    fn from(failure: NetFailure) -> Self {
+        match failure {
+            NetFailure::RateLimited { url } => Self::RateLimited { url },
+            NetFailure::Status { url, status } => Self::Http { url, status },
+            NetFailure::Network { url, message } => Self::Network { url, message },
+            NetFailure::TooLarge { url, limit } => Self::Malformed {
+                url,
+                message: format!("more than {limit} bytes"),
+            },
+            NetFailure::Untrusted { url } => Self::Network {
+                url,
+                message: NOT_HTTPS.to_owned(),
+            },
+        }
+    }
+}
+
+/// What a refused probe address reports.
+const NOT_HTTPS: &str = "not an https or loopback address";
 
 /// How long a connection may take to open and how long one read may stall.
 #[derive(Debug, Clone, Copy)]
@@ -396,6 +422,37 @@ impl Http {
             .await?
             .read_to_end(limit)
             .await
+    }
+
+    /// A ranged GET (`Range: bytes=0-0`) with the User-Agent that returns the status and reads
+    /// no body; follows redirects, never retries a 429. Refuses (Untrusted) a URL that is not
+    /// https or loopback before sending.
+    pub(crate) async fn probe(&self, url: &str) -> Result<u16, NetFailure> {
+        self.probe_within(url, PROBE_TIMEOUT).await
+    }
+
+    /// [`Self::probe`] that gives up as a timeout once `limit` has passed.
+    pub(crate) async fn probe_within(&self, url: &str, limit: Duration) -> Result<u16, NetFailure> {
+        let https = reqwest::Url::parse(url).is_ok_and(|u| u.scheme() == "https");
+        if !https && !is_loopback(url) {
+            return Err(NetFailure::Untrusted {
+                url: url.to_owned(),
+            });
+        }
+        if self.loopback_only && !is_loopback(url) {
+            return Err(offline(url));
+        }
+        // Only the status matters, so the response is dropped unread and its body never arrives.
+        let response = self
+            .client
+            .get(url)
+            .header(reqwest::header::USER_AGENT, &*self.user_agent)
+            .header(reqwest::header::RANGE, "bytes=0-0")
+            .timeout(limit)
+            .send()
+            .await
+            .map_err(|e| failure(url, &e))?;
+        Ok(response.status().as_u16())
     }
 
     async fn send(&self, url: &str) -> Result<reqwest::Response, NetFailure> {
@@ -773,5 +830,81 @@ mod tests {
         assert_eq!(body, b"ok");
         assert!(start.elapsed() < Duration::from_secs(5), "no spacing wait");
         assert_eq!(requests(&server).await, 2);
+    }
+
+    #[tokio::test]
+    async fn a_probe_sends_a_one_byte_range_and_returns_the_status() {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/x"))
+            .and(header("range", "bytes=0-0"))
+            .and(header("user-agent", USER_AGENT))
+            .respond_with(ResponseTemplate::new(206).set_body_string("a"))
+            .mount(&server)
+            .await;
+        let url = format!("{}/x", server.uri());
+        assert_eq!(fast().probe(&url).await.unwrap(), 206);
+    }
+
+    #[tokio::test]
+    async fn a_probe_does_not_retry_a_rate_limit() {
+        let (server, url) = serve(429, "").await;
+        assert_eq!(fast().probe(&url).await.unwrap(), 429);
+        assert_eq!(requests(&server).await, 1);
+    }
+
+    #[tokio::test]
+    async fn a_probe_reads_no_body() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/big", listener.local_addr().unwrap());
+        std::thread::spawn(move || {
+            use std::io::{Read as _, Write as _};
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut request = [0u8; 4096];
+            let _ = stream.read(&mut request);
+            // Announce 100 MB, send 16 bytes, then hold the connection without sending more.
+            let _ = stream
+                .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 104857600\r\n\r\n0123456789abcdef");
+            std::thread::sleep(Duration::from_secs(6));
+        });
+        let start = Instant::now();
+        let status = fast()
+            .probe_within(&url, Duration::from_secs(5))
+            .await
+            .unwrap();
+        assert_eq!(status, 200);
+        assert!(
+            start.elapsed() < Duration::from_secs(2),
+            "{:?}",
+            start.elapsed()
+        );
+    }
+
+    #[tokio::test]
+    async fn a_probe_gives_up_at_its_limit() {
+        let server = MockServer::start().await;
+        Mock::given(path("/slow"))
+            .respond_with(ResponseTemplate::new(200).set_delay(Duration::from_secs(5)))
+            .mount(&server)
+            .await;
+        let url = format!("{}/slow", server.uri());
+        let start = Instant::now();
+        let err = fast()
+            .probe_within(&url, Duration::from_millis(200))
+            .await
+            .unwrap_err();
+        assert!(
+            matches!(&err, NetFailure::Network { message, .. } if message.starts_with("timeout")),
+            "{err:?}"
+        );
+        assert!(start.elapsed() < Duration::from_secs(2));
+    }
+
+    #[tokio::test]
+    async fn a_probe_refuses_plain_http_off_loopback_without_a_request() {
+        let start = Instant::now();
+        let err = fast().probe("http://192.0.2.1/x.vpk").await.unwrap_err();
+        assert!(matches!(err, NetFailure::Untrusted { .. }), "{err:?}");
+        assert!(start.elapsed() < Duration::from_millis(500));
     }
 }

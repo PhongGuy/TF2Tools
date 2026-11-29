@@ -24,7 +24,7 @@ pub enum StoreItemId {
 }
 
 impl StoreItemId {
-    fn describe(&self) -> String {
+    pub(super) fn describe(&self) -> String {
         match self {
             StoreItemId::GameBanana(id) => format!("GameBanana item {}", id.get()),
             StoreItemId::Curated(id) => format!("curated HUD {id}"),

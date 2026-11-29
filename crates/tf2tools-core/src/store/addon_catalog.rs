@@ -558,7 +558,18 @@ impl AddonCatalog {
         id: GbId,
         priority: Priority,
     ) -> Result<AddonProfile, BrowseError> {
-        let url = addon_api::profile_url(self.store.endpoints.gamebanana(), id);
+        self.profile_of("Mod", id, priority).await
+    }
+
+    /// The profile page of item `id` under API `model` (`Mod` or `Sound`), as
+    /// [`Self::profile_at`] reads it.
+    pub(crate) async fn profile_of(
+        &self,
+        model: &str,
+        id: GbId,
+        priority: Priority,
+    ) -> Result<AddonProfile, BrowseError> {
+        let url = addon_api::profile_url(self.store.endpoints.gamebanana(), model, id);
         let parsed = self
             .store
             .gamebanana_call(&url, priority, read_profile)
