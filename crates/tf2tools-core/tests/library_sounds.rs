@@ -247,3 +247,25 @@ fn delete_removes_the_folder_and_row() {
     assert!(env.lib.list_sounds().unwrap().is_empty());
     assert!(sounds_dir_is_empty(&env));
 }
+
+#[test]
+fn a_sound_imported_through_import_sound_has_no_store_member() {
+    let env = library_env();
+    let local = import_wav(&env, "a.wav", "A");
+    let src = write_file(&env.tmp.path().join("in").join("b.wav"), &good_wav());
+    let gb = Provenance::GameBanana {
+        gb_id: GbId::new(12345),
+        author: String::new(),
+    };
+    let store = env.lib.import_sound(&src, "B", gb).unwrap();
+    for id in [local.id(), store.id()] {
+        let member: Option<String> = sql(&env.dir)
+            .query_row(
+                "SELECT store_member FROM library_sounds WHERE id = ?1",
+                [id.as_str()],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(member, None);
+    }
+}
