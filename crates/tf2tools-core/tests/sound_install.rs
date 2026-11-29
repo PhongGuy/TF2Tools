@@ -8,8 +8,7 @@ use common::{
     LibraryEnv, library_env, set_setting, setting, tree, vpk_bytes, wav_bytes, write_file,
 };
 use tf2tools_core::{
-    InstallError, LibraryError, LibraryKind, Provenance, SoundEntry, SoundFormat, SoundId,
-    SoundKind,
+    InstallError, LibraryError, Provenance, SoundEntry, SoundFormat, SoundId, SoundKind, to_tf2_wav,
 };
 
 const UI: &str = "tf2tools-sounds/sound/ui";
@@ -25,7 +24,11 @@ fn import_wav(env: &LibraryEnv, name: &str) -> SoundEntry {
 
 fn import_vpk(env: &LibraryEnv, name: &str) -> SoundEntry {
     let wav = good_wav();
-    let bytes = vpk_bytes(&[("sound/ui/hitsound.wav", wav.as_slice())]);
+    import_vpk_with(env, name, &[("sound/ui/hitsound.wav", wav.as_slice())])
+}
+
+fn import_vpk_with(env: &LibraryEnv, name: &str, entries: &[(&str, &[u8])]) -> SoundEntry {
+    let bytes = vpk_bytes(entries);
     let src = write_file(&env.tmp.path().join(format!("in/{name}.vpk")), &bytes);
     env.lib.import_sound(&src, name, Provenance::Local).unwrap()
 }
@@ -54,27 +57,106 @@ fn installing_a_wav_fills_the_slot_and_clears_the_vpk_and_cache() {
 }
 
 #[test]
-fn installing_a_vpk_writes_tf2tools_kind_vpk_and_removes_the_wav() {
+fn a_hitsound_vpk_installed_as_killsound_becomes_the_killsound_wav() {
     let env = library_env();
     let sound = import_vpk(&env, "Pack");
     let custom = env.tf2.custom_dir();
     write_file(&custom.join(UI).join("killsound.wav"), b"old");
+    write_file(&custom.join("tf2tools-killsound.vpk"), b"legacy");
     env.lib
         .install_sound(sound.id(), SoundKind::Killsound, &env.tf2)
         .unwrap();
-    assert_eq!(tree(&custom), ["tf2tools-killsound.vpk"]);
-    let library_vpk = env
-        .dir
-        .library_dir(LibraryKind::Sounds)
-        .join(sound.folder_name())
-        .join("Pack.vpk");
+    assert_eq!(tree(&custom), [format!("{UI}/killsound.wav")]);
     assert_eq!(
-        fs::read(custom.join("tf2tools-killsound.vpk")).unwrap(),
-        fs::read(library_vpk).unwrap()
+        fs::read(custom.join(UI).join("killsound.wav")).unwrap(),
+        good_wav()
     );
     assert_eq!(
         setting(&env.dir, "installed_killsound_folder").as_deref(),
         Some(sound.folder_name())
+    );
+}
+
+#[test]
+fn a_killsound_vpk_installed_as_hitsound_becomes_the_hitsound_wav() {
+    let env = library_env();
+    let wav = good_wav();
+    let sound = import_vpk_with(&env, "Pack", &[("sound/ui/killsound.wav", wav.as_slice())]);
+    let custom = env.tf2.custom_dir();
+    env.lib
+        .install_sound(sound.id(), SoundKind::Hitsound, &env.tf2)
+        .unwrap();
+    assert_eq!(tree(&custom), [format!("{UI}/hitsound.wav")]);
+    assert_eq!(fs::read(custom.join(UI).join("hitsound.wav")).unwrap(), wav);
+    assert_eq!(
+        setting(&env.dir, "installed_hitsound_folder").as_deref(),
+        Some(sound.folder_name())
+    );
+}
+
+#[test]
+fn a_vpk_with_both_wavs_installs_the_one_for_the_slot() {
+    let env = library_env();
+    let hit = wav_bytes(1, 2, 44_100, 16, 8);
+    let kill = wav_bytes(1, 2, 44_100, 16, 16);
+    let sound = import_vpk_with(
+        &env,
+        "Both",
+        &[
+            ("sound/ui/hitsound.wav", hit.as_slice()),
+            ("sound/ui/killsound.wav", kill.as_slice()),
+        ],
+    );
+    let custom = env.tf2.custom_dir();
+    env.lib
+        .install_sound(sound.id(), SoundKind::Killsound, &env.tf2)
+        .unwrap();
+    env.lib
+        .install_sound(sound.id(), SoundKind::Hitsound, &env.tf2)
+        .unwrap();
+    assert_eq!(
+        fs::read(custom.join(UI).join("killsound.wav")).unwrap(),
+        kill
+    );
+    assert_eq!(fs::read(custom.join(UI).join("hitsound.wav")).unwrap(), hit);
+}
+
+#[test]
+fn a_mono_wav_in_a_vpk_is_installed_as_stereo() {
+    let env = library_env();
+    let mono = wav_bytes(1, 1, 44_100, 16, 8);
+    let sound = import_vpk_with(&env, "Mono", &[("sound/ui/hitsound.wav", mono.as_slice())]);
+    env.lib
+        .install_sound(sound.id(), SoundKind::Hitsound, &env.tf2)
+        .unwrap();
+    let installed = fs::read(env.tf2.custom_dir().join(UI).join("hitsound.wav")).unwrap();
+    assert_eq!(installed, to_tf2_wav(&mono).unwrap().into_owned());
+    assert_ne!(installed, mono);
+}
+
+#[test]
+fn a_vpk_without_a_wav_fails_and_changes_nothing() {
+    let env = library_env();
+    let sound = import_vpk_with(&env, "Text", &[("sound/ui/readme.txt", b"hi".as_slice())]);
+    let custom = env.tf2.custom_dir();
+    write_file(&custom.join(UI).join("killsound.wav"), b"kept");
+    set_setting(&env.dir, "installed_killsound_folder", "kept-folder");
+    let err = env
+        .lib
+        .install_sound(sound.id(), SoundKind::Killsound, &env.tf2)
+        .unwrap_err();
+    assert!(
+        matches!(err, InstallError::UnreadableSound { .. }),
+        "{err:?}"
+    );
+    assert_eq!(tree(&custom), [format!("{UI}/killsound.wav")]);
+    assert_eq!(
+        fs::read(custom.join(UI).join("killsound.wav")).unwrap(),
+        b"kept"
+    );
+    assert_eq!(
+        setting(&env.dir, "installed_killsound_folder").as_deref(),
+        Some("kept-folder")
     );
 }
 
@@ -317,5 +399,5 @@ fn installing_a_vpk_over_a_vpk_removes_the_stale_sound_cache() {
     env.lib
         .install_sound(sound.id(), SoundKind::Hitsound, &env.tf2)
         .unwrap();
-    assert_eq!(tree(&custom), ["tf2tools-hitsound.vpk"]);
+    assert_eq!(tree(&custom), [format!("{UI}/hitsound.wav")]);
 }
