@@ -501,3 +501,64 @@ fn players_without_pose_input_or_without_models_never_ask_for_a_rig() {
         assert!(rigs.is_empty());
     }
 }
+
+#[test]
+fn the_same_players_twice_are_posed_once() {
+    let _turn = one_at_a_time();
+    let (loader, _) = fake_loader(Some([500., 0., 0.]));
+    let (renderer, events) = ready_with(loader, true);
+    let mut rigs = Vec::new();
+    frame_of(&renderer, &events, red_scout(), 1, &mut rigs);
+    next_rig(&events, &mut rigs);
+    let players = red_scout();
+    assert!(
+        frame_of(&renderer, &events, Arc::clone(&players), 2, &mut rigs)
+            .1
+            .pose
+            > Duration::ZERO
+    );
+    assert_eq!(
+        frame_of(&renderer, &events, players, 3, &mut rigs).1.pose,
+        Duration::ZERO
+    );
+    drop(renderer);
+    wait_closed(&events);
+}
+
+#[test]
+fn a_posed_model_stands_on_its_feet_in_its_team_colour() {
+    let _turn = one_at_a_time();
+    let (loader, _) = fake_loader(Some([0., 0., 0.]));
+    let (renderer, events) = ready_with(loader, true);
+    let mut rigs = Vec::new();
+    let blu = || -> Arc<[PlayerDraw]> { Arc::from([posed(Team::Blue, [50., 32., 100.])]) };
+    frame_of(&renderer, &events, blu(), 1, &mut rigs);
+    assert_eq!(next_rig(&events, &mut rigs), (TfClass::Scout, true));
+    let ((r, _, b), _) = frame_of(&renderer, &events, blu(), 2, &mut rigs);
+    assert!(b > r, "the BLU model: {:?}", (r, b));
+    assert!(
+        is_red(frame_of(&renderer, &events, red_scout(), 3, &mut rigs).0),
+        "the RED model"
+    );
+    drop(renderer);
+    wait_closed(&events);
+}
+
+#[test]
+fn the_palette_grows_for_many_models_and_each_keeps_its_own_block() {
+    let _turn = one_at_a_time();
+    let (loader, _) = fake_loader(Some([0., 0., 0.]));
+    let (renderer, events) = ready_with(loader, true);
+    let mut rigs = Vec::new();
+    frame_of(&renderer, &events, red_scout(), 1, &mut rigs);
+    next_rig(&events, &mut rigs);
+    // 40 models outgrow a palette sized for one; the BLU one, last, stands under the camera.
+    let mut many: Vec<PlayerDraw> = (0..39)
+        .map(|i| posed(Team::Red, [1000. + 60. * i as f32, 32., 100.]))
+        .collect();
+    many.push(posed(Team::Blue, [50., 32., 100.]));
+    let ((r, _, b), _) = frame_of(&renderer, &events, Arc::from(many), 2, &mut rigs);
+    assert!(b > r, "the BLU model after growing: {:?}", (r, b));
+    drop(renderer);
+    wait_closed(&events);
+}
