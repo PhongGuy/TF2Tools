@@ -229,10 +229,12 @@ pub(super) fn cards_sql(
         params.push(Value::Text(pattern.clone()));
         params.push(Value::Text(pattern));
     }
-    // json_valid first, so one malformed cached list drops its row instead of failing the page.
+    // A malformed cached list reads as empty inside json_each itself, so it drops its row
+    // instead of failing the page whatever order SQLite evaluates the filters in.
     if let Some(tag) = tag {
         filters.push(
-            "json_valid(s.tags_json) AND EXISTS (SELECT 1 FROM json_each(s.tags_json) WHERE value = ?)"
+            "EXISTS (SELECT 1 FROM json_each(CASE WHEN json_valid(s.tags_json) \
+             THEN s.tags_json ELSE '[]' END) WHERE value = ?)"
                 .to_owned(),
         );
         params.push(Value::Text(tag.to_owned()));
