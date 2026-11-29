@@ -7,7 +7,7 @@ use std::fs;
 use common::{LibraryEnv, library_env, sql, tree, vpk_bytes, wav_bytes, write_file};
 use tf2tools_core::{
     GbId, ImportError, LibraryError, LibraryKind, Provenance, SoundEntry, SoundFormat, SoundId,
-    WavError,
+    WavError, inspect_wav,
 };
 
 fn good_wav() -> Vec<u8> {
@@ -84,6 +84,44 @@ fn a_gamebanana_vpk_is_recorded_as_store_with_its_gb_id() {
         columns(&env, sound.id()),
         ("store".into(), Some(12345), "vpk".into())
     );
+}
+
+#[test]
+fn a_44_1_khz_mono_wav_is_stored_as_stereo() {
+    let env = library_env();
+    let mut mono = wav_bytes(1, 1, 44_100, 16, 6);
+    let start = mono.len() - 6;
+    for (i, sample) in [1i16, -2, 3].iter().enumerate() {
+        mono[start + 2 * i..start + 2 * i + 2].copy_from_slice(&sample.to_le_bytes());
+    }
+    let src = write_file(&env.tmp.path().join("in").join("boop.wav"), &mono);
+    let sound = env
+        .lib
+        .import_sound(&src, "Boop", Provenance::Local)
+        .unwrap();
+    assert_eq!(sound.original_filename(), "boop.wav");
+    assert_eq!(sound.format(), SoundFormat::Wav);
+
+    let stored = env.lib.sound_bytes(sound.id()).unwrap();
+    assert_eq!(inspect_wav(&stored).unwrap().channels(), 2);
+    let doubled: Vec<u8> = [1i16, 1, -2, -2, 3, 3]
+        .iter()
+        .flat_map(|v| v.to_le_bytes())
+        .collect();
+    assert_eq!(stored[44..], doubled[..]);
+}
+
+#[test]
+fn a_stereo_wav_is_stored_byte_for_byte() {
+    let env = library_env();
+    // A LIST chunk after the data shows nothing is rewritten on the way in.
+    let mut stereo = wav_bytes(1, 2, 44_100, 16, 8);
+    stereo.extend_from_slice(b"LIST\x04\x00\x00\x00INFO");
+    let riff_size = (stereo.len() - 8) as u32;
+    stereo[4..8].copy_from_slice(&riff_size.to_le_bytes());
+    let src = write_file(&env.tmp.path().join("in").join("s.wav"), &stereo);
+    let sound = env.lib.import_sound(&src, "S", Provenance::Local).unwrap();
+    assert_eq!(env.lib.sound_bytes(sound.id()).unwrap(), stereo);
 }
 
 #[test]

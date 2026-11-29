@@ -11,15 +11,26 @@ use common::{
 };
 use tf2tools_core::{
     CrosshairFormat, DownloadError, GbId, ImportError, LibraryEntry, LibraryError, LibraryKind,
-    Provenance, SoundFormat, StoreKind,
+    Provenance, SoundFormat, StoreKind, inspect_wav,
 };
 
 fn wav() -> Vec<u8> {
     wav_bytes(1, 2, 44100, 16, 8)
 }
 
+/// A mono WAV TF2 cannot play even after conversion, since only 44,100 Hz mono is turned stereo.
 fn mono() -> Vec<u8> {
-    wav_bytes(1, 1, 44100, 16, 8)
+    wav_bytes(1, 1, 22050, 16, 8)
+}
+
+/// A 16-bit 44,100 Hz mono WAV holding the samples 1, -2, 3.
+fn mono_44k() -> Vec<u8> {
+    let mut bytes = wav_bytes(1, 1, 44100, 16, 6);
+    let start = bytes.len() - 6;
+    for (i, sample) in [1i16, -2, 3].iter().enumerate() {
+        bytes[start + 2 * i..start + 2 * i + 2].copy_from_slice(&sample.to_le_bytes());
+    }
+    bytes
 }
 
 fn vtf() -> Vec<u8> {
@@ -187,6 +198,32 @@ async fn mp3_only_downloads_are_refused() {
         "{result:?}"
     );
     assert_eq!(count(&env.dir, "library_sounds"), 0);
+    assert!(tmp_is_empty(&env.dir));
+}
+
+#[tokio::test]
+async fn a_44_1_khz_mono_wav_in_an_archive_is_stored_as_stereo() {
+    let env = store_env().await;
+    seed_store_rows(&env);
+    let mono = mono_44k();
+    let archive = zip_bytes(&[("pack/boop.wav", mono.as_slice())]);
+    let entries = fetch(&env, StoreKind::Sounds, 93300, "pack.zip", archive)
+        .await
+        .unwrap();
+    assert_eq!(
+        sounds(&entries),
+        [(s("Jeremy Kim"), SoundFormat::Wav, s("boop.wav"))]
+    );
+    let LibraryEntry::Sound(sound) = &entries[0] else {
+        unreachable!()
+    };
+    let stored = env.lib.sound_bytes(sound.id()).unwrap();
+    assert_eq!(inspect_wav(&stored).unwrap().channels(), 2);
+    let doubled: Vec<u8> = [1i16, 1, -2, -2, 3, 3]
+        .iter()
+        .flat_map(|v| v.to_le_bytes())
+        .collect();
+    assert_eq!(stored[44..], doubled[..]);
     assert!(tmp_is_empty(&env.dir));
 }
 

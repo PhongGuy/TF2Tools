@@ -10,7 +10,7 @@ use walkdir::WalkDir;
 use super::download::io_at;
 use crate::archive::{Budget, VPK_MAGIC, extract_archive, extract_archive_within};
 use crate::error::{ArchiveError, DownloadError};
-use crate::wav::inspect_wav;
+use crate::wav::to_tf2_wav;
 
 /// How many WAV refusals a NoUsableFiles reason lists before "and N more".
 const SHOWN_REFUSALS: usize = 3;
@@ -41,7 +41,8 @@ pub(super) fn sound_files(saved: &Path, work: &Path) -> Result<Vec<PathBuf>, Dow
             compressed = true;
         } else if has_extension(&file, "wav") {
             let bytes = std::fs::read(&file).map_err(io_at(&file))?;
-            match inspect_wav(&bytes) {
+            // Import converts 44.1 kHz mono, so acceptance follows the converter.
+            match to_tf2_wav(&bytes) {
                 Ok(_) => wavs.push(file),
                 Err(e) => refusals.push(format!("{}: {e}", display_name(&file))),
             }
