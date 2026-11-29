@@ -277,6 +277,13 @@ fn install_cases() -> Vec<(InstallError, &'static str)> {
             },
             GAME_MOVED,
         ),
+        (
+            InstallError::UnreadableSound {
+                what: "killsound Ding".into(),
+                message: "the VPK holds no WAV".into(),
+            },
+            "This sound can't be installed because its file couldn't be read. Delete it and add it again.",
+        ),
     ]
 }
 

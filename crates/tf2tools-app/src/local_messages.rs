@@ -573,7 +573,8 @@ pub fn describe_tf2_install(err: &InstallError) -> LocalFailure {
         InstallError::Database { .. } => library_update(),
         InstallError::ExternalHuds(_) => new_external_hud(),
         InstallError::GameMissing { .. } => game_moved(),
-        InstallError::UnreadableSound { .. } | _ => unknown(),
+        InstallError::UnreadableSound { .. } => tr!("messages.local.unreadable_sound"),
+        _ => unknown(),
     };
     LocalFailure::new(message, err.to_string())
 }

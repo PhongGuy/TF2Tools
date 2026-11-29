@@ -2703,6 +2703,7 @@ messages:
     library_disk: "TF2Tools 无法读取或保存其文件。请确保磁盘有可用空间且 TF2Tools 可以写入其文件夹，然后重试。"
     gone: "此物品已不在库中。请选择其他物品。"
     unusable: "TF2Tools 无法使用此类文件。请选择其他文件。"
+    unreadable_sound: "无法安装此音效，因为无法读取它的文件。请删除后重新添加。"
     new_external_hud: "TF2 文件夹中出现了另一个 HUD，因此未做任何更改。请重试。"
     profile_gone: "此配置文件已不存在。请选择其他配置文件。"
     profiles_open: "TF2Tools 无法打开配置文件。请重启 TF2Tools，然后重试。"

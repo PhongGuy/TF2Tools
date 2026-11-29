@@ -2705,6 +2705,7 @@ messages:
     library_disk: "O TF2Tools não conseguiu ler ou salvar seus arquivos. Verifique se há espaço livre no disco e se o TF2Tools pode gravar na pasta dele, e tente de novo."
     gone: "Este item não está mais na sua biblioteca. Escolha outro."
     unusable: "O TF2Tools não consegue usar este tipo de arquivo. Escolha outro arquivo."
+    unreadable_sound: "Este som não pode ser instalado porque não foi possível ler o arquivo dele. Exclua-o e adicione-o novamente."
     new_external_hud: "Outro HUD apareceu na sua pasta do TF2, então nada foi alterado. Tente de novo."
     profile_gone: "Este perfil não existe mais. Escolha outro perfil."
     profiles_open: "O TF2Tools não conseguiu abrir seus perfis. Reinicie o TF2Tools e tente de novo."
