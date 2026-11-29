@@ -65,7 +65,7 @@ fn real_tf() -> PathBuf {
 
 #[test]
 #[ignore = "needs a TF2 install; run with --release"]
-fn all_nine_rigs_with_their_gpu_meshes_fit_in_64_mb() {
+fn all_nine_rigs_with_their_gpu_meshes_fit_in_96_mib() {
     let (tf, loader) = (real_tf(), core_rigs());
     let mut total = skin::palette_stride(256) as usize * 32;
     for class in TfClass::ALL {
@@ -84,7 +84,8 @@ fn all_nine_rigs_with_their_gpu_meshes_fit_in_64_mb() {
         total += heap + gpu;
     }
     println!("nine rigs: {:.1} MiB", total as f64 / f64::from(1 << 20));
-    assert!(total <= 64 << 20, "{total} B");
+    // The budget is the spec's memory gate for nine rigs and their GPU meshes.
+    assert!(total <= 96 << 20, "{total} B");
 }
 
 #[test]

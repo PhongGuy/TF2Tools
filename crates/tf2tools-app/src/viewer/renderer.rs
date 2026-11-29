@@ -254,7 +254,13 @@ impl Models {
                     }
                 }
             });
-        self.requests = spawned.ok().map(|_| requests);
+        self.requests = match spawned {
+            Ok(_) => Some(requests),
+            Err(error) => {
+                tracing::warn!(%error, "the demo viewer could not start its rig loader; every class stays a box");
+                None
+            }
+        };
     }
 
     // The class's slot index when its rig is ready; an unasked class is asked for once. Without
@@ -594,7 +600,7 @@ type WrittenScene = (Arc<[PlayerBox]>, Arc<[ProjectileShot]>);
 struct Posed {
     from: Option<(Arc<[PlayerDraw]>, u64)>,
     boxes: Arc<[PlayerBox]>,
-    /// Each modelled player's rig slot and input, in palette block order.
+    // Each modelled player's rig slot and input, in palette block order.
     modelled: Vec<(usize, AnimInput)>,
     palette: Vec<u8>,
 }
@@ -629,7 +635,7 @@ struct Gpu {
     uniforms: wgpu::Buffer,
     bind_group: wgpu::BindGroup,
     palette_layout: wgpu::BindGroupLayout,
-    /// The device's uniform offset alignment, which sets the palette stride.
+    // The device's uniform offset alignment, which sets the palette stride.
     alignment: u32,
     vertices: Option<(wgpu::Buffer, u32)>,
     players: Players,
