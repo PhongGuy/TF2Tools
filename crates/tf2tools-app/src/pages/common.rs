@@ -161,10 +161,24 @@ pub(crate) fn tag_button(
     window: &mut Window,
     cx: &mut App,
 ) -> AnyElement {
-    let text = text.into();
     let theme = cx.theme();
     let tag = Tag::secondary().outline().text_color(theme.foreground);
-    let (button, border) = badge_button(id.into(), text.clone(), None, theme.border, window, cx);
+    let border = theme.border;
+    styled_tag_button(id, text, tag, border, on_tag, window, cx)
+}
+
+/// `tag_button` drawn as `tag` with `border`, for a row whose badges are not outlined.
+pub(crate) fn styled_tag_button(
+    id: impl Into<ElementId>,
+    text: impl Into<SharedString>,
+    tag: Tag,
+    border: Hsla,
+    on_tag: OnTag,
+    window: &mut Window,
+    cx: &mut App,
+) -> AnyElement {
+    let text = text.into();
+    let (button, border) = badge_button(id.into(), text.clone(), None, border, window, cx);
     let clicked = text.clone();
     button
         .min_w_0()

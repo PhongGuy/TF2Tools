@@ -1066,7 +1066,7 @@ fn missing_action(
             .into_any_element();
     }
     let body = if kind == StoreKind::CuratedHuds {
-        curated_body()
+        curated_body(None)
     } else {
         gamebanana_body(None)
     };

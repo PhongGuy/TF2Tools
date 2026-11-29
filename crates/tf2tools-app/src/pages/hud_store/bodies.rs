@@ -12,18 +12,32 @@ use gpui_kit::{
 };
 use tf2tools_core::{StoreItem, StoreItemId};
 
-use super::curated::{CuratedHud, Os};
+use super::curated::{CuratedHud, Facet, Os};
 use crate::counts::count_stat;
 use crate::i18n::{format, labelled, separated, tr};
 use crate::ids;
 use crate::links::gamebanana_page;
-use crate::pages::common::{badge_of, tag_button};
+use crate::pages::common::{badge_of, styled_tag_button};
 use crate::store_detail::{DetailBody, OnTag, closing_detail};
 
+/// Selects a curated facet value: the Curated tab's handler for its flag and tag chips.
+pub type OnFacet = Rc<dyn Fn(Facet, &str, &mut Window, &mut App)>;
+
 /// A curated HUD: release date, flags, OS / gamemodes / resolutions, tags, socials, and its
-/// Repository button beside the name.
-pub fn curated_body() -> DetailBody {
-    DetailBody::new(|item: &StoreItem, window: &mut Window, cx: &mut App| {
+/// Repository button beside the name. With `on_facet` each flag and tag is a button that closes
+/// the dialog and selects that value on its facet.
+pub fn curated_body(on_facet: Option<OnFacet>) -> DetailBody {
+    let on = |facet: Facet| {
+        on_facet.clone().map(|on_facet| {
+            closing_detail(
+                Rc::new(move |value: &str, window: &mut Window, cx: &mut App| {
+                    on_facet(facet, value, window, cx);
+                }) as OnTag,
+            )
+        })
+    };
+    let (on_flag, on_tag) = (on(Facet::Flag), on(Facet::Tag));
+    DetailBody::new(move |item: &StoreItem, window: &mut Window, cx: &mut App| {
         let Some(hud) = CuratedHud::from_item(item) else {
             return div().into_any_element();
         };
@@ -39,9 +53,23 @@ pub fn curated_body() -> DetailBody {
                     .as_ref()
                     .map(|d| text_row(cx, tr!("hud_store.detail.released", date = d))),
             )
-            .children(tag_row("flags", &hud.flags, false, None, window, cx))
+            .children(tag_row(
+                "flags",
+                &hud.flags,
+                false,
+                on_flag.as_ref(),
+                window,
+                cx,
+            ))
             .children(trait_rows(&hud).into_iter().map(|row| text_row(cx, row)))
-            .children(tag_row("tags", &hud.tags, true, None, window, cx))
+            .children(tag_row(
+                "tags",
+                &hud.tags,
+                true,
+                on_tag.as_ref(),
+                window,
+                cx,
+            ))
             .children((!socials.is_empty()).then(|| link_row(socials)))
             .into_any_element()
     })
@@ -181,7 +209,7 @@ fn link_row(links: Vec<(String, String, String)>) -> impl IntoElement {
 }
 
 // v5's flags are secondary badges and its tags outline ones, the cards' badges, keyed by `row`.
-// With `on_tag` each is a tag button instead; the chips are built before the theme is borrowed.
+// With `on_tag` each is a tag button in the same look.
 fn tag_row(
     row: &'static str,
     values: &[String],
@@ -198,9 +226,6 @@ fn tag_row(
         .enumerate()
         .map(|(ix, v)| {
             let id = ids::store_detail_tag(row, ix);
-            if let Some(on_tag) = on_tag {
-                return tag_button(id, v.clone(), Rc::clone(on_tag), window, cx);
-            }
             let theme = cx.theme();
             let (tag, border) = if outline {
                 (
@@ -210,7 +235,12 @@ fn tag_row(
             } else {
                 (Tag::secondary(), transparent_black())
             };
-            badge_of(id, tag, border, v.clone()).into_any_element()
+            match on_tag {
+                Some(on_tag) => {
+                    styled_tag_button(id, v.clone(), tag, border, Rc::clone(on_tag), window, cx)
+                }
+                None => badge_of(id, tag, border, v.clone()).into_any_element(),
+            }
         })
         .collect();
     Some(

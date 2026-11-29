@@ -36,7 +36,7 @@ fn detail(
     curated: bool,
 ) -> Entity<StoreDetail> {
     let body = if curated {
-        curated_body()
+        curated_body(None)
     } else {
         gamebanana_body(None)
     };

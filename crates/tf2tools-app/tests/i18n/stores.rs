@@ -873,7 +873,7 @@ fn a_curated_detail_in_the_library_reads_in_russian(cx: &mut TestAppContext) {
         in_library: true,
     };
     cx.update_window(win, |_, window, cx| {
-        open_detail(item, curated_body(), window, cx)
+        open_detail(item, curated_body(None), window, cx)
     })
     .unwrap();
     support::wait_real(cx, "the archive and the link", |cx| {
@@ -914,7 +914,7 @@ fn curated_social_labels(cx: &mut TestAppContext) -> (Option<String>, Option<Str
         in_library: false,
     };
     cx.update_window(win, |_, window, cx| {
-        open_detail(item, curated_body(), window, cx)
+        open_detail(item, curated_body(None), window, cx)
     })
     .unwrap();
     support::wait_real(cx, "the socials", |cx| {
