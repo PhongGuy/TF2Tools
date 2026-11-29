@@ -22,10 +22,14 @@ fn mono_44k() -> Vec<u8> {
     wav_bytes(1, 1, 44100, 16, 8)
 }
 
-/// 22,050 Hz mono: TF2 cannot play it and import does not convert it.
-fn slow_mono() -> Vec<u8> {
-    wav_bytes(1, 1, 22050, 16, 8)
+/// An MPEG-encoded mono WAV (format tag 0x55): compressed, so TF2 cannot play it and no
+/// import can convert it.
+fn mpeg_wav() -> Vec<u8> {
+    wav_bytes(0x55, 1, 44100, 16, 8)
 }
+
+/// How `verdict_word` shows `mpeg_wav`'s refusal: the format `to_tf2_wav` found.
+const UNSUPPORTED_MPEG: &str = "unsupported format 85, 1 channel(s), 44100 Hz, 16-bit";
 
 fn s(text: &str) -> String {
     text.to_owned()
@@ -45,12 +49,12 @@ fn seed_library_sound(env: &StoreEnv, id: &str, member: Option<&str>) {
 }
 
 /// An outer zip of: a.zip/hitsound.wav (ready), b.zip/hitsound.wav (converted),
-/// c.zip/hitsound.wav (22,050 Hz, refused), d.wav (malformed), evil.zip (an unsafe path, so
+/// c.zip/hitsound.wav (MPEG-encoded, refused), d.wav (malformed), evil.zip (an unsafe path, so
 /// skipped) and extra.mp3 (compressed, refused). Two usable members.
 fn pack() -> Vec<u8> {
     let a = zip_bytes(&[("hitsound.wav", wav().as_slice())]);
     let b = zip_bytes(&[("hitsound.wav", mono_44k().as_slice())]);
-    let c = zip_bytes(&[("hitsound.wav", slow_mono().as_slice())]);
+    let c = zip_bytes(&[("hitsound.wav", mpeg_wav().as_slice())]);
     let evil = zip_bytes(&[("../evil.wav", wav().as_slice())]);
     zip_bytes(&[
         ("a.zip", a.as_slice()),
@@ -68,7 +72,7 @@ fn verdict_word(verdict: &MemberVerdict) -> String {
         MemberVerdict::Converted => s("converted"),
         MemberVerdict::Refused(MemberRefusal::Compressed) => s("compressed"),
         MemberVerdict::Refused(MemberRefusal::Unsupported { found }) => {
-            format!("unsupported {} Hz", found.sample_rate())
+            format!("unsupported {found}")
         }
         MemberVerdict::Refused(MemberRefusal::Malformed { .. }) => s("malformed"),
         other => format!("{other:?}"),
@@ -132,12 +136,7 @@ async fn a_pack_lists_every_member_with_its_verdict_label_and_size() {
         [
             (s("a.zip/hitsound.wav"), s("a"), s("ready"), false),
             (s("b.zip/hitsound.wav"), s("b"), s("converted"), false),
-            (
-                s("c.zip/hitsound.wav"),
-                s("c"),
-                s("unsupported 22050 Hz"),
-                false
-            ),
+            (s("c.zip/hitsound.wav"), s("c"), s(UNSUPPORTED_MPEG), false),
             (s("d.wav"), s("d"), s("malformed"), false),
             (s("extra.mp3"), s("extra"), s("compressed"), false),
         ]
@@ -184,11 +183,11 @@ async fn a_sound_imported_before_members_were_recorded_marks_every_member() {
 #[tokio::test]
 async fn a_bare_wav_tf2_cannot_play_is_listed_refused() {
     let env = store_env().await;
-    let file = gb_file(&env, StoreKind::Sounds, GB, "slow.wav", slow_mono(), "").await;
+    let file = gb_file(&env, StoreKind::Sounds, GB, "mpeg.wav", mpeg_wav(), "").await;
     let listing = env.client.open_pack(&file, &|_| {}).await.unwrap();
     assert_eq!(
         rows(&listing),
-        [(s("slow.wav"), s("slow"), s("unsupported 22050 Hz"), false)]
+        [(s("mpeg.wav"), s("mpeg"), s(UNSUPPORTED_MPEG), false)]
     );
 }
 

@@ -608,12 +608,15 @@ mod tests {
             .collect()
     }
 
-    /// A 16-bit 22,050 Hz stereo WAV, which TF2 cannot play and import does not convert.
-    fn slow_wav() -> Vec<u8> {
+    /// An MPEG-encoded WAV (format tag 0x55): compressed, so TF2 cannot play it and no
+    /// import can convert it.
+    fn mpeg_wav() -> Vec<u8> {
         let mut wav = pcm_wav(2);
-        wav[24..28].copy_from_slice(&22_050u32.to_le_bytes());
+        wav[20..22].copy_from_slice(&MPEG_TAG.to_le_bytes());
         wav
     }
+
+    const MPEG_TAG: u16 = 0x55;
 
     #[test]
     fn sound_members_list_every_wav_and_compressed_file_with_its_verdict() {
@@ -628,7 +631,7 @@ mod tests {
             ),
             (
                 "c.zip",
-                &zip_bytes(&[("hitsound.wav", &slow_wav()[..])])[..],
+                &zip_bytes(&[("hitsound.wav", &mpeg_wav()[..])])[..],
             ),
             ("d.wav", b"RIFF junk"),
             ("extra.mp3", b"ID3"),
@@ -651,7 +654,7 @@ mod tests {
         assert!(matches!(v[1], MemberVerdict::Converted), "{v:?}");
         assert!(
             matches!(v[2], MemberVerdict::Refused(MemberRefusal::Unsupported { found })
-                if found.sample_rate() == 22_050),
+                if found.format_tag() == MPEG_TAG),
             "{v:?}"
         );
         assert!(
@@ -690,14 +693,14 @@ mod tests {
 
     #[test]
     fn a_bare_wav_tf2_cannot_play_is_listed_refused_but_gives_no_sound_file() {
-        let (_tmp, result) = members_in("slow.wav", &slow_wav());
+        let (_tmp, result) = members_in("mpeg.wav", &mpeg_wav());
         let listing = result.unwrap();
-        assert_eq!(keys_and_labels(&listing), [("slow.wav", "slow")]);
+        assert_eq!(keys_and_labels(&listing), [("mpeg.wav", "mpeg")]);
         assert!(matches!(
             listing.members[0].verdict,
             MemberVerdict::Refused(MemberRefusal::Unsupported { .. })
         ));
-        let (_tmp2, files) = sounds_in("slow.wav", &slow_wav());
+        let (_tmp2, files) = sounds_in("mpeg.wav", &mpeg_wav());
         assert!(
             matches!(files, Err(DownloadError::NoUsableFiles { .. })),
             "{files:?}"
