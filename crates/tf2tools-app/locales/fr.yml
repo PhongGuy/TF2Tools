@@ -487,6 +487,12 @@ store_detail:
     none: "Aucun fichier à télécharger"
   badge:
     downloaded: "Téléchargé"
+  check:
+    checking: "Vérification..."
+    available: "N'est plus listé dans la boutique, mais reste téléchargeable. Téléchargez-le maintenant pour en garder une copie."
+    unavailable: "N'est plus disponible."
+    failed: "Vérification impossible"
+    retry: "Réessayer"
 
 addon_detail:
   mature: "Contenu pour adultes\u00A0: %{reasons}"

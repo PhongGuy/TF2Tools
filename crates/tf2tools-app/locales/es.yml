@@ -485,6 +485,12 @@ store_detail:
     none: "No hay archivos para descargar"
   badge:
     downloaded: "Descargado"
+  check:
+    checking: "Comprobando..."
+    available: "Ya no aparece en la tienda, pero aún se puede descargar. Descárgalo ahora para conservar una copia."
+    unavailable: "Ya no está disponible."
+    failed: "No se pudo comprobar"
+    retry: "Reintentar"
 
 addon_detail:
   mature: "Contenido para adultos: %{reasons}"

@@ -729,6 +729,8 @@ pub const STORE_DETAIL_BADGE: &str = "store-detail-badge";
 pub const STORE_DETAIL_PROGRESS: &str = "store-detail-progress";
 /// The detail dialog's download progress bar, inside `STORE_DETAIL_PROGRESS`.
 pub const STORE_DETAIL_BAR: &str = "store-detail-bar";
+/// A vanished favorite's availability line under the detail header, labelled with its text.
+pub const STORE_DETAIL_CHECK: &str = "store-detail-check";
 /// The detail dialog's file listing error, labelled with the message.
 pub const STORE_FILES_ERROR: &str = "store-files-error";
 /// The detail dialog's Retry button after a failed file listing.
@@ -1930,6 +1932,11 @@ pub fn store_favorite(kind: StoreKind, id: &StoreItemId) -> ElementId {
 /// The favorite star in an item's detail header: "store-detail-favorite:<slug>:<id>".
 pub fn store_detail_favorite(kind: StoreKind, id: &StoreItemId) -> ElementId {
     keyed("store-detail-favorite", &store_key(kind, id))
+}
+
+/// The Retry beside a failed availability check: "store-detail-retry-check:<slug>:<id>".
+pub fn store_detail_retry_check(kind: StoreKind, id: &StoreItemId) -> ElementId {
+    keyed("store-detail-retry-check", &store_key(kind, id))
 }
 
 /// A store grid's active "Tag: <name>" chip beside search, keyed by the store's slug:

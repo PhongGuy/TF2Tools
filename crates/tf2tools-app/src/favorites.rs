@@ -8,8 +8,8 @@ use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::{ActiveTheme as _, Selectable as _, h_flex, v_flex};
 use gpui_kit::{
     AnyElement, AnyWindowHandle, App, AppContext as _, Context, ElementId, Entity, FontWeight,
-    Global, InteractiveElement as _, IntoElement, ParentElement as _, Styled as _, Task,
-    TestSupportExt as _, WeakEntity, div, px,
+    Global, InteractiveElement as _, IntoElement, ParentElement as _,
+    StatefulInteractiveElement as _, Styled as _, Task, TestSupportExt as _, WeakEntity, div, px,
 };
 use tf2tools_core::{Availability, Favorite, StoreItemId, StoreKind};
 
@@ -19,6 +19,7 @@ use crate::links::gamebanana_page;
 use crate::pages::common::card_frame;
 use crate::services::{OpError, run_blocking};
 use crate::shell::toast::{ToastKind, toast};
+use crate::store_detail::{DetailBody, DetailItem, open_detail};
 use crate::widgets::{Named as _, labelled};
 
 type Key = (StoreKind, StoreItemId);
@@ -304,8 +305,21 @@ fn missing_card(kind: StoreKind, favorite: &Favorite, cx: &App) -> AnyElement {
         }
         StoreItemId::Curated(_) | StoreItemId::Addon(_) | _ => None,
     };
+    // A click opens the item's dialog, which checks whether its file is still served.
+    let item = DetailItem {
+        kind,
+        id: id.clone(),
+        name: favorite.name().to_owned(),
+        in_library: false,
+    };
     card_frame(cx)
         .id(ids::store_missing_card(kind, id))
+        .cursor_pointer()
+        .on_click(move |_, window, cx| {
+            let body = DetailBody::new(|_, _, _| div().into_any_element());
+            let detail = open_detail(item.clone(), body, window, cx);
+            detail.update(cx, |d, cx| d.mark_vanished(cx));
+        })
         .test_support()
         .w(px(272.))
         .p_4()

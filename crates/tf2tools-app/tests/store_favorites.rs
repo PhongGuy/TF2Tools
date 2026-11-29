@@ -387,3 +387,19 @@ fn unstarring_in_the_favorites_view_keeps_the_card_until_the_next_query(cx: &mut
     cx.update(|cx| grid.update(cx, |g, cx| g.set_favorites_only(true, cx)));
     wait_shown(cx, &grid, &[4]);
 }
+
+#[gpui_kit::test]
+fn a_vanished_card_opens_its_dialog_and_checks(cx: &mut TestAppContext) {
+    let (env, server) = (support::env(), support::StoreServer::start());
+    server.mount_status("/apiv11/Sound/9/ProfilePage", 404);
+    let (win, grid) = sound_grid(cx, &env, &server, true);
+    cx.update(|cx| grid.update(cx, |g, cx| g.set_favorites_only(true, cx)));
+    support::wait_real(cx, "the vanished card", |cx| {
+        support::present(cx, win, ids::store_missing_card(S, &gb(9)))
+    });
+    support::click_id(cx, win, ids::store_missing_card(S, &gb(9)));
+    support::wait_real(cx, "the check", |cx| {
+        support::label_of(cx, win, ids::STORE_DETAIL_CHECK).as_deref()
+            == Some("No longer available.")
+    });
+}

@@ -484,6 +484,12 @@ store_detail:
     none: "没有可下载的文件"
   badge:
     downloaded: "已下载"
+  check:
+    checking: "正在检查…"
+    available: "已不在商店列表中，但仍可下载。立即下载以保留副本。"
+    unavailable: "已无法获取。"
+    failed: "无法检查"
+    retry: "重试"
 
 addon_detail:
   mature: "成人内容：%{reasons}"

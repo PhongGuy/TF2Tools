@@ -485,6 +485,12 @@ store_detail:
     none: "Keine Dateien zum Herunterladen"
   badge:
     downloaded: "Heruntergeladen"
+  check:
+    checking: "Wird geprüft..."
+    available: "Nicht mehr im Store gelistet, aber noch herunterladbar. Lade es jetzt herunter, um eine Kopie zu behalten."
+    unavailable: "Nicht mehr verfügbar."
+    failed: "Prüfung nicht möglich"
+    retry: "Erneut versuchen"
 
 addon_detail:
   mature: "Inhalte für Erwachsene: %{reasons}"

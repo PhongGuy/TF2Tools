@@ -9,6 +9,7 @@ use gpui_kit::{AnyWindowHandle, AppContext as _, Entity, TestAppContext};
 use support::scroll::{assert_bar_beside, assert_clear_of_bar, assert_track_scrolls, bounds};
 use tf2tools_app::ids;
 use tf2tools_app::pages::hud_store::bodies::{curated_body, gamebanana_body, social_icon};
+use tf2tools_app::store_detail::VanishedCheck;
 use tf2tools_app::store_detail::detail_width;
 use tf2tools_app::store_detail::{DetailItem, FilesState, StoreDetail, open_detail};
 use tf2tools_app::store_download::StoreDownloads;
@@ -953,4 +954,183 @@ fn a_detail_without_a_tag_handler_keeps_its_tags_inert(cx: &mut TestAppContext) 
         .update_window(win, |_, window, cx| window.has_active_dialog(cx))
         .unwrap();
     assert!(open, "an inert tag closed the detail");
+}
+
+const ARCHIVE: &str = "/repo/gonehud/archive/abc123.zip";
+
+/// Curated GoneHUD starred with its archive on `server`; the store has synced without it.
+fn seed_vanished(env: &support::Env, uri: &str) {
+    let conn = rusqlite::Connection::open(env.data.db_path()).unwrap();
+    conn.execute(
+        "INSERT INTO store_favorites (kind, source, item_key, name, download_url, added_at)
+         VALUES ('curated', 'curated', 'gonehud', 'GoneHUD', ?1, 1)",
+        [format!("{uri}{ARCHIVE}")],
+    )
+    .unwrap();
+    conn.execute(
+        "INSERT INTO store_cache_meta (key, value) VALUES ('curated_last_synced', 'x')",
+        [],
+    )
+    .unwrap();
+}
+
+fn open_vanished(cx: &mut TestAppContext, win: AnyWindowHandle) -> Entity<StoreDetail> {
+    // A reopen follows a close, as the player sees it; two open dialogs would share one id.
+    cx.update_window(win, |_, window, cx| window.close_dialog(cx))
+        .unwrap();
+    support::settle(cx, win);
+    let id = StoreItemId::Curated("gonehud".into());
+    let d = detail(
+        cx,
+        win,
+        item(StoreKind::CuratedHuds, id, "GoneHUD", false),
+        true,
+    );
+    cx.update(|cx| d.update(cx, |d, cx| d.mark_vanished(cx)));
+    d
+}
+
+fn wait_check(cx: &mut TestAppContext, d: &Entity<StoreDetail>, want: VanishedCheck) {
+    support::wait_real(cx, "the check", |cx| {
+        cx.update(|cx| d.read(cx).vanished_check() == Some(&want))
+    });
+}
+
+fn archive_requests(server: &support::StoreServer) -> usize {
+    server.requests_where(|p| p == ARCHIVE)
+}
+
+#[gpui_kit::test]
+fn a_vanished_item_still_served_offers_its_download(cx: &mut TestAppContext) {
+    let (env, server) = (support::env(), support::StoreServer::start());
+    server.mount_curated("gonehud", support::hud_zip_bytes("gonehud"), Duration::ZERO);
+    let uri = server.uri();
+    let (win, _) = support::store_window(
+        cx,
+        &env,
+        &server,
+        |env| seed_vanished(env, &uri),
+        |_, _| support::Blank,
+    );
+    let d = open_vanished(cx, win);
+    wait_check(cx, &d, VanishedCheck::Available);
+    support::wait_real(cx, "the files", |cx| {
+        support::present(cx, win, ids::store_file(0))
+    });
+    assert!(!support::disabled_of(cx, win, ids::store_file(0)));
+    assert_eq!(
+        support::label_of(cx, win, ids::STORE_DETAIL_CHECK).as_deref(),
+        Some(
+            "No longer listed in the store, but still downloadable. Download it now to keep a copy."
+        )
+    );
+    let again = open_vanished(cx, win);
+    assert_eq!(
+        cx.update(|cx| again.read(cx).vanished_check().copied()),
+        Some(VanishedCheck::Available)
+    );
+    assert_eq!(
+        archive_requests(&server),
+        1,
+        "the session cache answers the second open"
+    );
+}
+
+#[gpui_kit::test]
+fn a_vanished_item_gone_upstream_turns_download_off(cx: &mut TestAppContext) {
+    let (env, server) = (support::env(), support::StoreServer::start());
+    server.mount_status(ARCHIVE, 404);
+    let uri = server.uri();
+    let (win, _) = support::store_window(
+        cx,
+        &env,
+        &server,
+        |env| seed_vanished(env, &uri),
+        |_, _| support::Blank,
+    );
+    let d = open_vanished(cx, win);
+    wait_check(cx, &d, VanishedCheck::Unavailable);
+    support::wait_real(cx, "the files", |cx| {
+        support::present(cx, win, ids::store_file(0))
+    });
+    assert!(support::disabled_of(cx, win, ids::store_file(0)));
+    assert_eq!(
+        support::label_of(cx, win, ids::STORE_DETAIL_CHECK).as_deref(),
+        Some("No longer available.")
+    );
+}
+
+#[gpui_kit::test]
+fn a_failed_check_offers_retry_and_asks_again(cx: &mut TestAppContext) {
+    let (env, server) = (support::env(), support::StoreServer::start());
+    server.mount_status(ARCHIVE, 500);
+    let uri = server.uri();
+    let (win, _) = support::store_window(
+        cx,
+        &env,
+        &server,
+        |env| seed_vanished(env, &uri),
+        |_, _| support::Blank,
+    );
+    let d = open_vanished(cx, win);
+    wait_check(cx, &d, VanishedCheck::Failed);
+    assert_eq!(
+        support::label_of(cx, win, ids::STORE_DETAIL_CHECK).as_deref(),
+        Some("Couldn't check")
+    );
+    support::wait_real(cx, "the files", |cx| {
+        support::present(cx, win, ids::store_file(0))
+    });
+    assert!(support::disabled_of(cx, win, ids::store_file(0)));
+    let retry = ids::store_detail_retry_check(
+        StoreKind::CuratedHuds,
+        &StoreItemId::Curated("gonehud".into()),
+    );
+    support::click_id(cx, win, retry);
+    support::wait_real(cx, "the second ask", |_| archive_requests(&server) == 2);
+    wait_check(cx, &d, VanishedCheck::Failed);
+}
+
+#[gpui_kit::test]
+fn a_failed_check_is_not_cached_so_a_reopen_asks_again(cx: &mut TestAppContext) {
+    let (env, server) = (support::env(), support::StoreServer::start());
+    server.mount_status(ARCHIVE, 500);
+    let uri = server.uri();
+    let (win, _) = support::store_window(
+        cx,
+        &env,
+        &server,
+        |env| seed_vanished(env, &uri),
+        |_, _| support::Blank,
+    );
+    let first = open_vanished(cx, win);
+    wait_check(cx, &first, VanishedCheck::Failed);
+    assert_eq!(archive_requests(&server), 1);
+    let again = open_vanished(cx, win);
+    assert_ne!(
+        cx.update(|cx| again.read(cx).vanished_check().copied()),
+        Some(VanishedCheck::Failed),
+        "a reopen starts a new check instead of showing the old failure"
+    );
+    support::wait_real(cx, "the reopen's ask", |_| archive_requests(&server) == 2);
+    wait_check(cx, &again, VanishedCheck::Failed);
+}
+
+#[gpui_kit::test]
+fn a_vanished_gamebanana_item_without_files_is_unavailable(cx: &mut TestAppContext) {
+    let (env, server) = (support::env(), support::StoreServer::start());
+    server.mount_gb_profile(
+        7,
+        serde_json::json!({"_idRow": 7, "_sName": "FlawHUD", "_aFiles": []}),
+    );
+    let (win, _) = support::store_window(
+        cx,
+        &env,
+        &server,
+        |env| crate::store_favorites::star_row(env, "huds_gb", "gb", "7", "FlawHUD"),
+        |_, _| support::Blank,
+    );
+    let d = detail(cx, win, item(GB, gb(7), "FlawHUD", false), false);
+    cx.update(|cx| d.update(cx, |d, cx| d.mark_vanished(cx)));
+    wait_check(cx, &d, VanishedCheck::Unavailable);
 }

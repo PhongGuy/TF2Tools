@@ -462,6 +462,12 @@ store_detail:
     none: "No files to download"
   badge:
     downloaded: "Downloaded"
+  check:
+    checking: "Checking..."
+    available: "No longer listed in the store, but still downloadable. Download it now to keep a copy."
+    unavailable: "No longer available."
+    failed: "Couldn't check"
+    retry: "Retry"
 
 addon_detail:
   mature: "Mature content: %{reasons}"
