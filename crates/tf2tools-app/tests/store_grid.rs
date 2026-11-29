@@ -771,3 +771,132 @@ fn the_count_line_names_each_stores_items() {
     assert_eq!(count_text(StoreKind::Crosshairs, 1, 1), "1 of 1 crosshair");
     assert_eq!(count_text(StoreKind::CuratedHuds, 1, 1), "1 of 1 HUD");
 }
+
+/// Sound grid 1-4 (likes = id); 1 and 4 tagged "Pack", 4 also "Retro".
+fn tagged_sound_grid(
+    cx: &mut TestAppContext,
+    env: &support::Env,
+) -> (AnyWindowHandle, Entity<StoreGrid>) {
+    support::store_grid_window(cx, env, StoreGridConfig::new(StoreKind::Sounds), |env| {
+        support::seed_sounds(
+            env,
+            &[
+                (1, "Ding", "hitsound", None),
+                (2, "Boom", "killsound", None),
+                (3, "Blip", "hitsound", None),
+                (4, "Hum", "sound", None),
+            ],
+        );
+        support::set_gb_tags(env, "store_sounds", 1, &["Pack"]);
+        support::set_gb_tags(env, "store_sounds", 4, &["Pack", "Retro"]);
+    })
+}
+
+fn set_tag(cx: &mut TestAppContext, grid: &Entity<StoreGrid>, tag: Option<&str>) {
+    let tag = tag.map(str::to_owned);
+    cx.update(|cx| grid.update(cx, |g, cx| g.set_tag(tag, cx)));
+}
+
+fn wait_shown(cx: &mut TestAppContext, grid: &Entity<StoreGrid>, n: u64) {
+    support::wait_real(cx, "the filtered grid", |cx| {
+        cx.update(|cx| grid.read(cx).shown() == Some(n) && !grid.read(cx).is_loading())
+    });
+}
+
+#[gpui_kit::test]
+fn a_tag_filters_the_cards_and_the_shown_count(cx: &mut TestAppContext) {
+    let env = support::env();
+    let (win, grid) = tagged_sound_grid(cx, &env);
+    loaded(cx, win, &grid);
+    assert_eq!(cx.update(|cx| grid.read(cx).tag().map(str::to_owned)), None);
+    set_tag(cx, &grid, Some("Pack"));
+    wait_shown(cx, &grid, 2);
+    assert_eq!(ids_of(cx, &grid), [4, 1]);
+    assert_eq!(
+        support::label_of(cx, win, ids::STORE_COUNT).as_deref(),
+        Some("2 of 4 sounds")
+    );
+    cx.update(|cx| grid.update(cx, |g, cx| g.set_category(Some("hitsound".into()), cx)));
+    wait_shown(cx, &grid, 1);
+    assert_eq!(ids_of(cx, &grid), [1]);
+    cx.update(|cx| grid.update(cx, |g, cx| g.set_category(None, cx)));
+    set_tag(cx, &grid, None);
+    wait_shown(cx, &grid, 4);
+    assert_eq!(ids_of(cx, &grid), [4, 3, 2, 1]);
+}
+
+#[gpui_kit::test]
+fn the_same_tag_is_a_no_op_and_a_blank_tag_clears(cx: &mut TestAppContext) {
+    let env = support::env();
+    let (win, grid) = tagged_sound_grid(cx, &env);
+    loaded(cx, win, &grid);
+    set_tag(cx, &grid, Some("Pack"));
+    wait_shown(cx, &grid, 2);
+    let firsts = cx.update(|cx| grid.read(cx).first_pages());
+    set_tag(cx, &grid, Some("Pack"));
+    support::settle(cx, win);
+    assert_eq!(cx.update(|cx| grid.read(cx).first_pages()), firsts);
+    set_tag(cx, &grid, Some("  "));
+    wait_shown(cx, &grid, 4);
+    assert_eq!(cx.update(|cx| grid.read(cx).tag().map(str::to_owned)), None);
+}
+
+#[gpui_kit::test]
+fn a_sync_requery_keeps_the_tag(cx: &mut TestAppContext) {
+    let env = support::env();
+    let (hub, runs) = support::fake_hub(cx);
+    let (win, grid) = tagged_sound_grid(cx, &env);
+    loaded(cx, win, &grid);
+    set_tag(cx, &grid, Some("Pack"));
+    wait_shown(cx, &grid, 2);
+    cx.update(|cx| hub.update(cx, |h, cx| h.start(StoreKind::Sounds, false, cx)));
+    let run = runs.recv_timeout(Duration::from_secs(5)).unwrap();
+    support::seed_sounds(
+        &env,
+        &[
+            (5, "Crash", "killsound", None),
+            (6, "Tick", "hitsound", None),
+        ],
+    );
+    support::set_gb_tags(&env, "store_sounds", 6, &["Pack"]);
+    run.finish(Ok(SyncSummary::default()));
+    support::wait_hub(cx, "the closing re-query", |cx| {
+        cx.update(|cx| grid.read(cx).requeries() == 1)
+    });
+    assert_eq!(ids_of(cx, &grid), [6, 4, 1]);
+}
+
+#[gpui_kit::test]
+fn a_hidden_grid_keeps_its_tag(cx: &mut TestAppContext) {
+    let env = support::env();
+    let (win, grid) = tagged_sound_grid(cx, &env);
+    loaded(cx, win, &grid);
+    set_tag(cx, &grid, Some("Retro"));
+    wait_shown(cx, &grid, 1);
+    cx.update(|cx| grid.update(cx, |g, cx| g.set_hidden(true, cx)));
+    cx.update(|cx| grid.update(cx, |g, cx| g.set_hidden(false, cx)));
+    loaded(cx, win, &grid);
+    assert_eq!(
+        cx.update(|cx| grid.read(cx).tag().map(str::to_owned))
+            .as_deref(),
+        Some("Retro")
+    );
+    assert_eq!(ids_of(cx, &grid), [4]);
+}
+
+#[gpui_kit::test]
+fn a_tag_with_no_match_speaks_of_filters(cx: &mut TestAppContext) {
+    let env = support::env();
+    let (win, grid) = tagged_sound_grid(cx, &env);
+    loaded(cx, win, &grid);
+    set_tag(cx, &grid, Some("Nope"));
+    wait_shown(cx, &grid, 0);
+    assert_eq!(
+        support::label_of(cx, win, ids::STORE_EMPTY).as_deref(),
+        Some("No sounds match your filters")
+    );
+    assert_eq!(
+        support::label_of(cx, win, ids::STORE_EMPTY_HINT).as_deref(),
+        Some("Try adjusting your search or filter criteria.")
+    );
+}

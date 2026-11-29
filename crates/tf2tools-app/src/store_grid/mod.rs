@@ -224,6 +224,7 @@ pub struct StoreGrid {
     search: String,
     sort: StoreSort,
     category: Option<String>,
+    tag: Option<String>,
     shown: Option<u64>,
     total: Option<u64>,
     counting: bool,
@@ -337,6 +338,7 @@ impl StoreGrid {
             search: String::new(),
             sort: StoreSort::MostLiked,
             category: None,
+            tag: None,
             shown: None,
             total: None,
             counting: false,
@@ -407,13 +409,13 @@ impl StoreGrid {
         self.requeries
     }
 
-    /// First pages landed for a fresh query (the open, each search, sort or category),
+    /// First pages landed for a fresh query (the open, each search, sort, category or tag),
     /// counting an empty first page (a search with no match) like any other.
     pub fn first_pages(&self) -> usize {
         self.first_pages
     }
 
-    /// When the current query (the open, a search, sort or category) started.
+    /// When the current query (the open, a search, sort, category or tag) started.
     pub fn query_started(&self) -> Instant {
         self.query_started
     }
@@ -451,7 +453,7 @@ impl StoreGrid {
 
     /// Hides or shows the grid with its page. Hidden, it drops its image wants and holds sync
     /// re-queries; shown again, it asks for the drawn cards' images and re-reads once if
-    /// anything landed meanwhile, keeping search, sort, category and scroll.
+    /// anything landed meanwhile, keeping search, sort, category, tag and scroll.
     pub fn set_hidden(&mut self, hidden: bool, cx: &mut Context<Self>) {
         if hidden == std::mem::replace(&mut self.hidden, hidden) {
             return;
@@ -493,6 +495,21 @@ impl StoreGrid {
         }
     }
 
+    /// The GameBanana tag filter; None shows every card.
+    pub fn tag(&self) -> Option<&str> {
+        self.tag.as_deref()
+    }
+
+    /// Filters to cards carrying `tag` and restarts from the top; a blank tag clears the
+    /// filter and the same value is a no-op.
+    pub fn set_tag(&mut self, tag: Option<String>, cx: &mut Context<Self>) {
+        let tag = tag.filter(|t| !t.trim().is_empty());
+        if tag != self.tag {
+            self.tag = tag;
+            self.restart(cx);
+        }
+    }
+
     /// Clears the error and asks again for whichever of the counts and the page failed.
     pub fn retry(&mut self, cx: &mut Context<Self>) {
         self.error = None;
@@ -505,9 +522,15 @@ impl StoreGrid {
         cx.notify();
     }
 
-    // The current search, sort and category as a first-page query.
+    // The current search, sort, category and tag as a first-page query.
     fn query(&self) -> StoreQuery {
-        query_for(self.sort, &self.search, self.category.as_deref(), PAGE)
+        query_for(
+            self.sort,
+            &self.search,
+            self.category.as_deref(),
+            self.tag.as_deref(),
+            PAGE,
+        )
     }
 
     // A new query: a fresh feed generation from the top, its counts and its first page. The
@@ -680,13 +703,13 @@ impl StoreGrid {
             .and_then(|ix| self.feed.items().get(ix))
             .map(|c| c.feed_id());
         let (kind, sort, search) = (self.config.kind, self.sort, self.search.clone());
-        let category = self.category.clone();
+        let (category, tag) = (self.category.clone(), self.tag.clone());
         let loaded = self.feed.items().len();
         // Downloads recorded before the read began are in the library rows it reads.
         let recorded = self.session.as_ref().map(SessionDownloads::snapshot);
         let reading = run_blocking(cx, move |s| {
             reload(loaded, anchor.as_ref(), |after, limit| {
-                let query = query_for(sort, &search, category.as_deref(), limit);
+                let query = query_for(sort, &search, category.as_deref(), tag.as_deref(), limit);
                 let query = match after {
                     Some(cursor) => query.with_after(cursor),
                     None => query,
@@ -957,7 +980,9 @@ impl StoreGrid {
     }
 
     fn no_match_card(&self, cx: &App) -> AnyElement {
-        let hint = if self.config.filters {
+        // A tag is a filter even in a store that has no filters of its own.
+        let filters = self.config.filters || self.tag.is_some();
+        let hint = if filters {
             tr!("store_grid.hint.filters")
         } else {
             tr!("store_grid.hint.search")
@@ -965,7 +990,7 @@ impl StoreGrid {
         empty_state_card(
             ids::STORE_EMPTY,
             IconName::Store,
-            no_match_text(self.config.kind, self.config.filters),
+            no_match_text(self.config.kind, filters),
             Some(ids::STORE_EMPTY_HINT),
             hint,
             cx,
@@ -1012,14 +1037,23 @@ pub(crate) fn same_search(a: &str, b: &str) -> bool {
 }
 
 // The first page of `limit` cards in `sort` order, filtered by `search` unless it is blank
-// and by `category` when set.
-fn query_for(sort: StoreSort, search: &str, category: Option<&str>, limit: u32) -> StoreQuery {
+// and by `category` and `tag` when set.
+fn query_for(
+    sort: StoreSort,
+    search: &str,
+    category: Option<&str>,
+    tag: Option<&str>,
+    limit: u32,
+) -> StoreQuery {
     let mut query = StoreQuery::new(sort, limit);
     if !search.trim().is_empty() {
         query = query.with_search(search.to_owned());
     }
-    match category {
-        Some(category) => query.with_category(category),
+    if let Some(category) = category {
+        query = query.with_category(category);
+    }
+    match tag {
+        Some(tag) => query.with_tag(tag),
         None => query,
     }
 }
