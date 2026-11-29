@@ -98,7 +98,6 @@ pub fn to_tf2_wav(bytes: &[u8]) -> Result<Cow<'_, [u8]>, WavError> {
 }
 
 /// Runs every check `to_tf2_wav` makes, without converting; Ok for a playable file too.
-#[expect(dead_code, reason = "the store unpacker is its caller")]
 pub(crate) fn check_convertible(bytes: &[u8]) -> Result<(), WavError> {
     prepare(bytes).map(drop)
 }

@@ -13,7 +13,7 @@ use crate::archive::{
     Budget, NestLimits, NestedFile, VPK_MAGIC, extract_archive_within, extract_nested,
 };
 use crate::error::{ArchiveError, DownloadError};
-use crate::wav::to_tf2_wav;
+use crate::wav::check_convertible;
 
 /// How many WAV refusals a NoUsableFiles reason lists before "and N more".
 const SHOWN_REFUSALS: usize = 3;
@@ -75,8 +75,8 @@ pub(super) fn sound_files(saved: &Path, work: &Path) -> Result<Vec<SoundMember>,
     let mut refusals = Vec::new();
     for member in labelled(candidates) {
         let bytes = std::fs::read(&member.path).map_err(io_at(&member.path))?;
-        // Import converts 44.1 kHz mono, so acceptance follows the converter.
-        match to_tf2_wav(&bytes) {
+        // Import converts what it can, so acceptance follows the converter's checks.
+        match check_convertible(&bytes) {
             Ok(_) => wavs.push(member),
             Err(e) => refusals.push(format!("{}: {e}", display_name(&member.path))),
         }

@@ -228,6 +228,34 @@ async fn a_44_1_khz_mono_wav_in_an_archive_is_stored_as_stereo() {
 }
 
 #[tokio::test]
+async fn an_8_bit_22_khz_mono_wav_in_an_archive_is_stored_as_stereo() {
+    let env = store_env().await;
+    seed_store_rows(&env);
+    let mut quack = wav_bytes(1, 1, 22050, 8, 2);
+    let start = quack.len() - 2;
+    quack[start..].copy_from_slice(&[0x80, 0xFF]);
+    let archive = zip_bytes(&[("pack/quack.wav", quack.as_slice())]);
+    let entries = fetch(&env, StoreKind::Sounds, 93300, "pack.zip", archive)
+        .await
+        .unwrap();
+    assert_eq!(
+        sounds(&entries),
+        [(s("Jeremy Kim"), SoundFormat::Wav, s("quack.wav"))]
+    );
+    let LibraryEntry::Sound(sound) = &entries[0] else {
+        unreachable!()
+    };
+    let stored = env.lib.sound_bytes(sound.id()).unwrap();
+    assert_eq!(inspect_wav(&stored).unwrap().channels(), 2);
+    let resampled: Vec<u8> = [0i16, 0, 16256, 16256, 32512, 32512, 32512, 32512]
+        .iter()
+        .flat_map(|v| v.to_le_bytes())
+        .collect();
+    assert_eq!(stored[44..], resampled[..]);
+    assert!(tmp_is_empty(&env.dir));
+}
+
+#[tokio::test]
 async fn unplayable_wavs_are_named_in_the_refusal() {
     let env = store_env().await;
     let bad = unplayable();
@@ -460,10 +488,15 @@ async fn a_failed_crosshair_entry_rolls_back_the_others() {
 /// An outer 7z of 14 inner archives (rar, zip, 7z in turn), each holding one `hitsound.wav`:
 /// 11 playable, 3 TF2 cannot play, like GameBanana sound 24579.
 fn pack_like_24579() -> Vec<u8> {
+    pack_of_14(|i| if i < 11 { wav() } else { unplayable() })
+}
+
+/// The same 14-archive shape as `pack_like_24579`, with `body(i)` as member `i`'s WAV.
+fn pack_of_14(body: fn(usize) -> Vec<u8>) -> Vec<u8> {
     let tmp = tempfile::tempdir().unwrap();
     let mut inner: Vec<(String, Vec<u8>)> = Vec::new();
     for i in 0..14 {
-        let body = if i < 11 { wav() } else { unplayable() };
+        let body = body(i);
         let entries = [("hitsound.wav", body.as_slice())];
         let (ext, bytes) = match i % 3 {
             0 => (
@@ -486,6 +519,32 @@ fn pack_like_24579() -> Vec<u8> {
         .collect();
     common::write_7z(&outer, &entries);
     std::fs::read(&outer).unwrap()
+}
+
+#[tokio::test]
+async fn every_sound_in_a_pack_of_mixed_formats_is_imported() {
+    let env = store_env().await;
+    seed_store_rows(&env);
+    // Pack 24579's real mix: 11 playable, then 8-bit 44.1 kHz, 16-bit 22.05 kHz and
+    // 8-bit 22.05 kHz, all of which TF2 needs converted.
+    let pack = pack_of_14(|i| match i {
+        11 => wav_bytes(1, 2, 44100, 8, 8),
+        12 => wav_bytes(1, 1, 22050, 16, 8),
+        13 => wav_bytes(1, 1, 22050, 8, 8),
+        _ => wav(),
+    });
+    let entries = fetch(&env, StoreKind::Sounds, 93300, "pack.7z", pack)
+        .await
+        .unwrap();
+    assert_eq!(entries.len(), 14);
+    for entry in &entries {
+        let LibraryEntry::Sound(sound) = entry else {
+            panic!("not a sound: {entry:?}")
+        };
+        let stored = env.lib.sound_bytes(sound.id()).unwrap();
+        assert!(inspect_wav(&stored).is_ok(), "{}", sound.name());
+    }
+    assert!(tmp_is_empty(&env.dir));
 }
 
 #[tokio::test]

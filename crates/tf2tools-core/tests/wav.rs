@@ -371,6 +371,11 @@ fn data_past_the_end_is_cut_to_whole_frames() {
     bytes.extend_from_slice(&1000u32.to_le_bytes());
     bytes.extend_from_slice(&[0; 13]);
     assert_eq!(converted(&bytes).len(), 2 * 2);
+
+    // Less than one frame of data still converts, to a header with no samples.
+    let partial = wav(&fmt_body(1, 1, 22_050, 16), &[7]);
+    assert_eq!(to_tf2_wav(&partial).unwrap().len(), 44);
+    assert!(converted(&partial).is_empty());
 }
 
 #[test]
