@@ -238,9 +238,9 @@ impl Library {
             .map_err(library_db)
     }
 
-    /// Imports a `.wav` (TF2-playable, or 44.1 kHz mono stored as stereo) or a `.vpk` (with the VPK
-    /// magic) into `library/sounds/<slug>-<id8>/` and records it. Curated provenance is
-    /// refused, since only HUDs come from the curated store.
+    /// Imports a `.wav` (TF2-playable, or 44.1 kHz mono stored as stereo) or a `.vpk`
+    /// (with the VPK magic) into `library/sounds/<slug>-<id8>/` and records it. Curated
+    /// provenance is refused, since only HUDs come from the curated store.
     pub fn import_sound(
         &self,
         path: &Path,
