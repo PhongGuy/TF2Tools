@@ -2,7 +2,8 @@
 
 use crate::support;
 
-use gpui_kit::{AnyWindowHandle, Entity, TestAppContext};
+use gpui_kit::test::TestWindowExt as _;
+use gpui_kit::{AnyWindowHandle, AppContext as _, ElementId, Entity, TestAppContext};
 use tf2tools_app::favorites::Favorites;
 use tf2tools_app::ids;
 use tf2tools_app::pages::hud_store::HudStorePage;
@@ -174,4 +175,46 @@ fn a_grid_without_the_favorites_entity_still_loads(cx: &mut TestAppContext) {
     support::settle(cx, win);
     assert!(cx.update(|cx| Favorites::global(cx).is_none()));
     assert_eq!(cx.update(|cx| grid.read(cx).cards().len()), 1);
+}
+
+/// Clicks `id` `times` times inside one window update, so no write can finish in between.
+fn click_burst(cx: &mut TestAppContext, win: AnyWindowHandle, id: ElementId, times: usize) {
+    support::settle(cx, win);
+    cx.update_window(win, |_, w, cx| {
+        for _ in 0..times {
+            w.click(id.clone(), cx);
+        }
+    })
+    .unwrap();
+    support::wait_real(cx, "the favorites to save", |cx| {
+        cx.update(|cx| !Favorites::global(cx).unwrap().read(cx).is_saving())
+    });
+    support::settle(cx, win);
+}
+
+fn starred(cx: &mut TestAppContext, id: u64) -> bool {
+    cx.update(|cx| {
+        Favorites::global(cx)
+            .unwrap()
+            .read(cx)
+            .contains(GB, &gb(id))
+    })
+}
+
+#[gpui_kit::test]
+fn quick_clicks_save_the_last_state_in_click_order(cx: &mut TestAppContext) {
+    let (env, server) = (support::env(), support::StoreServer::start());
+    let (win, _page) = gb_huds(cx, &env, &server);
+    let star = ids::store_favorite(GB, &gb(7));
+    click_burst(cx, win, star.clone(), 2);
+    assert_eq!(saved(&env, "huds_gb"), ["8"]);
+    assert_eq!(star_label(cx, win, 7).as_deref(), Some("Add to favorites"));
+    assert!(!starred(cx, 7));
+    click_burst(cx, win, star, 3);
+    assert_eq!(saved(&env, "huds_gb"), ["7", "8"]);
+    assert_eq!(
+        star_label(cx, win, 7).as_deref(),
+        Some("Remove from favorites")
+    );
+    assert!(starred(cx, 7));
 }

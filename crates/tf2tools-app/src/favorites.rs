@@ -24,8 +24,8 @@ pub struct Favorites {
     items: HashMap<Key, Favorite>,
     checks: HashMap<Key, Availability>,
     loaded: bool,
-    // Writes still in flight; a read-back is applied only once none are, so it cannot undo one.
-    pending: usize,
+    // Keys with a write in flight, each mapped to its last state the database confirmed.
+    saving: HashMap<Key, Option<Favorite>>,
     _load: Option<Task<()>>,
 }
 
@@ -71,7 +71,7 @@ impl Favorites {
                 items: HashMap::new(),
                 checks: HashMap::new(),
                 loaded: false,
-                pending: 0,
+                saving: HashMap::new(),
                 _load: Some(load),
             }
         });
@@ -87,6 +87,11 @@ impl Favorites {
     /// Whether the startup read has finished.
     pub fn is_loaded(&self) -> bool {
         self.loaded
+    }
+
+    /// Whether a star click is still being written.
+    pub fn is_saving(&self) -> bool {
+        !self.saving.is_empty()
     }
 
     /// Whether `kind`'s item `id` is starred.
@@ -112,42 +117,54 @@ impl Favorites {
     }
 
     /// Flips the star now, writes in the background, and on failure flips back and toasts in `win`.
+    /// Each item has at most one write in flight; clicks during it are written after, in order.
     pub fn toggle(&mut self, favorite: Favorite, win: AnyWindowHandle, cx: &mut Context<Self>) {
         let key = key_of(&favorite);
         let before = self.items.remove(&key);
-        let starring = before.is_none();
-        if starring {
-            self.items.insert(key.clone(), favorite.clone());
+        if before.is_none() {
+            self.items.insert(key.clone(), favorite);
         }
-        self.pending += 1;
         cx.notify();
-        // The write reads its store's favorites back, so the new star gets its stored time and page.
-        let kind = key.0;
+        if !self.saving.contains_key(&key) {
+            self.saving.insert(key.clone(), before);
+            self.write(key, win, cx);
+        }
+    }
+
+    // Writes the item's shown state; when it finishes, a state clicked since is written next,
+    // and a failure falls back to the last confirmed state.
+    fn write(&mut self, key: Key, win: AnyWindowHandle, cx: &mut Context<Self>) {
+        let target = self.items.get(&key).cloned();
+        let (kind, id) = key.clone();
+        // The write reads its store's favorites back, so a new star gets its stored time and page.
+        let wanted = target.clone();
         let write = run_blocking(cx, move |s| {
-            let wrote = if starring {
-                s.store.favorite(&favorite)
-            } else {
-                s.store.unfavorite(kind, favorite.id()).map(|_| ())
+            let wrote = match &wanted {
+                Some(favorite) => s.store.favorite(favorite),
+                None => s.store.unfavorite(kind, &id).map(|_| ()),
             };
             wrote
                 .and_then(|()| s.store.favorites(kind))
                 .map_err(|e| OpError::Internal(e.to_string()))
         });
-        cx.spawn(async move |this, cx| {
+        cx.spawn(async move |this: WeakEntity<Favorites>, cx| {
             let wrote = write.await;
             let _ = this.update(cx, |f, cx| {
-                f.pending -= 1;
                 match wrote {
-                    Ok(stored) if f.pending == 0 => {
-                        f.items.retain(|(k, _), _| *k != kind);
-                        for favorite in stored {
-                            f.items.insert(key_of(&favorite), favorite);
+                    Ok(stored) => {
+                        let shown = f.items.contains_key(&key);
+                        if shown == target.is_some() {
+                            f.saving.remove(&key);
+                        } else {
+                            let confirmed = stored.iter().find(|s| key_of(s) == key).cloned();
+                            f.saving.insert(key.clone(), confirmed);
+                            f.write(key, win, cx);
                         }
+                        f.apply_stored(kind, stored);
                     }
-                    Ok(_) => {}
                     Err(err) => {
                         tracing::warn!("could not save a favorite: {err}");
-                        match before {
+                        match f.saving.remove(&key).flatten() {
                             Some(old) => f.items.insert(key, old),
                             None => f.items.remove(&key),
                         };
@@ -166,6 +183,19 @@ impl Favorites {
             });
         })
         .detach();
+    }
+
+    // Replaces `kind`'s idle favorites with the stored ones; an item still saving keeps its star.
+    fn apply_stored(&mut self, kind: StoreKind, stored: Vec<Favorite>) {
+        let saving = &self.saving;
+        self.items
+            .retain(|k, _| k.0 != kind || saving.contains_key(k));
+        for favorite in stored {
+            let key = key_of(&favorite);
+            if !self.saving.contains_key(&key) {
+                self.items.insert(key, favorite);
+            }
+        }
     }
 
     /// This session's availability answer for `kind`'s favorite `id`, if checked.
