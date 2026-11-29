@@ -584,7 +584,7 @@ fn a_failed_rollback_names_what_stayed(cx: &mut TestAppContext) {
     let toast = support::label_of(cx, win, ids::TOAST).unwrap();
     assert!(toast.starts_with("Failed to download sound. "), "{toast}");
     assert!(
-        toast.ends_with(" Still in your library: Pack - a."),
+        toast.ends_with(" Still in your library: a - Pack."),
         "{toast}"
     );
     // The triggers' raw words stay in the developer log; the whole toast is player text.
@@ -598,7 +598,7 @@ fn a_failed_rollback_names_what_stayed(cx: &mut TestAppContext) {
         other => panic!("expected one Failed event, got {other:?}"),
     };
     assert!(
-        message.ends_with(" Still in your library: Pack - a."),
+        message.ends_with(" Still in your library: a - Pack."),
         "{message}"
     );
     let sounds = cx
