@@ -65,9 +65,20 @@ fn v5_database_upgrades_to_v26_without_loss() {
             .execute_batch(&format!("ALTER TABLE profiles DROP COLUMN {column}"))
             .unwrap();
     }
-    // The v5 rows must survive unchanged; the new HUD column is the only addition.
+    let members: i64 = after
+        .query_row(
+            "SELECT COUNT(*) FROM library_sounds WHERE store_member IS NOT NULL",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(members, 0, "v5 sounds have no pack member");
+    // The v5 rows must survive unchanged; the new HUD and sound columns are the only additions.
     after
-        .execute_batch("ALTER TABLE library_huds DROP COLUMN gb_file_date")
+        .execute_batch(
+            "ALTER TABLE library_huds DROP COLUMN gb_file_date;
+             ALTER TABLE library_sounds DROP COLUMN store_member;",
+        )
         .unwrap();
     let mut rows = common::dump_tables(&after);
     for table in [
@@ -730,6 +741,42 @@ fn v22_database_backfills_profile_modes_from_what_each_row_stores() {
         ]
     );
     assert_eq!(common::schema_shape(&conn), common::current_shape());
+}
+
+#[test]
+fn v24_database_gains_store_member_and_keeps_its_sounds_with_none() {
+    let (_tmp, dir) = common::temp_data_dir();
+    drop(Database::open(&dir).expect("create"));
+    let conn = Connection::open(dir.db_path()).unwrap();
+    conn.execute_batch(
+        "ALTER TABLE library_sounds DROP COLUMN store_member;
+         INSERT INTO library_sounds (id, folder_name, name, original_filename, created_at, source,
+             store_gb_id, sound_type)
+             VALUES ('s1', 'pack-s1', 'Pack - hit', 'hit.wav', 'x', 'store', 24579, 'wav'),
+                    ('s2', 'mine-s2', 'Mine', 'mine.wav', 'x', 'local', NULL, 'wav');
+         PRAGMA user_version = 24;",
+    )
+    .unwrap();
+    drop(conn);
+    let db = Database::open(&dir).expect("open v24 database");
+    assert_eq!(db.schema_version(), 26);
+    drop(db);
+    let conn = common::sql(&dir);
+    assert_eq!(common::schema_shape(&conn), common::current_shape());
+    let rows: Vec<(String, Option<i64>, Option<String>)> = conn
+        .prepare("SELECT id, store_gb_id, store_member FROM library_sounds ORDER BY id")
+        .unwrap()
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap();
+    assert_eq!(
+        rows,
+        [
+            ("s1".to_owned(), Some(24579), None),
+            ("s2".to_owned(), None, None)
+        ]
+    );
 }
 
 #[test]

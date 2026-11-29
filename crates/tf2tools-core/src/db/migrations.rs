@@ -176,6 +176,12 @@ const STEPS: &[Step] = &[
         sql: STEP_24_SQL,
         add_columns: &[],
     },
+    // v6 step 25: the pack member a store sound came from; NULL for local and older rows.
+    Step {
+        version: 25,
+        sql: "",
+        add_columns: &[("library_sounds", "store_member", "TEXT")],
+    },
     // v6 step 26: starred store items, kept apart from the store tables a sync rewrites.
     Step {
         version: 26,
