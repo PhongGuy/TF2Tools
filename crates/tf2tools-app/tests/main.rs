@@ -294,6 +294,7 @@ mod vendor_pointer_lock;
 mod version;
 mod viewer_gpu;
 mod viewer_math;
+mod viewer_skin;
 mod viewer_stats;
 mod weapon_assigner;
 mod weapon_icons;

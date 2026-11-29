@@ -14,6 +14,7 @@ pub mod load;
 pub mod math;
 pub mod pointer;
 pub mod renderer;
+pub mod skin;
 pub mod stats;
 pub mod viewport;
 
