@@ -2858,6 +2858,7 @@ messages:
     download:
       already_in_library: "Cet objet est déjà dans votre bibliothèque."
       wrong_kind: "Ce fichier n'a pas sa place dans ce magasin. Choisissez un autre fichier."
+      nothing_selected: "Aucun son n'a été choisi. Choisissez au moins un son à télécharger."
       http: "Impossible d'obtenir ce fichier depuis %{source}. Réessayez plus tard."
       too_large: "Ce fichier est trop volumineux pour TF2Tools. Choisissez un autre fichier."
       damaged: "Le téléchargement a été endommagé. Réessayez."

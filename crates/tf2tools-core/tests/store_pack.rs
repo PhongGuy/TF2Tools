@@ -553,6 +553,21 @@ async fn an_unknown_or_refused_key_fails_the_selection_before_any_write() {
 }
 
 #[tokio::test]
+async fn an_empty_selection_is_refused_before_anything_is_fetched() {
+    let env = store_env().await;
+    seed_store_row(&env);
+    let file = gb_file(&env, StoreKind::Sounds, GB, "pack.zip", pack(), "").await;
+    let result = env.client.download_members(&file, &[], &|_| {}).await;
+    assert!(
+        matches!(result, Err(DownloadError::NothingSelected)),
+        "{result:?}"
+    );
+    assert_eq!(download_requests(&env).await, 0);
+    assert_eq!(count_sounds(&env), 0);
+    assert!(common::tmp_is_empty(&env.dir));
+}
+
+#[tokio::test]
 async fn a_selection_already_in_the_library_is_refused() {
     let env = store_env().await;
     seed_store_row(&env);

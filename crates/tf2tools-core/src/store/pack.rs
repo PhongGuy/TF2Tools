@@ -131,9 +131,10 @@ impl StoreClient {
 
     /// Imports the members `keys` name from `file`, opening it as the pack first unless it is
     /// already the open pack; a repeated key counts once and the pack stays open.
-    /// WrongKind for a file of another store, UnknownMember for a key the pack does not list,
-    /// MemberRefused for a member TF2 cannot play, both before any import; AlreadyInLibrary
-    /// when every chosen member is in the library.
+    /// WrongKind for a file of another store and NothingSelected for an empty `keys`, both
+    /// before any fetch; UnknownMember for a key the pack does not list, MemberRefused for a
+    /// member TF2 cannot play, both before any import; AlreadyInLibrary when every chosen
+    /// member is in the library.
     pub async fn download_members(
         &self,
         file: &StoreFile,
@@ -141,6 +142,9 @@ impl StoreClient {
         progress: &(dyn Fn(DownloadProgress) + Send + Sync),
     ) -> Result<Vec<LibraryEntry>, DownloadError> {
         let gb_id = sound_item(file)?;
+        if keys.is_empty() {
+            return Err(DownloadError::NothingSelected);
+        }
         let _turn = self.download_lock.lock().await;
         let pack = self.ensure_pack(file, progress).await?;
         // Every key is checked before anything is written, so a bad one costs no rollback.

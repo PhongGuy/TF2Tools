@@ -398,6 +398,7 @@ fn failure_description(kind: StoreKind, err: &DownloadError) -> String {
         DownloadError::RollbackFailed { imported, .. } => imported.iter().map(entry_name).collect(),
         DownloadError::AlreadyInLibrary { .. }
         | DownloadError::WrongKind { .. }
+        | DownloadError::NothingSelected
         | DownloadError::RateLimited { .. }
         | DownloadError::Http { .. }
         | DownloadError::Network { .. }

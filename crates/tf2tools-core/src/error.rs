@@ -1082,6 +1082,9 @@ pub enum DownloadError {
         /// The member key that was asked for.
         key: String,
     },
+    /// A sound pack import was asked for with no member chosen.
+    #[error("no sounds were chosen from this sound pack")]
+    NothingSelected,
     /// The download holds nothing this kind of item can use.
     #[error("nothing usable in this download: {reason}")]
     NoUsableFiles {

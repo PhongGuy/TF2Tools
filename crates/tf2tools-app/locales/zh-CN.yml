@@ -2855,6 +2855,7 @@ messages:
     download:
       already_in_library: "此物品已在库中。"
       wrong_kind: "此文件不属于此商店。请选择其他文件。"
+      nothing_selected: "未选择任何声音。请至少选择一个要下载的声音。"
       http: "无法从 %{source} 获取此文件。请稍后重试。"
       too_large: "此文件对 TF2Tools 来说太大。请选择其他文件。"
       damaged: "下载的文件在传输中损坏。请重试。"

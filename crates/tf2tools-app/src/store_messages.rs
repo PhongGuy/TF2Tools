@@ -103,6 +103,7 @@ fn download_message(kind: StoreKind, err: &DownloadError) -> SharedString {
     match err {
         DownloadError::AlreadyInLibrary { .. } => tr!("messages.store.download.already_in_library"),
         DownloadError::WrongKind { .. } => tr!("messages.store.download.wrong_kind"),
+        DownloadError::NothingSelected => tr!("messages.store.download.nothing_selected"),
         DownloadError::RateLimited { .. } => tr!("messages.shared.source_busy", source = source),
         DownloadError::Http { status, .. } if *status >= 500 => {
             tr!("messages.shared.source_down", source = source)
