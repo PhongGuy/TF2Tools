@@ -9,8 +9,9 @@ use common::{
     StoreEnv, download_requests, gb_file, sql, store_env, tree, vpk_bytes, wav_bytes, zip_bytes,
 };
 use tf2tools_core::{
-    DownloadError, GbId, ImportError, LibraryEntry, LibraryKind, MemberRefusal, MemberVerdict,
-    PackAudioError, PackListing, PackMember, PackSkip, StoreFile, StoreItemId, StoreKind,
+    DownloadError, DownloadPhase, DownloadProgress, GbId, ImportError, LibraryEntry, LibraryKind,
+    MemberRefusal, MemberVerdict, PackAudioError, PackListing, PackMember, PackSkip, StoreFile,
+    StoreItemId, StoreKind,
 };
 use wiremock::matchers::{method, path};
 use wiremock::{Mock, ResponseTemplate};
@@ -754,5 +755,33 @@ async fn an_open_pack_with_nothing_playable_refuses_a_download_as_a_fresh_one_do
         matches!(&result, Err(DownloadError::NoUsableFiles { reason }) if *reason == want),
         "{result:?}"
     );
+    env.server.verify().await;
+}
+
+#[tokio::test]
+async fn importing_pack_members_reports_the_fetched_size() {
+    let env = store_env().await;
+    let body = pack();
+    let len = body.len() as u64;
+    let file = pack_file(&env, GB, "pack.zip", body, 1).await;
+    let seen = std::sync::Mutex::new(Vec::new());
+    let record = |p: DownloadProgress| seen.lock().unwrap().push(p);
+    env.client
+        .download_members(&file, &keys(&["a.zip/hitsound.wav"]), &record)
+        .await
+        .unwrap();
+    // A plain download of the now open pack imports the rest from the same fetched file.
+    env.client
+        .download(StoreKind::Sounds, &file, &record)
+        .await
+        .unwrap();
+    let importing: Vec<(u64, Option<u64>)> = seen
+        .into_inner()
+        .unwrap()
+        .iter()
+        .filter(|p| p.phase() == DownloadPhase::Importing)
+        .map(|p| (p.downloaded(), p.total()))
+        .collect();
+    assert_eq!(importing, [(len, Some(len)), (len, Some(len))]);
     env.server.verify().await;
 }

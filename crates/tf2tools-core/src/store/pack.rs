@@ -105,6 +105,8 @@ pub(super) struct OpenPack {
     skipped: Vec<PackSkip>,
     /// How many members import takes, which decides how every member is named.
     usable_count: usize,
+    /// The bytes received and expected when the pack was fetched; an import reports them.
+    fetched: (u64, Option<u64>),
 }
 
 /// The largest member `pack_audio` reads; a preview never needs more.
@@ -192,7 +194,8 @@ impl StoreClient {
         gb_id: GbId,
         progress: &(dyn Fn(DownloadProgress) + Send + Sync),
     ) -> Result<Vec<LibraryEntry>, DownloadError> {
-        progress(DownloadProgress::importing());
+        let (downloaded, total) = pack.fetched;
+        progress(DownloadProgress::importing(downloaded, total));
         let library = Library::new(self.db.clone(), self.dir.clone());
         let db = self.db.clone();
         // The import holds the pack, so a close meanwhile cannot remove the members it reads.
@@ -238,13 +241,14 @@ impl StoreClient {
             .map_err(io_at(&tmp))?;
         let saved = scratch.path().join(save_name(file.file_name()));
         let owned = file.clone();
-        self.fetch(StoreKind::Sounds, file, &saved, progress)
+        let fetched = self
+            .fetch(StoreKind::Sounds, file, &saved, progress)
             .await?;
 
         // The listing owns the scratch dir, as the download import does, so a dropped future
         // cannot remove files it is still reading; a failed listing removes it.
         let pack = tokio::task::spawn_blocking(move || {
-            crate::panic_mark::marked(|| list_pack(scratch, &saved, owned))
+            crate::panic_mark::marked(|| list_pack(scratch, &saved, owned, fetched))
         })
         .await
         .map_err(|e| DownloadError::Interrupted {
@@ -345,6 +349,7 @@ fn list_pack(
     scratch: tempfile::TempDir,
     saved: &Path,
     file: StoreFile,
+    fetched: (u64, Option<u64>),
 ) -> Result<OpenPack, DownloadError> {
     let listing = sound_members(saved, &extract_dir(scratch.path())?)?;
     if listing.members.is_empty() {
@@ -392,6 +397,7 @@ fn list_pack(
         index,
         skipped,
         usable_count,
+        fetched,
     })
 }
 

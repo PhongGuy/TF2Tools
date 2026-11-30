@@ -44,13 +44,13 @@ impl DownloadProgress {
         }
     }
 
-    /// A download whose file is on disk and whose import starts now; nothing was received
-    /// for it, as when an open pack is reused.
-    pub(crate) fn importing() -> Self {
+    /// A download whose file is on disk and whose import starts now, after `downloaded` of
+    /// `total` bytes arrived.
+    pub(crate) fn importing(downloaded: u64, total: Option<u64>) -> Self {
         Self {
             phase: DownloadPhase::Importing,
-            downloaded: 0,
-            total: None,
+            downloaded,
+            total,
         }
     }
 
@@ -141,11 +141,7 @@ impl StoreClient {
         let saved = scratch.path().join(save_name(file.file_name()));
         let (downloaded, total) = self.fetch(kind, file, &saved, progress).await?;
 
-        progress(DownloadProgress {
-            phase: DownloadPhase::Importing,
-            downloaded,
-            total,
-        });
+        progress(DownloadProgress::importing(downloaded, total));
         let library = Library::new(self.db.clone(), self.dir.clone());
         let db = self.db.clone();
         // The blocking import owns the scratch dir, so a dropped future cannot remove the
