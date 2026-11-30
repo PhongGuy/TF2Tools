@@ -1,8 +1,9 @@
 //! The card list behind a GameBanana add-on tab, free of GPUI so it tests plainly.
 //!
 //! A step streams chunks of cards and ends with the cursor of the next step. The feed drops
-//! repeated cards, ignores chunks from an earlier query, and decides whether a step that added
-//! nothing runs once more by itself or waits behind "Load more".
+//! repeated cards, ignores chunks from an earlier query, and decides whether a dry step (one that
+//! added fewer cards than the thin threshold, by default none) runs once more by itself or waits
+//! behind "Load more".
 
 use std::collections::HashSet;
 use std::hash::Hash;
@@ -42,6 +43,7 @@ pub struct AddonFeed<T: Keyed, C: Clone> {
     from_button: bool,
     load_more: bool,
     added: usize,
+    thin_below: usize,
 }
 
 impl<T: Keyed, C: Clone> AddonFeed<T, C> {
@@ -58,6 +60,7 @@ impl<T: Keyed, C: Clone> AddonFeed<T, C> {
             from_button: false,
             load_more: false,
             added: 0,
+            thin_below: 1,
         }
     }
 
@@ -65,9 +68,17 @@ impl<T: Keyed, C: Clone> AddonFeed<T, C> {
     /// and step ends tagged with any earlier generation are ignored from now on.
     pub fn reset(&mut self, start: C) -> u64 {
         let generation = self.generation.wrapping_add(1);
+        let thin_below = self.thin_below;
         *self = Self::new(start);
         self.generation = generation;
+        self.thin_below = thin_below;
         generation
+    }
+
+    /// Makes a step that added fewer than `cards` cards count as dry; the setting survives
+    /// `reset`, and values below 1 act as 1.
+    pub fn set_thin_below(&mut self, cards: usize) {
+        self.thin_below = cards.max(1);
     }
 
     /// The cards so far, in arrival order.
@@ -152,9 +163,9 @@ impl<T: Keyed, C: Clone> AddonFeed<T, C> {
             return StepAfter::End;
         };
         self.cursor = next;
-        // A step that found cards clears the dry rule; an empty one continues once by itself,
+        // A step that met the threshold clears the dry rule; an empty one continues once by itself,
         // and an empty one after that, or after a click, waits for the player.
-        if self.added > 0 {
+        if self.added >= self.thin_below {
             self.dry = false;
             self.from_button = false;
             StepAfter::Idle

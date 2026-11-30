@@ -115,3 +115,39 @@ fn a_reset_drops_late_chunks_of_the_old_query() {
     feed.step_failed(old);
     assert!(feed.is_loading(), "the old query cannot end the new step");
 }
+
+#[test]
+fn a_thin_step_counts_as_dry_and_the_threshold_survives_reset() {
+    let mut feed = AddonFeed::new(1u32);
+    feed.set_thin_below(3);
+    let g = feed.reset(1);
+    let (_, step) = feed.begin_step().unwrap();
+    assert_eq!(step, g);
+    feed.chunk(g, cards(&[1, 2]));
+    assert_eq!(feed.step_done(g, Some(2)), StepAfter::Continue);
+    feed.begin_step().unwrap();
+    feed.chunk(g, cards(&[3]));
+    assert_eq!(feed.step_done(g, Some(3)), StepAfter::LoadMore);
+    assert_eq!(ids(&feed), [1, 2, 3]);
+}
+
+#[test]
+fn a_step_that_reaches_the_threshold_is_not_dry() {
+    let mut feed = AddonFeed::new(1u32);
+    feed.set_thin_below(2);
+    let (_, g) = feed.begin_step().unwrap();
+    feed.chunk(g, cards(&[1, 2]));
+    assert_eq!(feed.step_done(g, Some(2)), StepAfter::Idle);
+}
+
+#[test]
+fn by_default_one_card_is_enough_and_zero_rounds_up_to_one() {
+    let mut feed = AddonFeed::new(1u32);
+    let (_, g) = feed.begin_step().unwrap();
+    feed.chunk(g, cards(&[1]));
+    assert_eq!(feed.step_done(g, Some(2)), StepAfter::Idle);
+    feed.set_thin_below(0);
+    feed.begin_step().unwrap();
+    feed.chunk(g, cards(&[2]));
+    assert_eq!(feed.step_done(g, Some(3)), StepAfter::Idle);
+}
