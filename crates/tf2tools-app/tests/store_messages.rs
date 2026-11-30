@@ -48,6 +48,11 @@ fn download_cases() -> Vec<(StoreKind, DownloadError, &'static str)> {
             "This file doesn't belong in this store. Pick another file.",
         ),
         (
+            StoreKind::Sounds,
+            DownloadError::NothingSelected,
+            "No sounds were picked. Pick at least one sound to download.",
+        ),
+        (
             GB,
             DownloadError::RateLimited { url: GB_URL.into() },
             "GameBanana is busy right now. Wait a few minutes, then try again.",

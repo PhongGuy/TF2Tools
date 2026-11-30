@@ -76,12 +76,12 @@ pub use error::{
     ImportError, InstallError, InstallMastercomfigError, KeepHudError, KvParseError, LibraryError,
     LogError, LogParseError, LogsCacheError, LogsFetchError, LogsSyncError, MakeHudError,
     MapDownloadError, MapMeshError, MapRemoveError, MastercomfigStatusError, ModuleCatalogError,
-    OpenError, PaintError, PlayerInputError, PngReadError, PngWriteError, PresetError,
-    PreviewError, ProfileError, QueryError, RecipeError, ReinstallError, RemoveMastercomfigError,
-    ResolveError, RestoreMastercomfigError, RigLoadError, SchemaError, SettingPicturesError,
-    SettingsError, StorageError, SyncError, TakeOverError, UpdateApplyError, UpdateCheckError,
-    UpdateCopyError, UpdateDownloadError, VpkError, VtfError, WavError, WeaponIconsError,
-    WeaponNamesError,
+    OpenError, PackAudioError, PaintError, PlayerInputError, PngReadError, PngWriteError,
+    PresetError, PreviewError, ProfileError, QueryError, RecipeError, ReinstallError,
+    RemoveMastercomfigError, ResolveError, RestoreMastercomfigError, RigLoadError, SchemaError,
+    SettingPicturesError, SettingsError, StorageError, SyncError, TakeOverError, UpdateApplyError,
+    UpdateCheckError, UpdateCopyError, UpdateDownloadError, VpkError, VtfError, WavError,
+    WeaponIconsError, WeaponNamesError,
 };
 pub use fonts::{
     FontCheck, FontHost, FontHostError, FontInstallReport, FontIssue, FontSkipReason, HudFont,
@@ -165,9 +165,10 @@ pub use store::{
     AddonProfile, AddonQuery, AddonSection, AddonSort, AddonStep, Availability, DownloadPhase,
     DownloadProgress, Endpoints, Favorite, GbAddonDownload, GbMapCard, GbMapCursor, GbMapDownload,
     GbMapGamemode, GbMapLibrary, GbMapQuery, GbMapSearchProgress, GbMapShow, GbMapSort,
-    INDEX_STEP_CALLS, MastercomfigRelease, SEARCH_STEP_CALLS, STEP_CARDS, StoreCard, StoreClient,
-    StoreConfig, StoreCursor, StoreFile, StoreItem, StoreItemId, StoreKind, StoreQuery, StoreSort,
-    StoreSyncStatus, SyncOutcome, SyncProgress,
+    INDEX_STEP_CALLS, MastercomfigRelease, MemberRefusal, MemberVerdict, PackListing, PackMember,
+    PackSkip, SEARCH_STEP_CALLS, STEP_CARDS, StoreCard, StoreClient, StoreConfig, StoreCursor,
+    StoreFile, StoreItem, StoreItemId, StoreKind, StoreQuery, StoreSort, StoreSyncStatus,
+    SyncOutcome, SyncProgress,
 };
 pub use store::{
     CommunityMap, MapEntry, MapSource, MapState, find_installed_map, parse_serveme_maps,

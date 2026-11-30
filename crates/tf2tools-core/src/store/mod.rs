@@ -24,6 +24,7 @@ pub(crate) mod pacer;
 mod pacing_live;
 #[cfg(test)]
 mod pacing_tests;
+mod pack;
 mod sync;
 mod unpack;
 
@@ -61,6 +62,7 @@ pub use maps::{
 };
 pub(crate) use maps::{MapIndex, downloaded_names, lowercase_all};
 pub use mastercomfig::MastercomfigRelease;
+pub use pack::{MemberRefusal, MemberVerdict, PackListing, PackMember, PackSkip};
 
 const MB: u64 = 1024 * 1024;
 /// The page limit of a store whose limit is neither fixed nor derived (v5's cap).
@@ -592,6 +594,8 @@ pub struct StoreClient {
     /// The add-on browsing caches, shared by clones.
     addon_caches: Arc<addon_catalog::Caches>,
     download_lock: Arc<tokio::sync::Mutex<()>>,
+    /// The one open sound pack, shared by clones; never locked across an await.
+    pack_slot: Arc<std::sync::Mutex<Option<Arc<pack::OpenPack>>>>,
 }
 
 impl StoreClient {
@@ -614,6 +618,7 @@ impl StoreClient {
             endpoints,
             config,
             download_lock: Arc::new(tokio::sync::Mutex::new(())),
+            pack_slot: Arc::default(),
         }
     }
 

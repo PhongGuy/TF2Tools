@@ -103,6 +103,7 @@ fn download_message(kind: StoreKind, err: &DownloadError) -> SharedString {
     match err {
         DownloadError::AlreadyInLibrary { .. } => tr!("messages.store.download.already_in_library"),
         DownloadError::WrongKind { .. } => tr!("messages.store.download.wrong_kind"),
+        DownloadError::NothingSelected => tr!("messages.store.download.nothing_selected"),
         DownloadError::RateLimited { .. } => tr!("messages.shared.source_busy", source = source),
         DownloadError::Http { status, .. } if *status >= 500 => {
             tr!("messages.shared.source_down", source = source)
@@ -121,12 +122,12 @@ fn download_message(kind: StoreKind, err: &DownloadError) -> SharedString {
         DownloadError::Database { .. } | DownloadError::Import(ImportError::Database { .. }) => {
             library_update()
         }
-        DownloadError::NoUsableFiles { .. } | DownloadError::Import(_) => {
-            tr!("messages.store.download.unusable")
-        }
+        DownloadError::NoUsableFiles { .. }
+        | DownloadError::MemberRefused { .. }
+        | DownloadError::Import(_) => tr!("messages.store.download.unusable"),
         DownloadError::Interrupted { .. } => download_stopped_text(),
         DownloadError::RollbackFailed { cause, .. } => download_message(kind, cause),
-        _ => download_unknown(),
+        DownloadError::UnknownMember { .. } | _ => download_unknown(),
     }
 }
 

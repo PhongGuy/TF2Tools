@@ -2849,6 +2849,7 @@ messages:
     download:
       already_in_library: "This item is already in your library."
       wrong_kind: "This file doesn't belong in this store. Pick another file."
+      nothing_selected: "No sounds were picked. Pick at least one sound to download."
       http: "Couldn't get this file from %{source}. Try again later."
       too_large: "This file is too big for TF2Tools. Pick another file."
       damaged: "The download was damaged. Try again."

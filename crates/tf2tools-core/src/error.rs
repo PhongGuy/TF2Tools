@@ -1151,6 +1151,21 @@ pub enum DownloadError {
         /// The checksum of the bytes received.
         found: String,
     },
+    /// The key names no member of the open sound pack.
+    #[error("{key} is not in this sound pack")]
+    UnknownMember {
+        /// The member key that was asked for.
+        key: String,
+    },
+    /// The member is in the sound pack but TF2 cannot play it and import does not convert it.
+    #[error("{key} is not a sound TF2 can play")]
+    MemberRefused {
+        /// The member key that was asked for.
+        key: String,
+    },
+    /// A sound pack import was asked for with no member chosen.
+    #[error("no sounds were chosen from this sound pack")]
+    NothingSelected,
     /// The download holds nothing this kind of item can use.
     #[error("nothing usable in this download: {reason}")]
     NoUsableFiles {
@@ -1192,6 +1207,41 @@ pub enum DownloadError {
     Database {
         /// SQLite's description of the failure.
         message: String,
+    },
+}
+
+/// Why a member of the open sound pack could not be handed back for preview.
+#[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
+pub enum PackAudioError {
+    /// No pack is open, or the open pack is another file.
+    #[error("this sound pack is not open")]
+    NotOpen,
+    /// The key names no member of the open pack.
+    #[error("{key} is not in this sound pack")]
+    UnknownMember {
+        /// The member key that was asked for.
+        key: String,
+    },
+    /// The member is a VPK, which holds sounds but is not one itself.
+    #[error("{key} is a VPK, not a sound")]
+    NotAudio {
+        /// The member key that was asked for.
+        key: String,
+    },
+    /// The member is longer than a preview reads.
+    #[error("this sound is larger than {limit} bytes")]
+    TooLarge {
+        /// The largest member a preview reads, in bytes.
+        limit: u64,
+    },
+    /// The member's file could not be read.
+    #[error("cannot read {path}: {source}")]
+    Io {
+        /// The file that failed.
+        path: PathBuf,
+        /// The underlying I/O error.
+        source: std::io::Error,
     },
 }
 
