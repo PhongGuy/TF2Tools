@@ -2704,6 +2704,7 @@ messages:
     library_disk: "TF2Tools konnte seine Dateien nicht lesen oder speichern. Stell sicher, dass genug Speicherplatz frei ist und TF2Tools in seinen Ordner schreiben darf, dann versuch es erneut."
     gone: "Dieser Eintrag ist nicht mehr in deiner Bibliothek. Wähle einen anderen."
     unusable: "TF2Tools kann diese Art von Datei nicht verwenden. Wähle eine andere Datei."
+    unreadable_sound: "Dieser Sound kann nicht installiert werden, weil seine Datei nicht gelesen werden konnte. Lösche ihn und füge ihn erneut hinzu."
     new_external_hud: "In deinem TF2-Ordner ist ein weiteres HUD aufgetaucht, daher wurde nichts geändert. Versuch es erneut."
     profile_gone: "Dieses Profil existiert nicht mehr. Wähle ein anderes Profil."
     profiles_open: "TF2Tools konnte deine Profile nicht öffnen. Starte TF2Tools neu und versuch es erneut."

@@ -430,7 +430,8 @@ fn copy_install(e: InstallError) -> CopyHudError {
         other @ InstallError::NotInLibrary { .. }
         | other @ InstallError::Database { .. }
         | other @ InstallError::ExternalHuds(_)
-        | other @ InstallError::GameMissing { .. } => CopyHudError::Database {
+        | other @ InstallError::GameMissing { .. }
+        | other @ InstallError::UnreadableSound { .. } => CopyHudError::Database {
             message: other.to_string(),
         },
     }

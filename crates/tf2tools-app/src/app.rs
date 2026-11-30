@@ -266,6 +266,7 @@ pub fn detect_tf2(win: AnyWindowHandle, cx: &mut App) {
         if let Some(tf2) = resolved.0.install() {
             recover_live_link(services, tf2);
             crate::leftovers::sweep_game(services, tf2);
+            repair_sound_vpks(services, tf2);
         }
         Ok(resolved)
     });
@@ -303,6 +304,14 @@ fn recover_live_link(services: &Services, tf2: &Tf2Install) {
         }
         Ok(_) => {}
         Err(err) => tracing::warn!(error = %err, "could not clear an interrupted reinstall"),
+    }
+}
+
+/// Turns a hitsound or killsound VPK an older version installed into the slot's WAV TF2
+/// plays; a failure is only logged.
+fn repair_sound_vpks(services: &Services, tf2: &Tf2Install) {
+    if let Err(err) = services.library.repair_sound_vpks(tf2) {
+        tracing::warn!(error = %err, "could not repair an installed sound VPK");
     }
 }
 

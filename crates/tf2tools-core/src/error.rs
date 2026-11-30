@@ -522,6 +522,15 @@ pub enum InstallError {
         /// The `tf` folder that is gone.
         path: PathBuf,
     },
+    /// The sound holds no WAV TF2 can play: a VPK without a WAV, a malformed VPK, or a WAV
+    /// that cannot be converted. Nothing in `tf/custom` was changed.
+    #[error("cannot read a playable sound from {what}: {message}")]
+    UnreadableSound {
+        /// The library sound that was read.
+        what: String,
+        /// Why it could not be used.
+        message: String,
+    },
 }
 
 /// Why a HUD in `tf/custom` could not be added to the library. Nothing in `tf/custom` changes.
