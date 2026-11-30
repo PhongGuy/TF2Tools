@@ -97,6 +97,11 @@ impl PackSelection {
         self.set_all(false);
     }
 
+    /// Whether any row can be ticked at all.
+    pub fn any_selectable(&self) -> bool {
+        self.rows.iter().any(PackRow::selectable)
+    }
+
     /// Whether every selectable row is ticked; false when none is selectable.
     pub fn all_selected(&self) -> bool {
         let mut open = self.selectable_ticks().peekable();
