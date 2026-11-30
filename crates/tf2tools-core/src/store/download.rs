@@ -85,7 +85,7 @@ impl StoreClient {
     /// cap while streaming and the md5 when the store gives one, then imports it through the
     /// library. HUDs give one entry, crosshairs one per usable file inside, sounds one per
     /// usable file inside not already in the library; a failed entry removes the ones
-    /// imported before it.
+    /// imported before it. A sound file already open as a pack is imported from it, unfetched.
     /// The scratch dir is removed on every return and when the future is dropped.
     pub async fn download(
         &self,
@@ -124,6 +124,12 @@ impl StoreClient {
         let _turn = self.download_lock.lock().await;
         if let StoreItemId::GameBanana(id) = file.item() {
             self.refuse_duplicate(kind, *id, replaces)?;
+        }
+        // Read under the lock, so no open_pack can swap the pack between this check and the import.
+        if let Target::Sound(gb_id) = &target
+            && let Some(pack) = self.open_pack_of(file)
+        {
+            return self.download_open_pack(pack, *gb_id, progress).await;
         }
 
         let tmp = self.dir.tmp_dir();

@@ -153,7 +153,45 @@ impl StoreClient {
             }
             chosen.push(at);
         }
+        self.import_from(pack, chosen, gb_id, progress).await
+    }
 
+    /// Called with download_lock held: the open pack when it is `file`, for a plain download
+    /// to import from instead of fetching again.
+    pub(super) fn open_pack_of(&self, file: &StoreFile) -> Option<Arc<OpenPack>> {
+        self.slot()
+            .as_ref()
+            .filter(|open| same_file(&open.file, file))
+            .map(Arc::clone)
+    }
+
+    /// Called with download_lock held: a plain download of the open pack, importing every
+    /// usable member; NoUsableFiles with a fresh download's reason when there is none.
+    pub(super) async fn download_open_pack(
+        &self,
+        pack: Arc<OpenPack>,
+        gb_id: GbId,
+        progress: &(dyn Fn(DownloadProgress) + Send + Sync),
+    ) -> Result<Vec<LibraryEntry>, DownloadError> {
+        let chosen: Vec<usize> = (0..pack.members.len())
+            .filter(|&at| pack.members[at].verdict.usable())
+            .collect();
+        if chosen.is_empty() {
+            return Err(DownloadError::NoUsableFiles {
+                reason: no_usable_reason(&pack.members),
+            });
+        }
+        self.import_from(pack, chosen, gb_id, progress).await
+    }
+
+    /// Imports the members of `pack` at positions `chosen`, named over the whole pack.
+    async fn import_from(
+        &self,
+        pack: Arc<OpenPack>,
+        chosen: Vec<usize>,
+        gb_id: GbId,
+        progress: &(dyn Fn(DownloadProgress) + Send + Sync),
+    ) -> Result<Vec<LibraryEntry>, DownloadError> {
         progress(DownloadProgress::importing());
         let library = Library::new(self.db.clone(), self.dir.clone());
         let db = self.db.clone();

@@ -669,3 +669,90 @@ async fn download_members_of_a_file_from_another_store_is_refused_unfetched() {
     );
     assert_eq!(download_requests(&env).await, 0);
 }
+
+#[tokio::test]
+async fn downloading_the_open_pack_imports_every_usable_member_without_fetching() {
+    let env = store_env().await;
+    seed_store_row(&env);
+    let file = pack_file(&env, GB, "pack.zip", pack(), 1).await;
+    env.client.open_pack(&file, &|_| {}).await.unwrap();
+    let entries = env
+        .client
+        .download(StoreKind::Sounds, &file, &|_| {})
+        .await
+        .unwrap();
+    assert_eq!(names(&entries), [s("a - Jeremy Kim"), s("b - Jeremy Kim")]);
+    // Still open: a preview after the download needs no fetch either.
+    let bytes = env
+        .client
+        .pack_audio(&file, "a.zip/hitsound.wav")
+        .await
+        .unwrap();
+    assert_eq!(bytes, wav());
+    let again = env.client.download(StoreKind::Sounds, &file, &|_| {}).await;
+    assert!(
+        matches!(again, Err(DownloadError::AlreadyInLibrary { .. })),
+        "{again:?}"
+    );
+    env.server.verify().await;
+}
+
+#[tokio::test]
+async fn downloading_another_file_leaves_the_open_pack_alone() {
+    let env = store_env().await;
+    seed_store_row(&env);
+    let a = pack_file(&env, GB, "pack.zip", pack(), 1).await;
+    env.client.open_pack(&a, &|_| {}).await.unwrap();
+    let open = tmp_entries(&env);
+    let b = gb_file(&env, StoreKind::Sounds, 93301, "hit.wav", wav(), "").await;
+    let entries = env
+        .client
+        .download(StoreKind::Sounds, &b, &|_| {})
+        .await
+        .unwrap();
+    assert_eq!(names(&entries), [s("hit")]);
+    assert_eq!(tmp_entries(&env), open);
+    let bytes = env
+        .client
+        .pack_audio(&a, "a.zip/hitsound.wav")
+        .await
+        .unwrap();
+    assert_eq!(bytes, wav());
+    env.server.verify().await;
+}
+
+/// A pack with nothing TF2 can play: an MPEG-encoded WAV inside c.zip and a malformed d.wav.
+fn refused_pack() -> Vec<u8> {
+    let c = zip_bytes(&[("hitsound.wav", mpeg_wav().as_slice())]);
+    zip_bytes(&[("c.zip", c.as_slice()), ("d.wav", b"RIFF junk".as_slice())])
+}
+
+#[tokio::test]
+async fn an_open_pack_with_nothing_playable_refuses_a_download_as_a_fresh_one_does() {
+    let env = store_env().await;
+    let fresh = gb_file(
+        &env,
+        StoreKind::Sounds,
+        93301,
+        "pack.zip",
+        refused_pack(),
+        "",
+    )
+    .await;
+    let Err(DownloadError::NoUsableFiles { reason: want }) = env
+        .client
+        .download(StoreKind::Sounds, &fresh, &|_| {})
+        .await
+    else {
+        panic!("a fresh download of an all-refused pack must be NoUsableFiles");
+    };
+    assert!(want.starts_with("no WAV here is playable in TF2"), "{want}");
+    let file = pack_file(&env, GB, "pack.zip", refused_pack(), 1).await;
+    env.client.open_pack(&file, &|_| {}).await.unwrap();
+    let result = env.client.download(StoreKind::Sounds, &file, &|_| {}).await;
+    assert!(
+        matches!(&result, Err(DownloadError::NoUsableFiles { reason }) if *reason == want),
+        "{result:?}"
+    );
+    env.server.verify().await;
+}
