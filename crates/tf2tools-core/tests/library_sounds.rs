@@ -112,6 +112,26 @@ fn a_44_1_khz_mono_wav_is_stored_as_stereo() {
 }
 
 #[test]
+fn an_8_bit_22_khz_mono_wav_is_imported_as_stereo() {
+    let env = library_env();
+    let mut mono = wav_bytes(1, 1, 22_050, 8, 2);
+    let start = mono.len() - 2;
+    mono[start..].copy_from_slice(&[0x80, 0xFF]);
+    let src = write_file(&env.tmp.path().join("in").join("quack.wav"), &mono);
+    let sound = env
+        .lib
+        .import_sound(&src, "Quack", Provenance::Local)
+        .unwrap();
+
+    let stored = env.lib.sound_bytes(sound.id()).unwrap();
+    let info = inspect_wav(&stored).unwrap();
+    assert_eq!(info.channels(), 2);
+    assert_eq!(info.sample_rate(), 44_100);
+    assert_eq!(info.bits_per_sample(), 16);
+    assert_eq!(stored.len(), 44 + 16);
+}
+
+#[test]
 fn a_stereo_wav_is_stored_byte_for_byte() {
     let env = library_env();
     // A LIST chunk after the data shows nothing is rewritten on the way in.
@@ -128,12 +148,12 @@ fn a_stereo_wav_is_stored_byte_for_byte() {
 fn an_unsupported_wav_is_refused_and_nothing_is_written() {
     let env = library_env();
     let src = write_file(
-        &env.tmp.path().join("mono.wav"),
-        &wav_bytes(1, 1, 22_050, 16, 8),
+        &env.tmp.path().join("three.wav"),
+        &wav_bytes(1, 3, 44_100, 16, 12),
     );
     let err = env
         .lib
-        .import_sound(&src, "Mono", Provenance::Local)
+        .import_sound(&src, "Three", Provenance::Local)
         .unwrap_err();
     assert!(
         matches!(err, ImportError::Wav(WavError::Unsupported { .. })),
