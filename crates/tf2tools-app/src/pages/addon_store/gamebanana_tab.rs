@@ -14,8 +14,8 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, ElementId, Entity, FontWeight,
     InteractiveElement as _, IntoElement, ParentElement as _, Render, SharedString,
-    StatefulInteractiveElement as _, Styled as _, Subscription, Task, TestSupportExt as _, Window,
-    div, point, px,
+    StatefulInteractiveElement as _, Styled as _, Subscription, Task, TestSupportExt as _,
+    WeakEntity, Window, div, point, px,
 };
 use tf2tools_core::{
     AddonCard, AddonCategory, AddonCursor, AddonQuery, AddonSection, AddonSort, AddonStep,
@@ -35,6 +35,7 @@ use crate::pages::common::{
 };
 use crate::remote_images::{ImageKey, RemoteImages};
 use crate::services::Services;
+use crate::store_detail::OnTag;
 use crate::store_grid::SEARCH_DEBOUNCE;
 use crate::store_messages::{addons_stopped_phrase, browse_phrase};
 use crate::tokio_bridge;
@@ -1009,8 +1010,10 @@ impl AddonTab {
         let gb_section = self.section;
         let section = gb_section.key();
         let installs = GbAddonInstalls::global(cx).downgrade();
-        self.grid
-            .render_sized(self.visible_cards().len(), card_height, move |ix, _, cx| {
+        self.grid.render_sized(
+            self.visible_cards().len(),
+            |w| card_height(w, true),
+            move |ix, window, cx| {
                 let card = this.upgrade().and_then(|tab| {
                     let tab = tab.read(cx);
                     let card = tab.visible_cards().get(ix)?;
@@ -1054,9 +1057,29 @@ impl AddonTab {
                     ),
                     cx,
                 );
-                gb_addon_card(section, &card, image, badge, open, reveal, Some(star), cx)
-            })
+                let on_tag = addon_tag_handler(this.clone());
+                gb_addon_card(
+                    section,
+                    &card,
+                    image,
+                    badge,
+                    open,
+                    reveal,
+                    Some(star),
+                    Some(on_tag),
+                    window,
+                    cx,
+                )
+            },
+        )
     }
+}
+
+// A tag chip handler that narrows `tab` to the clicked tag; a dropped tab ignores the click.
+fn addon_tag_handler(tab: WeakEntity<AddonTab>) -> OnTag {
+    Rc::new(move |tag: &str, _: &mut Window, cx: &mut App| {
+        let _ = tab.update(cx, |tab, cx| tab.set_tag(Some(tag.to_owned()), cx));
+    })
 }
 
 impl Render for AddonTab {

@@ -818,7 +818,7 @@ impl GbMapsTab {
     fn body(&self, window: &Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         // The grid never gets shorter than one card row; a shorter window scrolls the page.
         if !self.feed.items().is_empty() {
-            let row = self.grid.row_height_for(card_height);
+            let row = self.grid.row_height_for(|w| card_height(w, false));
             return Some(
                 div()
                     .flex_1()
@@ -910,8 +910,10 @@ impl GbMapsTab {
     fn cards_grid(&self, cx: &mut Context<Self>) -> AnyElement {
         let this = cx.entity().downgrade();
         let installs = self.installs.clone();
-        self.grid
-            .render_sized(self.feed.items().len(), card_height, move |ix, _, cx| {
+        self.grid.render_sized(
+            self.feed.items().len(),
+            |w| card_height(w, false),
+            move |ix, window, cx| {
                 let card = this.upgrade().and_then(|tab| {
                     let tab = tab.read(cx);
                     let card = tab.feed.items().get(ix)?;
@@ -950,9 +952,12 @@ impl GbMapsTab {
                     open,
                     reveal,
                     None,
+                    None,
+                    window,
                     cx,
                 )
-            })
+            },
+        )
     }
 }
 

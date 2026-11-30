@@ -10,23 +10,43 @@ use gpui_kit::{
     ParentElement as _, Pixels, SharedString, StatefulInteractiveElement as _, Styled as _,
     StyledImage as _, TestSupportExt as _, Window, div, img, px, transparent_black,
 };
-use tf2tools_core::AddonCard;
+use tf2tools_core::{AddonCard, StoreItemId, StoreKind};
 
 use crate::counts::count_stat;
 use crate::gb_addon_installs::GbAddonOffer;
 use crate::i18n::tr;
 use crate::ids;
-use crate::pages::common::{badge_of, card_frame};
+use crate::pages::common::{BADGE_HEIGHT, badge_of, badge_rows, card_frame, tag_button};
 use crate::remote_images::RemoteImage;
+use crate::store_detail::OnTag;
 use crate::widgets::labelled;
 
 /// The card's text area under its thumbnail, laid out like `gb_card`: p-6 around a 58 px header
 /// (name, author, pb 14 px), gap-6, then the mt-2 stats row.
 const CARD_TEXT_HEIGHT: Pixels = px(154.);
 
-/// The card's height at `width`: `gb_card`'s pt-6, the 16:9 thumbnail and the text area.
-pub fn card_height(width: Pixels) -> Pixels {
-    px(24.) + width * (9. / 16.) + CARD_TEXT_HEIGHT
+/// The gap between the author and the tag row, and the tag chips' own gap.
+const TAG_GAP: Pixels = px(4.);
+
+/// The card's height at `width`: `gb_card`'s pt-6, the 16:9 thumbnail and the text area, plus
+/// one badge row when the card reserves a `tag_row`.
+pub fn card_height(width: Pixels, tag_row: bool) -> Pixels {
+    let base = px(24.) + width * (9. / 16.) + CARD_TEXT_HEIGHT;
+    if tag_row {
+        base + BADGE_HEIGHT + TAG_GAP
+    } else {
+        base
+    }
+}
+
+/// The tags a card shows first: the free tags (no ": "), then the attribute tags such as
+/// "Resolution: 1920x1080", each group in listing order.
+pub fn display_tags(tags: &[String]) -> Vec<&str> {
+    let (free, attributes): (Vec<&str>, Vec<&str>) = tags
+        .iter()
+        .map(String::as_str)
+        .partition(|t| !t.contains(": "));
+    free.into_iter().chain(attributes).collect()
 }
 
 /// What a click on the card does.
@@ -58,7 +78,8 @@ impl CardBadge {
 /// A GameBanana add-on card: thumbnail, name (tagged with `badge`, "Installed" or "Update",
 /// when given, else "Outdated" when obsolete), author and likes. A click calls `open`;
 /// with `reveal`, a "Mature" cover hides the thumbnail and a click on the cover calls
-/// `reveal` instead. A `star` rides the thumbnail's top right corner.
+/// `reveal` instead. A `star` rides the thumbnail's top right corner. With `on_tag`, a row of
+/// up to three tag buttons sits under the author, each handing its tag to `on_tag`.
 #[allow(clippy::too_many_arguments)]
 pub fn gb_addon_card(
     section: &str,
@@ -68,8 +89,26 @@ pub fn gb_addon_card(
     open: OpenAddon,
     reveal: Option<OpenAddon>,
     star: Option<AnyElement>,
-    cx: &App,
+    on_tag: Option<OnTag>,
+    window: &mut Window,
+    cx: &mut App,
 ) -> AnyElement {
+    // The tag buttons read the window's focus, so they are built before the theme is borrowed.
+    let tags = on_tag.map(|on_tag| {
+        let item = StoreItemId::GameBanana(card.id);
+        let chips: Vec<AnyElement> = display_tags(&card.tags)
+            .into_iter()
+            .take(3)
+            .enumerate()
+            .map(|(ix, tag)| {
+                let id = ids::store_card_tag(StoreKind::Addons, &item, ix);
+                tag_button(id, tag.to_owned(), Rc::clone(&on_tag), window, cx)
+            })
+            .collect();
+        badge_rows(ids::store_card_tags(StoreKind::Addons, &item), 1, TAG_GAP)
+            .mt(TAG_GAP)
+            .children(chips)
+    });
     let theme = cx.theme();
     let hover = crate::theme::card_hover(theme);
     let shot = div()
@@ -159,7 +198,12 @@ pub fn gb_addon_card(
         .child(shot)
         .child(
             v_flex()
-                .h(CARD_TEXT_HEIGHT)
+                .h(CARD_TEXT_HEIGHT
+                    + if tags.is_some() {
+                        BADGE_HEIGHT + TAG_GAP
+                    } else {
+                        px(0.)
+                    })
                 .flex_none()
                 .min_w_0()
                 .p_6()
@@ -193,7 +237,8 @@ pub fn gb_addon_card(
                                 .text_color(theme.muted_foreground),
                             ids::addon_gb_card_author(section, card.id),
                             tr!("addon_store.card.by", author = card.author),
-                        )),
+                        ))
+                        .children(tags),
                 )
                 .child(
                     h_flex()

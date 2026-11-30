@@ -1,5 +1,7 @@
 use crate::support;
 
+use gpui_kit::AppContext as _;
+use gpui_kit::component::WindowExt as _;
 use gpui_kit::{Entity, TestAppContext};
 use tf2tools_app::favorites::Favorites;
 use tf2tools_app::ids;
@@ -1389,4 +1391,83 @@ fn favorites_and_a_tag_switch_each_other_off(cx: &mut TestAppContext) {
         None,
         "Favorites clears the tag"
     );
+}
+
+#[test]
+fn free_tags_come_before_attribute_tags() {
+    use tf2tools_app::pages::addon_store::card::display_tags;
+    let tags: Vec<String> = ["Resolution: 1920x1080", "hud", "Aspect Ratio: 16:9", "eve"]
+        .map(str::to_owned)
+        .into();
+    assert_eq!(
+        display_tags(&tags),
+        ["hud", "eve", "Resolution: 1920x1080", "Aspect Ratio: 16:9"]
+    );
+}
+
+#[test]
+fn only_a_tag_row_grows_the_card() {
+    use gpui_kit::px;
+    use tf2tools_app::pages::addon_store::card::card_height;
+    let w = px(272.);
+    assert_eq!(card_height(w, false), px(24.) + w * (9. / 16.) + px(154.));
+    assert!(card_height(w, true) > card_height(w, false));
+}
+
+#[gpui_kit::test]
+fn a_card_shows_three_tags_and_a_click_filters_without_opening_it(cx: &mut TestAppContext) {
+    let (env, server) = (support::env(), support::StoreServer::start());
+    let records = vec![
+        tagged(
+            1,
+            1644,
+            &[
+                "Resolution: 1920x1080",
+                "Aspect Ratio: 16:9",
+                "hud",
+                "eve",
+                "dark",
+            ],
+        ),
+        tagged(2, 1644, &["cartoon"]),
+    ];
+    server.mount_gb_index(1644, MD, 1, support::gb_listing(records, true));
+    let w = window(cx, &env, &server);
+    let tab = open_tab(cx, &w, "guis");
+    settled(cx, &tab, "the first step");
+    let tag = |ix| {
+        ids::store_card_tag(
+            StoreKind::Addons,
+            &StoreItemId::GameBanana(GbId::new(1)),
+            ix,
+        )
+    };
+    let shown: Vec<Option<String>> = (0..3)
+        .map(|ix| support::label_of(cx, w.win, tag(ix)))
+        .collect();
+    assert_eq!(
+        shown,
+        [Some("hud".into()), Some("eve".into()), Some("dark".into())]
+    );
+    assert!(!support::present(cx, w.win, tag(3)), "three tags at most");
+    let card = support::bounds_of(cx, w.win, ids::addon_gb_card("guis", GbId::new(1))).unwrap();
+    let chip = support::bounds_of(cx, w.win, tag(0)).unwrap();
+    assert!(chip.bottom() <= card.bottom(), "{chip:?} inside {card:?}");
+    let likes =
+        support::bounds_of(cx, w.win, ids::addon_gb_card_likes("guis", GbId::new(1))).unwrap();
+    assert!(chip.bottom() <= likes.top(), "the tags sit above the likes");
+    support::click_id(cx, w.win, tag(1));
+    support::settle(cx, w.win);
+    let open = cx
+        .update_window(w.win, |_, window, cx| window.has_active_dialog(cx))
+        .unwrap();
+    assert!(!open, "a tag click does not open the detail");
+    assert_eq!(
+        cx.update(|cx| tab.read(cx).tag().map(str::to_owned)),
+        Some("eve".into())
+    );
+    support::wait_real(cx, "the tagged card", |cx| {
+        cx.update(|cx| tab.read(cx).cards().len()) == 1
+    });
+    assert_eq!(shown_ids(cx, &tab), [1]);
 }
