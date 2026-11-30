@@ -613,3 +613,18 @@ fn the_maps_section_shows_players_as_their_class_models() {
     assert!(maps.contains("class models"), "{maps}");
     assert!(!maps.contains("as RED and BLU boxes"), "{maps}");
 }
+
+#[test]
+fn the_stores_section_explains_favorites() {
+    let readme = repo_file("README.md");
+    let (_, stores) = readme
+        .split_once("### The stores\n")
+        .expect("a stores section");
+    let (stores, _) = stores.split_once("\n### ").expect("a section after it");
+    assert!(
+        stores.contains(
+            "filter the hand-picked HUDs. Star anything you like in any store and switch on **Favorites**"
+        ),
+        "stores section: {stores}"
+    );
+}

@@ -516,6 +516,30 @@ fn a_card_opens_its_detail_with_downloads_credits_files_and_ratings(cx: &mut Tes
 }
 
 #[gpui_kit::test]
+fn a_missing_item_says_it_is_gone(cx: &mut TestAppContext) {
+    let (env, server) = (support::env(), support::StoreServer::start());
+    server.mount_gb_index(
+        587,
+        MD,
+        1,
+        support::gb_listing(vec![support::gb_addon(6, 587, None)], true),
+    );
+    server.mount_status("/apiv11/Mod/6/ProfilePage", 404);
+    let w = window(cx, &env, &server);
+    let tab = open_tab(cx, &w, "textures");
+    settled(cx, &tab, "the first step");
+    support::click_id(cx, w.win, ids::addon_gb_card("textures", GbId::new(6)));
+    support::wait_real(cx, "the failure", |cx| {
+        support::present(cx, w.win, ids::ADDON_DETAIL_ERROR)
+    });
+    assert_eq!(
+        support::label_of(cx, w.win, ids::ADDON_DETAIL_ERROR).as_deref(),
+        Some("This item is no longer on GameBanana.")
+    );
+    assert!(!support::present(cx, w.win, ids::ADDON_DETAIL_RETRY));
+}
+
+#[gpui_kit::test]
 fn a_trashed_item_says_it_is_gone_and_keeps_its_link(cx: &mut TestAppContext) {
     let (env, server) = (support::env(), support::StoreServer::start());
     server.mount_gb_index(

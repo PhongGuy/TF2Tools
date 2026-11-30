@@ -112,12 +112,18 @@ impl AddonDetail {
                 Ok(Ok(profile)) => Ok(profile),
                 Ok(Err(err)) => {
                     describe_browse(&err).log("add-on profile");
-                    let phrase = browse_phrase(&err);
-                    Err(if matches!(err, BrowseError::Gone { .. }) {
-                        ProfileState::Gone(phrase)
+                    // An item's own page answering 404 means the item is gone, the same as
+                    // a trashed one, so it reads as gone and offers no retry.
+                    if matches!(
+                        err,
+                        BrowseError::Gone { .. } | BrowseError::Http { status: 404, .. }
+                    ) {
+                        Err(ProfileState::Gone(Phrase::new(|| {
+                            tr!("messages.store.browse.gone")
+                        })))
                     } else {
-                        ProfileState::Failed(phrase)
-                    })
+                        Err(ProfileState::Failed(browse_phrase(&err)))
+                    }
                 }
                 Err(_) => {
                     addon_stopped("the add-on profile task stopped unexpectedly".to_owned())
