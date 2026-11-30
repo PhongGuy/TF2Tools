@@ -168,19 +168,20 @@ fn a_load_that_lands_after_leaving_still_plays(cx: &mut TestAppContext) {
     );
 }
 
-/// A TF2-playable WAV: 16-bit stereo PCM at `rate` Hz, `frames` frames of silence.
-fn wav_at(rate: u32, frames: u32) -> Vec<u8> {
-    let data_len = frames * 4;
+/// A 16-bit 44.1 kHz PCM WAV with `channels` channels, `frames` frames of silence.
+fn wav_with(channels: u16, frames: u32) -> Vec<u8> {
+    let align = u32::from(channels) * 2;
+    let data_len = frames * align;
     let mut out = Vec::new();
     out.extend_from_slice(b"RIFF");
     out.extend_from_slice(&(36 + data_len).to_le_bytes());
     out.extend_from_slice(b"WAVEfmt ");
     out.extend_from_slice(&16u32.to_le_bytes());
     out.extend_from_slice(&1u16.to_le_bytes());
-    out.extend_from_slice(&2u16.to_le_bytes());
-    out.extend_from_slice(&rate.to_le_bytes());
-    out.extend_from_slice(&(rate * 4).to_le_bytes());
-    out.extend_from_slice(&4u16.to_le_bytes());
+    out.extend_from_slice(&channels.to_le_bytes());
+    out.extend_from_slice(&44_100u32.to_le_bytes());
+    out.extend_from_slice(&(44_100 * align).to_le_bytes());
+    out.extend_from_slice(&(align as u16).to_le_bytes());
     out.extend_from_slice(&16u16.to_le_bytes());
     out.extend_from_slice(b"data");
     out.extend_from_slice(&data_len.to_le_bytes());
@@ -188,8 +189,9 @@ fn wav_at(rate: u32, frames: u32) -> Vec<u8> {
     out
 }
 
+/// A TF2-playable WAV: 16-bit stereo PCM at 44.1 kHz.
 fn wav(frames: u32) -> Vec<u8> {
-    wav_at(44_100, frames)
+    wav_with(2, frames)
 }
 
 /// Imports `bytes` as `<name>.<ext>` into the library.
@@ -639,10 +641,10 @@ fn add_sound_imports_the_picked_wav(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn a_48_khz_wav_is_refused_in_plain_words(cx: &mut TestAppContext) {
+fn a_three_channel_wav_is_refused_in_plain_words(cx: &mut TestAppContext) {
     let env = support::env();
-    let path = env.tmp.path().join("Fast.wav");
-    std::fs::write(&path, wav_at(48_000, 441)).unwrap();
+    let path = env.tmp.path().join("Three.wav");
+    std::fs::write(&path, wav_with(3, 441)).unwrap();
     let picker = Arc::new(ScriptedPicker::new([path]));
     let s = support::shell_window_with(cx, &env, found(&env), picker, support::no_steam());
     let _page = open_sounds(cx, &s);

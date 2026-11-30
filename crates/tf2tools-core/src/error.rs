@@ -208,6 +208,12 @@ pub enum WavError {
         /// The format the file actually has.
         found: WavInfo,
     },
+    /// Converted to TF2's format, the sound would run past the length cap.
+    #[error("this sound is longer than {max_seconds} seconds")]
+    TooLong {
+        /// The cap in seconds.
+        max_seconds: u32,
+    },
 }
 
 /// Why a VTF cannot be decoded or a PNG cannot be turned into one.
