@@ -255,6 +255,23 @@ fn policy(redirects: &Redirects, loopback_only: bool) -> reqwest::redirect::Poli
     })
 }
 
+/// A probe holds every hop to https or loopback, and a loopback-only probe to loopback.
+fn probe_policy(loopback_only: bool) -> reqwest::redirect::Policy {
+    reqwest::redirect::Policy::custom(move |attempt| {
+        if attempt.previous().len() > ANY_HOPS {
+            return attempt.error("too many redirects");
+        }
+        let next = attempt.url().as_str().to_owned();
+        if loopback_only && !is_loopback(&next) {
+            return attempt.error(OfflineRedirect(next));
+        }
+        if attempt.url().scheme() != "https" && !is_loopback(&next) {
+            return attempt.error(RefusedRedirect(next));
+        }
+        attempt.follow()
+    })
+}
+
 /// True when `url` starts with `prefix` at a path boundary, so a slash-less prefix such as
 /// `https://files.gamebanana.com` does not admit `https://files.gamebanana.com.evil.example/`.
 pub(crate) fn under_prefix(url: &str, prefix: &str) -> bool {
@@ -266,6 +283,8 @@ pub(crate) fn under_prefix(url: &str, prefix: &str) -> bool {
 #[derive(Debug, Clone)]
 pub(crate) struct Http {
     client: reqwest::Client,
+    /// The same settings as `client` with `probe_policy`, so availability checks stay on https.
+    probe_client: reqwest::Client,
     spacing: Duration,
     backoff: Duration,
     user_agent: Arc<str>,
@@ -307,14 +326,17 @@ impl Http {
     ) -> Self {
         // Building fails only when the TLS backend cannot start, which Client::new treats as fatal too.
         #[allow(clippy::expect_used)]
-        let client = reqwest::Client::builder()
-            .connect_timeout(timeouts.connect)
-            .read_timeout(timeouts.read)
-            .redirect(policy(redirects, loopback_only))
-            .build()
-            .expect("the HTTP client's TLS backend starts");
+        let build = |redirect| {
+            reqwest::Client::builder()
+                .connect_timeout(timeouts.connect)
+                .read_timeout(timeouts.read)
+                .redirect(redirect)
+                .build()
+                .expect("the HTTP client's TLS backend starts")
+        };
         Self {
-            client,
+            client: build(policy(redirects, loopback_only)),
+            probe_client: build(probe_policy(loopback_only)),
             spacing,
             backoff,
             user_agent: user_agent.into(),
@@ -425,8 +447,8 @@ impl Http {
     }
 
     /// A ranged GET (`Range: bytes=0-0`) with the User-Agent that returns the status and reads
-    /// no body; follows redirects, never retries a 429. Refuses (Untrusted) a URL that is not
-    /// https or loopback before sending.
+    /// no body; follows redirects, never retries a 429. Refuses (Untrusted) a URL or redirect hop
+    /// that is not https or loopback before sending.
     pub(crate) async fn probe(&self, url: &str) -> Result<u16, NetFailure> {
         self.probe_within(url, PROBE_TIMEOUT).await
     }
@@ -444,7 +466,7 @@ impl Http {
         }
         // Only the status matters, so the response is dropped unread and its body never arrives.
         let response = self
-            .client
+            .probe_client
             .get(url)
             .header(reqwest::header::USER_AGENT, &*self.user_agent)
             .header(reqwest::header::RANGE, "bytes=0-0")
@@ -906,5 +928,25 @@ mod tests {
         let err = fast().probe("http://192.0.2.1/x.vpk").await.unwrap_err();
         assert!(matches!(err, NetFailure::Untrusted { .. }), "{err:?}");
         assert!(start.elapsed() < Duration::from_millis(500));
+    }
+
+    #[tokio::test]
+    async fn a_probe_refuses_a_redirect_to_plain_http_off_loopback() {
+        let server = MockServer::start().await;
+        Mock::given(path("/x"))
+            .respond_with(
+                ResponseTemplate::new(302).insert_header("location", "http://192.0.2.1/x"),
+            )
+            .mount(&server)
+            .await;
+        let url = format!("{}/x", server.uri());
+        let err = fast()
+            .probe_within(&url, Duration::from_secs(2))
+            .await
+            .unwrap_err();
+        assert!(
+            matches!(&err, NetFailure::Untrusted { url } if url == "http://192.0.2.1/x"),
+            "{err:?}"
+        );
     }
 }
