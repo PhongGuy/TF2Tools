@@ -936,7 +936,7 @@ impl GbMapsTab {
                     .and_then(|i| map_badge(i.read(cx).entry(id)));
                 let opened = card.clone();
                 let open: OpenAddon = Rc::new(move |window, cx: &mut App| {
-                    open_addon_detail(AddonSection::MAPS, &opened, window, cx);
+                    open_addon_detail(AddonSection::MAPS, &opened, None, window, cx);
                 });
                 let tab = this.clone();
                 let reveal = blurred.then(|| -> OpenAddon {

@@ -1035,8 +1035,11 @@ impl AddonTab {
                     .upgrade()
                     .and_then(|i| CardBadge::of_offer(GbAddonOffer::of(i.read(cx).entry(id))));
                 let opened = card.clone();
+                let on_tag = addon_tag_handler(this.clone());
+                let detail_tag = Rc::clone(&on_tag);
                 let open: OpenAddon = Rc::new(move |window, cx: &mut App| {
-                    open_addon_detail(gb_section, &opened, window, cx);
+                    let on_tag = Some(Rc::clone(&detail_tag));
+                    open_addon_detail(gb_section, &opened, on_tag, window, cx);
                 });
                 let tab = this.clone();
                 let reveal = blurred.then(|| -> OpenAddon {
@@ -1057,7 +1060,6 @@ impl AddonTab {
                     ),
                     cx,
                 );
-                let on_tag = addon_tag_handler(this.clone());
                 gb_addon_card(
                     section,
                     &card,

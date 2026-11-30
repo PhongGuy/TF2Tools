@@ -2,11 +2,13 @@
 //! its ratings, images, downloads, description, credits and files, with the install control
 //! and "Open on GameBanana".
 
+use std::rc::Rc;
+
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::progress::Progress as ProgressBar;
 use gpui_kit::component::tag::Tag;
-use gpui_kit::component::{ActiveTheme as _, Disableable as _, WindowExt as _, v_flex};
+use gpui_kit::component::{ActiveTheme as _, Disableable as _, WindowExt as _, h_flex, v_flex};
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, Entity, FontWeight, InteractiveElement as _,
     IntoElement, ParentElement as _, Render, ScrollHandle, SharedString,
@@ -25,10 +27,12 @@ use crate::gb_addon_installs::{
 use crate::i18n::{Phrase, tr};
 use crate::ids;
 use crate::links::gamebanana_page;
+use crate::pages::addon_store::card::display_tags;
 use crate::pages::addon_store::model::downloads_label;
-use crate::pages::common::{badge_of, needs_tf2};
+use crate::pages::common::{badge_of, needs_tf2, tag_button};
 use crate::services::{Services, tf2_state};
 use crate::shell::confirm::{Confirm, confirm};
+use crate::store_detail::{OnTag, closing_detail};
 use crate::store_download::{Progress, format_bytes, progress_label, progress_percent};
 use crate::store_messages::{addon_stopped, addon_stopped_phrase, browse_phrase, describe_browse};
 use crate::tokio_bridge;
@@ -59,6 +63,7 @@ pub struct AddonDetail {
     _installs_changed: Subscription,
     _favorites_changed: Option<Subscription>,
     profile: ProfileState,
+    on_tag: Option<OnTag>,
     carousel: Entity<Carousel>,
     scroll: ScrollHandle,
     load: Option<Task<()>>,
@@ -66,8 +71,13 @@ pub struct AddonDetail {
 
 impl AddonDetail {
     /// Needs the `Services` global and the TF2 state; starts reading `card`'s profile at once.
-    /// Installs go into `section`.
-    pub fn new(section: AddonSection, card: AddonCard, cx: &mut Context<Self>) -> Self {
+    /// Installs go into `section`. With `on_tag`, a tag click closes the dialog and hands it on.
+    pub fn new(
+        section: AddonSection,
+        card: AddonCard,
+        on_tag: Option<OnTag>,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let carousel = cx.new(|cx| Carousel::new(Vec::new(), cx));
         let installs = GbAddonInstalls::global(cx);
         let installs_changed = cx.observe(&installs, |_, _, cx| cx.notify());
@@ -80,6 +90,7 @@ impl AddonDetail {
             _installs_changed: installs_changed,
             _favorites_changed: favorites_changed,
             profile: ProfileState::Loading,
+            on_tag: on_tag.map(closing_detail),
             carousel,
             scroll: ScrollHandle::new(),
             load: None,
@@ -422,6 +433,36 @@ impl AddonDetail {
     }
 }
 
+impl AddonDetail {
+    // The tag buttons, from the card or, when it has none, the loaded profile; none without
+    // `on_tag`, so Maps shows no row.
+    fn tag_row(&self, window: &mut Window, cx: &mut App) -> Option<AnyElement> {
+        let on_tag = self.on_tag.as_ref()?;
+        let tags = match self.ready() {
+            Some(profile) if self.card.tags.is_empty() => profile.tags(),
+            Some(_) | None => &self.card.tags,
+        };
+        if tags.is_empty() {
+            return None;
+        }
+        let buttons: Vec<AnyElement> = display_tags(tags)
+            .into_iter()
+            .enumerate()
+            .map(|(ix, tag)| {
+                let id = ids::store_detail_tag("tags", ix);
+                tag_button(id, tag.to_owned(), Rc::clone(on_tag), window, cx)
+            })
+            .collect();
+        Some(
+            h_flex()
+                .gap_1p5()
+                .flex_wrap()
+                .children(buttons)
+                .into_any_element(),
+        )
+    }
+}
+
 // A file row's text: "{name} · {size} · {date}" with a numeric UTC date, leaving out an
 // unknown size or date. GameBanana's missing date reads as 0, which is no upload date.
 fn file_line(name: &str, size: Option<u64>, date_added: i64) -> String {
@@ -477,6 +518,7 @@ impl Render for AddonDetail {
                 tr!("addon_store.card.outdated"),
             )
         });
+        let tags = self.tag_row(window, cx);
         let body: Vec<AnyElement> = match &self.profile {
             ProfileState::Loading => vec![
                 div()
@@ -519,7 +561,8 @@ impl Render for AddonDetail {
             .track_scroll(&self.scroll)
             .overflow_y_scroll()
             .gap_4()
-            .children(body);
+            .children(body)
+            .children(tags);
         let link = link_button(
             "gamebanana",
             tr!("addon_detail.open"),
@@ -573,15 +616,16 @@ impl Render for AddonDetail {
 }
 
 /// Opens the dialog (`ids::ADDON_DETAIL`) for `card`, installing into `section`, and returns
-/// its view.
+/// its view. With `on_tag` the dialog lists the item's tags, each a filter.
 pub fn open_addon_detail(
     section: AddonSection,
     card: &AddonCard,
+    on_tag: Option<OnTag>,
     window: &mut Window,
     cx: &mut App,
 ) -> Entity<AddonDetail> {
     let card = card.clone();
-    let detail = cx.new(|cx| AddonDetail::new(section, card, cx));
+    let detail = cx.new(|cx| AddonDetail::new(section, card, on_tag, cx));
     let view = detail.clone();
     let frame = DialogFrame::new(DETAIL_WIDTH);
     // Deferred, as confirm does, so the click that opened it cannot pull focus back out.

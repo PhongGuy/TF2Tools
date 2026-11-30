@@ -1490,3 +1490,81 @@ fn an_untagged_card_keeps_its_likes_level_with_a_tagged_neighbour(cx: &mut TestA
         "{tagged:?} level with {untagged:?}"
     );
 }
+
+#[gpui_kit::test]
+fn the_detail_lists_the_card_s_tags_and_a_click_closes_it_and_filters(cx: &mut TestAppContext) {
+    let (env, server) = (support::env(), support::StoreServer::start());
+    server.mount_gb_index(
+        587,
+        MD,
+        1,
+        support::gb_listing(vec![tagged(8, 587, &["Texture: Default", "cartoon"])], true),
+    );
+    server.mount_gb_profile(
+        8,
+        serde_json::json!({
+            "_idRow": 8, "_sName": "Addon 8", "_aSubmitter": {"_sName": "vex"},
+            "_sProfileUrl": "https://gamebanana.com/mods/8", "_aTags": [{"_sValue": "ignored"}]
+        }),
+    );
+    let w = window(cx, &env, &server);
+    let tab = open_tab(cx, &w, "textures");
+    settled(cx, &tab, "the first step");
+    support::click_id(cx, w.win, ids::addon_gb_card("textures", GbId::new(8)));
+    support::wait_real(cx, "the detail's tags", |cx| {
+        support::present(cx, w.win, ids::store_detail_tag("tags", 1))
+    });
+    assert_eq!(
+        support::label_of(cx, w.win, ids::store_detail_tag("tags", 0)).as_deref(),
+        Some("cartoon")
+    );
+    assert_eq!(
+        support::label_of(cx, w.win, ids::store_detail_tag("tags", 1)).as_deref(),
+        Some("Texture: Default")
+    );
+    assert!(!support::present(
+        cx,
+        w.win,
+        ids::store_detail_tag("tags", 2)
+    ));
+    support::click_id(cx, w.win, ids::store_detail_tag("tags", 1));
+    support::settle(cx, w.win);
+    let open = cx
+        .update_window(w.win, |_, window, cx| window.has_active_dialog(cx))
+        .unwrap();
+    assert!(!open, "the tag closed the detail");
+    assert_eq!(
+        cx.update(|cx| tab.read(cx).tag().map(str::to_owned)),
+        Some("Texture: Default".into())
+    );
+}
+
+#[gpui_kit::test]
+fn a_card_without_tags_shows_its_profile_s_tags(cx: &mut TestAppContext) {
+    let (env, server) = (support::env(), support::StoreServer::start());
+    server.mount_gb_index(
+        587,
+        MD,
+        1,
+        support::gb_listing(vec![support::gb_addon(8, 587, None)], true),
+    );
+    server.mount_gb_profile(
+        8,
+        serde_json::json!({
+            "_idRow": 8, "_sName": "Addon 8", "_aSubmitter": {"_sName": "vex"},
+            "_sProfileUrl": "https://gamebanana.com/mods/8",
+            "_aTags": [{"_sTitle": "Texture", "_sValue": "Default"}]
+        }),
+    );
+    let w = window(cx, &env, &server);
+    let tab = open_tab(cx, &w, "textures");
+    settled(cx, &tab, "the first step");
+    support::click_id(cx, w.win, ids::addon_gb_card("textures", GbId::new(8)));
+    support::wait_real(cx, "the profile's tags", |cx| {
+        support::present(cx, w.win, ids::store_detail_tag("tags", 0))
+    });
+    assert_eq!(
+        support::label_of(cx, w.win, ids::store_detail_tag("tags", 0)).as_deref(),
+        Some("Texture: Default")
+    );
+}
