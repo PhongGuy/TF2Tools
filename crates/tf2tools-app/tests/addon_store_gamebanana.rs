@@ -1226,3 +1226,160 @@ fn the_addon_detail_star_stars_the_item(cx: &mut TestAppContext) {
         "the dialog stays open"
     );
 }
+
+fn tagged(id: u64, root: u32, tags: &[&str]) -> serde_json::Value {
+    let mut r = support::gb_addon(id, root, None);
+    r["_aTags"] = serde_json::json!(tags);
+    r
+}
+
+fn set_tag(cx: &mut TestAppContext, tab: &Entity<AddonTab>, tag: Option<&str>) {
+    cx.update(|cx| tab.update(cx, |t, cx| t.set_tag(tag.map(str::to_owned), cx)));
+}
+
+fn shown_ids(cx: &mut TestAppContext, tab: &Entity<AddonTab>) -> Vec<u64> {
+    cx.update(|cx| tab.read(cx).cards().iter().map(|c| c.id.get()).collect())
+}
+
+#[gpui_kit::test]
+fn a_tag_narrows_the_tab_from_its_cached_pages_and_its_chip_clears_it(cx: &mut TestAppContext) {
+    let (env, server) = (support::env(), support::StoreServer::start());
+    let records = vec![
+        tagged(1, 1644, &["hud"]),
+        tagged(2, 1644, &["cartoon"]),
+        tagged(3, 1644, &["hud", "Resolution: 1920x1080"]),
+    ];
+    server.mount_gb_index(1644, MD, 1, support::gb_listing(records, true));
+    let w = window(cx, &env, &server);
+    let tab = open_tab(cx, &w, "guis");
+    settled(cx, &tab, "the first step");
+    let chip = ids::store_tag_filter(StoreKind::Addons);
+    assert!(!support::present(cx, w.win, chip.clone()));
+    set_tag(cx, &tab, Some("hud"));
+    support::wait_real(cx, "the tagged cards", |cx| {
+        cx.update(|cx| {
+            tab.read(cx)
+                .cards()
+                .iter()
+                .map(|c| c.id.get())
+                .collect::<Vec<_>>()
+        }) == [1, 3]
+    });
+    assert_eq!(
+        server.gb_index_requests().len(),
+        1,
+        "the tag reads the cached page"
+    );
+    assert_eq!(
+        support::label_of(cx, w.win, chip.clone()).as_deref(),
+        Some("Tag: hud")
+    );
+    let search = support::bounds_of(cx, w.win, ids::ADDON_SEARCH).unwrap();
+    let bounds = support::bounds_of(cx, w.win, chip.clone()).unwrap();
+    assert!(
+        bounds.left() >= search.right(),
+        "{bounds:?} left of {search:?}"
+    );
+    support::click_id(cx, w.win, chip.clone());
+    support::wait_real(cx, "every card again", |cx| {
+        cx.update(|cx| tab.read(cx).cards().len()) == 3
+    });
+    assert_eq!(cx.update(|cx| tab.read(cx).tag().map(str::to_owned)), None);
+    assert!(!support::present(cx, w.win, chip));
+}
+
+#[gpui_kit::test]
+fn a_tag_nothing_has_says_so_and_offers_clear_tag(cx: &mut TestAppContext) {
+    let (env, server) = (support::env(), support::StoreServer::start());
+    server.mount_gb_index(
+        1644,
+        MD,
+        1,
+        support::gb_listing(vec![tagged(1, 1644, &["hud"])], true),
+    );
+    let w = window(cx, &env, &server);
+    let tab = open_tab(cx, &w, "guis");
+    settled(cx, &tab, "the first step");
+    set_tag(cx, &tab, Some("cartoon"));
+    support::wait_real(cx, "the empty state", |cx| {
+        support::label_of(cx, w.win, ids::ADDON_EMPTY).as_deref()
+            == Some("No add-ons with this tag")
+    });
+    assert_eq!(
+        support::label_of(cx, w.win, ids::STORE_EMPTY_CLEAR).as_deref(),
+        Some("Clear tag")
+    );
+    support::click_id(cx, w.win, ids::STORE_EMPTY_CLEAR);
+    support::wait_real(cx, "the card again", |cx| {
+        cx.update(|cx| tab.read(cx).cards().len()) == 1
+    });
+    assert_eq!(cx.update(|cx| tab.read(cx).tag().map(str::to_owned)), None);
+}
+
+#[gpui_kit::test]
+fn a_rare_tag_stops_at_load_more_after_two_thin_steps_and_says_why(cx: &mut TestAppContext) {
+    let (env, server) = (support::env(), support::StoreServer::start());
+    for page in 1..=12u32 {
+        let base = u64::from(page) * 100;
+        let mut records: Vec<_> = (1..50)
+            .map(|i| support::gb_addon(base + i, 1644, None))
+            .collect();
+        records.push(tagged(base, 1644, &["rare"]));
+        server.mount_gb_index(1644, MD, page, support::gb_listing(records, false));
+    }
+    let w = window(cx, &env, &server);
+    let tab = open_tab(cx, &w, "guis");
+    settled(cx, &tab, "the first step");
+    set_tag(cx, &tab, Some("rare"));
+    support::wait_real(cx, "two thin steps", |cx| {
+        cx.update(|cx| tab.read(cx).wants_load_more())
+    });
+    assert_eq!(
+        shown_ids(cx, &tab),
+        [100, 200, 300, 400, 500, 600, 700, 800]
+    );
+    assert_eq!(
+        server.gb_index_requests().len(),
+        8,
+        "two steps of four pages, page 1 cached"
+    );
+    assert!(support::present(cx, w.win, ids::ADDON_LOAD_MORE));
+    assert_eq!(
+        support::label_of(cx, w.win, ids::ADDON_TAG_PARTIAL).as_deref(),
+        Some("GameBanana can't filter by tag, so TF2Tools checks a few pages at a time.")
+    );
+    set_tag(cx, &tab, None);
+    support::wait_real(cx, "the untagged listing", |cx| {
+        cx.update(|cx| !tab.read(cx).is_loading() && !tab.read(cx).cards().is_empty())
+    });
+    support::settle(cx, w.win);
+    assert!(!support::present(cx, w.win, ids::ADDON_TAG_PARTIAL));
+}
+
+#[gpui_kit::test]
+fn favorites_and_a_tag_switch_each_other_off(cx: &mut TestAppContext) {
+    let (env, server) = (support::env(), support::StoreServer::start());
+    server.mount_gb_index(
+        587,
+        MD,
+        1,
+        support::gb_listing(vec![tagged(5, 587, &["cartoon"])], true),
+    );
+    let w = window(cx, &env, &server);
+    let tab = open_tab(cx, &w, "textures");
+    settled(cx, &tab, "the first step");
+    support::click_id(cx, w.win, ids::addon_favorites_filter("textures"));
+    assert!(cx.update(|cx| tab.read(cx).favorites_only()));
+    set_tag(cx, &tab, Some("cartoon"));
+    assert!(
+        !cx.update(|cx| tab.read(cx).favorites_only()),
+        "a tag turns Favorites off"
+    );
+    support::click_id(cx, w.win, ids::addon_favorites_filter("textures"));
+    assert!(cx.update(|cx| tab.read(cx).favorites_only()));
+    assert_eq!(
+        cx.update(|cx| tab.read(cx).tag().map(str::to_owned)),
+        None,
+        "Favorites clears the tag"
+    );
+}

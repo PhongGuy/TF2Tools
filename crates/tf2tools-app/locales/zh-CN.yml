@@ -399,6 +399,8 @@ addon_store:
   syncing: "正在同步插件…"
   unloaded: "无法加载插件"
   empty: "未找到插件"
+  empty_tag: "没有带此标签的插件"
+  tag_partial: "GameBanana 无法按标签筛选，因此 TF2Tools 每次检查几页。"
   button:
     refresh: "刷新"
     syncing: "正在同步…"

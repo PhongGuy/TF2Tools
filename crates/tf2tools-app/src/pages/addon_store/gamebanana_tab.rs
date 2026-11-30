@@ -6,7 +6,7 @@ use std::ops::Range;
 use std::rc::Rc;
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::Button;
+use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::select::{Select, SelectEvent, SelectItem, SelectState};
 use gpui_kit::component::{ActiveTheme as _, Icon, IndexPath, h_flex, v_flex};
@@ -19,7 +19,7 @@ use gpui_kit::{
 };
 use tf2tools_core::{
     AddonCard, AddonCategory, AddonCursor, AddonQuery, AddonSection, AddonSort, AddonStep,
-    BrowseError, Favorite, GbId, StoreItemId, StoreKind,
+    BrowseError, Favorite, GbId, STEP_CARDS, StoreItemId, StoreKind,
 };
 
 use super::card::{CardBadge, OpenAddon, card_height, gb_addon_card};
@@ -30,7 +30,9 @@ use crate::gb_addon_installs::{GbAddonInstalls, GbAddonOffer};
 use crate::i18n::{self, Phrase, tr};
 use crate::ids;
 use crate::mature::MatureAddons;
-use crate::pages::common::{SkeletonTop, empty_state_card, skeleton_cards};
+use crate::pages::common::{
+    SkeletonTop, empty_state_card, empty_state_with_action, removable_filter_badge, skeleton_cards,
+};
 use crate::remote_images::{ImageKey, RemoteImages};
 use crate::services::Services;
 use crate::store_grid::SEARCH_DEBOUNCE;
@@ -230,6 +232,8 @@ pub struct AddonTab {
     favorites_only: bool,
     /// The starred cards, rebuilt only on a query change so an unstarred one stays until then.
     favorite_view: Vec<AddonCard>,
+    /// The one tag the listing keeps cards by; Favorites and a tag switch each other off.
+    tag: Option<String>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -340,6 +344,7 @@ impl AddonTab {
             language: i18n::current(),
             favorites_only: false,
             favorite_view: Vec::new(),
+            tag: None,
             _subscriptions: subscriptions,
         };
         tab.categories_task = Some(tab.load_categories(section.root_category(), window, cx));
@@ -415,6 +420,27 @@ impl AddonTab {
     /// lists the section again from the first page.
     pub fn set_favorites_only(&mut self, on: bool, cx: &mut Context<Self>) {
         if on != std::mem::replace(&mut self.favorites_only, on) {
+            if on {
+                self.tag = None;
+            }
+            self.restart(cx);
+        }
+    }
+
+    /// The tag the listing is narrowed to, if any.
+    pub fn tag(&self) -> Option<&str> {
+        self.tag.as_deref()
+    }
+
+    /// Narrows the listing to one exact tag, or lists every card again on `None`. A blank tag
+    /// counts as none; a new tag turns Favorites off.
+    pub fn set_tag(&mut self, tag: Option<String>, cx: &mut Context<Self>) {
+        let tag = tag.map(|t| t.trim().to_owned()).filter(|t| !t.is_empty());
+        if tag != self.tag {
+            if tag.is_some() {
+                self.favorites_only = false;
+            }
+            self.tag = tag;
             self.restart(cx);
         }
     }
@@ -611,12 +637,21 @@ impl AddonTab {
             .with_category(self.weapon.or(self.category))
             .with_search(self.search.clone())
             .with_mature(self.mature)
+            .with_tag(self.tag.clone().unwrap_or_default())
     }
 
     // A new query from the first page. The grid is rearmed and scrolled to the top, since the
     // new cards may land on the range and count its hooks last fired for. The Favorites view
     // rebuilds from the saved stars instead of starting a step.
     fn restart(&mut self, cx: &mut Context<Self>) {
+        // A tag keeps few cards per page, so a step adding under a quarter of a full one is
+        // as good as dry and the feed offers "Load more" sooner.
+        let thin = if self.tag.is_some() {
+            STEP_CARDS / 4
+        } else {
+            1
+        };
+        self.feed.set_thin_below(thin);
         self.feed.reset(AddonCursor::START);
         self.step_task = None;
         self.error = None;
@@ -782,19 +817,50 @@ impl AddonTab {
             .update(cx, |select, cx| select.set_items(rows, window, cx));
     }
 
-    fn load_more_button(&self, cx: &mut Context<Self>) -> Option<Button> {
+    // "Load more" when offered; while a tag filters, a muted note under it says why the
+    // listing arrives a few pages at a time.
+    fn load_more_button(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         (self.feed.wants_load_more() && !self.favorites_only).then(|| {
-            Button::new(ids::ADDON_LOAD_MORE)
+            let button = Button::new(ids::ADDON_LOAD_MORE)
                 .outline()
                 .label(tr!("addon_store.button.load_more"))
-                .on_click(cx.listener(|tab, _, _, cx| tab.load_more(cx)))
+                .on_click(cx.listener(|tab, _, _, cx| tab.load_more(cx)));
+            let note = self.tag.is_some().then(|| {
+                labelled(
+                    div().text_sm().text_color(cx.theme().muted_foreground),
+                    ids::ADDON_TAG_PARTIAL,
+                    tr!("addon_store.tag_partial"),
+                )
+            });
+            v_flex()
+                .items_start()
+                .gap_2()
+                .child(button)
+                .children(note)
+                .into_any_element()
         })
+    }
+
+    // While a tag filters the tab, "Tag: <name>" beside search, capped at 240 px; a click
+    // clears the tag.
+    fn tag_chip(&self, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let tag = self.tag.as_deref()?;
+        let chip = removable_filter_badge(
+            ids::store_tag_filter(StoreKind::Addons),
+            tr!("store_grid.tag", tag = tag),
+            window,
+            cx,
+        )
+        .max_w(px(240.))
+        .cursor_pointer()
+        .on_click(cx.listener(|tab, _, _, cx| tab.set_tag(None, cx)));
+        Some(chip.into_any_element())
     }
 
     // Search and the Favorites toggle left, then the sort and the Selects; the weapon Select
     // only once a class has weapons, so it never opens empty. Search mode and the Favorites
     // view disable all three.
-    fn toolbar(&self, cx: &mut Context<Self>) -> AnyElement {
+    fn toolbar(&self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let enabled = self.selects_enabled();
         let muted = cx.theme().muted_foreground;
         let select = |id: &'static str, width: f32, state: AnyElement| {
@@ -812,6 +878,7 @@ impl AddonTab {
                     .prefix(Icon::new(IconName::Search).text_color(muted))
                     .into_any_element(),
             ))
+            .children(self.tag_chip(window, cx))
             .child(
                 favorites_toggle(
                     ids::addon_favorites_filter(self.section.key()),
@@ -901,6 +968,22 @@ impl AddonTab {
                 cx,
             ));
         }
+        if self.feed.is_no_results() && self.tag.is_some() {
+            let clear = Button::new(ids::STORE_EMPTY_CLEAR)
+                .ghost()
+                .icon(IconName::X)
+                .label(tr!("store_grid.clear_tag"))
+                .on_click(cx.listener(|tab, _, _, cx| tab.set_tag(None, cx)));
+            return Some(empty_state_with_action(
+                ids::ADDON_EMPTY,
+                IconName::Store,
+                tr!("addon_store.empty_tag"),
+                Some(ids::STORE_EMPTY_HINT),
+                tr!("store_grid.hint.filters"),
+                Some(clear.into_any_element()),
+                cx,
+            ));
+        }
         if self.feed.is_no_results() {
             // Search mode disables the category, so the hint names only what can change.
             let hint = if self.selects_enabled() {
@@ -918,7 +1001,6 @@ impl AddonTab {
             ));
         }
         self.load_more_button(cx)
-            .map(|button| div().child(button).into_any_element())
     }
 
     // Each card reads its row from the entity while the list lays out, so a frame clones only
@@ -981,7 +1063,7 @@ impl AddonTab {
 impl Render for AddonTab {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.follow_language(window, cx);
-        let toolbar = self.toolbar(cx);
+        let toolbar = self.toolbar(window, cx);
         // A failed step's message sits above the grid, or alone before the first card.
         let error = self.error.as_ref().map(Phrase::text).map(|message| {
             let this = cx.entity().downgrade();

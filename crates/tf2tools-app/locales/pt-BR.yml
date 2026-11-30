@@ -401,6 +401,8 @@ addon_store:
   syncing: "Sincronizando add-ons..."
   unloaded: "Não foi possível carregar os add-ons"
   empty: "Nenhum add-on encontrado"
+  empty_tag: "Nenhum add-on com esta tag"
+  tag_partial: "O GameBanana não filtra por tag, então o TF2Tools verifica algumas páginas por vez."
   button:
     refresh: "Recarregar"
     syncing: "Sincronizando..."
