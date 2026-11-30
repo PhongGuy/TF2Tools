@@ -5,7 +5,7 @@ use serde_json::Value;
 use super::addon_catalog::{
     AddonCard, AddonCategory, AddonCredit, AddonCreditGroup, AddonFile, AddonProfile, AddonSort,
 };
-use super::gamebanana::{TF2_GAME_ID, int, optional_text, preview_images, text};
+use super::gamebanana::{TF2_GAME_ID, int, optional_text, preview_images, string_list, text};
 use crate::GbId;
 
 /// Records asked for per Index page, the most GameBanana serves.
@@ -132,6 +132,7 @@ pub(crate) fn parse_record(record: &Value) -> Option<AddonRecord> {
         obsolete: record["_bIsObsolete"] == true,
         mature,
         profile_url: text(&record["_sProfileUrl"]),
+        tags: string_list(&record["_aTags"]),
     };
     Some(AddonRecord {
         card,
@@ -139,6 +140,25 @@ pub(crate) fn parse_record(record: &Value) -> Option<AddonRecord> {
             .as_str()
             .and_then(category_id_from_url),
     })
+}
+
+/// A profile's tags as the listing writes them: `Title: value` for a titled tag, the bare
+/// value otherwise, a plain string as is. Empty values and other types are skipped.
+fn profile_tags(value: &Value) -> Vec<String> {
+    let entries = value.as_array().map(Vec::as_slice).unwrap_or_default();
+    entries
+        .iter()
+        .filter_map(|entry| {
+            let Some(tag) = entry.as_object() else {
+                return optional_text(entry);
+            };
+            let value = tag.get("_sValue")?.as_str().filter(|v| !v.is_empty())?;
+            match tag.get("_sTitle").and_then(Value::as_str) {
+                Some(title) if !title.is_empty() => Some(format!("{title}: {value}")),
+                _ => Some(value.to_owned()),
+            }
+        })
+        .collect()
 }
 
 /// The ProfilePage URL of item `id` under API `model` (`Mod` or `Sound`).
@@ -209,6 +229,7 @@ pub(crate) fn parse_profile(body: &[u8]) -> Result<ParsedProfile, String> {
         ratings,
         credits,
         files,
+        tags: profile_tags(&record["_aTags"]),
     };
     let gone = ["_bIsTrashed", "_bIsWithheld", "_bIsPrivate"]
         .iter()
@@ -647,5 +668,41 @@ mod tests {
         let parsed = parse_profile(&fixture("gb-addons-profile-193786.json")).unwrap();
         assert!(parsed.profile.mature());
         assert!(!parsed.profile.ratings().is_empty());
+    }
+
+    #[test]
+    fn a_record_s_string_tags_become_its_card_tags_and_others_are_skipped() {
+        let body = serde_json::json!({"_aRecords": [
+            {"_idRow": 1, "_sName": "a", "_aTags": ["hud", 7, {"_sValue": "x"}, "Resolution: 1920x1080"]},
+            {"_idRow": 2, "_sName": "b"},
+            {"_idRow": 3, "_sName": "c", "_aTags": "hud"},
+        ]});
+        let page = parse_listing(body.to_string().as_bytes()).unwrap();
+        let tags: Vec<Vec<&str>> = page
+            .records
+            .iter()
+            .map(|r| r.card.tags.iter().map(String::as_str).collect())
+            .collect();
+        assert_eq!(tags, [vec!["hud", "Resolution: 1920x1080"], vec![], vec![]]);
+    }
+
+    #[test]
+    fn profile_tags_join_a_title_and_value_as_the_listing_writes_them() {
+        let body = serde_json::json!({"_idRow": 9, "_sName": "x", "_aTags": [
+            {"_sValue": "hud"}, {"_sTitle": "Resolution", "_sValue": "640x480"},
+            {"_sTitle": "", "_sValue": "eve"}, {"_sTitle": "Aspect Ratio", "_sValue": ""},
+            "plain", 4
+        ]});
+        let parsed = parse_profile(body.to_string().as_bytes()).unwrap();
+        assert_eq!(
+            parsed.profile.tags(),
+            ["hud", "Resolution: 640x480", "eve", "plain"]
+        );
+    }
+
+    #[test]
+    fn a_profile_without_tags_has_none() {
+        let parsed = parse_profile(br#"{"_idRow": 9}"#).unwrap();
+        assert!(parsed.profile.tags().is_empty());
     }
 }

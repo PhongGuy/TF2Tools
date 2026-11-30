@@ -286,16 +286,19 @@ pub(super) fn optional_text(value: &Value) -> Option<String> {
     value.as_str().map(str::to_owned)
 }
 
-/// The string entries of a tag array as a JSON list; anything else is skipped.
-fn tags_json(value: &Value) -> String {
-    let tags: Vec<String> = value
+/// The string entries of an array; anything else is skipped.
+pub(super) fn string_list(value: &Value) -> Vec<String> {
+    value
         .as_array()
         .map(Vec::as_slice)
         .unwrap_or_default()
         .iter()
         .filter_map(optional_text)
-        .collect();
-    json_list(&tags)
+        .collect()
+}
+
+fn tags_json(value: &Value) -> String {
+    json_list(&string_list(value))
 }
 
 fn json_list(items: &[String]) -> String {

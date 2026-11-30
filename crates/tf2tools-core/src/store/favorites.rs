@@ -161,6 +161,7 @@ impl Favorite {
             obsolete: false,
             mature: self.mature,
             profile_url: self.profile_url.clone(),
+            tags: Vec::new(),
         })
     }
 }

@@ -126,6 +126,8 @@ pub struct AddonCard {
     pub mature: bool,
     /// The item's GameBanana page.
     pub profile_url: String,
+    /// The item's GameBanana tags, as the listing writes them.
+    pub tags: Vec<String>,
 }
 
 /// One GameBanana subcategory a section can be narrowed to.
@@ -171,6 +173,7 @@ pub struct AddonProfile {
     pub(crate) ratings: Vec<String>,
     pub(crate) credits: Vec<AddonCreditGroup>,
     pub(crate) files: Vec<AddonFile>,
+    pub(crate) tags: Vec<String>,
 }
 
 impl AddonProfile {
@@ -197,6 +200,11 @@ impl AddonProfile {
     /// The description as plain text, paragraphs split by an empty line.
     pub fn description(&self) -> &str {
         &self.description
+    }
+
+    /// The item's tags, as the listing writes them.
+    pub fn tags(&self) -> &[String] {
+        &self.tags
     }
 
     /// The gallery, preferring 530 px renditions.
