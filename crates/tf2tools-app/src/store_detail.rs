@@ -23,7 +23,8 @@ use crate::pages::common::badge_of;
 use crate::services::{Services, run_blocking};
 use crate::shell::toast::{ToastKind, toast};
 use crate::store_download::{
-    DownloadEvent, DownloadTarget, StoreDownloads, format_bytes, progress_label, progress_percent,
+    DownloadEvent, DownloadJob, DownloadTarget, StoreDownloads, format_bytes, progress_label,
+    progress_percent,
 };
 use crate::store_messages::{
     describe_files, details_failed_title, files_phrase, listing_stopped, listing_stopped_phrase,
@@ -261,7 +262,9 @@ impl StoreDetail {
             name: self.item.name.clone(),
         };
         let (file, win) = (file.clone(), self.win);
-        downloads.update(cx, |d, cx| d.start(target, file, win, cx))
+        downloads.update(cx, |d, cx| {
+            d.start(target, file, DownloadJob::Whole, win, cx)
+        })
     }
 
     // The listing goes over the network, so it runs on the tokio bridge, started on demand.

@@ -134,6 +134,13 @@ pub struct DownloadTarget {
     pub name: String,
 }
 
+/// What a download imports from its file: all of it, or the pack members these keys name.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum DownloadJob {
+    Whole,
+    Members(Vec<String>),
+}
+
 /// How a download ended, emitted after its toast.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum DownloadEvent {
@@ -280,11 +287,12 @@ impl StoreDownloads {
         self.progress
     }
 
-    /// Starts `file` unless a download runs (false); toasts in `win` when it ends.
+    /// Starts `job` on `file` unless a download runs (false); toasts in `win` when it ends.
     pub fn start(
         &mut self,
         target: DownloadTarget,
         file: StoreFile,
+        job: DownloadJob,
         win: AnyWindowHandle,
         cx: &mut Context<Self>,
     ) -> bool {
@@ -299,11 +307,14 @@ impl StoreDownloads {
         let (tx, rx) = async_channel::unbounded::<Progress>();
         let store = cx.global::<Services>().store.clone();
         let kind = target.kind;
-        let job = tokio_bridge::spawn(cx, async move {
+        let run = tokio_bridge::spawn(cx, async move {
             let report = move |p: DownloadProgress| {
                 let _ = tx.try_send(p.into());
             };
-            store.download(kind, &file, &report).await
+            match job {
+                DownloadJob::Whole => store.download(kind, &file, &report).await,
+                DownloadJob::Members(keys) => store.download_members(&file, &keys, &report).await,
+            }
         });
         self.task = Some(cx.spawn(async move |this, cx| {
             while let Ok(p) = rx.recv().await {
@@ -312,7 +323,7 @@ impl StoreDownloads {
                     cx.notify();
                 });
             }
-            let result = job.await;
+            let result = run.await;
             let _ = this.update(cx, |d, cx| d.finish(result, win, cx));
         }));
         self.active = Some(target);
