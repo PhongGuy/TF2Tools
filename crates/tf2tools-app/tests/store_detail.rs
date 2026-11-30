@@ -1134,3 +1134,48 @@ fn a_vanished_gamebanana_item_without_files_is_unavailable(cx: &mut TestAppConte
     cx.update(|cx| d.update(cx, |d, cx| d.mark_vanished(cx)));
     wait_check(cx, &d, VanishedCheck::Unavailable);
 }
+
+#[gpui_kit::test]
+fn a_second_mark_while_checking_asks_once(cx: &mut TestAppContext) {
+    let (env, server) = (support::env(), support::StoreServer::start());
+    server.mount_curated(
+        "gonehud",
+        support::hud_zip_bytes("gonehud"),
+        Duration::from_millis(400),
+    );
+    let uri = server.uri();
+    let (win, _) = support::store_window(
+        cx,
+        &env,
+        &server,
+        |env| seed_vanished(env, &uri),
+        |_, _| support::Blank,
+    );
+    let d = open_vanished(cx, win);
+    cx.update(|cx| d.update(cx, |d, cx| d.mark_vanished(cx)));
+    wait_check(cx, &d, VanishedCheck::Available);
+    assert_eq!(archive_requests(&server), 1, "the running check is reused");
+}
+
+#[gpui_kit::test]
+fn a_blocked_vanished_item_refuses_a_download(cx: &mut TestAppContext) {
+    let (env, server) = (support::env(), support::StoreServer::start());
+    server.mount_status(ARCHIVE, 404);
+    let uri = server.uri();
+    let (win, _) = support::store_window(
+        cx,
+        &env,
+        &server,
+        |env| seed_vanished(env, &uri),
+        |_, _| support::Blank,
+    );
+    let d = open_vanished(cx, win);
+    wait_check(cx, &d, VanishedCheck::Unavailable);
+    support::wait_real(cx, "the files", |cx| {
+        support::present(cx, win, ids::store_file(0))
+    });
+    let started = cx.update(|cx| d.update(cx, |d, cx| d.download(0, cx)));
+    assert!(!started, "a file the check found gone is not downloaded");
+    let downloads = downloads(cx);
+    assert!(!cx.update(|cx| downloads.read(cx).is_busy()));
+}

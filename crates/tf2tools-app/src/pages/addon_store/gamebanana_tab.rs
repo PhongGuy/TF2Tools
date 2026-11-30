@@ -881,7 +881,7 @@ impl AddonTab {
             return Some(empty_state_card(
                 ids::ADDON_EMPTY,
                 IconName::Store,
-                tr!("addon_store.empty"),
+                tr!("store_grid.no_match.filters.items"),
                 Some(ids::STORE_EMPTY_HINT),
                 tr!("store_grid.hint.filters"),
                 cx,

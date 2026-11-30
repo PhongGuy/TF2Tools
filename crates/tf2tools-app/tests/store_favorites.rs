@@ -11,6 +11,7 @@ use gpui_kit::{AnyWindowHandle, ElementId, Entity, TestAppContext};
 use tf2tools_app::favorites::Favorites;
 use tf2tools_app::ids;
 use tf2tools_app::pages::hud_store::HudStorePage;
+use tf2tools_app::pages::hud_store::curated::Os;
 use tf2tools_app::pages::hud_store::curated_tab::CuratedTab;
 use tf2tools_app::services::Tf2State;
 use tf2tools_app::store_grid::{CardRenderer, StoreGrid, StoreGridConfig};
@@ -332,6 +333,25 @@ fn the_favorites_toggle_shows_only_starred_cards_and_the_vanished_one(cx: &mut T
 }
 
 #[gpui_kit::test]
+fn a_long_vanished_list_scrolls_in_a_capped_section(cx: &mut TestAppContext) {
+    let (env, server) = (support::env(), support::StoreServer::start());
+    let (win, grid) = sound_grid(cx, &env, &server, true);
+    for key in 100..140 {
+        star_row(&env, "sounds", "gb", &key.to_string(), "Gone");
+    }
+    cx.update(|cx| grid.update(cx, |g, cx| g.set_favorites_only(true, cx)));
+    support::wait_real(cx, "the long vanished list", |cx| {
+        support::present(cx, win, ids::store_missing_card(S, &gb(139)))
+    });
+    let section = support::bounds_of(cx, win, ids::store_missing_favorites(S)).unwrap();
+    assert!(
+        section.size.height < gpui_kit::px(360.),
+        "the section grew to {:?}",
+        section.size.height
+    );
+}
+
+#[gpui_kit::test]
 fn favorites_and_with_the_tag_and_the_tag_hides_the_vanished_section(cx: &mut TestAppContext) {
     let (env, server) = (support::env(), support::StoreServer::start());
     let (win, grid) = sound_grid(cx, &env, &server, true);
@@ -502,7 +522,9 @@ fn a_curated_facet_hides_the_vanished_section(cx: &mut TestAppContext) {
     support::wait_real(cx, "the vanished HUD", |cx| {
         cx.update(|cx| tab.read(cx).missing().len()) == 1
     });
-    support::click_id(cx, win, ids::store_filter_os("mac"));
+    // Not the host's OS: that one starts selected, and a click would only clear it.
+    let other = Os::ALL.into_iter().find(|os| *os != Os::current()).unwrap();
+    support::click_id(cx, win, ids::store_filter_os(other.key()));
     support::wait_real(cx, "the section gone", |cx| {
         cx.update(|cx| tab.read(cx).missing().is_empty())
     });
@@ -510,6 +532,34 @@ fn a_curated_facet_hides_the_vanished_section(cx: &mut TestAppContext) {
         cx,
         win,
         ids::store_missing_favorites(CUR)
+    ));
+}
+
+#[gpui_kit::test]
+fn a_vanished_card_shows_a_byline_only_with_an_author(cx: &mut TestAppContext) {
+    let (env, server) = (support::env(), support::StoreServer::start());
+    let (win, tab) = curated(cx, &env, &server);
+    rusqlite::Connection::open(env.data.db_path())
+        .unwrap()
+        .execute(
+            "INSERT INTO store_favorites (kind, source, item_key, name, author, added_at)
+             VALUES ('curated', 'curated', 'lefthud', 'LeftHUD', 'vex', 2)",
+            [],
+        )
+        .unwrap();
+    cx.update(|cx| tab.update(cx, |t, cx| t.set_favorites_only(true, cx)));
+    support::wait_real(cx, "both vanished HUDs", |cx| {
+        cx.update(|cx| tab.read(cx).missing().len()) == 2
+    });
+    support::settle(cx, win);
+    assert_eq!(
+        support::label_of(cx, win, ids::store_missing_author(CUR, &cur("lefthud"))).as_deref(),
+        Some("by vex")
+    );
+    assert!(!support::present(
+        cx,
+        win,
+        ids::store_missing_author(CUR, &cur("gonehud"))
     ));
 }
 

@@ -5,10 +5,11 @@ use std::collections::HashMap;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::{ActiveTheme as _, Selectable as _, h_flex, v_flex};
 use gpui_kit::{
     AnyElement, AnyWindowHandle, App, AppContext as _, Context, ElementId, Entity, FontWeight,
-    Global, InteractiveElement as _, IntoElement, ParentElement as _,
+    Global, InteractiveElement as _, IntoElement, ParentElement as _, Pixels,
     StatefulInteractiveElement as _, Styled as _, Task, TestSupportExt as _, WeakEntity, div, px,
 };
 use tf2tools_core::{Availability, Favorite, StoreItemId, StoreKind};
@@ -23,6 +24,9 @@ use crate::store_detail::{DetailBody, DetailItem, open_detail};
 use crate::widgets::{Named as _, labelled};
 
 type Key = (StoreKind, StoreItemId);
+
+// About two rows of vanished cards.
+const MISSING_MAX_HEIGHT: Pixels = px(240.);
 
 /// Every store's favorites, loaded once at startup and kept in step with each star click,
 /// plus this session's availability checks of favorites the stores dropped.
@@ -281,7 +285,16 @@ pub fn missing_section(kind: StoreKind, favorites: &[Favorite], cx: &App) -> Any
                 .text_color(cx.theme().muted_foreground)
                 .child(tr!("store_grid.favorites.missing")),
         )
-        .child(h_flex().flex_wrap().gap_4().children(cards))
+        // Capped so a long list scrolls in place instead of squeezing the grid above it.
+        .child(
+            h_flex()
+                .flex_wrap()
+                .gap_4()
+                .max_h(MISSING_MAX_HEIGHT)
+                .children(cards)
+                .overflow_y_scrollbar()
+                .id(ids::store_missing_list(kind)),
+        )
         .into_any_element()
 }
 
@@ -337,13 +350,17 @@ fn missing_card(kind: StoreKind, favorite: &Favorite, cx: &App) -> AnyElement {
                             ids::store_missing_name(kind, id),
                             favorite.name().to_owned(),
                         ))
-                        .child(
-                            div()
-                                .truncate()
-                                .text_sm()
-                                .text_color(theme.muted_foreground)
-                                .child(tr!("addon_store.card.by", author = favorite.author())),
-                        ),
+                        // An empty snapshot author would read as a bare "by ".
+                        .children((!favorite.author().is_empty()).then(|| {
+                            labelled(
+                                div()
+                                    .truncate()
+                                    .text_sm()
+                                    .text_color(theme.muted_foreground),
+                                ids::store_missing_author(kind, id),
+                                tr!("addon_store.card.by", author = favorite.author()),
+                            )
+                        })),
                 )
                 .child(favorite_star(
                     ids::store_favorite(kind, id),

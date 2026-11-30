@@ -1955,6 +1955,11 @@ pub fn store_missing_favorites(kind: StoreKind) -> ElementId {
     keyed("store-missing-favorites", store_slug(kind))
 }
 
+/// The scrolled list of cards in that section: "store-missing-list:<slug>".
+pub fn store_missing_list(kind: StoreKind) -> ElementId {
+    keyed("store-missing-list", store_slug(kind))
+}
+
 /// A vanished favorite's card in that section: "store-missing-card:<slug>:<id>".
 pub fn store_missing_card(kind: StoreKind, id: &StoreItemId) -> ElementId {
     keyed("store-missing-card", &store_key(kind, id))
@@ -1963,6 +1968,11 @@ pub fn store_missing_card(kind: StoreKind, id: &StoreItemId) -> ElementId {
 /// A vanished favorite's name on its card: "store-missing-name:<slug>:<id>".
 pub fn store_missing_name(kind: StoreKind, id: &StoreItemId) -> ElementId {
     keyed("store-missing-name", &store_key(kind, id))
+}
+
+/// A vanished favorite's "by <author>" line on its card: "store-missing-author:<slug>:<id>".
+pub fn store_missing_author(kind: StoreKind, id: &StoreItemId) -> ElementId {
+    keyed("store-missing-author", &store_key(kind, id))
 }
 
 /// A vanished favorite's Open page button: "store-missing-open:<slug>:<id>".

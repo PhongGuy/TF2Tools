@@ -267,6 +267,10 @@ impl StoreDetail {
     /// downloaded: this session's answer if there is one, else a new check. A failed check
     /// is never remembered, so a reopen or Retry asks again.
     pub fn mark_vanished(&mut self, cx: &mut Context<Self>) {
+        // A check already running answers this call too.
+        if self.vanished == Some(VanishedCheck::Checking) {
+            return;
+        }
         let (kind, id) = (self.item.kind, self.item.id.clone());
         let cached = Favorites::global(cx).and_then(|f| f.read(cx).checked(kind, &id));
         if let Some(answer) = cached {
@@ -355,8 +359,12 @@ impl StoreDetail {
         )
     }
 
-    /// Starts file `index` through `StoreDownloads`; false when busy or absent.
+    /// Starts file `index` through `StoreDownloads`; false when busy, absent, or a vanished
+    /// item's check has not found the file still served.
     pub fn download(&mut self, index: usize, cx: &mut Context<Self>) -> bool {
+        if self.blocked() {
+            return false;
+        }
         let FilesState::Ready(files) = &self.files else {
             return false;
         };
@@ -373,6 +381,11 @@ impl StoreDetail {
         };
         let (file, win) = (file.clone(), self.win);
         downloads.update(cx, |d, cx| d.start(target, file, win, cx))
+    }
+
+    // A vanished item offers its files only once the check says they are still served.
+    fn blocked(&self) -> bool {
+        self.vanished.is_some_and(|v| v != VanishedCheck::Available)
     }
 
     // The listing goes over the network, so it runs on the tokio bridge, started on demand.
@@ -443,8 +456,7 @@ impl StoreDetail {
                 (true, false) => (tr!("store_download.button.in_library"), true),
                 _ => (tr!("store_download.button.download"), false),
             };
-            // A vanished item offers its files only once the check says they are still served.
-            let blocked = self.vanished.is_some_and(|v| v != VanishedCheck::Available);
+            let blocked = self.blocked();
             let button = Button::new(ids::store_file(index))
                 .label(label.clone())
                 .accessibility_label(label)

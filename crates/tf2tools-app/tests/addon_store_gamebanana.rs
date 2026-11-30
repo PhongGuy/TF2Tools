@@ -1143,3 +1143,86 @@ fn a_gamebanana_addon_star_and_the_favorites_view(cx: &mut TestAppContext) {
     support::click_id(cx, w.win, ids::addon_favorites_filter("textures"));
     assert!(!cx.update(|cx| tab.read(cx).favorites_only()));
 }
+
+#[test]
+fn favorite_cards_put_the_newest_star_first() {
+    let env = support::env();
+    let services = support::services(&env, support::no_steam());
+    let conn = rusqlite::Connection::open(env.data.db_path()).unwrap();
+    for (key, added_at) in [("1", 100), ("2", 300), ("3", 200)] {
+        conn.execute(
+            "INSERT INTO store_favorites (kind, source, item_key, name, section, added_at)
+             VALUES ('addons', 'gb', ?1, ?1, 'textures', ?2)",
+            (key, added_at),
+        )
+        .unwrap();
+    }
+    // Reversed, so only favorite_cards' own order can put the newest first.
+    let mut stored = services.store.favorites(StoreKind::Addons).unwrap();
+    stored.reverse();
+    let ids: Vec<u64> = favorite_cards(&stored, textures(), "", true)
+        .iter()
+        .map(|c| c.id.get())
+        .collect();
+    assert_eq!(ids, [2, 3, 1]);
+}
+
+#[gpui_kit::test]
+fn no_starred_gamebanana_addon_says_the_filters_wording(cx: &mut TestAppContext) {
+    let (env, server) = (support::env(), support::StoreServer::start());
+    server.mount_gb_index(
+        587,
+        MD,
+        1,
+        support::gb_listing(vec![support::gb_addon(5, 587, None)], true),
+    );
+    let w = window(cx, &env, &server);
+    let tab = open_tab(cx, &w, "textures");
+    settled(cx, &tab, "the first step");
+    support::click_id(cx, w.win, ids::addon_favorites_filter("textures"));
+    assert_eq!(
+        support::label_of(cx, w.win, ids::ADDON_EMPTY).as_deref(),
+        Some("No items match your filters")
+    );
+}
+
+#[gpui_kit::test]
+fn the_addon_detail_star_stars_the_item(cx: &mut TestAppContext) {
+    let (env, server) = (support::env(), support::StoreServer::start());
+    server.mount_gb_index(
+        587,
+        MD,
+        1,
+        support::gb_listing(vec![support::gb_addon(5, 587, None)], true),
+    );
+    let w = window(cx, &env, &server);
+    let tab = open_tab(cx, &w, "textures");
+    settled(cx, &tab, "the first step");
+    support::wait_real(cx, "the favorites", |cx| {
+        cx.update(|cx| Favorites::global(cx).is_some_and(|f| f.read(cx).is_loaded()))
+    });
+    support::click_id(cx, w.win, ids::addon_gb_card("textures", GbId::new(5)));
+    let id = StoreItemId::GameBanana(GbId::new(5));
+    let star = ids::store_detail_favorite(StoreKind::Addons, &id);
+    support::wait_real(cx, "the detail star", |cx| {
+        support::present(cx, w.win, star.clone())
+    });
+    assert_eq!(
+        support::label_of(cx, w.win, star.clone()).as_deref(),
+        Some("Add to favorites")
+    );
+    support::click_id(cx, w.win, star.clone());
+    support::wait_real(cx, "the star flips", |cx| {
+        support::label_of(cx, w.win, star.clone()).as_deref() == Some("Remove from favorites")
+    });
+    assert!(cx.update(|cx| {
+        Favorites::global(cx)
+            .unwrap()
+            .read(cx)
+            .contains(StoreKind::Addons, &id)
+    }));
+    assert!(
+        support::present(cx, w.win, ids::ADDON_DETAIL),
+        "the dialog stays open"
+    );
+}
