@@ -28,15 +28,17 @@ pub fn download_selected(count: usize) -> SharedString {
     tr!("sound_store.pack.download", count = count)
 }
 
+/// The button label that ticks every selectable sound in the pack.
 pub fn select_all() -> SharedString {
     tr!("sound_store.pack.select_all")
 }
 
+/// The button label that clears every ticked sound.
 pub fn select_none() -> SharedString {
     tr!("sound_store.pack.select_none")
 }
 
-/// The status of a member import converts into a WAV TF2 plays.
+/// The status of a member whose import converts it into a WAV TF2 plays.
 pub fn converted() -> SharedString {
     tr!("sound_store.pack.converted")
 }

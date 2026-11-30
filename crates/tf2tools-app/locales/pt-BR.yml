@@ -525,7 +525,7 @@ sound_store:
     skipped: "Alguns arquivos compactados deste pacote não abriram, então os sons deles estão faltando:"
     refused:
       compressed: "Arquivo MP3 ou OGG. O TF2 só toca WAV."
-      unsupported: "Não é possível converter este WAV (%{bits} bits, %{rate} kHz, %{channels} canais)."
+      unsupported: "Não é possível converter este WAV (%{bits} bits, %{rate} kHz, canais: %{channels})."
       encoded: "WAV compactado. O TF2Tools não consegue convertê-lo."
       malformed: "Não é um arquivo WAV legível."
       too_long: "Mais longo que %{seconds} segundos."
