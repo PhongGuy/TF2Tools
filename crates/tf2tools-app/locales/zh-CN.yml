@@ -513,6 +513,25 @@ sound_store:
   preview:
     play: "播放预览"
     stop: "停止预览"
+  pack:
+    choose: "选择音效"
+    description: "试听 %{file} 中的任意音效，然后挑选要添加的音效。"
+    download: "下载所选（%{count}）"
+    select_all: "全选"
+    select_none: "全不选"
+    converted: "已为 TF2 转换"
+    skipped: "此音效包中的部分压缩包无法打开，因此缺少其中的音效："
+    refused:
+      compressed: "MP3 或 OGG 文件。TF2 只能播放 WAV。"
+      unsupported: "无法转换此 WAV（%{bits} 位，%{rate} kHz，%{channels} 声道）。"
+      encoded: "压缩的 WAV。TF2Tools 无法转换。"
+      malformed: "不是可读取的 WAV 文件。"
+      too_long: "超过 %{seconds} 秒。"
+      unplayable: "TF2 无法播放此文件。"
+    audio:
+      not_open: "此音效包已关闭。请重新打开以播放其中的音效。"
+      too_large: "此音效太大，无法试听。"
+      unreadable: "TF2Tools 无法读取此音效。"
 
 logs_tf:
   progress:
