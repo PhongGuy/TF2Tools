@@ -11,17 +11,20 @@ use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::{ActiveTheme as _, Disableable as _, WindowExt as _, h_flex, v_flex};
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, Entity, FontWeight, InteractiveElement as _,
-    IntoElement, ParentElement as _, Render, SharedString, Styled as _, Task, TestSupportExt as _,
-    UniformListScrollHandle, WeakEntity, Window, div, px, uniform_list,
+    IntoElement, ParentElement as _, Render, SharedString, Styled as _, Subscription, Task,
+    TestSupportExt as _, UniformListScrollHandle, WeakEntity, Window, div, px, uniform_list,
 };
-use tf2tools_core::{DownloadProgress, GbId, StoreFile, StoreKind};
+use tf2tools_core::{DownloadProgress, GbId, StoreFile, StoreItemId, StoreKind};
 
 use self::selection::{PackRow, PackSelection};
 use crate::audio::player::Player;
 use crate::i18n::tr;
 use crate::ids;
 use crate::services::{Services, run_blocking};
-use crate::store_download::{Progress, format_bytes, progress_label};
+use crate::store_download::{
+    DownloadEvent, DownloadJob, DownloadTarget, Progress, StoreDownloads, format_bytes,
+    progress_label,
+};
 use crate::store_messages::{describe_download, download_stopped};
 use crate::tokio_bridge;
 use crate::widgets::dialog_frame::{DIALOG_WIDTH, DialogFrame};
@@ -59,7 +62,9 @@ pub struct PackDialog {
     selection: Option<PackSelection>,
     skipped: Vec<(String, String)>,
     opening: Option<Task<()>>,
+    relisting: Option<Task<()>>,
     rows_scroll: UniformListScrollHandle,
+    _downloads: Vec<Subscription>,
 }
 
 impl PackDialog {
@@ -74,6 +79,19 @@ impl PackDialog {
             .detach();
         })
         .detach();
+        // Redraw on the shared download's busy state, and re-list when this item's import lands.
+        let mut downloads = Vec::new();
+        if let Some(d) = StoreDownloads::global(cx) {
+            downloads.push(cx.observe(&d, |_, _, cx| cx.notify()));
+            downloads.push(cx.subscribe(&d, |this: &mut Self, _, event, cx| {
+                if let DownloadEvent::Finished { target } = event
+                    && target.kind == StoreKind::Sounds
+                    && target.item == StoreItemId::GameBanana(this.target.gb)
+                {
+                    this.relist(cx);
+                }
+            }));
+        }
         let mut dialog = Self {
             target,
             player,
@@ -82,7 +100,9 @@ impl PackDialog {
             selection: None,
             skipped: Vec::new(),
             opening: None,
+            relisting: None,
             rows_scroll: UniformListScrollHandle::new(),
+            _downloads: downloads,
         };
         dialog.open(cx);
         dialog
@@ -156,6 +176,67 @@ impl PackDialog {
             });
         }));
         cx.notify();
+    }
+
+    // Lists the open pack again for fresh `in_library` marks, staying Ready meanwhile; the same
+    // file reuses the open pack, so nothing is fetched. A failed re-listing fails like an open.
+    fn relist(&mut self, cx: &mut Context<Self>) {
+        if !matches!(self.state, PackState::Ready) {
+            return;
+        }
+        let store = cx.global::<Services>().store.clone();
+        let file = self.target.file.clone();
+        let run = tokio_bridge::spawn(cx, async move {
+            store.open_pack(&file, &|_: DownloadProgress| {}).await
+        });
+        self.relisting = Some(cx.spawn(async move |this, cx| {
+            let result = run.await;
+            let _ = this.update(cx, |d, cx| {
+                d.relisting = None;
+                match result {
+                    Ok(Ok(listing)) => {
+                        let rows = listing.members().iter().map(PackRow::from).collect();
+                        if let Some(selection) = &mut d.selection {
+                            selection.refresh(rows);
+                        }
+                    }
+                    Ok(Err(err)) => {
+                        let failure = describe_download(StoreKind::Sounds, &err);
+                        failure.log("sound pack re-listing");
+                        d.state = PackState::Failed(failure.message.into());
+                    }
+                    Err(_) => {
+                        let failure =
+                            download_stopped("the pack listing task stopped unexpectedly");
+                        failure.log("sound pack re-listing");
+                        d.state = PackState::Failed(failure.message.into());
+                    }
+                }
+                cx.notify();
+            });
+        }));
+    }
+
+    // Imports the ticked members through the app's one store download.
+    fn download_selected(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let (Some(selection), Some(downloads)) = (&self.selection, StoreDownloads::global(cx))
+        else {
+            return;
+        };
+        let chosen = selection.chosen();
+        if chosen.is_empty() {
+            return;
+        }
+        let target = DownloadTarget {
+            kind: StoreKind::Sounds,
+            item: StoreItemId::GameBanana(self.target.gb),
+            name: self.target.name.clone(),
+        };
+        let file = self.target.file.clone();
+        let win = window.window_handle();
+        downloads.update(cx, |d, cx| {
+            d.start(target, file, DownloadJob::Members(chosen), win, cx)
+        });
     }
 
     fn toggle(&mut self, index: usize, cx: &mut Context<Self>) {
@@ -248,6 +329,7 @@ impl PackDialog {
                 .children(lines)
         });
         let count = selection.count();
+        let busy = StoreDownloads::global(cx).is_some_and(|d| d.read(cx).is_busy());
         let all = match selection.all_selected() {
             true => text::select_none(),
             false => text::select_all(),
@@ -265,7 +347,8 @@ impl PackDialog {
                 Button::new(ids::STORE_PACK_DOWNLOAD)
                     .primary()
                     .label(text::download_selected(count))
-                    .disabled(count == 0),
+                    .disabled(busy || count == 0)
+                    .on_click(cx.listener(|d, _, window, cx| d.download_selected(window, cx))),
             );
         v_flex()
             .gap_4()

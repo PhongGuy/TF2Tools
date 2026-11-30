@@ -6,6 +6,7 @@ use gpui_kit::component::WindowExt as _;
 use gpui_kit::{AppContext as _, Entity, TestAppContext};
 use tf2tools_app::ids;
 use tf2tools_app::services::Services;
+use tf2tools_app::store_download::{DownloadJob, DownloadTarget, StoreDownloads};
 use tf2tools_app::store_pack::{PackDialog, PackState, PackTarget, open_pack_dialog, pack_key};
 use tf2tools_app::tokio_bridge;
 use tf2tools_core::{GbId, StoreFile, StoreItemId, StoreKind};
@@ -259,4 +260,64 @@ fn ticks_and_select_all_drive_the_download_count(cx: &mut TestAppContext) {
     support::click_id(cx, w.win, ids::STORE_PACK_SELECT_ALL);
     assert_eq!(download(cx), "Download selected (0)");
     assert!(support::disabled_of(cx, w.win, ids::STORE_PACK_DOWNLOAD));
+}
+
+#[gpui_kit::test]
+fn download_selected_imports_the_ticks_and_marks_them(cx: &mut TestAppContext) {
+    let env = support::env();
+    let server = support::StoreServer::start();
+    let (w, dialog) = opened(cx, &env, &server, pack());
+    wait_rows(cx, &w);
+    support::click_id(cx, w.win, ids::store_pack_check(0));
+    support::click_id(cx, w.win, ids::STORE_PACK_DOWNLOAD);
+    let d = cx.update(|cx| StoreDownloads::global(cx)).unwrap();
+    support::wait_real(cx, "the import", |cx| cx.update(|cx| !d.read(cx).is_busy()));
+    let sounds = cx
+        .update(|cx| cx.global::<Services>().library.list_sounds())
+        .unwrap();
+    let names: Vec<String> = sounds.iter().map(|s| s.name().to_string()).collect();
+    assert_eq!(names, ["b - Pack"]);
+    support::wait_real(cx, "the row marked", |cx| {
+        support::label_of(cx, w.win, ids::store_pack_status(1)).as_deref() == Some("In Library")
+    });
+    assert_eq!(ticks(cx, &dialog), [false, true, false]);
+    assert_eq!(
+        support::label_of(cx, w.win, ids::STORE_PACK_DOWNLOAD).as_deref(),
+        Some("Download selected (0)")
+    );
+    assert!(support::disabled_of(cx, w.win, ids::STORE_PACK_DOWNLOAD));
+    assert_eq!(
+        server.requests_where(|p| p == "/dl/5/0"),
+        1,
+        "the open pack is reused"
+    );
+}
+
+#[gpui_kit::test]
+fn another_download_disables_download_selected(cx: &mut TestAppContext) {
+    let env = support::env();
+    let server = support::StoreServer::start();
+    let (w, _dialog) = opened(cx, &env, &server, pack());
+    wait_rows(cx, &w);
+    assert!(!support::disabled_of(cx, w.win, ids::STORE_PACK_DOWNLOAD));
+    let slow = sound_file(cx, 6);
+    let d = cx.update(|cx| StoreDownloads::global(cx)).unwrap();
+    let target = DownloadTarget {
+        kind: StoreKind::Sounds,
+        item: StoreItemId::GameBanana(GbId::new(6)),
+        name: "Slow".into(),
+    };
+    let win = w.win;
+    assert!(cx.update(|cx| d.update(cx, |d, cx| d.start(
+        target,
+        slow,
+        DownloadJob::Whole,
+        win,
+        cx
+    ))));
+    assert!(support::disabled_of(cx, w.win, ids::STORE_PACK_DOWNLOAD));
+    support::wait_real(cx, "the slow download", |cx| {
+        cx.update(|cx| !d.read(cx).is_busy())
+    });
+    assert!(!support::disabled_of(cx, w.win, ids::STORE_PACK_DOWNLOAD));
 }
