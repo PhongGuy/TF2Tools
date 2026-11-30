@@ -574,3 +574,60 @@ async fn a_maps_step_lists_its_category_and_a_maps_search_keeps_only_maps() {
     let (_, chunks) = run(&env, &query, AddonCursor::START).await;
     assert_eq!(flat_ids(&chunks), [2, 4]);
 }
+
+fn tagged(id: u64, root: u32, tags: &[&str]) -> Value {
+    let mut r = record(id, root, None, false);
+    r["_aTags"] = json!(tags);
+    r
+}
+
+#[tokio::test]
+async fn a_tag_keeps_exact_matches_and_reuses_the_cached_pages() {
+    let env = store_env().await;
+    let records = vec![
+        tagged(1, 1644, &["hud"]),
+        tagged(2, 1644, &["HUD", "hud dark"]),
+        tagged(3, 1644, &["cartoon", "hud"]),
+        record(4, 1644, None, false),
+    ];
+    mount_index(&env.server, 1644, MD, 1, listing(records, true)).await;
+    let query = AddonQuery::new(section("guis"), AddonSort::MostDownloaded);
+    let (all, chunks) = run(&env, &query, AddonCursor::START).await;
+    all.unwrap();
+    assert_eq!(flat_ids(&chunks), [1, 2, 3, 4]);
+    let by_tag = query.clone().with_tag(" hud ");
+    assert_eq!(by_tag.tag(), Some("hud"));
+    let (step, chunks) = run(&env, &by_tag, AddonCursor::START).await;
+    assert_eq!(step.unwrap().next(), None);
+    assert_eq!(flat_ids(&chunks), [1, 3]);
+    assert_eq!(chunks.iter().flatten().next().unwrap().tags, ["hud"]);
+    assert_eq!(
+        requests_to(&env.server, "/apiv11/Mod/Index").await,
+        1,
+        "a tag is not a new page key"
+    );
+}
+
+#[tokio::test]
+async fn a_tag_with_a_search_still_keeps_only_the_tab_s_root() {
+    let env = store_env().await;
+    let records = vec![
+        tagged(1, 7951, &["pink"]),
+        tagged(2, 1090, &["pink"]),
+        tagged(3, 7951, &["red"]),
+    ];
+    mount_search(&env.server, 1, listing(records, true)).await;
+    let query = AddonQuery::new(section("skins"), AddonSort::Newest)
+        .with_search("pink")
+        .with_tag("pink");
+    let (_, chunks) = run(&env, &query, AddonCursor::START).await;
+    assert_eq!(flat_ids(&chunks), [1]);
+}
+
+#[test]
+fn a_blank_tag_is_no_tag() {
+    let query = AddonQuery::new(section("guis"), AddonSort::Newest)
+        .with_tag("hud")
+        .with_tag("  ");
+    assert_eq!(query.tag(), None);
+}

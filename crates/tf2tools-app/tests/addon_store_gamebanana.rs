@@ -1,5 +1,7 @@
 use crate::support;
 
+use gpui_kit::AppContext as _;
+use gpui_kit::component::WindowExt as _;
 use gpui_kit::{Entity, TestAppContext};
 use tf2tools_app::favorites::Favorites;
 use tf2tools_app::ids;
@@ -130,6 +132,13 @@ fn a_dry_step_continues_once_then_shows_load_more(cx: &mut TestAppContext) {
         "two steps of four calls"
     );
     assert!(support::present(cx, w.win, ids::ADDON_LOAD_MORE));
+    // Untagged, the button spans the row under the toolbar rather than shrinking to its label.
+    let button = support::bounds_of(cx, w.win, ids::ADDON_LOAD_MORE).unwrap();
+    let category = support::bounds_of(cx, w.win, ids::ADDON_CATEGORY).unwrap();
+    assert!(
+        button.right() >= category.right(),
+        "{button:?} narrower than the toolbar up to {category:?}"
+    );
     assert!(
         !support::present(cx, w.win, ids::ADDON_EMPTY),
         "no results only shows at the end"
@@ -1224,5 +1233,344 @@ fn the_addon_detail_star_stars_the_item(cx: &mut TestAppContext) {
     assert!(
         support::present(cx, w.win, ids::ADDON_DETAIL),
         "the dialog stays open"
+    );
+}
+
+fn tagged(id: u64, root: u32, tags: &[&str]) -> serde_json::Value {
+    let mut r = support::gb_addon(id, root, None);
+    r["_aTags"] = serde_json::json!(tags);
+    r
+}
+
+fn set_tag(cx: &mut TestAppContext, tab: &Entity<AddonTab>, tag: Option<&str>) {
+    cx.update(|cx| tab.update(cx, |t, cx| t.set_tag(tag.map(str::to_owned), cx)));
+}
+
+fn shown_ids(cx: &mut TestAppContext, tab: &Entity<AddonTab>) -> Vec<u64> {
+    cx.update(|cx| tab.read(cx).cards().iter().map(|c| c.id.get()).collect())
+}
+
+#[gpui_kit::test]
+fn a_tag_narrows_the_tab_from_its_cached_pages_and_its_chip_clears_it(cx: &mut TestAppContext) {
+    let (env, server) = (support::env(), support::StoreServer::start());
+    let records = vec![
+        tagged(1, 1644, &["hud"]),
+        tagged(2, 1644, &["cartoon"]),
+        tagged(3, 1644, &["hud", "Resolution: 1920x1080"]),
+    ];
+    server.mount_gb_index(1644, MD, 1, support::gb_listing(records, true));
+    let w = window(cx, &env, &server);
+    let tab = open_tab(cx, &w, "guis");
+    settled(cx, &tab, "the first step");
+    let chip = ids::store_tag_filter(StoreKind::Addons);
+    assert!(!support::present(cx, w.win, chip.clone()));
+    set_tag(cx, &tab, Some("hud"));
+    support::wait_real(cx, "the tagged cards", |cx| {
+        cx.update(|cx| {
+            tab.read(cx)
+                .cards()
+                .iter()
+                .map(|c| c.id.get())
+                .collect::<Vec<_>>()
+        }) == [1, 3]
+    });
+    assert_eq!(
+        server.gb_index_requests().len(),
+        1,
+        "the tag reads the cached page"
+    );
+    assert_eq!(
+        support::label_of(cx, w.win, chip.clone()).as_deref(),
+        Some("Tag: hud")
+    );
+    let search = support::bounds_of(cx, w.win, ids::ADDON_SEARCH).unwrap();
+    let bounds = support::bounds_of(cx, w.win, chip.clone()).unwrap();
+    assert!(
+        bounds.left() >= search.right(),
+        "{bounds:?} left of {search:?}"
+    );
+    support::click_id(cx, w.win, chip.clone());
+    support::wait_real(cx, "every card again", |cx| {
+        cx.update(|cx| tab.read(cx).cards().len()) == 3
+    });
+    assert_eq!(cx.update(|cx| tab.read(cx).tag().map(str::to_owned)), None);
+    assert!(!support::present(cx, w.win, chip));
+}
+
+#[gpui_kit::test]
+fn a_tag_nothing_has_says_so_and_offers_clear_tag(cx: &mut TestAppContext) {
+    let (env, server) = (support::env(), support::StoreServer::start());
+    server.mount_gb_index(
+        1644,
+        MD,
+        1,
+        support::gb_listing(vec![tagged(1, 1644, &["hud"])], true),
+    );
+    let w = window(cx, &env, &server);
+    let tab = open_tab(cx, &w, "guis");
+    settled(cx, &tab, "the first step");
+    set_tag(cx, &tab, Some("cartoon"));
+    support::wait_real(cx, "the empty state", |cx| {
+        support::label_of(cx, w.win, ids::ADDON_EMPTY).as_deref()
+            == Some("No add-ons with this tag")
+    });
+    assert_eq!(
+        support::label_of(cx, w.win, ids::STORE_EMPTY_CLEAR).as_deref(),
+        Some("Clear tag")
+    );
+    support::click_id(cx, w.win, ids::STORE_EMPTY_CLEAR);
+    support::wait_real(cx, "the card again", |cx| {
+        cx.update(|cx| tab.read(cx).cards().len()) == 1
+    });
+    assert_eq!(cx.update(|cx| tab.read(cx).tag().map(str::to_owned)), None);
+}
+
+#[gpui_kit::test]
+fn a_rare_tag_stops_at_load_more_after_two_thin_steps_and_says_why(cx: &mut TestAppContext) {
+    let (env, server) = (support::env(), support::StoreServer::start());
+    for page in 1..=12u32 {
+        let base = u64::from(page) * 100;
+        let mut records: Vec<_> = (1..50)
+            .map(|i| support::gb_addon(base + i, 1644, None))
+            .collect();
+        records.push(tagged(base, 1644, &["rare"]));
+        server.mount_gb_index(1644, MD, page, support::gb_listing(records, false));
+    }
+    let w = window(cx, &env, &server);
+    let tab = open_tab(cx, &w, "guis");
+    settled(cx, &tab, "the first step");
+    set_tag(cx, &tab, Some("rare"));
+    support::wait_real(cx, "two thin steps", |cx| {
+        cx.update(|cx| tab.read(cx).wants_load_more())
+    });
+    assert_eq!(
+        shown_ids(cx, &tab),
+        [100, 200, 300, 400, 500, 600, 700, 800]
+    );
+    assert_eq!(
+        server.gb_index_requests().len(),
+        8,
+        "two steps of four pages, page 1 cached"
+    );
+    assert!(support::present(cx, w.win, ids::ADDON_LOAD_MORE));
+    assert_eq!(
+        support::label_of(cx, w.win, ids::ADDON_TAG_PARTIAL).as_deref(),
+        Some("GameBanana can't filter by tag, so TF2Tools checks a few pages at a time.")
+    );
+    set_tag(cx, &tab, None);
+    support::wait_real(cx, "the untagged listing", |cx| {
+        cx.update(|cx| !tab.read(cx).is_loading() && !tab.read(cx).cards().is_empty())
+    });
+    support::settle(cx, w.win);
+    assert!(!support::present(cx, w.win, ids::ADDON_TAG_PARTIAL));
+}
+
+#[gpui_kit::test]
+fn favorites_and_a_tag_switch_each_other_off(cx: &mut TestAppContext) {
+    let (env, server) = (support::env(), support::StoreServer::start());
+    server.mount_gb_index(
+        587,
+        MD,
+        1,
+        support::gb_listing(vec![tagged(5, 587, &["cartoon"])], true),
+    );
+    let w = window(cx, &env, &server);
+    let tab = open_tab(cx, &w, "textures");
+    settled(cx, &tab, "the first step");
+    support::click_id(cx, w.win, ids::addon_favorites_filter("textures"));
+    assert!(cx.update(|cx| tab.read(cx).favorites_only()));
+    set_tag(cx, &tab, Some("cartoon"));
+    assert!(
+        !cx.update(|cx| tab.read(cx).favorites_only()),
+        "a tag turns Favorites off"
+    );
+    support::click_id(cx, w.win, ids::addon_favorites_filter("textures"));
+    assert!(cx.update(|cx| tab.read(cx).favorites_only()));
+    assert_eq!(
+        cx.update(|cx| tab.read(cx).tag().map(str::to_owned)),
+        None,
+        "Favorites clears the tag"
+    );
+}
+
+#[test]
+fn free_tags_come_before_attribute_tags() {
+    use tf2tools_app::pages::addon_store::card::display_tags;
+    let tags: Vec<String> = ["Resolution: 1920x1080", "hud", "Aspect Ratio: 16:9", "eve"]
+        .map(str::to_owned)
+        .into();
+    assert_eq!(
+        display_tags(&tags),
+        ["hud", "eve", "Resolution: 1920x1080", "Aspect Ratio: 16:9"]
+    );
+}
+
+#[test]
+fn only_a_tag_row_grows_the_card() {
+    use gpui_kit::px;
+    use tf2tools_app::pages::addon_store::card::card_height;
+    let w = px(272.);
+    assert_eq!(card_height(w, false), px(24.) + w * (9. / 16.) + px(154.));
+    assert!(card_height(w, true) > card_height(w, false));
+}
+
+#[gpui_kit::test]
+fn a_card_shows_three_tags_and_a_click_filters_without_opening_it(cx: &mut TestAppContext) {
+    let (env, server) = (support::env(), support::StoreServer::start());
+    let records = vec![
+        tagged(
+            1,
+            1644,
+            &[
+                "Resolution: 1920x1080",
+                "Aspect Ratio: 16:9",
+                "hud",
+                "eve",
+                "dark",
+            ],
+        ),
+        tagged(2, 1644, &["cartoon"]),
+    ];
+    server.mount_gb_index(1644, MD, 1, support::gb_listing(records, true));
+    let w = window(cx, &env, &server);
+    let tab = open_tab(cx, &w, "guis");
+    settled(cx, &tab, "the first step");
+    let tag = |ix| {
+        ids::store_card_tag(
+            StoreKind::Addons,
+            &StoreItemId::GameBanana(GbId::new(1)),
+            ix,
+        )
+    };
+    let shown: Vec<Option<String>> = (0..3)
+        .map(|ix| support::label_of(cx, w.win, tag(ix)))
+        .collect();
+    assert_eq!(
+        shown,
+        [Some("hud".into()), Some("eve".into()), Some("dark".into())]
+    );
+    assert!(!support::present(cx, w.win, tag(3)), "three tags at most");
+    let card = support::bounds_of(cx, w.win, ids::addon_gb_card("guis", GbId::new(1))).unwrap();
+    let chip = support::bounds_of(cx, w.win, tag(0)).unwrap();
+    assert!(chip.bottom() <= card.bottom(), "{chip:?} inside {card:?}");
+    let likes =
+        support::bounds_of(cx, w.win, ids::addon_gb_card_likes("guis", GbId::new(1))).unwrap();
+    assert!(chip.bottom() <= likes.top(), "the tags sit above the likes");
+    support::click_id(cx, w.win, tag(1));
+    support::settle(cx, w.win);
+    let open = cx
+        .update_window(w.win, |_, window, cx| window.has_active_dialog(cx))
+        .unwrap();
+    assert!(!open, "a tag click does not open the detail");
+    assert_eq!(
+        cx.update(|cx| tab.read(cx).tag().map(str::to_owned)),
+        Some("eve".into())
+    );
+    support::wait_real(cx, "the tagged card", |cx| {
+        cx.update(|cx| tab.read(cx).cards().len()) == 1
+    });
+    assert_eq!(shown_ids(cx, &tab), [1]);
+}
+
+#[gpui_kit::test]
+fn an_untagged_card_keeps_its_likes_level_with_a_tagged_neighbour(cx: &mut TestAppContext) {
+    let (env, server) = (support::env(), support::StoreServer::start());
+    let records = vec![tagged(1, 1644, &["hud"]), support::gb_addon(2, 1644, None)];
+    server.mount_gb_index(1644, MD, 1, support::gb_listing(records, true));
+    let w = window(cx, &env, &server);
+    let tab = open_tab(cx, &w, "guis");
+    settled(cx, &tab, "the first step");
+    let likes = |cx: &mut TestAppContext, id| {
+        support::bounds_of(cx, w.win, ids::addon_gb_card_likes("guis", GbId::new(id))).unwrap()
+    };
+    let (tagged, untagged) = (likes(cx, 1), likes(cx, 2));
+    assert_eq!(
+        tagged.top(),
+        untagged.top(),
+        "{tagged:?} level with {untagged:?}"
+    );
+}
+
+#[gpui_kit::test]
+fn the_detail_lists_the_card_s_tags_and_a_click_closes_it_and_filters(cx: &mut TestAppContext) {
+    let (env, server) = (support::env(), support::StoreServer::start());
+    server.mount_gb_index(
+        587,
+        MD,
+        1,
+        support::gb_listing(vec![tagged(8, 587, &["Texture: Default", "cartoon"])], true),
+    );
+    server.mount_gb_profile(
+        8,
+        serde_json::json!({
+            "_idRow": 8, "_sName": "Addon 8", "_aSubmitter": {"_sName": "vex"},
+            "_sProfileUrl": "https://gamebanana.com/mods/8", "_aTags": [{"_sValue": "ignored"}],
+            "_aFiles": [{"_idRow": 2, "_sFile": "new.zip", "_nFilesize": 2048, "_tsDateAdded": 200, "_sAvResult": "clean", "_sDownloadUrl": "https://gamebanana.com/dl/2"}]
+        }),
+    );
+    let w = window(cx, &env, &server);
+    let tab = open_tab(cx, &w, "textures");
+    settled(cx, &tab, "the first step");
+    support::click_id(cx, w.win, ids::addon_gb_card("textures", GbId::new(8)));
+    support::wait_real(cx, "the detail's tags", |cx| {
+        support::present(cx, w.win, ids::store_detail_tag("tags", 1))
+            && support::present(cx, w.win, ids::addon_detail_file(0))
+    });
+    // The tags sit above the files, so a player finds them without scrolling.
+    let tag = support::bounds_of(cx, w.win, ids::store_detail_tag("tags", 0)).unwrap();
+    let file = support::bounds_of(cx, w.win, ids::addon_detail_file(0)).unwrap();
+    assert!(tag.top() < file.top(), "{tag:?} should be above {file:?}");
+    assert_eq!(
+        support::label_of(cx, w.win, ids::store_detail_tag("tags", 0)).as_deref(),
+        Some("cartoon")
+    );
+    assert_eq!(
+        support::label_of(cx, w.win, ids::store_detail_tag("tags", 1)).as_deref(),
+        Some("Texture: Default")
+    );
+    assert!(!support::present(
+        cx,
+        w.win,
+        ids::store_detail_tag("tags", 2)
+    ));
+    support::click_id(cx, w.win, ids::store_detail_tag("tags", 1));
+    support::settle(cx, w.win);
+    let open = cx
+        .update_window(w.win, |_, window, cx| window.has_active_dialog(cx))
+        .unwrap();
+    assert!(!open, "the tag closed the detail");
+    assert_eq!(
+        cx.update(|cx| tab.read(cx).tag().map(str::to_owned)),
+        Some("Texture: Default".into())
+    );
+}
+
+#[gpui_kit::test]
+fn a_card_without_tags_shows_its_profile_s_tags(cx: &mut TestAppContext) {
+    let (env, server) = (support::env(), support::StoreServer::start());
+    server.mount_gb_index(
+        587,
+        MD,
+        1,
+        support::gb_listing(vec![support::gb_addon(8, 587, None)], true),
+    );
+    server.mount_gb_profile(
+        8,
+        serde_json::json!({
+            "_idRow": 8, "_sName": "Addon 8", "_aSubmitter": {"_sName": "vex"},
+            "_sProfileUrl": "https://gamebanana.com/mods/8",
+            "_aTags": [{"_sTitle": "Texture", "_sValue": "Default"}]
+        }),
+    );
+    let w = window(cx, &env, &server);
+    let tab = open_tab(cx, &w, "textures");
+    settled(cx, &tab, "the first step");
+    support::click_id(cx, w.win, ids::addon_gb_card("textures", GbId::new(8)));
+    support::wait_real(cx, "the profile's tags", |cx| {
+        support::present(cx, w.win, ids::store_detail_tag("tags", 0))
+    });
+    assert_eq!(
+        support::label_of(cx, w.win, ids::store_detail_tag("tags", 0)).as_deref(),
+        Some("Texture: Default")
     );
 }

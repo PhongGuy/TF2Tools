@@ -179,6 +179,7 @@ impl StoreClient {
                             } else {
                                 profile_url
                             },
+                            tags: Vec::new(),
                         },
                         library,
                         in_catalogue: group == 0,

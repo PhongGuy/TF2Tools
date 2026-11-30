@@ -126,6 +126,8 @@ pub struct AddonCard {
     pub mature: bool,
     /// The item's GameBanana page.
     pub profile_url: String,
+    /// The item's GameBanana tags, as the listing writes them.
+    pub tags: Vec<String>,
 }
 
 /// One GameBanana subcategory a section can be narrowed to.
@@ -171,6 +173,7 @@ pub struct AddonProfile {
     pub(crate) ratings: Vec<String>,
     pub(crate) credits: Vec<AddonCreditGroup>,
     pub(crate) files: Vec<AddonFile>,
+    pub(crate) tags: Vec<String>,
 }
 
 impl AddonProfile {
@@ -197,6 +200,11 @@ impl AddonProfile {
     /// The description as plain text, paragraphs split by an empty line.
     pub fn description(&self) -> &str {
         &self.description
+    }
+
+    /// The item's tags, as the listing writes them.
+    pub fn tags(&self) -> &[String] {
+        &self.tags
     }
 
     /// The gallery, preferring 530 px renditions.
@@ -339,6 +347,7 @@ pub struct AddonQuery {
     sort: AddonSort,
     category: Option<u32>,
     search: Option<String>,
+    tag: Option<String>,
     mature: bool,
 }
 
@@ -350,6 +359,7 @@ impl AddonQuery {
             sort,
             category: None,
             search: None,
+            tag: None,
             mature: false,
         }
     }
@@ -366,6 +376,19 @@ impl AddonQuery {
         let text = text.trim();
         self.search = (!text.is_empty()).then(|| text.to_owned());
         self
+    }
+
+    /// Keeps only items carrying exactly `tag`, trimmed; blank text clears the tag.
+    pub fn with_tag(mut self, tag: impl Into<String>) -> Self {
+        let tag = tag.into();
+        let tag = tag.trim();
+        self.tag = (!tag.is_empty()).then(|| tag.to_owned());
+        self
+    }
+
+    /// The tag a listing is held to, if any.
+    pub fn tag(&self) -> Option<&str> {
+        self.tag.as_deref()
     }
 
     /// Keeps mature items when `show` is true.
@@ -677,6 +700,10 @@ fn keeps(query: &AddonQuery, record: &AddonRecord) -> bool {
             .category_id
             .is_some_and(|c| section.exclude().contains(&c))
         && (query.mature || !record.card.mature)
+        && query
+            .tag
+            .as_deref()
+            .is_none_or(|t| record.card.tags.iter().any(|x| x == t))
 }
 
 #[cfg(test)]
