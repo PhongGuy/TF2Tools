@@ -150,7 +150,7 @@ fn profile_tags(value: &Value) -> Vec<String> {
         .iter()
         .filter_map(|entry| {
             let Some(tag) = entry.as_object() else {
-                return optional_text(entry);
+                return optional_text(entry).filter(|s| !s.is_empty());
             };
             let value = tag.get("_sValue")?.as_str().filter(|v| !v.is_empty())?;
             match tag.get("_sTitle").and_then(Value::as_str) {
@@ -698,6 +698,13 @@ mod tests {
             parsed.profile.tags(),
             ["hud", "Resolution: 640x480", "eve", "plain"]
         );
+    }
+
+    #[test]
+    fn a_blank_plain_profile_tag_is_skipped() {
+        let body = serde_json::json!({"_idRow": 9, "_sName": "x", "_aTags": ["", "hud"]});
+        let parsed = parse_profile(body.to_string().as_bytes()).unwrap();
+        assert_eq!(parsed.profile.tags(), ["hud"]);
     }
 
     #[test]
