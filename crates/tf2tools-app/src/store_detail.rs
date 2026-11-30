@@ -68,7 +68,8 @@ type FileActionFn =
     Rc<dyn Fn(&DetailItem, usize, &StoreFile, &mut Window, &mut App) -> Option<AnyElement>>;
 
 /// What a store kind adds to the dialog: the body under the files (and the carousel, if any),
-/// and an optional action right of the name block, as v5's Repository and GameBanana buttons.
+/// an optional action right of the name block, as v5's Repository and GameBanana buttons, and an
+/// optional action beside each file's button.
 #[derive(Clone)]
 pub struct DetailBody {
     body: BodyFn,

@@ -30,7 +30,7 @@ impl PackRow {
         self.usable() && !self.in_library
     }
 
-    /// The label cut to 60 chars plus "…" when longer.
+    /// The label cut to `LABEL_CHARS` chars plus "…" when longer.
     pub fn shown_label(&self) -> String {
         cut(&self.label, LABEL_CHARS)
     }

@@ -92,7 +92,7 @@ pub fn sound_body(player: WeakEntity<Player>, on_tag: Option<OnTag>) -> DetailBo
     })
 }
 
-// A file row's "Choose sounds": it opens the file's pack dialog, and waits while any download runs.
+/// A file row's "Choose sounds": it opens the file's pack dialog, and waits while any download runs.
 fn choose_button(
     player: &WeakEntity<Player>,
     item: &DetailItem,

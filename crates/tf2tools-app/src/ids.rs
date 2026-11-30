@@ -3791,7 +3791,8 @@ pub const STORE_PACK_SCROLLBAR: &str = "store-pack-scrollbar";
 pub const STORE_PACK_SKIPPED: &str = "store-pack-skipped";
 /// The pack dialog's Select all / Select none button.
 pub const STORE_PACK_SELECT_ALL: &str = "store-pack-select-all";
-/// The pack dialog's "Download selected (n)" button, disabled while nothing is ticked.
+/// The pack dialog's "Download selected (n)" button, disabled while nothing is ticked or a
+/// download runs.
 pub const STORE_PACK_DOWNLOAD: &str = "store-pack-download";
 
 /// One pack member's checkbox, by row: "store-pack-check:<i>".
