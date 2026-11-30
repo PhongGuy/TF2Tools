@@ -28,12 +28,17 @@ const CARD_TEXT_HEIGHT: Pixels = px(154.);
 /// The gap between the author and the tag row, and the tag chips' own gap.
 const TAG_GAP: Pixels = px(4.);
 
+/// The room a reserved tag row takes: one badge row and its gap above.
+fn tag_row_height() -> Pixels {
+    BADGE_HEIGHT + TAG_GAP
+}
+
 /// The card's height at `width`: `gb_card`'s pt-6, the 16:9 thumbnail and the text area, plus
 /// one badge row when the card reserves a `tag_row`.
 pub fn card_height(width: Pixels, tag_row: bool) -> Pixels {
     let base = px(24.) + width * (9. / 16.) + CARD_TEXT_HEIGHT;
     if tag_row {
-        base + BADGE_HEIGHT + TAG_GAP
+        base + tag_row_height()
     } else {
         base
     }
@@ -105,8 +110,10 @@ pub fn gb_addon_card(
                 tag_button(id, tag.to_owned(), Rc::clone(&on_tag), window, cx)
             })
             .collect();
+        // The row keeps its height when empty, so an untagged card's likes stay level.
         badge_rows(ids::store_card_tags(StoreKind::Addons, &item), 1, TAG_GAP)
             .mt(TAG_GAP)
+            .min_h(BADGE_HEIGHT)
             .children(chips)
     });
     let theme = cx.theme();
@@ -200,7 +207,7 @@ pub fn gb_addon_card(
             v_flex()
                 .h(CARD_TEXT_HEIGHT
                     + if tags.is_some() {
-                        BADGE_HEIGHT + TAG_GAP
+                        tag_row_height()
                     } else {
                         px(0.)
                     })

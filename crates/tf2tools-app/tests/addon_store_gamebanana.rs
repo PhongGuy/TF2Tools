@@ -1471,3 +1471,22 @@ fn a_card_shows_three_tags_and_a_click_filters_without_opening_it(cx: &mut TestA
     });
     assert_eq!(shown_ids(cx, &tab), [1]);
 }
+
+#[gpui_kit::test]
+fn an_untagged_card_keeps_its_likes_level_with_a_tagged_neighbour(cx: &mut TestAppContext) {
+    let (env, server) = (support::env(), support::StoreServer::start());
+    let records = vec![tagged(1, 1644, &["hud"]), support::gb_addon(2, 1644, None)];
+    server.mount_gb_index(1644, MD, 1, support::gb_listing(records, true));
+    let w = window(cx, &env, &server);
+    let tab = open_tab(cx, &w, "guis");
+    settled(cx, &tab, "the first step");
+    let likes = |cx: &mut TestAppContext, id| {
+        support::bounds_of(cx, w.win, ids::addon_gb_card_likes("guis", GbId::new(id))).unwrap()
+    };
+    let (tagged, untagged) = (likes(cx, 1), likes(cx, 2));
+    assert_eq!(
+        tagged.top(),
+        untagged.top(),
+        "{tagged:?} level with {untagged:?}"
+    );
+}
