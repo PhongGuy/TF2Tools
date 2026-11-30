@@ -3814,6 +3814,11 @@ pub fn store_pack_play(index: usize) -> ElementId {
     keyed("store-pack-play", &index.to_string())
 }
 
+/// A store detail file row's "Choose sounds" button, by file: "store-pack-choose:<i>".
+pub fn store_pack_choose(index: usize) -> ElementId {
+    keyed("store-pack-choose", &index.to_string())
+}
+
 /// A kind of stored data in ids, following `sync::store_slug`.
 pub fn storage_slug(kind: StorageKind) -> &'static str {
     match kind {

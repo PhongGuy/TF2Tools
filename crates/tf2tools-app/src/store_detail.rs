@@ -64,6 +64,8 @@ pub struct DetailItem {
 type BodyFn = Rc<dyn Fn(&StoreItem, &mut Window, &mut App) -> AnyElement>;
 type ActionFn = Rc<dyn Fn(&StoreItem, &mut Window, &mut App) -> Option<AnyElement>>;
 type PickFn = Rc<dyn Fn(&StoreFile, &mut Window, &mut App)>;
+type FileActionFn =
+    Rc<dyn Fn(&DetailItem, usize, &StoreFile, &mut Window, &mut App) -> Option<AnyElement>>;
 
 /// What a store kind adds to the dialog: the body under the files (and the carousel, if any),
 /// and an optional action right of the name block, as v5's Repository and GameBanana buttons.
@@ -73,6 +75,8 @@ pub struct DetailBody {
     action: Option<ActionFn>,
     /// Set in update mode: every file row hands its file here instead of downloading it.
     update: Option<PickFn>,
+    /// Drawn left of each file row's button, given the item, the row's index and its file.
+    file_action: Option<FileActionFn>,
 }
 
 impl DetailBody {
@@ -82,6 +86,7 @@ impl DetailBody {
             body: Rc::new(body),
             action: None,
             update: None,
+            file_action: None,
         }
     }
 
@@ -101,6 +106,18 @@ impl DetailBody {
     pub fn with_update(self, pick: impl Fn(&StoreFile, &mut Window, &mut App) + 'static) -> Self {
         Self {
             update: Some(Rc::new(pick)),
+            ..self
+        }
+    }
+
+    /// Adds a control left of every file row's button; `None` from it draws nothing on that row.
+    pub fn with_file_action(
+        self,
+        action: impl Fn(&DetailItem, usize, &StoreFile, &mut Window, &mut App) -> Option<AnyElement>
+        + 'static,
+    ) -> Self {
+        Self {
+            file_action: Some(Rc::new(action)),
             ..self
         }
     }
@@ -311,8 +328,14 @@ impl StoreDetail {
         index: usize,
         file: &StoreFile,
         busy: bool,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        let action = self
+            .body
+            .file_action
+            .as_ref()
+            .and_then(|a| a(&self.item, index, file, window, cx));
         let muted = cx.theme().muted_foreground;
         let button = if let Some(pick) = self.body.update.clone() {
             // Update mode picks the file that replaces the library HUD, owned or not.
@@ -362,11 +385,11 @@ impl StoreDetail {
                         }),
                     ),
             )
-            .child(button)
+            .child(h_flex().gap_2().children(action).child(button))
             .into_any_element()
     }
 
-    fn files_section(&self, busy: bool, cx: &mut Context<Self>) -> AnyElement {
+    fn files_section(&self, busy: bool, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let muted = cx.theme().muted_foreground;
         match &self.files {
             // Held at the failure's height, one line and the Retry button, so the dialog keeps still.
@@ -402,7 +425,7 @@ impl StoreDetail {
                     files
                         .iter()
                         .enumerate()
-                        .map(|(i, file)| self.file_row(i, file, busy, cx)),
+                        .map(|(i, file)| self.file_row(i, file, busy, window, cx)),
                 )
                 .into_any_element(),
         }
@@ -476,7 +499,7 @@ impl Render for StoreDetail {
             .overflow_y_scroll()
             .gap_4()
             .children(progress_el)
-            .child(self.files_section(busy, cx))
+            .child(self.files_section(busy, window, cx))
             // A 16:9 box has no content height to defend, so a short window would squash it.
             .children(
                 has_screenshots(self.item.kind)
