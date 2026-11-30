@@ -1,7 +1,6 @@
 //! Picking the sound and crosshair files out of a store download, and naming the library
 //! entries they become; ported from v5's `sound_store.rs` and `crosshair_store.rs`.
 
-use std::borrow::Cow;
 use std::collections::HashMap;
 use std::fs::File;
 use std::io::Read;
@@ -16,7 +15,7 @@ use crate::archive::{
     extract_nested,
 };
 use crate::error::{ArchiveError, DownloadError, WavError};
-use crate::wav::to_tf2_wav;
+use crate::wav::{check_convertible, inspect_wav};
 
 /// How many WAV refusals a NoUsableFiles reason lists before "and N more".
 const SHOWN_REFUSALS: usize = 3;
@@ -86,15 +85,22 @@ pub(super) fn sound_members(saved: &Path, work: &Path) -> Result<SoundListing, D
         let mut members = Vec::new();
         for (file, label) in labelled(wavs) {
             let bytes = std::fs::read(&file.path).map_err(io_at(&file.path))?;
-            // Import converts 44.1 kHz mono, so the verdict follows the converter.
-            let verdict = match to_tf2_wav(&bytes) {
-                Ok(Cow::Borrowed(_)) => MemberVerdict::Ready,
-                Ok(Cow::Owned(_)) => MemberVerdict::Converted,
-                Err(WavError::Unsupported { found }) => {
-                    MemberVerdict::Refused(MemberRefusal::Unsupported { found })
-                }
-                Err(WavError::Malformed { message }) => {
-                    MemberVerdict::Refused(MemberRefusal::Malformed { message })
+            // Import converts whatever passes the converter's checks, so the verdict follows
+            // those checks without paying for the conversion itself.
+            let verdict = if inspect_wav(&bytes).is_ok() {
+                MemberVerdict::Ready
+            } else {
+                match check_convertible(&bytes) {
+                    Ok(()) => MemberVerdict::Converted,
+                    Err(WavError::Unsupported { found }) => {
+                        MemberVerdict::Refused(MemberRefusal::Unsupported { found })
+                    }
+                    Err(WavError::Malformed { message }) => {
+                        MemberVerdict::Refused(MemberRefusal::Malformed { message })
+                    }
+                    Err(WavError::TooLong { max_seconds }) => {
+                        MemberVerdict::Refused(MemberRefusal::TooLong { max_seconds })
+                    }
                 }
             };
             members.push(listed(file, label, verdict)?);
@@ -158,6 +164,9 @@ pub(super) fn no_usable_reason(members: &[ListedMember]) -> String {
                 MemberRefusal::Unsupported { found } => WavError::Unsupported { found: *found },
                 MemberRefusal::Malformed { message } => WavError::Malformed {
                     message: message.clone(),
+                },
+                MemberRefusal::TooLong { max_seconds } => WavError::TooLong {
+                    max_seconds: *max_seconds,
                 },
                 MemberRefusal::Compressed => return None,
             };
@@ -547,11 +556,10 @@ mod tests {
     #[test]
     fn sound_files_carry_keys_and_labels_from_every_wav_candidate() {
         // outer zip: a.zip/hitsound.wav (stereo), b.zip/hitsound.wav (stereo),
-        // c.zip/hitsound.wav (22.05 kHz stereo, refused). Only a and b come back,
+        // c.zip/hitsound.wav (three channels, refused). Only a and b come back,
         // with keys "a.zip/hitsound.wav", "b.zip/hitsound.wav" and labels "a", "b".
         let good = pcm_wav(2);
-        let mut bad = pcm_wav(2);
-        bad[24..28].copy_from_slice(&22_050u32.to_le_bytes()); // 22.05 kHz stereo: refused
+        let bad = pcm_wav(3);
         let outer = zip_bytes(&[
             ("a.zip", &zip_bytes(&[("hitsound.wav", &good[..])])[..]),
             ("b.zip", &zip_bytes(&[("hitsound.wav", &good[..])])[..]),
@@ -575,8 +583,7 @@ mod tests {
     #[test]
     fn a_refused_wav_still_shapes_its_siblings_labels() {
         let good = pcm_wav(2);
-        let mut bad = pcm_wav(2);
-        bad[24..28].copy_from_slice(&22_050u32.to_le_bytes()); // 22.05 kHz stereo: refused
+        let bad = pcm_wav(3); // three channels: refused
         let outer = zip_bytes(&[
             ("a.zip", &zip_bytes(&[("hitsound.wav", &good[..])])[..]),
             ("b.zip", &zip_bytes(&[("hitsound.wav", &bad[..])])[..]),
@@ -673,6 +680,25 @@ mod tests {
             "{v:?}"
         );
         assert!(listing.skipped.is_empty());
+    }
+
+    #[test]
+    fn a_wav_import_converts_lists_as_converted_not_refused() {
+        // 8-bit 22,050 Hz mono: not what TF2 plays, but import resamples and widens it.
+        let mut slow = pcm_wav(1);
+        slow[24..28].copy_from_slice(&22_050u32.to_le_bytes());
+        slow[28..32].copy_from_slice(&22_050u32.to_le_bytes());
+        slow[32..34].copy_from_slice(&1u16.to_le_bytes());
+        slow[34..36].copy_from_slice(&8u16.to_le_bytes());
+        let outer = zip_bytes(&[("slow.wav", &slow[..])]);
+        let (_tmp, result) = members_in("pack.zip", &outer);
+        let listing = result.unwrap();
+        assert_eq!(listing.members.len(), 1);
+        assert!(
+            matches!(listing.members[0].verdict, MemberVerdict::Converted),
+            "{:?}",
+            listing.members[0].verdict
+        );
     }
 
     #[test]

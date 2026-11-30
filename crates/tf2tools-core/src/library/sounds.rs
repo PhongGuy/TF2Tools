@@ -238,9 +238,9 @@ impl Library {
             .map_err(library_db)
     }
 
-    /// Imports a `.wav` (TF2-playable, or 44.1 kHz mono stored as stereo) or a `.vpk`
-    /// (with the VPK magic) into `library/sounds/<slug>-<id8>/` and records it. Curated
-    /// provenance is refused, since only HUDs come from the curated store.
+    /// Imports a `.wav` (TF2-playable, or any convertible PCM stored as 16-bit 44,100 Hz
+    /// stereo) or a `.vpk` (with the VPK magic) into `library/sounds/<slug>-<id8>/` and
+    /// records it. Curated provenance is refused, since only HUDs come from the curated store.
     pub fn import_sound(
         &self,
         path: &Path,
@@ -271,7 +271,7 @@ impl Library {
             .extension()
             .map(|e| e.to_string_lossy().to_lowercase())
             .unwrap_or_default();
-        // A WAV is read once and stored as TF2 plays it (mono turned stereo); a VPK is copied.
+        // A WAV is read once and stored as TF2 plays it (converted when it is not already); a VPK is copied.
         let (format, wav) = match ext.as_str() {
             "vpk" => {
                 check_vpk_magic(path)?;

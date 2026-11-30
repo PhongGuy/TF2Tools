@@ -2785,6 +2785,7 @@ messages:
       archive: "Dieses Archiv konnte nicht entpackt werden. Wähle eine andere Datei."
       not_a_hud: "Diese Datei enthält kein HUD. Wähle eine andere Datei."
       wav_unsupported: "TF2 kann das Format dieses Sounds nicht abspielen. Speichere ihn als Stereo-WAV in CD-Qualität, dann versuch es erneut."
+      wav_too_long: "Dieser Sound ist länger als fünf Minuten. Kürze ihn, dann versuch es erneut."
       wav: "Diese Sounddatei konnte nicht gelesen werden. Wähle eine andere Datei."
       vtf: "Dieses Bild konnte nicht gelesen werden. Wähle eine andere PNG- oder VTF-Datei."
     png_read:

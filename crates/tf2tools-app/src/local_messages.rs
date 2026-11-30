@@ -527,6 +527,9 @@ pub fn describe_import(err: &ImportError) -> LocalFailure {
         ImportError::Wav(WavError::Unsupported { .. }) => {
             tr!("messages.local.import.wav_unsupported")
         }
+        ImportError::Wav(WavError::TooLong { .. }) => {
+            tr!("messages.local.import.wav_too_long")
+        }
         ImportError::Wav(_) => {
             tr!("messages.local.import.wav")
         }

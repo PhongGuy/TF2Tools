@@ -430,7 +430,7 @@ impl MemberVerdict {
 pub enum MemberRefusal {
     /// An MP3 or OGG file; TF2 needs PCM WAV and import does not decode these.
     Compressed,
-    /// A well-formed WAV in a format TF2 does not play.
+    /// A well-formed WAV in a format import cannot convert to what TF2 plays.
     Unsupported {
         /// The format the file actually has.
         found: WavInfo,
@@ -439,5 +439,10 @@ pub enum MemberRefusal {
     Malformed {
         /// What was wrong with it.
         message: String,
+    },
+    /// A WAV that, once converted, would run past the length cap.
+    TooLong {
+        /// The cap in seconds.
+        max_seconds: u32,
     },
 }

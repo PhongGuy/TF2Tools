@@ -2787,6 +2787,7 @@ messages:
       archive: "Cette archive n'a pas pu être décompressée. Choisissez un autre fichier."
       not_a_hud: "Ce fichier ne contient pas de HUD. Choisissez un autre fichier."
       wav_unsupported: "TF2 ne peut pas lire le format de ce son. Enregistrez-le en WAV stéréo qualité CD, puis réessayez."
+      wav_too_long: "Ce son dure plus de cinq minutes. Raccourcissez-le, puis réessayez."
       wav: "Ce fichier son n'a pas pu être lu. Choisissez un autre fichier."
       vtf: "Cette image n'a pas pu être lue. Choisissez un autre fichier PNG ou VTF."
     png_read:
