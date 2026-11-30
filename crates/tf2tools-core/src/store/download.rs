@@ -9,7 +9,7 @@ use rusqlite::OptionalExtension;
 use tokio::io::AsyncWriteExt;
 
 use super::http::NetFailure;
-use super::unpack::{crosshair_files, entry_name, sound_files};
+use super::unpack::{ListedMember, crosshair_files, entry_name, sound_files};
 use super::{StoreClient, StoreFile, StoreItemId, StoreKind};
 use crate::db::Database;
 use crate::error::{DownloadError, GbAddonFetchError, LibraryError};
@@ -44,6 +44,16 @@ impl DownloadProgress {
         }
     }
 
+    /// A download whose file is on disk and whose import starts now, after `downloaded` of
+    /// `total` bytes arrived.
+    pub(crate) fn importing(downloaded: u64, total: Option<u64>) -> Self {
+        Self {
+            phase: DownloadPhase::Importing,
+            downloaded,
+            total,
+        }
+    }
+
     /// What the download is doing.
     pub fn phase(self) -> DownloadPhase {
         self.phase
@@ -61,7 +71,7 @@ impl DownloadProgress {
 }
 
 /// The item a download imports as, settled before any request is made.
-enum Target {
+pub(super) enum Target {
     /// The item and the listed file's upload date, recorded on the imported HUD.
     GameBananaHud(GbId, Option<i64>),
     CuratedHud(String),
@@ -75,7 +85,7 @@ impl StoreClient {
     /// cap while streaming and the md5 when the store gives one, then imports it through the
     /// library. HUDs give one entry, crosshairs one per usable file inside, sounds one per
     /// usable file inside not already in the library; a failed entry removes the ones
-    /// imported before it.
+    /// imported before it. A sound file already open as a pack is imported from it, unfetched.
     /// The scratch dir is removed on every return and when the future is dropped.
     pub async fn download(
         &self,
@@ -115,6 +125,12 @@ impl StoreClient {
         if let StoreItemId::GameBanana(id) = file.item() {
             self.refuse_duplicate(kind, *id, replaces)?;
         }
+        // Read under the lock, so no open_pack can swap the pack between this check and the import.
+        if let Target::Sound(gb_id) = &target
+            && let Some(pack) = self.open_pack_of(file)
+        {
+            return self.download_open_pack(pack, *gb_id, progress).await;
+        }
 
         let tmp = self.dir.tmp_dir();
         tokio::fs::create_dir_all(&tmp).await.map_err(io_at(&tmp))?;
@@ -125,11 +141,7 @@ impl StoreClient {
         let saved = scratch.path().join(save_name(file.file_name()));
         let (downloaded, total) = self.fetch(kind, file, &saved, progress).await?;
 
-        progress(DownloadProgress {
-            phase: DownloadPhase::Importing,
-            downloaded,
-            total,
-        });
+        progress(DownloadProgress::importing(downloaded, total));
         let library = Library::new(self.db.clone(), self.dir.clone());
         let db = self.db.clone();
         // The blocking import owns the scratch dir, so a dropped future cannot remove the
@@ -207,7 +219,7 @@ impl StoreClient {
     }
 
     /// Streams the file to `dest` under the kind's size cap and checks its md5.
-    async fn fetch(
+    pub(super) async fn fetch(
         &self,
         kind: StoreKind,
         file: &StoreFile,
@@ -344,7 +356,7 @@ macro_rules! from_stream_failure {
 from_stream_failure!(DownloadError, GbAddonFetchError);
 
 /// How `file` imports for `kind`, or None when the file belongs to another store.
-fn target(kind: StoreKind, file: &StoreFile) -> Option<Target> {
+pub(super) fn target(kind: StoreKind, file: &StoreFile) -> Option<Target> {
     if file.kind() != kind {
         return None;
     }
@@ -438,10 +450,8 @@ fn import(
     Ok(vec![entry])
 }
 
-/// Imports each sound member of a download not already recorded for `gb_id`, named
-/// `"<label> - <store name>"` when the download holds several, else the store name, or the
-/// label without a store row. AlreadyInLibrary when every member is in; a failed member
-/// undoes the ones imported before it, as `import_each` does.
+/// Imports each usable sound member of a download not already in the library, as
+/// `import_members` does.
 fn import_sounds(
     library: &Library,
     db: &Database,
@@ -449,22 +459,44 @@ fn import_sounds(
     saved: &Path,
     scratch: &Path,
 ) -> Result<Vec<LibraryEntry>, DownloadError> {
-    let members = sound_files(saved, &extract_dir(scratch)?)?;
+    let usable = sound_files(saved, &extract_dir(scratch)?)?;
+    let members: Vec<&ListedMember> = usable.iter().collect();
+    import_members(library, db, gb_id, &members, usable.len())
+}
+
+/// Imports each of `members` not already in the library for `gb_id`, named
+/// `"<label> - <store name>"` when the pack holds more than one usable member
+/// (`usable_count`), else the store name, or the label without a store row.
+/// AlreadyInLibrary when every member is in, which a sound recording no member makes so;
+/// a failed member undoes the ones imported before it, as `import_each` does.
+pub(super) fn import_members(
+    library: &Library,
+    db: &Database,
+    gb_id: GbId,
+    members: &[&ListedMember],
+    usable_count: usize,
+) -> Result<Vec<LibraryEntry>, DownloadError> {
     let (store_name, author) = media_row(db, StoreKind::Sounds, gb_id)?;
-    // Naming counts every usable member, so a re-download names a member as the first did.
-    let several = members.len() > 1;
+    // Naming counts every usable member of the pack, so any selection names a member as a
+    // whole download does.
+    let several = usable_count > 1;
     let present = recorded_members(db, gb_id)?;
-    let fresh: Vec<_> = members
-        .into_iter()
-        .filter(|member| !present.contains(&member.key))
-        .collect();
+    let fresh: Vec<&ListedMember> = if has_unrecorded_sound(db, gb_id)? {
+        Vec::new()
+    } else {
+        members
+            .iter()
+            .copied()
+            .filter(|member| !present.contains(&member.key))
+            .collect()
+    };
     if fresh.is_empty() {
         return Err(DownloadError::AlreadyInLibrary {
             what: format!("GameBanana item {gb_id}"),
         });
     }
     let mut imported = Vec::with_capacity(fresh.len());
-    for member in &fresh {
+    for member in fresh {
         let name = match &store_name {
             // The label leads, since a library card cuts a long name short.
             Some(store) if several => format!("{} - {store}", member.label),
@@ -491,7 +523,10 @@ fn import_sounds(
 }
 
 /// The member keys library sounds of `gb_id` already record.
-fn recorded_members(db: &Database, gb_id: GbId) -> Result<HashSet<String>, DownloadError> {
+pub(super) fn recorded_members(
+    db: &Database,
+    gb_id: GbId,
+) -> Result<HashSet<String>, DownloadError> {
     let Ok(column) = i64::try_from(gb_id.get()) else {
         return Ok(HashSet::new());
     };
@@ -502,6 +537,23 @@ fn recorded_members(db: &Database, gb_id: GbId) -> Result<HashSet<String>, Downl
         )?
         .query_map([column], |r| r.get(0))?
         .collect()
+    })
+    .map_err(database)
+}
+
+/// Whether a library sound of `gb_id` records no member, as one imported before members
+/// were recorded does; such a sound stands for every member of its item.
+pub(super) fn has_unrecorded_sound(db: &Database, gb_id: GbId) -> Result<bool, DownloadError> {
+    let Ok(column) = i64::try_from(gb_id.get()) else {
+        return Ok(false);
+    };
+    db.read(|conn| {
+        conn.query_row(
+            "SELECT COUNT(*) > 0 FROM library_sounds
+             WHERE store_gb_id = ?1 AND store_member IS NULL",
+            [column],
+            |r| r.get(0),
+        )
     })
     .map_err(database)
 }
@@ -556,7 +608,7 @@ fn roll_back(
 
 /// A fresh directory inside the scratch dir to extract into, named so it cannot collide
 /// with the saved download.
-fn extract_dir(scratch: &Path) -> Result<PathBuf, DownloadError> {
+pub(super) fn extract_dir(scratch: &Path) -> Result<PathBuf, DownloadError> {
     let dir = tempfile::Builder::new()
         .prefix("extract-")
         .tempdir_in(scratch)

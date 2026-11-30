@@ -2858,6 +2858,7 @@ messages:
     download:
       already_in_library: "Dieser Eintrag ist bereits in deiner Bibliothek."
       wrong_kind: "Diese Datei gehört nicht in diesen Shop. Wähle eine andere Datei."
+      nothing_selected: "Es wurden keine Sounds ausgewählt. Wähle mindestens einen Sound zum Herunterladen."
       http: "Diese Datei konnte nicht von %{source} heruntergeladen werden. Versuch es später erneut."
       too_large: "Diese Datei ist zu groß für TF2Tools. Wähle eine andere Datei."
       damaged: "Der Download wurde unterwegs beschädigt. Versuch es erneut."

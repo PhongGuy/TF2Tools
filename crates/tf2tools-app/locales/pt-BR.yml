@@ -2859,6 +2859,7 @@ messages:
     download:
       already_in_library: "Este item já está na sua biblioteca."
       wrong_kind: "Este arquivo não é desta loja. Escolha outro arquivo."
+      nothing_selected: "Nenhum som foi escolhido. Escolha pelo menos um som para baixar."
       http: "Não foi possível obter este arquivo do %{source}. Tente de novo mais tarde."
       too_large: "Este arquivo é grande demais para o TF2Tools. Escolha outro arquivo."
       damaged: "O download chegou corrompido. Tente de novo."
