@@ -122,12 +122,12 @@ fn download_message(kind: StoreKind, err: &DownloadError) -> SharedString {
         DownloadError::Database { .. } | DownloadError::Import(ImportError::Database { .. }) => {
             library_update()
         }
-        DownloadError::NoUsableFiles { .. } | DownloadError::Import(_) => {
-            tr!("messages.store.download.unusable")
-        }
+        DownloadError::NoUsableFiles { .. }
+        | DownloadError::MemberRefused { .. }
+        | DownloadError::Import(_) => tr!("messages.store.download.unusable"),
         DownloadError::Interrupted { .. } => download_stopped_text(),
         DownloadError::RollbackFailed { cause, .. } => download_message(kind, cause),
-        _ => download_unknown(),
+        DownloadError::UnknownMember { .. } | _ => download_unknown(),
     }
 }
 
