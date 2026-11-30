@@ -1,13 +1,18 @@
 use crate::support;
 
 use gpui_kit::{Entity, TestAppContext};
+use tf2tools_app::favorites::Favorites;
 use tf2tools_app::ids;
 use tf2tools_app::mature::MatureAddons;
 use tf2tools_app::pages::addon_store::AddonStoreTab;
-use tf2tools_app::pages::addon_store::gamebanana_tab::{AddonTab, search_placeholder};
+use tf2tools_app::pages::addon_store::gamebanana_tab::{
+    AddonTab, favorite_cards, search_placeholder,
+};
 use tf2tools_app::services::Tf2State;
 use tf2tools_app::store_grid::SEARCH_DEBOUNCE;
-use tf2tools_core::{AddonSection, AddonSort, GbId, Tf2Install};
+use tf2tools_core::{
+    AddonCard, AddonSection, AddonSort, Favorite, GbId, StoreItemId, StoreKind, Tf2Install,
+};
 
 const MD: &str = "Generic_MostDownloaded";
 
@@ -1064,4 +1069,77 @@ fn an_unreadable_profile_still_offers_the_installed_addon(cx: &mut TestAppContex
         support::label_of(cx, w.win, ids::ADDON_DETAIL_INSTALL).as_deref() == Some("Installed")
     });
     assert!(vpk.is_file());
+}
+
+fn textures() -> AddonSection {
+    AddonSection::by_key("textures").unwrap()
+}
+
+#[test]
+fn favorite_cards_follow_section_search_and_mature() {
+    let skins = [
+        Favorite::gb_addon(textures(), GbId::new(1), "Blue Sky", "vex", None, "", false),
+        Favorite::gb_addon(textures(), GbId::new(2), "Gore Pack", "ash", None, "", true),
+        Favorite::gb_addon(
+            AddonSection::by_key("skins").unwrap(),
+            GbId::new(3),
+            "Blue Rocket",
+            "vex",
+            None,
+            "",
+            false,
+        ),
+    ];
+    let ids = |cards: Vec<AddonCard>| cards.iter().map(|c| c.id.get()).collect::<Vec<_>>();
+    assert_eq!(ids(favorite_cards(&skins, textures(), "", false)), [1]);
+    let mut all = ids(favorite_cards(&skins, textures(), "", true));
+    all.sort_unstable();
+    assert_eq!(all, [1, 2]);
+    assert_eq!(ids(favorite_cards(&skins, textures(), "BLUE", true)), [1]);
+    assert_eq!(ids(favorite_cards(&skins, textures(), "ash", true)), [2]);
+}
+
+#[gpui_kit::test]
+fn a_gamebanana_addon_star_and_the_favorites_view(cx: &mut TestAppContext) {
+    let (env, server) = (support::env(), support::StoreServer::start());
+    server.mount_gb_index(
+        587,
+        MD,
+        1,
+        support::gb_listing(vec![support::gb_addon(5, 587, None)], true),
+    );
+    let w = window(cx, &env, &server);
+    let tab = open_tab(cx, &w, "textures");
+    settled(cx, &tab, "the first step");
+    support::wait_real(cx, "the favorites", |cx| {
+        cx.update(|cx| Favorites::global(cx).is_some_and(|f| f.read(cx).is_loaded()))
+    });
+    let star = ids::store_favorite(StoreKind::Addons, &StoreItemId::GameBanana(GbId::new(5)));
+    assert_eq!(
+        support::label_of(cx, w.win, star.clone()).as_deref(),
+        Some("Add to favorites")
+    );
+    support::click_id(cx, w.win, star.clone());
+    assert!(
+        !support::present(cx, w.win, ids::ADDON_DETAIL_ERROR),
+        "the star opens no dialog"
+    );
+    support::wait_real(cx, "the star", |cx| {
+        support::label_of(cx, w.win, star.clone()).as_deref() == Some("Remove from favorites")
+    });
+    let asked = server.gb_index_requests().len();
+    support::click_id(cx, w.win, ids::addon_favorites_filter("textures"));
+    assert!(cx.update(|cx| tab.read(cx).favorites_only()));
+    assert!(support::present(
+        cx,
+        w.win,
+        ids::addon_gb_card("textures", GbId::new(5))
+    ));
+    assert_eq!(
+        server.gb_index_requests().len(),
+        asked,
+        "the Favorites view reads no listing"
+    );
+    support::click_id(cx, w.win, ids::addon_favorites_filter("textures"));
+    assert!(!cx.update(|cx| tab.read(cx).favorites_only()));
 }

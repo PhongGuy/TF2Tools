@@ -19,12 +19,13 @@ use gpui_kit::{
 };
 use tf2tools_core::{
     AddonCard, AddonCategory, AddonCursor, AddonQuery, AddonSection, AddonSort, AddonStep,
-    BrowseError, GbId,
+    BrowseError, Favorite, GbId, StoreItemId, StoreKind,
 };
 
 use super::card::{CardBadge, OpenAddon, card_height, gb_addon_card};
 use crate::addon_detail::open_addon_detail;
 use crate::addon_feed::{AddonFeed, Keyed, StepAfter};
+use crate::favorites::{Favorites, favorite_star, favorites_toggle};
 use crate::gb_addon_installs::{GbAddonInstalls, GbAddonOffer};
 use crate::i18n::{self, Phrase, tr};
 use crate::ids;
@@ -161,6 +162,28 @@ fn weapon_rows(children: &[AddonCategory]) -> Vec<CategoryOption> {
     )
 }
 
+/// The GB add-on favorites of `section` as cards: newest first, `search` matched
+/// case-insensitively against name or author, mature ones only when `show_mature`.
+pub fn favorite_cards(
+    favorites: &[Favorite],
+    section: AddonSection,
+    search: &str,
+    show_mature: bool,
+) -> Vec<AddonCard> {
+    let needle = search.trim().to_lowercase();
+    let mut kept: Vec<&Favorite> = favorites
+        .iter()
+        .filter(|f| f.section() == Some(section) && (show_mature || !f.mature()))
+        .filter(|f| {
+            needle.is_empty()
+                || f.name().to_lowercase().contains(&needle)
+                || f.author().to_lowercase().contains(&needle)
+        })
+        .collect();
+    kept.sort_by_key(|f| std::cmp::Reverse(f.added_at()));
+    kept.into_iter().filter_map(Favorite::addon_card).collect()
+}
+
 impl Keyed for AddonCard {
     type Key = GbId;
 
@@ -203,6 +226,10 @@ pub struct AddonTab {
     hidden: bool,
     /// The language the search box and Selects were titled in.
     language: &'static str,
+    /// While on, the grid shows `favorite_view` and no listing step runs.
+    favorites_only: bool,
+    /// The starred cards, rebuilt only on a query change so an unstarred one stays until then.
+    favorite_view: Vec<AddonCard>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -242,6 +269,10 @@ impl AddonTab {
             cx.new(|cx| SelectState::new(rows, Some(IndexPath::default()), window, cx));
         let rows = weapon_rows(&[]);
         let weapon_select = cx.new(|cx| SelectState::new(rows, None, window, cx));
+        // A star click only redraws; the Favorites view keeps its cards until rebuilt.
+        if let Some(favorites) = Favorites::global(cx) {
+            subscriptions.push(cx.observe(&favorites, |_, _, cx| cx.notify()));
+        }
         // A finished install changes the cards' badges.
         let installs = GbAddonInstalls::global(cx);
         subscriptions.extend([
@@ -307,6 +338,8 @@ impl AddonTab {
             visible: 0..0,
             hidden: false,
             language: i18n::current(),
+            favorites_only: false,
+            favorite_view: Vec::new(),
             _subscriptions: subscriptions,
         };
         tab.categories_task = Some(tab.load_categories(section.root_category(), window, cx));
@@ -367,9 +400,32 @@ impl AddonTab {
         }));
     }
 
-    /// False in search mode, whose matches the sort and the Selects cannot narrow.
+    /// False in search mode and in the Favorites view, which the sort and the Selects cannot
+    /// narrow.
     pub fn selects_enabled(&self) -> bool {
-        self.search.trim().is_empty()
+        self.search.trim().is_empty() && !self.favorites_only
+    }
+
+    /// Whether the grid shows only this section's starred add-ons.
+    pub fn favorites_only(&self) -> bool {
+        self.favorites_only
+    }
+
+    /// Shows only the starred add-ons, read from the saved favorites without a listing, or
+    /// lists the section again from the first page.
+    pub fn set_favorites_only(&mut self, on: bool, cx: &mut Context<Self>) {
+        if on != std::mem::replace(&mut self.favorites_only, on) {
+            self.restart(cx);
+        }
+    }
+
+    // The cards the grid draws: the starred ones in the Favorites view, else the listing.
+    fn visible_cards(&self) -> &[AddonCard] {
+        if self.favorites_only {
+            &self.favorite_view
+        } else {
+            self.feed.items()
+        }
     }
 
     // A new subcategory drops the weapon; a Skins class also fetches its weapons.
@@ -558,7 +614,8 @@ impl AddonTab {
     }
 
     // A new query from the first page. The grid is rearmed and scrolled to the top, since the
-    // new cards may land on the range and count its hooks last fired for.
+    // new cards may land on the range and count its hooks last fired for. The Favorites view
+    // rebuilds from the saved stars instead of starting a step.
     fn restart(&mut self, cx: &mut Context<Self>) {
         self.feed.reset(AddonCursor::START);
         self.step_task = None;
@@ -571,14 +628,28 @@ impl AddonTab {
             .base_handle
             .set_offset(point(px(0.), px(0.)));
         self.visible = 0..0;
-        if self.mature_known {
-            self.next_step(cx);
+        if self.favorites_only {
+            let favorites = Favorites::global(cx)
+                .map(|f| f.read(cx).of_kind(StoreKind::Addons))
+                .unwrap_or_default();
+            self.favorite_view =
+                favorite_cards(&favorites, self.section, &self.search, self.mature);
+            self.want_thumbnails(cx);
+        } else {
+            self.favorite_view.clear();
+            if self.mature_known {
+                self.next_step(cx);
+            }
         }
         cx.notify();
     }
 
-    // Starts the next step unless one runs, the listing ended or "Load more" waits.
+    // Starts the next step unless one runs, the listing ended, "Load more" waits or the
+    // Favorites view is on.
     fn next_step(&mut self, cx: &mut Context<Self>) {
+        if self.favorites_only {
+            return;
+        }
         if let Some((from, generation)) = self.feed.begin_step() {
             self.run_step(from, generation, cx);
             cx.notify();
@@ -673,7 +744,7 @@ impl AddonTab {
         let Some(images) = RemoteImages::global(cx) else {
             return;
         };
-        let cards = self.feed.items();
+        let cards = self.visible_cards();
         let end = self.visible.end.min(cards.len());
         let start = self.visible.start.min(end);
         let keys: Vec<ImageKey> = cards[start..end]
@@ -712,7 +783,7 @@ impl AddonTab {
     }
 
     fn load_more_button(&self, cx: &mut Context<Self>) -> Option<Button> {
-        self.feed.wants_load_more().then(|| {
+        (self.feed.wants_load_more() && !self.favorites_only).then(|| {
             Button::new(ids::ADDON_LOAD_MORE)
                 .outline()
                 .label(tr!("addon_store.button.load_more"))
@@ -720,9 +791,10 @@ impl AddonTab {
         })
     }
 
-    // Search left, then the sort and the Selects; the weapon Select only once a class has
-    // weapons, so it never opens empty. Search mode disables all three.
-    fn toolbar(&self, cx: &App) -> impl IntoElement {
+    // Search and the Favorites toggle left, then the sort and the Selects; the weapon Select
+    // only once a class has weapons, so it never opens empty. Search mode and the Favorites
+    // view disable all three.
+    fn toolbar(&self, cx: &mut Context<Self>) -> AnyElement {
         let enabled = self.selects_enabled();
         let muted = cx.theme().muted_foreground;
         let select = |id: &'static str, width: f32, state: AnyElement| {
@@ -740,6 +812,15 @@ impl AddonTab {
                     .prefix(Icon::new(IconName::Search).text_color(muted))
                     .into_any_element(),
             ))
+            .child(
+                favorites_toggle(
+                    ids::addon_favorites_filter(self.section.key()),
+                    self.favorites_only,
+                )
+                .on_click(
+                    cx.listener(|tab, _, _, cx| tab.set_favorites_only(!tab.favorites_only, cx)),
+                ),
+            )
             .child(
                 h_flex()
                     .gap_2()
@@ -780,12 +861,13 @@ impl AddonTab {
                         .into_any_element(),
                 ))
             })
+            .into_any_element()
     }
 
     // Cards fill the grid with "Load more" under it when offered; before the first card, a
     // running step shows skeletons, a dry one the button alone and an ended one "no results".
     fn body(&self, window: &Window, cx: &mut Context<Self>) -> Option<AnyElement> {
-        if !self.feed.items().is_empty() {
+        if !self.visible_cards().is_empty() {
             return Some(
                 v_flex()
                     .size_full()
@@ -794,6 +876,16 @@ impl AddonTab {
                     .children(self.load_more_button(cx))
                     .into_any_element(),
             );
+        }
+        if self.favorites_only {
+            return Some(empty_state_card(
+                ids::ADDON_EMPTY,
+                IconName::Store,
+                tr!("addon_store.empty"),
+                Some(ids::STORE_EMPTY_HINT),
+                tr!("store_grid.hint.filters"),
+                cx,
+            ));
         }
         if self.is_loading() {
             let columns = columns_for_store(
@@ -837,10 +929,10 @@ impl AddonTab {
         let section = gb_section.key();
         let installs = GbAddonInstalls::global(cx).downgrade();
         self.grid
-            .render_sized(self.feed.items().len(), card_height, move |ix, _, cx| {
+            .render_sized(self.visible_cards().len(), card_height, move |ix, _, cx| {
                 let card = this.upgrade().and_then(|tab| {
                     let tab = tab.read(cx);
-                    let card = tab.feed.items().get(ix)?;
+                    let card = tab.visible_cards().get(ix)?;
                     Some((card.clone(), tab.blurred(card)))
                 });
                 let Some((card, blurred)) = card else {
@@ -868,7 +960,20 @@ impl AddonTab {
                         let _ = tab.update(cx, |tab, cx| tab.reveal(id, cx));
                     })
                 });
-                gb_addon_card(section, &card, image, badge, open, reveal, cx)
+                let star = favorite_star(
+                    ids::store_favorite(StoreKind::Addons, &StoreItemId::GameBanana(id)),
+                    Favorite::gb_addon(
+                        gb_section,
+                        id,
+                        &card.name,
+                        &card.author,
+                        card.thumbnail_url.clone(),
+                        &card.profile_url,
+                        card.mature,
+                    ),
+                    cx,
+                );
+                gb_addon_card(section, &card, image, badge, open, reveal, Some(star), cx)
             })
     }
 }
@@ -876,6 +981,7 @@ impl AddonTab {
 impl Render for AddonTab {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.follow_language(window, cx);
+        let toolbar = self.toolbar(cx);
         // A failed step's message sits above the grid, or alone before the first card.
         let error = self.error.as_ref().map(Phrase::text).map(|message| {
             let this = cx.entity().downgrade();
@@ -890,7 +996,7 @@ impl Render for AddonTab {
         v_flex()
             .size_full()
             .gap_6()
-            .child(self.toolbar(cx))
+            .child(toolbar)
             .children(error)
             .children(self.body(window, cx))
     }

@@ -949,6 +949,7 @@ impl GbMapsTab {
                     badge,
                     open,
                     reveal,
+                    None,
                     cx,
                 )
             })

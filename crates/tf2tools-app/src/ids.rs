@@ -3501,6 +3501,11 @@ pub fn addon_store_tab(key: &str) -> ElementId {
     keyed("addon-store-tab", key)
 }
 
+/// A GameBanana add-on tab's Favorites toggle: "addon-favorites-filter:<section>".
+pub fn addon_favorites_filter(section: &str) -> ElementId {
+    keyed("addon-favorites-filter", section)
+}
+
 /// A GameBanana add-on card: "addon-gb-card:<section>:<id>".
 pub fn addon_gb_card(section: &str, id: GbId) -> ElementId {
     keyed("addon-gb-card", &format!("{section}:{id}"))
