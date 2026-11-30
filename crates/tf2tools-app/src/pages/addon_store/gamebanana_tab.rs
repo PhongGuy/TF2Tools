@@ -841,7 +841,7 @@ impl AddonTab {
         })
     }
 
-    // While a tag filters the tab, "Tag: <name>" beside search, capped at 240 px; a click
+    // While a tag filters the tab, "Tag: <name>" after Favorites, capped at 240 px; a click
     // clears the tag.
     fn tag_chip(&self, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         let tag = self.tag.as_deref()?;
@@ -857,19 +857,20 @@ impl AddonTab {
         Some(chip.into_any_element())
     }
 
-    // Search and the Favorites toggle left, then the sort and the Selects; the weapon Select
-    // only once a class has weapons, so it never opens empty. Search mode and the Favorites
-    // view disable all three.
+    // Two rows whether or not a tag is set, so neither the tag chip nor the weapon Select moves
+    // the grid: search, Favorites and the chip grouped as the other stores do, then the sort
+    // and the Selects. The weapon Select shows only once a class has weapons, so it never
+    // opens empty. Search mode and the Favorites view disable all three.
     fn toolbar(&self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let enabled = self.selects_enabled();
         let muted = cx.theme().muted_foreground;
         let select = |id: &'static str, width: f32, state: AnyElement| {
             div().id(id).test_support().w(px(width)).child(state)
         };
-        h_flex()
+        let search_row = h_flex()
             .flex_wrap()
             .items_center()
-            .gap_4()
+            .gap_2()
             .child(select(
                 ids::ADDON_SEARCH,
                 288.,
@@ -878,7 +879,6 @@ impl AddonTab {
                     .prefix(Icon::new(IconName::Search).text_color(muted))
                     .into_any_element(),
             ))
-            .children(self.tag_chip(window, cx))
             .child(
                 favorites_toggle(
                     ids::addon_favorites_filter(self.section.key()),
@@ -888,6 +888,11 @@ impl AddonTab {
                     cx.listener(|tab, _, _, cx| tab.set_favorites_only(!tab.favorites_only, cx)),
                 ),
             )
+            .children(self.tag_chip(window, cx));
+        let selects_row = h_flex()
+            .flex_wrap()
+            .items_center()
+            .gap_4()
             .child(
                 h_flex()
                     .gap_2()
@@ -927,7 +932,11 @@ impl AddonTab {
                         .disabled(!enabled)
                         .into_any_element(),
                 ))
-            })
+            });
+        v_flex()
+            .gap_4()
+            .child(search_row)
+            .child(selects_row)
             .into_any_element()
     }
 
