@@ -147,6 +147,8 @@ impl PackDialog {
     fn open(&mut self, cx: &mut Context<Self>) {
         self.state = PackState::Opening;
         self.progress = None;
+        // A re-list still in flight belongs to the old listing; it must not refresh or fail this one.
+        self.relisting = None;
         if !tokio_bridge::is_running(cx) {
             tokio_bridge::init(cx);
         }
