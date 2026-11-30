@@ -21,9 +21,12 @@ use gpui_kit::{
     Subscription, Task, TestSupportExt as _, UnderlineStyle, WeakEntity, Window, div, px,
     transparent_black,
 };
-use tf2tools_core::{AddonEntry, AddonName, AddonSection, StoreItem, StoreItemId, StoreKind};
+use tf2tools_core::{
+    AddonEntry, AddonName, AddonSection, Favorite, StoreItem, StoreItemId, StoreKind,
+};
 
 use crate::addon_updates::{AddonEvent, AddonUpdates};
+use crate::favorites::{Favorites, favorite_star, favorites_toggle, missing_section};
 use crate::i18n::names::addon_section_name;
 use crate::i18n::{Phrase, tr};
 use crate::ids;
@@ -31,7 +34,7 @@ use crate::local_messages::{describe_library, describe_store_status};
 use crate::pages::common::{
     SkeletonTop, badge_of, card_frame, empty_state_card, no_tf2_warning, skeleton_cards, steady,
 };
-use crate::services::{Tf2State, run_blocking, tf2_state};
+use crate::services::{OpError, Tf2State, run_blocking, tf2_state};
 use crate::shell::CONTENT_PADDING;
 use crate::shell::route::{NavigateTo, Page};
 use crate::store_download::{StoreDownloads, download_button, format_bytes};
@@ -154,6 +157,13 @@ pub struct AddonStorePage {
     tab: AddonStoreTab,
     /// The GameBanana tabs by section key, each built on first show and kept with its feed.
     gamebanana: HashMap<&'static str, Entity<AddonTab>>,
+    favorites_only: bool,
+    /// The starred add-ons the Favorites view draws, frozen when it turns on or the page
+    /// reloads, so an unstarred card stays put until then.
+    shown: Option<Vec<StoreItemId>>,
+    /// Starred add-ons the store dropped, read while the Favorites filter is on.
+    missing: Vec<Favorite>,
+    missing_load: Option<Task<()>>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -193,6 +203,10 @@ impl AddonStorePage {
         subscriptions.push(cx.subscribe(&updates, |page, _, event, cx| match event {
             AddonEvent::Settled { .. } => page.reload(cx),
         }));
+        // A star click only redraws; the Favorites view keeps its cards until rebuilt.
+        if let Some(favorites) = Favorites::global(cx) {
+            subscriptions.push(cx.observe(&favorites, |_, _, cx| cx.notify()));
+        }
         let mut page = Self {
             items: Rc::from(Vec::new()),
             library: Rc::default(),
@@ -206,6 +220,10 @@ impl AddonStorePage {
             hidden: false,
             tab: AddonStoreTab::Mastercomfig,
             gamebanana: HashMap::new(),
+            favorites_only: false,
+            shown: None,
+            missing: Vec::new(),
+            missing_load: None,
             _subscriptions: subscriptions,
         };
         page.reload(cx);
@@ -258,6 +276,64 @@ impl AddonStorePage {
             self.reload(cx);
         }
         self.wake_only(if hidden { None } else { Some(self.tab) }, cx);
+    }
+
+    /// Whether the mastercomfig tab's Favorites filter is on.
+    pub fn mastercomfig_favorites_only(&self) -> bool {
+        self.favorites_only
+    }
+
+    /// Turns the mastercomfig tab's Favorites filter on, freezing the starred add-ons and
+    /// reading the vanished ones, or off, dropping both.
+    pub fn set_mastercomfig_favorites_only(&mut self, on: bool, cx: &mut Context<Self>) {
+        self.favorites_only = on;
+        self.refreeze(cx);
+        cx.notify();
+    }
+
+    /// The add-on ids the mastercomfig tab draws, in order.
+    pub fn shown_items(&self) -> Vec<StoreItemId> {
+        let all = self.items.iter().map(|item| item.id().clone());
+        match &self.shown {
+            Some(shown) => all.filter(|id| shown.contains(id)).collect(),
+            None => all.collect(),
+        }
+    }
+
+    // Rebuilds the Favorites view from the current stars and rereads the vanished add-ons;
+    // with the filter off it clears both. A newer read drops one in flight.
+    fn refreeze(&mut self, cx: &mut Context<Self>) {
+        self.missing.clear();
+        self.missing_load = None;
+        if !self.favorites_only {
+            self.shown = None;
+            return;
+        }
+        let favorites = Favorites::global(cx);
+        let favorites = favorites.as_ref().map(|f| f.read(cx));
+        self.shown = Some(
+            self.items
+                .iter()
+                .map(|item| item.id().clone())
+                .filter(|id| favorites.is_some_and(|f| f.contains(KIND, id)))
+                .collect(),
+        );
+        // The tab has no search, so every vanished add-on lists.
+        let reading = run_blocking(cx, |s| {
+            s.store
+                .missing_favorites(KIND, None)
+                .map_err(|e| OpError::Internal(e.to_string()))
+        });
+        self.missing_load = Some(cx.spawn(async move |page, cx| {
+            let read = reading.await;
+            let _ = page.update(cx, |page, cx| {
+                match read {
+                    Ok(missing) => page.missing = missing,
+                    Err(err) => tracing::warn!("could not read the vanished favorites: {err}"),
+                }
+                cx.notify();
+            });
+        }));
     }
 
     /// The tab showing.
@@ -348,6 +424,7 @@ impl AddonStorePage {
                         page.items = items.into();
                         page.library = Rc::new(library);
                         page.error = None;
+                        page.refreeze(cx);
                     }
                     Err(err) => page.error = Some(read_failed(&err)),
                 }
@@ -410,18 +487,28 @@ impl AddonStorePage {
                     ),
             )
             .child(
-                Button::new(ids::STORE_REFRESH)
-                    .outline()
-                    .icon(IconName::RefreshCw)
-                    .label(if syncing {
-                        tr!("addon_store.button.syncing")
-                    } else {
-                        tr!("addon_store.button.refresh")
-                    })
-                    .loading(syncing)
-                    .loading_icon(IconName::RefreshCw)
-                    .disabled(syncing)
-                    .on_click(cx.listener(|page, _, _, cx| page.refresh(cx))),
+                h_flex()
+                    .gap_2()
+                    .child(
+                        favorites_toggle(ids::store_favorites_filter(KIND), self.favorites_only)
+                            .on_click(cx.listener(|page, _, _, cx| {
+                                page.set_mastercomfig_favorites_only(!page.favorites_only, cx)
+                            })),
+                    )
+                    .child(
+                        Button::new(ids::STORE_REFRESH)
+                            .outline()
+                            .icon(IconName::RefreshCw)
+                            .label(if syncing {
+                                tr!("addon_store.button.syncing")
+                            } else {
+                                tr!("addon_store.button.refresh")
+                            })
+                            .loading(syncing)
+                            .loading_icon(IconName::RefreshCw)
+                            .disabled(syncing)
+                            .on_click(cx.listener(|page, _, _, cx| page.refresh(cx))),
+                    ),
             )
     }
 
@@ -507,12 +594,33 @@ impl AddonStorePage {
                 cx,
             ));
         }
+        let missing = (!self.missing.is_empty()).then(|| missing_section(KIND, &self.missing, cx));
+        let shown = |item: &&StoreItem| self.shown.as_ref().is_none_or(|s| s.contains(item.id()));
+        // No starred add-on reads as any other filter that matched nothing.
+        if !self.items.iter().any(|item| shown(&item)) {
+            let empty = empty_state_card(
+                ids::STORE_EMPTY,
+                IconName::Star,
+                tr!("store_grid.no_match.filters.items"),
+                None,
+                tr!("store_grid.hint.filters"),
+                cx,
+            );
+            return Some(
+                v_flex()
+                    .gap_6()
+                    .child(empty)
+                    .children(missing)
+                    .into_any_element(),
+            );
+        }
         let page = cx.entity().downgrade();
         let updates = AddonUpdates::global(cx);
         let blocked = any_busy(cx);
         let cards = self
             .items
             .iter()
+            .filter(shown)
             .map(|item| {
                 let (state, installing) = match item.id() {
                     StoreItemId::Addon(name) => (
@@ -536,7 +644,8 @@ impl AddonStorePage {
                     .size_full()
                     .track_scroll(&self.scroll)
                     .overflow_y_scroll()
-                    .child(stretch_rows(cards, columns)),
+                    .child(stretch_rows(cards, columns))
+                    .children(missing.map(|missing| div().pt_6().child(missing))),
             )
             .size_full()
             .into_any_element(),
@@ -588,8 +697,13 @@ fn addon_card(
     page: WeakEntity<AddonStorePage>,
     cx: &App,
 ) -> AnyElement {
-    let theme = cx.theme();
     let id = item.id().clone();
+    let star = favorite_star(
+        ids::store_favorite(KIND, &id),
+        Favorite::from_item(KIND, item),
+        cx,
+    );
+    let theme = cx.theme();
     let footer = if installing {
         Button::new(ids::store_download(KIND, &id))
             .primary()
@@ -679,7 +793,17 @@ fn addon_card(
                         theme.border,
                         tag.to_owned(),
                     ))
-                })),
+                }))
+                // The star closes the header row, top right. Its slot is the name line's 16 px
+                // and the button overflows it evenly, so the header keeps v5's height.
+                .child(
+                    div()
+                        .flex_none()
+                        .h(px(16.))
+                        .flex()
+                        .items_center()
+                        .child(star),
+                ),
         )
         .child(
             v_flex()

@@ -12,8 +12,9 @@ use tf2tools_app::favorites::Favorites;
 use tf2tools_app::ids;
 use tf2tools_app::pages::hud_store::HudStorePage;
 use tf2tools_app::pages::hud_store::curated_tab::CuratedTab;
+use tf2tools_app::services::Tf2State;
 use tf2tools_app::store_grid::{CardRenderer, StoreGrid, StoreGridConfig};
-use tf2tools_core::{GbId, StoreItemId, StoreKind};
+use tf2tools_core::{AddonName, GbId, StoreItemId, StoreKind, Tf2Install};
 
 const GB: StoreKind = StoreKind::GameBananaHuds;
 
@@ -510,4 +511,78 @@ fn a_curated_facet_hides_the_vanished_section(cx: &mut TestAppContext) {
         win,
         ids::store_missing_favorites(CUR)
     ));
+}
+
+const LOW: &str = "mastercomfig-addon-low-memory.vpk";
+const FLAT: &str = "mastercomfig-addon-flat-mouse.vpk";
+const GONE: &str = "mastercomfig-addon-gone.vpk";
+
+fn addon(asset: &str) -> StoreItemId {
+    StoreItemId::Addon(AddonName::new(asset).unwrap())
+}
+
+#[gpui_kit::test]
+fn mastercomfig_stars_filter_and_list_the_vanished_addon(cx: &mut TestAppContext) {
+    let (env, server) = (support::env(), support::StoreServer::start());
+    let uri = server.uri();
+    let state = Tf2State::Found(Tf2Install::from_path(&env.game).unwrap());
+    let w = support::addon_store_window(cx, &env, &server, state, move |env, _| {
+        support::seed_addons(
+            env,
+            &uri,
+            &[
+                (FLAT, "Flat Mouse", "9.100.1"),
+                (LOW, "Low Memory", "9.100.1"),
+            ],
+        );
+        star_row(env, "addons", "addon", LOW, "Low Memory");
+        star_row(env, "addons", "addon", GONE, "Gone");
+        rusqlite::Connection::open(env.data.db_path())
+            .unwrap()
+            .execute(
+                "INSERT INTO store_cache_meta (key, value) VALUES ('addons_last_synced', 'x')",
+                [],
+            )
+            .unwrap();
+    });
+    favorites_loaded(cx);
+    let a = StoreKind::Addons;
+    assert_eq!(
+        support::label_of(cx, w.win, ids::store_favorite(a, &addon(LOW))).as_deref(),
+        Some("Remove from favorites")
+    );
+    support::click_id(cx, w.win, ids::store_favorites_filter(a));
+    support::wait_real(cx, "the starred add-ons", |cx| {
+        cx.update(|cx| w.page.read(cx).shown_items()) == [addon(LOW)]
+    });
+    support::wait_real(cx, "the vanished add-on", |cx| {
+        support::present(cx, w.win, ids::store_missing_card(a, &addon(GONE)))
+    });
+    support::click_id(cx, w.win, ids::store_favorite(a, &addon(LOW)));
+    wait_saved(cx, &env, "addons", &[GONE]);
+    assert_eq!(
+        cx.update(|cx| w.page.read(cx).shown_items()),
+        [addon(LOW)],
+        "an unstarred card stays until the view is rebuilt"
+    );
+    support::click_id(cx, w.win, ids::store_favorites_filter(a));
+    support::wait_real(cx, "every add-on", |cx| {
+        cx.update(|cx| w.page.read(cx).shown_items()).len() == 2
+    });
+}
+
+#[gpui_kit::test]
+fn no_starred_mastercomfig_addon_says_the_filters_wording(cx: &mut TestAppContext) {
+    let (env, server) = (support::env(), support::StoreServer::start());
+    let uri = server.uri();
+    let state = Tf2State::Found(Tf2Install::from_path(&env.game).unwrap());
+    let w = support::addon_store_window(cx, &env, &server, state, move |env, _| {
+        support::seed_addons(env, &uri, &[(FLAT, "Flat Mouse", "9.100.1")]);
+    });
+    favorites_loaded(cx);
+    support::click_id(cx, w.win, ids::store_favorites_filter(StoreKind::Addons));
+    assert_eq!(
+        support::label_of(cx, w.win, ids::STORE_EMPTY).as_deref(),
+        Some("No items match your filters")
+    );
 }
