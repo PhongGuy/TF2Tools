@@ -114,6 +114,20 @@ fn inner_archives_are_found_by_their_bytes_not_their_names() {
 }
 
 #[test]
+fn a_skip_reason_never_names_the_scratch_path() {
+    let evil = zip_bytes(&[("../evil.wav", b"evil")]);
+    let outer = zip_bytes(&[("evil.zip", &evil[..])]);
+    let (tmp, result) = nested("outer.zip", &outer);
+    let reason = result.unwrap().skipped.remove(0).reason;
+    let scratch = tmp.path().to_string_lossy().into_owned();
+    assert!(!reason.contains(&scratch), "{reason}");
+    assert_eq!(
+        reason,
+        "contains an entry outside the destination: ../evil.wav"
+    );
+}
+
+#[test]
 fn an_inner_archive_with_an_unsafe_entry_is_skipped_whole_and_reported() {
     let good = zip_bytes(&[("ok.wav", b"ok")]);
     let evil = zip_bytes(&[("fine.wav", b"fine"), ("../evil.wav", b"evil")]);

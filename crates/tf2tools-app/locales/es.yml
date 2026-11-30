@@ -520,6 +520,25 @@ sound_store:
   preview:
     play: "Reproducir vista previa"
     stop: "Detener vista previa"
+  pack:
+    choose: "Elegir sonidos"
+    description: "Reproduce cualquier sonido de %{file} y luego elige los que quieras añadir."
+    download: "Descargar selección (%{count})"
+    select_all: "Seleccionar todo"
+    select_none: "No seleccionar nada"
+    converted: "Convertido para TF2"
+    skipped: "Algunos archivos comprimidos de este paquete no se abrieron, así que faltan sus sonidos:"
+    refused:
+      compressed: "Archivo MP3 u OGG. TF2 solo reproduce WAV."
+      unsupported: "No se puede convertir este WAV (%{bits} bits, %{rate} kHz, canales: %{channels})."
+      encoded: "WAV comprimido. TF2Tools no puede convertirlo."
+      malformed: "No es un archivo WAV legible."
+      too_long: "Dura más de %{seconds} segundos."
+      unplayable: "TF2 no puede reproducir este archivo."
+    audio:
+      not_open: "Este paquete se cerró. Ábrelo de nuevo para reproducir sus sonidos."
+      too_large: "Este sonido es demasiado grande para la vista previa."
+      unreadable: "TF2Tools no pudo leer este sonido."
 
 logs_tf:
   progress:

@@ -12,7 +12,7 @@ use gpui_kit::{Context, IntoElement, ParentElement as _, Render, Styled as _, Wi
 use tf2tools_app::ids;
 use tf2tools_app::services::Services;
 use tf2tools_app::store_download::{
-    DownloadEvent, DownloadTarget, StoreDownloads, download_button, download_variant,
+    DownloadEvent, DownloadJob, DownloadTarget, StoreDownloads, download_button, download_variant,
 };
 use tf2tools_app::store_download::{
     Progress, download_failed_title, downloaded_title, format_bytes, progress_label,
@@ -189,7 +189,7 @@ fn start(
     t: DownloadTarget,
     f: StoreFile,
 ) -> bool {
-    cx.update(|cx| d.update(cx, |d, cx| d.start(t, f, win, cx)))
+    cx.update(|cx| d.update(cx, |d, cx| d.start(t, f, DownloadJob::Whole, win, cx)))
 }
 
 fn wait_idle(cx: &mut TestAppContext, d: &Entity<StoreDownloads>) {
@@ -613,4 +613,101 @@ fn a_size_that_rounds_to_the_next_unit_reads_in_it() {
     assert_eq!(format_bytes(1_048_524), "1023.9 KB");
     assert_eq!(format_bytes(1_048_575), "1.0 MB");
     assert_eq!(format_bytes(1_073_741_823), "1.0 GB");
+}
+
+fn start_job(
+    cx: &mut TestAppContext,
+    d: &Entity<StoreDownloads>,
+    win: AnyWindowHandle,
+    t: DownloadTarget,
+    f: StoreFile,
+    job: DownloadJob,
+) -> bool {
+    cx.update(|cx| d.update(cx, |d, cx| d.start(t, f, job, win, cx)))
+}
+
+/// a.zip/hitsound.wav and b.zip/hitsound.wav, both ready, labelled "a" and "b".
+fn nested_pack() -> Vec<u8> {
+    let wav = wav(4_410);
+    let a = support::zip_of(&[("hitsound.wav", wav.as_slice())]);
+    let b = support::zip_of(&[("hitsound.wav", wav.as_slice())]);
+    support::zip_of(&[("a.zip", a.as_slice()), ("b.zip", b.as_slice())])
+}
+
+#[gpui_kit::test]
+fn a_member_job_imports_only_the_chosen_members(cx: &mut TestAppContext) {
+    let env = support::env();
+    let server = support::StoreServer::start();
+    server.mount_sound_files(5, &[("pack.zip", nested_pack())], Duration::ZERO);
+    let (win, _) = support::store_window(
+        cx,
+        &env,
+        &server,
+        |env| support::seed_sounds(env, &[(5, "Pack", "hitsound", None)]),
+        |_, _| support::Blank,
+    );
+    let d = downloads(cx);
+    let seen = events(cx, &d);
+    let file = files(cx, StoreKind::Sounds, &gb(5)).remove(0);
+    let job = DownloadJob::Members(vec!["b.zip/hitsound.wav".to_owned()]);
+    assert!(start_job(
+        cx,
+        &d,
+        win,
+        target(StoreKind::Sounds, gb(5), "Pack"),
+        file,
+        job
+    ));
+    assert!(cx.update(|cx| d.read(cx).is_busy()));
+    wait_idle(cx, &d);
+    let sounds = cx
+        .update(|cx| cx.global::<Services>().library.list_sounds())
+        .unwrap();
+    let names: Vec<String> = sounds.iter().map(|s| s.name().to_string()).collect();
+    assert_eq!(names, ["b - Pack"]);
+    assert!(
+        matches!(&seen.borrow()[..], [DownloadEvent::Finished { .. }]),
+        "{:?}",
+        seen.borrow()
+    );
+    support::wait_real(cx, "the toast", |cx| support::present(cx, win, ids::TOAST));
+    assert_eq!(
+        support::label_of(cx, win, ids::TOAST).as_deref(),
+        Some("Sound downloaded. Pack added to your library")
+    );
+}
+
+#[gpui_kit::test]
+fn an_empty_member_job_fails_without_fetching(cx: &mut TestAppContext) {
+    let env = support::env();
+    let server = support::StoreServer::start();
+    server.mount_sound_files(5, &[("pack.zip", nested_pack())], Duration::ZERO);
+    let (win, _) = support::store_window(
+        cx,
+        &env,
+        &server,
+        |env| support::seed_sounds(env, &[(5, "Pack", "hitsound", None)]),
+        |_, _| support::Blank,
+    );
+    let d = downloads(cx);
+    let seen = events(cx, &d);
+    let file = files(cx, StoreKind::Sounds, &gb(5)).remove(0);
+    let job = DownloadJob::Members(Vec::new());
+    assert!(start_job(
+        cx,
+        &d,
+        win,
+        target(StoreKind::Sounds, gb(5), "Pack"),
+        file,
+        job
+    ));
+    wait_idle(cx, &d);
+    match &seen.borrow()[..] {
+        [DownloadEvent::Failed { message, .. }] => assert_eq!(
+            message,
+            "No sounds were picked. Pick at least one sound to download."
+        ),
+        other => panic!("expected one Failed event, got {other:?}"),
+    }
+    assert_eq!(server.requests_where(|p| p.starts_with("/dl/")), 0);
 }

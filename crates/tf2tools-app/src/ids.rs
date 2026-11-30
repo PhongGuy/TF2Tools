@@ -3830,6 +3830,53 @@ pub fn payload_check(index: usize) -> ElementId {
     keyed("payload-check", &index.to_string())
 }
 
+/// The Sound Store's "Choose sounds" dialog over one store file opened as a pack.
+pub const STORE_PACK: &str = "store-pack";
+/// The pack dialog's title, "Choose sounds".
+pub const STORE_PACK_TITLE: &str = "store-pack-title";
+/// The pack dialog's download progress while the pack opens, labelled with the progress text.
+pub const STORE_PACK_PROGRESS: &str = "store-pack-progress";
+/// The pack dialog's open failure, labelled with the message.
+pub const STORE_PACK_ERROR: &str = "store-pack-error";
+/// The pack dialog's Retry button after a failed open.
+pub const STORE_PACK_RETRY: &str = "store-pack-retry";
+/// The pack dialog's member rows, a virtual list that scrolls.
+pub const STORE_PACK_ROWS: &str = "store-pack-rows";
+/// The scrollbar beside the pack dialog's member rows.
+pub const STORE_PACK_SCROLLBAR: &str = "store-pack-scrollbar";
+/// The heading over the pack's archives that did not open, labelled with the heading.
+pub const STORE_PACK_SKIPPED: &str = "store-pack-skipped";
+/// The pack dialog's Select all / Select none button.
+pub const STORE_PACK_SELECT_ALL: &str = "store-pack-select-all";
+/// The pack dialog's "Download selected (n)" button, disabled while nothing is ticked or a
+/// download runs.
+pub const STORE_PACK_DOWNLOAD: &str = "store-pack-download";
+
+/// One pack member's checkbox, by row: "store-pack-check:<i>".
+pub fn store_pack_check(index: usize) -> ElementId {
+    keyed("store-pack-check", &index.to_string())
+}
+
+/// One pack member's status beside its checkbox, by row: "store-pack-status:<i>".
+pub fn store_pack_status(index: usize) -> ElementId {
+    keyed("store-pack-status", &index.to_string())
+}
+
+/// One skipped archive's line, by position: "store-pack-skip:<i>".
+pub fn store_pack_skip(index: usize) -> ElementId {
+    keyed("store-pack-skip", &index.to_string())
+}
+
+/// One pack member's play button, by row: "store-pack-play:<i>".
+pub fn store_pack_play(index: usize) -> ElementId {
+    keyed("store-pack-play", &index.to_string())
+}
+
+/// A store detail file row's "Choose sounds" button, by file: "store-pack-choose:<i>".
+pub fn store_pack_choose(index: usize) -> ElementId {
+    keyed("store-pack-choose", &index.to_string())
+}
+
 /// A kind of stored data in ids, following `sync::store_slug`.
 pub fn storage_slug(kind: StorageKind) -> &'static str {
     match kind {

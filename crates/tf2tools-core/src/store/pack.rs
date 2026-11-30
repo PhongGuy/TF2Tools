@@ -43,6 +43,7 @@ pub struct PackMember {
     size: u64,
     verdict: MemberVerdict,
     in_library: bool,
+    vpk: bool,
 }
 
 impl PackMember {
@@ -70,6 +71,11 @@ impl PackMember {
     /// Whether the library already holds this member of the item.
     pub fn in_library(&self) -> bool {
         self.in_library
+    }
+
+    /// Whether `pack_audio` can return this member for preview; false for a VPK.
+    pub fn previewable(&self) -> bool {
+        !self.vpk
     }
 }
 
@@ -276,6 +282,7 @@ impl StoreClient {
                 size: m.size,
                 verdict: m.verdict.clone(),
                 in_library: unrecorded || recorded.contains(&m.key),
+                vpk: m.vpk,
             })
             .collect();
         Ok(PackListing {
@@ -320,6 +327,20 @@ impl StoreClient {
     /// when no pack is open.
     pub fn close_pack(&self) {
         let pack = self.slot().take();
+        drop(pack);
+    }
+
+    /// Closes the open pack only when it is `file`, so a caller done with one file never closes
+    /// a pack opened since for another. A no-op otherwise.
+    pub fn close_pack_of(&self, file: &StoreFile) {
+        // Taken under the lock and dropped after it, so the scratch removal never holds the mutex.
+        let pack = {
+            let mut slot = self.slot();
+            match slot.as_ref() {
+                Some(open) if same_file(&open.file, file) => slot.take(),
+                _ => None,
+            }
+        };
         drop(pack);
     }
 

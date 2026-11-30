@@ -52,6 +52,7 @@ pub mod store_detail;
 pub mod store_download;
 pub mod store_grid;
 pub mod store_messages;
+pub mod store_pack;
 pub mod store_preview;
 pub mod sync;
 pub mod sync_messages;

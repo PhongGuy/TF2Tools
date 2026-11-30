@@ -131,23 +131,26 @@ fn open_inner(
             break candidate;
         }
     };
-    match extract_archive_within(inner, &target, budget) {
-        Ok(_) => Ok(Ok(target)),
-        Err(
-            error @ (ArchiveError::Malformed { .. }
-            | ArchiveError::Encrypted { .. }
-            | ArchiveError::UnsafePath { .. }),
-        ) => {
-            if target.exists() {
-                fs::remove_dir_all(&target).map_err(|source| ArchiveError::Io {
-                    path: target.clone(),
-                    source,
-                })?;
-            }
-            Ok(Err(error.to_string()))
+    // A skip's reason leaves out the scratch path: the skip's key already names the archive,
+    // and the path is local and of any length.
+    let reason = match extract_archive_within(inner, &target, budget) {
+        Ok(_) => return Ok(Ok(target)),
+        Err(ArchiveError::Malformed { message, .. }) => {
+            format!("not a readable archive: {message}")
         }
-        Err(error) => Err(error),
+        Err(ArchiveError::Encrypted { .. }) => "password-protected".to_owned(),
+        Err(ArchiveError::UnsafePath { entry, .. }) => {
+            format!("contains an entry outside the destination: {entry}")
+        }
+        Err(error) => return Err(error),
+    };
+    if target.exists() {
+        fs::remove_dir_all(&target).map_err(|source| ArchiveError::Io {
+            path: target.clone(),
+            source,
+        })?;
     }
+    Ok(Err(reason))
 }
 
 /// Every regular file under `dir`, in walk order.

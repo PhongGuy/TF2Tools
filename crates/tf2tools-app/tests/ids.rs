@@ -896,3 +896,10 @@ fn logstf_demo_ids_are_keyed_by_log_id() {
     assert_eq!(name(ids::logstf_demo_link(3)), "logstf-demo-link:3");
     assert_eq!(name(ids::logstf_demo_view(3)), "logstf-demo-view:3");
 }
+
+#[test]
+fn pack_dialog_ids_are_keyed_by_row_index() {
+    assert_eq!(name(ids::store_pack_check(3)), "store-pack-check:3");
+    assert_eq!(name(ids::store_pack_status(3)), "store-pack-status:3");
+    assert_eq!(name(ids::store_pack_skip(0)), "store-pack-skip:0");
+}
