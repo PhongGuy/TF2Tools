@@ -4,7 +4,7 @@ use crate::common;
 
 use common::{
     LibraryEnv, builtin_catalog, crosshair_env, gb, import_hud_as, import_wav_as, library_env,
-    set_setting, sql, write_file,
+    set_setting, sql, vpk_bytes, wav_bytes, write_file,
 };
 use tf2tools_core::{
     ApplyProfileReport, ApplyStep, CrosshairRef, Database, DraftCrosshair, DraftItem, Library,
@@ -129,6 +129,30 @@ fn a_tf2_default_side_of_set_sounds_is_uninstalled() {
         Some(new.id().clone())
     );
     assert_eq!(sound(&env.lib, &env, SoundKind::Killsound), None);
+}
+
+#[test]
+fn a_profile_with_a_vpk_sound_installs_the_loose_wav() {
+    let env = library_env();
+    let wav = wav_bytes(1, 2, 44_100, 16, 8);
+    let src = write_file(
+        &env.tmp.path().join("in/Pack.vpk"),
+        &vpk_bytes(&[("sound/ui/hitsound.wav", wav.as_slice())]),
+    );
+    let pack = env
+        .lib
+        .import_sound(&src, "Pack", Provenance::Local)
+        .unwrap();
+    let draft = leave_all("Pack").with_sounds(SlotMode::Set((
+        None,
+        Some(DraftItem::Pick(pack.id().clone())),
+    )));
+    let p = env.lib.create_profile(&draft).unwrap();
+    apply(&env.lib, &env, &p);
+    let custom = env.tf2.custom_dir();
+    let ui = custom.join("tf2tools-sounds/sound/ui");
+    assert_eq!(std::fs::read(ui.join("killsound.wav")).unwrap(), wav);
+    assert!(!custom.join("tf2tools-killsound.vpk").exists());
 }
 
 #[test]

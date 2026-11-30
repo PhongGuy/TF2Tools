@@ -12,7 +12,7 @@ use super::{
     now, read_setting, remove_dir_if_present, remove_file_if_present, save_setting,
 };
 use crate::error::{ImportError, InstallError, LibraryError};
-use crate::pak::first_wav_in_vpk;
+use crate::pak::{first_wav_in_vpk, wav_in_vpk_for};
 use crate::paths::LibraryKind;
 use crate::tf2::Tf2Install;
 use crate::wav::to_tf2_wav;
@@ -238,9 +238,9 @@ impl Library {
             .map_err(library_db)
     }
 
-    /// Imports a `.wav` (TF2-playable, or 44.1 kHz mono stored as stereo) or a `.vpk`
-    /// (with the VPK magic) into `library/sounds/<slug>-<id8>/` and records it. Curated
-    /// provenance is refused, since only HUDs come from the curated store.
+    /// Imports a `.wav` (TF2-playable, or any convertible PCM stored as 16-bit 44,100 Hz
+    /// stereo) or a `.vpk` (with the VPK magic) into `library/sounds/<slug>-<id8>/` and
+    /// records it. Curated provenance is refused, since only HUDs come from the curated store.
     pub fn import_sound(
         &self,
         path: &Path,
@@ -271,7 +271,7 @@ impl Library {
             .extension()
             .map(|e| e.to_string_lossy().to_lowercase())
             .unwrap_or_default();
-        // A WAV is read once and stored as TF2 plays it (mono turned stereo); a VPK is copied.
+        // A WAV is read once and stored as TF2 plays it (converted when it is not already); a VPK is copied.
         let (format, wav) = match ext.as_str() {
             "vpk" => {
                 check_vpk_magic(path)?;
@@ -371,7 +371,7 @@ impl Library {
     /// installed hitsound or killsound also leaves the game: its installed file and that
     /// install setting go, and the active profile is cleared.
     pub fn delete_sound(&self, id: &SoundId, tf2: Option<&Tf2Install>) -> Result<(), LibraryError> {
-        let (folder, format) = self.sound_folder(id)?;
+        let (folder, _) = self.sound_folder(id)?;
         let installed_kinds: Vec<SoundKind> = match tf2 {
             Some(_) => self
                 .db
@@ -389,14 +389,12 @@ impl Library {
         };
         if let Some(tf2) = tf2 {
             let custom = tf2.custom_dir();
+            // A VPK sound installs as a loose WAV, and older builds left it as a VPK, so
+            // every form goes whatever the sound's format.
             for kind in &installed_kinds {
-                match format {
-                    SoundFormat::Wav => remove_file_if_present(&kind.wav_target(&custom))?,
-                    SoundFormat::Vpk => {
-                        remove_file_if_present(&kind.vpk_target(&custom))?;
-                        remove_file_if_present(&kind.vpk_cache_target(&custom))?;
-                    }
-                }
+                remove_file_if_present(&kind.wav_target(&custom))?;
+                remove_file_if_present(&kind.vpk_target(&custom))?;
+                remove_file_if_present(&kind.vpk_cache_target(&custom))?;
             }
         }
         // The row goes before the library folder, so a failed removal never leaves a row
@@ -432,9 +430,10 @@ impl Library {
         }
     }
 
-    /// Installs a library sound as the hitsound or killsound, ported from v5: a WAV goes to
-    /// `tf2tools-sounds/sound/ui/<kind>.wav`, a VPK to `tf2tools-<kind>.vpk`, the other form
-    /// of that kind is removed, and the sound caches are deleted so TF2 rebuilds them.
+    /// Installs a library sound as the hitsound or killsound: its WAV, or the slot's WAV from
+    /// its VPK converted to stereo, goes to `tf2tools-sounds/sound/ui/<kind>.wav`, any
+    /// `tf2tools-<kind>.vpk` is removed, and the sound caches are deleted so TF2 rebuilds
+    /// them. `UnreadableSound` when it holds no playable WAV; tf/custom is then unchanged.
     pub fn install_sound(
         &self,
         id: &SoundId,
@@ -459,17 +458,7 @@ impl Library {
             .ok_or_else(not_in_library)?;
 
         let custom = game_custom_dir(tf2)?;
-        let (target, other) = match format {
-            SoundFormat::Wav => (kind.wav_target(&custom), kind.vpk_target(&custom)),
-            SoundFormat::Vpk => (kind.vpk_target(&custom), kind.wav_target(&custom)),
-        };
-        remove_file_if_present(&other)?;
-        if let Some(parent) = target.parent() {
-            create_dir_all(parent)?;
-        }
-        std::fs::copy(&src, &target).map_err(io_at(&target))?;
-        remove_file_if_present(&custom.join(SOUNDS_DIR).join("sound.cache"))?;
-        remove_file_if_present(&kind.vpk_cache_target(&custom))?;
+        place_sound(&folder, format, &src, kind, &custom)?;
 
         self.db
             .write(|conn| {
@@ -498,6 +487,52 @@ impl Library {
             .map_err(install_db)
     }
 
+    /// Turns each `tf2tools-<kind>.vpk` an older version left into the slot's loose WAV,
+    /// when the kind's install setting names a VPK library sound. Settings and the active
+    /// profile are untouched; a VPK no library sound accounts for is left alone. Every
+    /// kind is tried even when one fails, and the first failure is returned afterwards.
+    pub fn repair_sound_vpks(&self, tf2: &Tf2Install) -> Result<(), InstallError> {
+        let custom = game_custom_dir(tf2)?;
+        let mut first_err = None;
+        for kind in SoundKind::ALL {
+            if let Err(e) = self.repair_sound_vpk(kind, &custom) {
+                first_err.get_or_insert(e);
+            }
+        }
+        first_err.map_or(Ok(()), Err)
+    }
+
+    /// Repairs one kind's legacy VPK; see `repair_sound_vpks`.
+    fn repair_sound_vpk(&self, kind: SoundKind, custom: &Path) -> Result<(), InstallError> {
+        if !kind.vpk_target(custom).is_file() {
+            return Ok(());
+        }
+        // The setting names a folder; only a library VPK sound in it can be re-placed.
+        let folder = self
+            .db
+            .read(|conn| {
+                let Some(folder) = read_setting(conn, &kind.setting_key())? else {
+                    return Ok(None);
+                };
+                conn.query_row(
+                    "SELECT sound_type FROM library_sounds WHERE folder_name = ?1 \
+                     ORDER BY id LIMIT 1",
+                    [&folder],
+                    |r| r.get::<_, String>(0),
+                )
+                .optional()
+                .map(|t| t.map(|t| (folder, SoundFormat::from_column(&t))))
+            })
+            .map_err(install_db)?;
+        let Some((folder, SoundFormat::Vpk)) = folder else {
+            return Ok(());
+        };
+        if let Some(src) = self.sound_file(&folder, SoundFormat::Vpk)? {
+            place_sound(&folder, SoundFormat::Vpk, &src, kind, custom)?;
+        }
+        Ok(())
+    }
+
     /// Scans `tf/custom` for the installed hitsound and killsound, which library sound
     /// each is, and other folders whose sounds may override them.
     pub fn installed_sounds(&self, tf2: &Tf2Install) -> Result<InstalledSounds, LibraryError> {
@@ -519,8 +554,8 @@ impl Library {
         })
     }
 
-    /// The installed kind's WAV bytes to play: the first WAV in its VPK when one is
-    /// installed, else its WAV. `NotFound` when the slot is empty.
+    /// The installed kind's WAV bytes to play: its VPK's `sound/ui/<kind>.wav` (else the
+    /// VPK's first WAV) when one is installed, else its WAV. `NotFound` when the slot is empty.
     pub fn installed_sound_bytes(
         &self,
         kind: SoundKind,
@@ -529,7 +564,7 @@ impl Library {
         let custom = tf2.custom_dir();
         let vpk = kind.vpk_target(&custom);
         if vpk.is_file() {
-            return Ok(first_wav_in_vpk(&vpk)?);
+            return Ok(wav_in_vpk_for(&vpk, kind.name())?);
         }
         let wav = kind.wav_target(&custom);
         if wav.is_file() {
@@ -597,6 +632,41 @@ impl Library {
         }
         Ok(matches.into_iter().min())
     }
+}
+
+/// Writes the library sound in `folder` into one slot as its loose WAV. A WAV is copied as
+/// imported; a VPK's slot WAV is converted to stereo. The bytes are read before anything in
+/// `custom` changes, so a sound TF2 cannot play leaves the slot as it was.
+fn place_sound(
+    folder: &str,
+    format: SoundFormat,
+    src: &Path,
+    kind: SoundKind,
+    custom: &Path,
+) -> Result<(), InstallError> {
+    let unreadable = |message: String| InstallError::UnreadableSound {
+        what: format!("sound {folder}"),
+        message,
+    };
+    let wav = match format {
+        SoundFormat::Wav => std::fs::read(src).map_err(io_at(src))?,
+        SoundFormat::Vpk => {
+            let raw = wav_in_vpk_for(src, kind.name()).map_err(|e| unreadable(e.to_string()))?;
+            to_tf2_wav(&raw)
+                .map_err(|e| unreadable(e.to_string()))?
+                .into_owned()
+        }
+    };
+
+    let target = kind.wav_target(custom);
+    remove_file_if_present(&kind.vpk_target(custom))?;
+    remove_file_if_present(&kind.vpk_cache_target(custom))?;
+    remove_file_if_present(&custom.join(SOUNDS_DIR).join("sound.cache"))?;
+    if let Some(parent) = target.parent() {
+        create_dir_all(parent)?;
+    }
+    std::fs::write(&target, &wav).map_err(io_at(&target))?;
+    Ok(())
 }
 
 fn sound_not_found(id: &SoundId) -> LibraryError {

@@ -15,7 +15,26 @@ const HEADER_V2_EXTRA: u64 = 16;
 /// Returns the bytes of the `.wav` entry (extension matched case-insensitively)
 /// whose path sorts first by byte order, so the choice does not depend on hash order.
 pub fn first_wav_in_vpk(path: &Path) -> Result<Vec<u8>, VpkError> {
+    first_wav(path, &open_vpk(path)?)
+}
+
+/// Returns the WAV a `kind_name` slot plays: the entry `sound/ui/<kind_name>.wav`
+/// (matched case-insensitively) when the VPK has one, else the first WAV by byte order.
+pub(crate) fn wav_in_vpk_for(path: &Path, kind_name: &str) -> Result<Vec<u8>, VpkError> {
     let pak = open_vpk(path)?;
+    let wanted = format!("sound/ui/{kind_name}.wav");
+    match pak
+        .tree
+        .iter()
+        .filter(|(name, _)| name.eq_ignore_ascii_case(&wanted))
+        .min_by(|a, b| a.0.cmp(b.0))
+    {
+        Some((name, entry)) => read_entry(path, name, entry),
+        None => first_wav(path, &pak),
+    }
+}
+
+fn first_wav(path: &Path, pak: &vpk::VPK) -> Result<Vec<u8>, VpkError> {
     let (name, entry) = pak
         .tree
         .iter()

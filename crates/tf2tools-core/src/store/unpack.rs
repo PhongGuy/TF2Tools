@@ -13,7 +13,7 @@ use crate::archive::{
     Budget, NestLimits, NestedFile, VPK_MAGIC, extract_archive_within, extract_nested,
 };
 use crate::error::{ArchiveError, DownloadError};
-use crate::wav::to_tf2_wav;
+use crate::wav::check_convertible;
 
 /// How many WAV refusals a NoUsableFiles reason lists before "and N more".
 const SHOWN_REFUSALS: usize = 3;
@@ -75,8 +75,8 @@ pub(super) fn sound_files(saved: &Path, work: &Path) -> Result<Vec<SoundMember>,
     let mut refusals = Vec::new();
     for member in labelled(candidates) {
         let bytes = std::fs::read(&member.path).map_err(io_at(&member.path))?;
-        // Import converts 44.1 kHz mono, so acceptance follows the converter.
-        match to_tf2_wav(&bytes) {
+        // Import converts what it can, so acceptance follows the converter's checks.
+        match check_convertible(&bytes) {
             Ok(_) => wavs.push(member),
             Err(e) => refusals.push(format!("{}: {e}", display_name(&member.path))),
         }
@@ -450,11 +450,10 @@ mod tests {
     #[test]
     fn sound_files_carry_keys_and_labels_from_every_wav_candidate() {
         // outer zip: a.zip/hitsound.wav (stereo), b.zip/hitsound.wav (stereo),
-        // c.zip/hitsound.wav (22.05 kHz stereo, refused). Only a and b come back,
+        // c.zip/hitsound.wav (three channels, refused). Only a and b come back,
         // with keys "a.zip/hitsound.wav", "b.zip/hitsound.wav" and labels "a", "b".
         let good = pcm_wav(2);
-        let mut bad = pcm_wav(2);
-        bad[24..28].copy_from_slice(&22_050u32.to_le_bytes()); // 22.05 kHz stereo: refused
+        let bad = pcm_wav(3);
         let outer = zip_bytes(&[
             ("a.zip", &zip_bytes(&[("hitsound.wav", &good[..])])[..]),
             ("b.zip", &zip_bytes(&[("hitsound.wav", &good[..])])[..]),
@@ -478,8 +477,7 @@ mod tests {
     #[test]
     fn a_refused_wav_still_shapes_its_siblings_labels() {
         let good = pcm_wav(2);
-        let mut bad = pcm_wav(2);
-        bad[24..28].copy_from_slice(&22_050u32.to_le_bytes()); // 22.05 kHz stereo: refused
+        let bad = pcm_wav(3); // three channels: refused
         let outer = zip_bytes(&[
             ("a.zip", &zip_bytes(&[("hitsound.wav", &good[..])])[..]),
             ("b.zip", &zip_bytes(&[("hitsound.wav", &bad[..])])[..]),

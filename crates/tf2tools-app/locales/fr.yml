@@ -2720,6 +2720,7 @@ messages:
     library_disk: "TF2Tools n'a pas pu lire ou enregistrer ses fichiers. Vérifiez qu'il reste de l'espace disque et que TF2Tools peut écrire dans son dossier, puis réessayez."
     gone: "Cet objet n'est plus dans votre bibliothèque. Choisissez-en un autre."
     unusable: "TF2Tools ne peut pas utiliser ce type de fichier. Choisissez un autre fichier."
+    unreadable_sound: "Ce son ne peut pas être installé, car son fichier n'a pas pu être lu. Supprimez-le, puis ajoutez-le à nouveau."
     new_external_hud: "Un autre HUD est apparu dans votre dossier TF2, donc rien n'a été modifié. Réessayez."
     profile_gone: "Ce profil n'existe plus. Choisissez un autre profil."
     profiles_open: "TF2Tools n'a pas pu ouvrir vos profils. Redémarrez TF2Tools et réessayez."
@@ -2801,6 +2802,7 @@ messages:
       archive: "Cette archive n'a pas pu être décompressée. Choisissez un autre fichier."
       not_a_hud: "Ce fichier ne contient pas de HUD. Choisissez un autre fichier."
       wav_unsupported: "TF2 ne peut pas lire le format de ce son. Enregistrez-le en WAV stéréo qualité CD, puis réessayez."
+      wav_too_long: "Ce son dure plus de cinq minutes. Raccourcissez-le, puis réessayez."
       wav: "Ce fichier son n'a pas pu être lu. Choisissez un autre fichier."
       vtf: "Cette image n'a pas pu être lue. Choisissez un autre fichier PNG ou VTF."
     png_read:

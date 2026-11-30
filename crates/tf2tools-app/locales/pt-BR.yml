@@ -2719,6 +2719,7 @@ messages:
     library_disk: "O TF2Tools não conseguiu ler ou salvar seus arquivos. Verifique se há espaço livre no disco e se o TF2Tools pode gravar na pasta dele, e tente de novo."
     gone: "Este item não está mais na sua biblioteca. Escolha outro."
     unusable: "O TF2Tools não consegue usar este tipo de arquivo. Escolha outro arquivo."
+    unreadable_sound: "Este som não pode ser instalado porque não foi possível ler o arquivo dele. Exclua-o e adicione-o novamente."
     new_external_hud: "Outro HUD apareceu na sua pasta do TF2, então nada foi alterado. Tente de novo."
     profile_gone: "Este perfil não existe mais. Escolha outro perfil."
     profiles_open: "O TF2Tools não conseguiu abrir seus perfis. Reinicie o TF2Tools e tente de novo."
@@ -2800,6 +2801,7 @@ messages:
       archive: "Não foi possível descompactar este arquivo compactado. Escolha outro arquivo."
       not_a_hud: "Este arquivo não contém um HUD. Escolha outro arquivo."
       wav_unsupported: "O TF2 não consegue tocar o formato deste som. Salve-o como WAV estéreo com qualidade de CD e tente de novo."
+      wav_too_long: "Este som tem mais de cinco minutos. Corte-o e tente de novo."
       wav: "Não foi possível ler este arquivo de som. Escolha outro arquivo."
       vtf: "Não foi possível ler esta imagem. Escolha outro arquivo PNG ou VTF."
     png_read:

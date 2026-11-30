@@ -527,6 +527,9 @@ pub fn describe_import(err: &ImportError) -> LocalFailure {
         ImportError::Wav(WavError::Unsupported { .. }) => {
             tr!("messages.local.import.wav_unsupported")
         }
+        ImportError::Wav(WavError::TooLong { .. }) => {
+            tr!("messages.local.import.wav_too_long")
+        }
         ImportError::Wav(_) => {
             tr!("messages.local.import.wav")
         }
@@ -573,6 +576,7 @@ pub fn describe_tf2_install(err: &InstallError) -> LocalFailure {
         InstallError::Database { .. } => library_update(),
         InstallError::ExternalHuds(_) => new_external_hud(),
         InstallError::GameMissing { .. } => game_moved(),
+        InstallError::UnreadableSound { .. } => tr!("messages.local.unreadable_sound"),
         _ => unknown(),
     };
     LocalFailure::new(message, err.to_string())

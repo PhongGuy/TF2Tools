@@ -18,7 +18,7 @@ use tf2tools_core::{
     ApplyProfileError, ArchiveError, DetectError, FontInstallError, HudLoadError, ImportError,
     InstallError, LibraryError, LogError, LogsCacheError, MakeHudError, PaintError, PngReadError,
     PngWriteError, ProfileError, QueryError, SettingsError, VpkError, VtfError, WavError,
-    inspect_wav,
+    inspect_wav, to_tf2_wav,
 };
 
 #[test]
@@ -138,6 +138,29 @@ fn wav_48_khz() -> WavError {
     err
 }
 
+/// The refusal `to_tf2_wav` gives a mono 8-bit 8 kHz file one byte past the five-minute cap.
+fn wav_too_long() -> WavError {
+    let rate: u32 = 8_000;
+    let data_len: u32 = 2_400_001;
+    let mut bytes = Vec::new();
+    bytes.extend_from_slice(b"RIFF");
+    bytes.extend_from_slice(&(36 + data_len).to_le_bytes());
+    bytes.extend_from_slice(b"WAVEfmt ");
+    bytes.extend_from_slice(&16u32.to_le_bytes());
+    bytes.extend_from_slice(&1u16.to_le_bytes());
+    bytes.extend_from_slice(&1u16.to_le_bytes());
+    bytes.extend_from_slice(&rate.to_le_bytes());
+    bytes.extend_from_slice(&rate.to_le_bytes());
+    bytes.extend_from_slice(&1u16.to_le_bytes());
+    bytes.extend_from_slice(&8u16.to_le_bytes());
+    bytes.extend_from_slice(b"data");
+    bytes.extend_from_slice(&data_len.to_le_bytes());
+    bytes.resize(bytes.len() + data_len as usize, 0x80);
+    let err = to_tf2_wav(&bytes).unwrap_err();
+    assert!(matches!(err, WavError::TooLong { .. }), "{err:?}");
+    err
+}
+
 fn library_cases() -> Vec<(LibraryError, &'static str)> {
     vec![
         (
@@ -226,6 +249,10 @@ fn import_cases() -> Vec<(ImportError, &'static str)> {
             "TF2 can't play this sound's format. Save it as a CD-quality stereo WAV, then try again.",
         ),
         (
+            ImportError::Wav(wav_too_long()),
+            "This sound is longer than five minutes. Trim it, then try again.",
+        ),
+        (
             ImportError::Wav(WavError::Malformed {
                 message: "no fmt chunk".into(),
             }),
@@ -276,6 +303,13 @@ fn install_cases() -> Vec<(InstallError, &'static str)> {
                 path: PathBuf::from("/home/p/Games/Team Fortress 2/tf"),
             },
             GAME_MOVED,
+        ),
+        (
+            InstallError::UnreadableSound {
+                what: "killsound Ding".into(),
+                message: "the VPK holds no WAV".into(),
+            },
+            "This sound can't be installed because its file couldn't be read. Delete it and add it again.",
         ),
     ]
 }

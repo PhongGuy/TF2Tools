@@ -142,6 +142,10 @@ fn local_failures_read_in_russian() {
             source: std::io::Error::other("x"),
         }),
         local::describe_tf2_install(&InstallError::NotInLibrary { what: "x".into() }),
+        local::describe_tf2_install(&InstallError::UnreadableSound {
+            what: "x".into(),
+            message: "x".into(),
+        }),
         local::describe_keep_hud(&KeepHudError::NotCopyable { path: path() }),
         local::describe_profile(&ProfileError::NameTaken {
             name: "Pubs".into(),
