@@ -186,3 +186,77 @@ fn closing_the_dialog_closes_its_pack(cx: &mut TestAppContext) {
     });
     assert!(!support::present(cx, w.win, ids::STORE_PACK));
 }
+
+fn wait_rows(cx: &mut TestAppContext, w: &support::SoundStoreWindow) {
+    support::wait_real(cx, "the pack's members", |cx| {
+        support::present(cx, w.win, ids::store_pack_check(0))
+    });
+}
+
+#[gpui_kit::test]
+fn the_dialog_lists_every_member_with_its_tick_and_status(cx: &mut TestAppContext) {
+    let env = support::env();
+    let server = support::StoreServer::start();
+    let (w, dialog) = opened(cx, &env, &server, pack());
+    wait_rows(cx, &w);
+    for (i, label) in ["a", "b", "extra"].iter().enumerate() {
+        assert_eq!(
+            support::label_of(cx, w.win, ids::store_pack_check(i)).as_deref(),
+            Some(*label)
+        );
+    }
+    assert_eq!(ticks(cx, &dialog), [true, true, false]);
+    assert!(!support::present(cx, w.win, ids::store_pack_status(0)));
+    assert_eq!(
+        support::label_of(cx, w.win, ids::store_pack_status(1)).as_deref(),
+        Some("Converted for TF2")
+    );
+    assert_eq!(
+        support::label_of(cx, w.win, ids::store_pack_status(2)).as_deref(),
+        Some("MP3 or OGG file. TF2 only plays WAV.")
+    );
+    assert_eq!(
+        support::label_of(cx, w.win, ids::STORE_PACK_DOWNLOAD).as_deref(),
+        Some("Download selected (2)")
+    );
+    assert_eq!(
+        support::label_of(cx, w.win, ids::STORE_PACK_SKIPPED).as_deref(),
+        Some("Some archives in this pack didn't open, so their sounds are missing:")
+    );
+    let line = support::label_of(cx, w.win, ids::store_pack_skip(0)).unwrap();
+    assert!(
+        line.starts_with("evil.zip: ") && line.contains("../evil.wav"),
+        "{line}"
+    );
+}
+
+#[gpui_kit::test]
+fn ticks_and_select_all_drive_the_download_count(cx: &mut TestAppContext) {
+    let env = support::env();
+    let server = support::StoreServer::start();
+    let (w, dialog) = opened(cx, &env, &server, pack());
+    wait_rows(cx, &w);
+    let download =
+        |cx: &mut TestAppContext| support::label_of(cx, w.win, ids::STORE_PACK_DOWNLOAD).unwrap();
+    assert_eq!(
+        support::label_of(cx, w.win, ids::STORE_PACK_SELECT_ALL).as_deref(),
+        Some("Select none")
+    );
+    support::click_id(cx, w.win, ids::store_pack_check(0));
+    assert_eq!(download(cx), "Download selected (1)");
+    support::click_id(cx, w.win, ids::store_pack_check(2));
+    assert_eq!(
+        ticks(cx, &dialog),
+        [false, true, false],
+        "a refused row never ticks"
+    );
+    assert_eq!(
+        support::label_of(cx, w.win, ids::STORE_PACK_SELECT_ALL).as_deref(),
+        Some("Select all")
+    );
+    support::click_id(cx, w.win, ids::STORE_PACK_SELECT_ALL);
+    assert_eq!(download(cx), "Download selected (2)");
+    support::click_id(cx, w.win, ids::STORE_PACK_SELECT_ALL);
+    assert_eq!(download(cx), "Download selected (0)");
+    assert!(support::disabled_of(cx, w.win, ids::STORE_PACK_DOWNLOAD));
+}

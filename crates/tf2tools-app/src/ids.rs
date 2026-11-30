@@ -3783,6 +3783,31 @@ pub const STORE_PACK_PROGRESS: &str = "store-pack-progress";
 pub const STORE_PACK_ERROR: &str = "store-pack-error";
 /// The pack dialog's Retry button after a failed open.
 pub const STORE_PACK_RETRY: &str = "store-pack-retry";
+/// The pack dialog's member rows, a virtual list that scrolls.
+pub const STORE_PACK_ROWS: &str = "store-pack-rows";
+/// The scrollbar beside the pack dialog's member rows.
+pub const STORE_PACK_SCROLLBAR: &str = "store-pack-scrollbar";
+/// The heading over the pack's archives that did not open, labelled with the heading.
+pub const STORE_PACK_SKIPPED: &str = "store-pack-skipped";
+/// The pack dialog's Select all / Select none button.
+pub const STORE_PACK_SELECT_ALL: &str = "store-pack-select-all";
+/// The pack dialog's "Download selected (n)" button, disabled while nothing is ticked.
+pub const STORE_PACK_DOWNLOAD: &str = "store-pack-download";
+
+/// One pack member's checkbox, by row: "store-pack-check:<i>".
+pub fn store_pack_check(index: usize) -> ElementId {
+    keyed("store-pack-check", &index.to_string())
+}
+
+/// One pack member's status beside its checkbox, by row: "store-pack-status:<i>".
+pub fn store_pack_status(index: usize) -> ElementId {
+    keyed("store-pack-status", &index.to_string())
+}
+
+/// One skipped archive's line, by position: "store-pack-skip:<i>".
+pub fn store_pack_skip(index: usize) -> ElementId {
+    keyed("store-pack-skip", &index.to_string())
+}
 
 /// A kind of stored data in ids, following `sync::store_slug`.
 pub fn storage_slug(kind: StorageKind) -> &'static str {

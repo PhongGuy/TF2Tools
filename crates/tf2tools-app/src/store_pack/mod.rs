@@ -4,12 +4,15 @@
 pub mod selection;
 pub mod text;
 
-use gpui_kit::component::button::Button;
-use gpui_kit::component::{ActiveTheme as _, WindowExt as _, v_flex};
+use std::ops::Range;
+
+use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::checkbox::Checkbox;
+use gpui_kit::component::{ActiveTheme as _, Disableable as _, WindowExt as _, h_flex, v_flex};
 use gpui_kit::{
-    App, AppContext as _, Context, Entity, FontWeight, InteractiveElement as _, IntoElement,
-    ParentElement as _, Render, SharedString, Styled as _, Task, TestSupportExt as _, WeakEntity,
-    Window, div,
+    AnyElement, App, AppContext as _, Context, Entity, FontWeight, InteractiveElement as _,
+    IntoElement, ParentElement as _, Render, SharedString, Styled as _, Task, TestSupportExt as _,
+    UniformListScrollHandle, WeakEntity, Window, div, px, uniform_list,
 };
 use tf2tools_core::{DownloadProgress, GbId, StoreFile, StoreKind};
 
@@ -18,11 +21,17 @@ use crate::audio::player::Player;
 use crate::i18n::tr;
 use crate::ids;
 use crate::services::{Services, run_blocking};
-use crate::store_download::{Progress, progress_label};
+use crate::store_download::{Progress, format_bytes, progress_label};
 use crate::store_messages::{describe_download, download_stopped};
 use crate::tokio_bridge;
 use crate::widgets::dialog_frame::{DIALOG_WIDTH, DialogFrame};
 use crate::widgets::labelled;
+use crate::widgets::scroll::{BAR_WIDTH, scroll_area};
+
+/// One member row's fixed height, so the virtual list can place rows without measuring them.
+const ROW_HEIGHT: f32 = 32.;
+/// The member list stops growing here and scrolls, so the dialog fits an 800x600 window.
+const ROWS_HEIGHT: f32 = 320.;
 
 /// The store file a pack dialog opens, with the item it belongs to.
 #[derive(Debug, Clone)]
@@ -50,6 +59,7 @@ pub struct PackDialog {
     selection: Option<PackSelection>,
     skipped: Vec<(String, String)>,
     opening: Option<Task<()>>,
+    rows_scroll: UniformListScrollHandle,
 }
 
 impl PackDialog {
@@ -72,6 +82,7 @@ impl PackDialog {
             selection: None,
             skipped: Vec::new(),
             opening: None,
+            rows_scroll: UniformListScrollHandle::new(),
         };
         dialog.open(cx);
         dialog
@@ -146,6 +157,123 @@ impl PackDialog {
         }));
         cx.notify();
     }
+
+    fn toggle(&mut self, index: usize, cx: &mut Context<Self>) {
+        if let Some(selection) = &mut self.selection {
+            selection.toggle(index);
+            cx.notify();
+        }
+    }
+
+    // One button flips between ticking every selectable member and clearing them all.
+    fn toggle_all(&mut self, cx: &mut Context<Self>) {
+        if let Some(selection) = &mut self.selection {
+            match selection.all_selected() {
+                true => selection.select_none(),
+                false => selection.select_all(),
+            }
+            cx.notify();
+        }
+    }
+
+    // The member rows in `range`: a checkbox with the cut label, the size, and any status.
+    fn member_rows(&mut self, range: Range<usize>, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let Some(selection) = &self.selection else {
+            return Vec::new();
+        };
+        let muted = cx.theme().muted_foreground;
+        range
+            .filter_map(|i| selection.rows().get(i).map(|row| (i, row)))
+            .map(|(i, row)| {
+                let check = Checkbox::new(ids::store_pack_check(i))
+                    .label(row.shown_label())
+                    .checked(selection.is_ticked(i))
+                    .disabled(!row.selectable())
+                    .on_click(cx.listener(move |d, _: &bool, _, cx| d.toggle(i, cx)));
+                let status = text::row_status(row).map(|status| {
+                    labelled(
+                        div().text_xs().text_color(muted).truncate(),
+                        ids::store_pack_status(i),
+                        status,
+                    )
+                });
+                h_flex()
+                    .h(px(ROW_HEIGHT))
+                    .gap_3()
+                    .min_w_0()
+                    .child(div().flex_1().min_w_0().overflow_hidden().child(check))
+                    .children(status)
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(muted)
+                            .child(format_bytes(row.size)),
+                    )
+                    .into_any_element()
+            })
+            .collect()
+    }
+
+    // The listing: the virtual member list, any archives that did not open, and the footer.
+    fn ready_body(&self, selection: &PackSelection, cx: &mut Context<Self>) -> AnyElement {
+        let n = selection.rows().len();
+        let tall = (n as f32 * ROW_HEIGHT).min(ROWS_HEIGHT);
+        let list = uniform_list(
+            ids::STORE_PACK_ROWS,
+            n,
+            cx.processor(|d, range, _, cx| d.member_rows(range, cx)),
+        )
+        .track_scroll(&self.rows_scroll)
+        .test_support()
+        .w_full()
+        .h(px(tall))
+        .pr(BAR_WIDTH);
+        let list = scroll_area(ids::STORE_PACK_SCROLLBAR, &self.rows_scroll, list);
+        let skipped = (!self.skipped.is_empty()).then(|| {
+            let warning = cx.theme().warning;
+            let lines = self.skipped.iter().enumerate().map(|(i, (key, reason))| {
+                labelled(
+                    div().text_xs().text_color(warning),
+                    ids::store_pack_skip(i),
+                    text::skipped_line(key, reason),
+                )
+            });
+            v_flex()
+                .gap_1()
+                .child(labelled(
+                    div().text_sm().text_color(warning),
+                    ids::STORE_PACK_SKIPPED,
+                    text::skipped_header(),
+                ))
+                .children(lines)
+        });
+        let count = selection.count();
+        let all = match selection.all_selected() {
+            true => text::select_none(),
+            false => text::select_all(),
+        };
+        let footer = h_flex()
+            .justify_end()
+            .gap_2()
+            .child(
+                Button::new(ids::STORE_PACK_SELECT_ALL)
+                    .outline()
+                    .label(all)
+                    .on_click(cx.listener(|d, _, _, cx| d.toggle_all(cx))),
+            )
+            .child(
+                Button::new(ids::STORE_PACK_DOWNLOAD)
+                    .primary()
+                    .label(text::download_selected(count))
+                    .disabled(count == 0),
+            );
+        v_flex()
+            .gap_4()
+            .child(list)
+            .children(skipped)
+            .child(footer)
+            .into_any_element()
+    }
 }
 
 impl Render for PackDialog {
@@ -190,7 +318,10 @@ impl Render for PackDialog {
                     )
                     .into_any_element(),
             ),
-            PackState::Ready => None,
+            PackState::Ready => self
+                .selection
+                .as_ref()
+                .map(|selection| self.ready_body(selection, cx)),
         };
         v_flex()
             .id(ids::STORE_PACK)
