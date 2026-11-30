@@ -11,6 +11,7 @@ use gpui_kit::{AnyWindowHandle, ElementId, Entity, TestAppContext};
 use tf2tools_app::favorites::Favorites;
 use tf2tools_app::ids;
 use tf2tools_app::pages::hud_store::HudStorePage;
+use tf2tools_app::pages::hud_store::curated_tab::CuratedTab;
 use tf2tools_app::store_grid::{CardRenderer, StoreGrid, StoreGridConfig};
 use tf2tools_core::{GbId, StoreItemId, StoreKind};
 
@@ -402,4 +403,111 @@ fn a_vanished_card_opens_its_dialog_and_checks(cx: &mut TestAppContext) {
         support::label_of(cx, win, ids::STORE_DETAIL_CHECK).as_deref()
             == Some("No longer available.")
     });
+}
+
+const CUR: StoreKind = StoreKind::CuratedHuds;
+
+fn cur(id: &str) -> StoreItemId {
+    StoreItemId::Curated(id.into())
+}
+
+/// rayshud and budhud in the curated store; budhud and the vanished gonehud starred.
+fn curated(
+    cx: &mut TestAppContext,
+    env: &support::Env,
+    server: &support::StoreServer,
+) -> (AnyWindowHandle, Entity<CuratedTab>) {
+    let (win, page) = support::store_window(
+        cx,
+        env,
+        server,
+        |env| {
+            for id in ["budhud", "rayshud"] {
+                support::seed_curated(
+                    env,
+                    id,
+                    id,
+                    "a",
+                    None,
+                    r#"{"traits":{"os":["windows","mac","linux"]}}"#,
+                );
+            }
+            star_row(env, "curated", "curated", "budhud", "budhud");
+            star_row(env, "curated", "curated", "gonehud", "GoneHUD");
+            rusqlite::Connection::open(env.data.db_path())
+                .unwrap()
+                .execute(
+                    "INSERT INTO store_cache_meta (key, value) VALUES ('curated_last_synced', 'x')",
+                    [],
+                )
+                .unwrap();
+        },
+        HudStorePage::new,
+    );
+    let tab = cx
+        .update(|cx| page.read(cx).curated())
+        .expect("the curated tab");
+    support::wait_real(cx, "the curated list", |cx| {
+        cx.update(|cx| tab.read(cx).is_loaded())
+    });
+    favorites_loaded(cx);
+    support::settle(cx, win);
+    (win, tab)
+}
+
+fn shown_huds(cx: &mut TestAppContext, tab: &Entity<CuratedTab>) -> Vec<String> {
+    let mut ids = cx.update(|cx| tab.read(cx).shown_ids());
+    ids.sort();
+    ids
+}
+
+#[gpui_kit::test]
+fn curated_stars_filter_and_list_the_vanished_hud(cx: &mut TestAppContext) {
+    let (env, server) = (support::env(), support::StoreServer::start());
+    let (win, tab) = curated(cx, &env, &server);
+    assert_eq!(
+        support::label_of(cx, win, ids::store_favorite(CUR, &cur("rayshud"))).as_deref(),
+        Some("Add to favorites")
+    );
+    support::click_id(cx, win, ids::store_favorites_filter(CUR));
+    support::wait_real(cx, "the starred HUDs", |cx| {
+        shown_huds(cx, &tab) == ["budhud"]
+    });
+    support::wait_real(cx, "the vanished HUD", |cx| {
+        support::present(cx, win, ids::store_missing_card(CUR, &cur("gonehud")))
+    });
+    assert!(support::present(cx, win, ids::STORE_FILTER_CLEAR));
+    support::click_id(cx, win, ids::STORE_FILTER_CLEAR);
+    support::wait_real(cx, "every HUD", |cx| shown_huds(cx, &tab).len() == 2);
+    assert!(!cx.update(|cx| tab.read(cx).favorites_only()));
+    assert!(!support::present(
+        cx,
+        win,
+        ids::store_missing_favorites(CUR)
+    ));
+    support::click_id(cx, win, ids::store_favorite(CUR, &cur("rayshud")));
+    wait_saved(cx, &env, "curated", &["budhud", "gonehud", "rayshud"]);
+    assert!(
+        !support::present(cx, win, ids::STORE_DETAIL),
+        "the star does not open the card"
+    );
+}
+
+#[gpui_kit::test]
+fn a_curated_facet_hides_the_vanished_section(cx: &mut TestAppContext) {
+    let (env, server) = (support::env(), support::StoreServer::start());
+    let (win, tab) = curated(cx, &env, &server);
+    cx.update(|cx| tab.update(cx, |t, cx| t.set_favorites_only(true, cx)));
+    support::wait_real(cx, "the vanished HUD", |cx| {
+        cx.update(|cx| tab.read(cx).missing().len()) == 1
+    });
+    support::click_id(cx, win, ids::store_filter_os("mac"));
+    support::wait_real(cx, "the section gone", |cx| {
+        cx.update(|cx| tab.read(cx).missing().is_empty())
+    });
+    assert!(!support::present(
+        cx,
+        win,
+        ids::store_missing_favorites(CUR)
+    ));
 }
