@@ -947,6 +947,7 @@ crosshairs_page:
   on_weapons: { one: "En %{count} arma", other: "En %{count} armas" }
   no_tf2: "Indica la carpeta de TF2 en Ajustes para instalar miras."
   gallery_hint: "Haz clic en una o arrástrala al tablero"
+  drop_hint: "Suelta miras para importarlas"
   sync:
     saving: "Guardando en TF2..."
     in_game: "En TF2"
@@ -1129,6 +1130,7 @@ huds:
   edit_wait: "Espera a que TF2Tools termine y luego edita"
   not_reinstalled: "Se actualizó, pero no se pudo actualizar la copia instalada. Cierra TF2 y vuelve a instalarlo desde HUDs."
   no_tf2: "Indica la carpeta de TF2 en Ajustes para instalar HUDs."
+  drop_hint: "Suelta HUDs para importarlos"
   copy_name:
     first: "%{name} (copia)"
     nth: "%{name} (copia %{n})"
@@ -1199,6 +1201,7 @@ huds:
 sounds:
   search: "Buscar sonidos..."
   no_tf2: "Indica la carpeta de TF2 en Ajustes para instalar sonidos."
+  drop_hint: "Suelta sonidos para importarlos"
   heading:
     library: "Tu biblioteca"
   slot:
@@ -2739,6 +2742,7 @@ messages:
     library_disk: "TF2Tools no pudo leer ni guardar sus archivos. Asegúrate de que tu disco tenga espacio libre y de que TF2Tools pueda escribir en su carpeta, e inténtalo de nuevo."
     gone: "Este objeto ya no está en tu biblioteca. Elige otro."
     unusable: "TF2Tools no puede usar este tipo de archivo. Elige otro archivo."
+    busy_import: "Espera a que TF2Tools termine e inténtalo de nuevo."
     unreadable_sound: "Este sonido no se puede instalar porque no se pudo leer su archivo. Bórralo y vuelve a añadirlo."
     new_external_hud: "Apareció otro HUD en tu carpeta de TF2, así que no se cambió nada. Inténtalo de nuevo."
     profile_gone: "Este perfil ya no existe. Elige otro perfil."
