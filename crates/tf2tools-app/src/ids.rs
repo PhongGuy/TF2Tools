@@ -3773,6 +3773,17 @@ pub fn payload_check(index: usize) -> ElementId {
     keyed("payload-check", &index.to_string())
 }
 
+/// The Sound Store's "Choose sounds" dialog over one store file opened as a pack.
+pub const STORE_PACK: &str = "store-pack";
+/// The pack dialog's title, "Choose sounds".
+pub const STORE_PACK_TITLE: &str = "store-pack-title";
+/// The pack dialog's download progress while the pack opens, labelled with the progress text.
+pub const STORE_PACK_PROGRESS: &str = "store-pack-progress";
+/// The pack dialog's open failure, labelled with the message.
+pub const STORE_PACK_ERROR: &str = "store-pack-error";
+/// The pack dialog's Retry button after a failed open.
+pub const STORE_PACK_RETRY: &str = "store-pack-retry";
+
 /// A kind of stored data in ids, following `sync::store_slug`.
 pub fn storage_slug(kind: StorageKind) -> &'static str {
     match kind {
