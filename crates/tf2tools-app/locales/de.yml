@@ -485,6 +485,12 @@ store_detail:
     none: "Keine Dateien zum Herunterladen"
   badge:
     downloaded: "Heruntergeladen"
+  check:
+    checking: "Wird geprüft..."
+    available: "Nicht mehr im Store gelistet, aber noch herunterladbar. Lade es jetzt herunter, um eine Kopie zu behalten."
+    unavailable: "Nicht mehr verfügbar."
+    failed: "Prüfung nicht möglich"
+    retry: "Erneut versuchen"
 
 addon_detail:
   mature: "Inhalte für Erwachsene: %{reasons}"
@@ -736,6 +742,14 @@ maps:
       sync: "Synchronisieren"
 
 store_grid:
+  favorites:
+    add: "Zu Favoriten hinzufügen"
+    remove: "Aus Favoriten entfernen"
+    save_failed: "Favoriten konnten nicht gespeichert werden"
+    filter: "Favoriten"
+    missing: "Nicht mehr im Store"
+    open_page: "Seite öffnen"
+    clear: "Filter zurücksetzen"
   count:
     huds: { one: "%{shown} von %{count} HUD", other: "%{shown} von %{count} HUDs" }
     sounds: { one: "%{shown} von %{count} Sound", other: "%{shown} von %{count} Sounds" }

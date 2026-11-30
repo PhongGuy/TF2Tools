@@ -14,8 +14,9 @@ use gpui_kit::{
     StatefulInteractiveElement as _, Styled as _, Subscription, Task, TestSupportExt as _, Window,
     div, px, transparent_black,
 };
-use tf2tools_core::{StoreFile, StoreItem, StoreItemId, StoreKind};
+use tf2tools_core::{Availability, Favorite, StoreFile, StoreItem, StoreItemId, StoreKind};
 
+use crate::favorites::{Favorites, favorite_star};
 use crate::i18n::{Phrase, tr};
 use crate::ids;
 use crate::local_messages::describe_store_status;
@@ -128,6 +129,16 @@ pub enum FilesState {
     Failed(Phrase),
 }
 
+/// Where the availability check of a favorite the store dropped stands.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum VanishedCheck {
+    Checking,
+    Available,
+    Unavailable,
+    /// The check could not reach an answer; Retry asks again.
+    Failed,
+}
+
 /// The dialog's view: it reads the cached store row and lists the files on open.
 pub struct StoreDetail {
     item: DetailItem,
@@ -140,6 +151,9 @@ pub struct StoreDetail {
     win: AnyWindowHandle,
     _item_task: Task<()>,
     files_task: Option<Task<()>>,
+    // Set only for a favorite the store dropped; Download waits for an Available answer.
+    vanished: Option<VanishedCheck>,
+    check_task: Option<Task<()>>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -173,6 +187,9 @@ impl StoreDetail {
                     cx.notify();
                 }
             }));
+        }
+        if let Some(favorites) = Favorites::global(cx) {
+            subscriptions.push(cx.observe(&favorites, |_, _, cx| cx.notify()));
         }
         let (kind, id) = (item.kind, item.id.clone());
         let read = run_blocking(cx, move |s| {
@@ -216,6 +233,8 @@ impl StoreDetail {
             win,
             _item_task: item_task,
             files_task: None,
+            vanished: None,
+            check_task: None,
             _subscriptions: subscriptions,
         };
         detail.load_files(cx);
@@ -244,8 +263,108 @@ impl StoreDetail {
         self.load_files(cx);
     }
 
-    /// Starts file `index` through `StoreDownloads`; false when busy or absent.
+    /// Marks the item as a favorite the store dropped and checks whether it can still be
+    /// downloaded: this session's answer if there is one, else a new check. A failed check
+    /// is never remembered, so a reopen or Retry asks again.
+    pub fn mark_vanished(&mut self, cx: &mut Context<Self>) {
+        // A check already running answers this call too.
+        if self.vanished == Some(VanishedCheck::Checking) {
+            return;
+        }
+        let (kind, id) = (self.item.kind, self.item.id.clone());
+        let cached = Favorites::global(cx).and_then(|f| f.read(cx).checked(kind, &id));
+        if let Some(answer) = cached {
+            self.vanished = Some(check_of(answer));
+            self.check_task = None;
+            cx.notify();
+            return;
+        }
+        self.vanished = Some(VanishedCheck::Checking);
+        if !tokio_bridge::is_running(cx) {
+            tokio_bridge::init(cx);
+        }
+        let store = cx.global::<Services>().store.clone();
+        let asked = id.clone();
+        let job = tokio_bridge::spawn(cx, async move { store.check_favorite(kind, &asked).await });
+        self.check_task = Some(cx.spawn(async move |this, cx| {
+            let answer = match job.await {
+                Ok(Ok(answer)) => Some(answer),
+                Ok(Err(err)) => {
+                    tracing::warn!("could not check a vanished favorite: {err}");
+                    None
+                }
+                Err(_) => None,
+            };
+            let _ = this.update(cx, |d, cx| {
+                d.check_task = None;
+                d.vanished = Some(match answer {
+                    Some(answer) => {
+                        if let Some(favorites) = Favorites::global(cx) {
+                            favorites.update(cx, |f, _| f.record_check(kind, id, answer));
+                        }
+                        check_of(answer)
+                    }
+                    None => VanishedCheck::Failed,
+                });
+                cx.notify();
+            });
+        }));
+        cx.notify();
+    }
+
+    /// Checks the vanished item again after a failure.
+    pub fn retry_check(&mut self, cx: &mut Context<Self>) {
+        self.mark_vanished(cx);
+    }
+
+    /// The vanished item's check, or `None` for an item the store still lists.
+    pub fn vanished_check(&self) -> Option<&VanishedCheck> {
+        self.vanished.as_ref()
+    }
+
+    // The note under the header for a vanished item, with Retry after a failed check.
+    fn check_note(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let check = self.vanished?;
+        let theme = cx.theme();
+        let (text, color) = match check {
+            VanishedCheck::Checking => (tr!("store_detail.check.checking"), theme.muted_foreground),
+            VanishedCheck::Available => {
+                (tr!("store_detail.check.available"), theme.muted_foreground)
+            }
+            VanishedCheck::Unavailable => (
+                tr!("store_detail.check.unavailable"),
+                theme.muted_foreground,
+            ),
+            VanishedCheck::Failed => (tr!("store_detail.check.failed"), theme.danger),
+        };
+        let retry = (check == VanishedCheck::Failed).then(|| {
+            let label = tr!("store_detail.check.retry");
+            Button::new(ids::store_detail_retry_check(self.item.kind, &self.item.id))
+                .outline()
+                .label(label.clone())
+                .accessibility_label(label)
+                .on_click(cx.listener(|this, _, _, cx| this.retry_check(cx)))
+        });
+        Some(
+            h_flex()
+                .gap_3()
+                .items_center()
+                .child(labelled(
+                    div().text_sm().text_color(color),
+                    ids::STORE_DETAIL_CHECK,
+                    text,
+                ))
+                .children(retry)
+                .into_any_element(),
+        )
+    }
+
+    /// Starts file `index` through `StoreDownloads`; false when busy, absent, or a vanished
+    /// item's check has not found the file still served.
     pub fn download(&mut self, index: usize, cx: &mut Context<Self>) -> bool {
+        if self.blocked() {
+            return false;
+        }
         let FilesState::Ready(files) = &self.files else {
             return false;
         };
@@ -262,6 +381,11 @@ impl StoreDetail {
         };
         let (file, win) = (file.clone(), self.win);
         downloads.update(cx, |d, cx| d.start(target, file, win, cx))
+    }
+
+    // A vanished item offers its files only once the check says they are still served.
+    fn blocked(&self) -> bool {
+        self.vanished.is_some_and(|v| v != VanishedCheck::Available)
     }
 
     // The listing goes over the network, so it runs on the tokio bridge, started on demand.
@@ -332,10 +456,11 @@ impl StoreDetail {
                 (true, false) => (tr!("store_download.button.in_library"), true),
                 _ => (tr!("store_download.button.download"), false),
             };
+            let blocked = self.blocked();
             let button = Button::new(ids::store_file(index))
                 .label(label.clone())
                 .accessibility_label(label)
-                .disabled(busy || owned_gb)
+                .disabled(busy || owned_gb || blocked)
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.download(index, cx);
                 }));
@@ -462,6 +587,13 @@ impl Render for StoreDetail {
             ),
             None => (None, None),
         };
+        // The star snapshots the store row; with no row yet it can only unstar a cached favorite.
+        let (kind, id) = (self.item.kind, &self.item.id);
+        let favorite = match self.store_item.as_ref() {
+            Some(row) => Some(Favorite::from_item(kind, row)),
+            None => Favorites::global(cx).and_then(|f| f.read(cx).get(kind, id).cloned()),
+        };
+        let star = favorite.map(|f| favorite_star(ids::store_detail_favorite(kind, id), f, cx));
         // The files sit right under the title so they stay on screen above a tall carousel.
         // v5 caps the dialog at 90% of the window (`max-h-[90vh]`) and scrolls its body; here
         // the header stays, so the bar in the box padding starts below the close X.
@@ -493,11 +625,19 @@ impl Render for StoreDetail {
                 self.item.name.clone().into(),
                 badge.map(IntoElement::into_any_element),
                 author.map(IntoElement::into_any_element),
-                action,
+                star.into_iter().chain(action),
                 window,
                 cx,
             ))
+            .children(self.check_note(cx))
             .child(scroll_beside(ids::STORE_DETAIL_SCROLLBAR, &self.scroll, scrolled).min_h_0())
+    }
+}
+
+fn check_of(answer: Availability) -> VanishedCheck {
+    match answer {
+        Availability::Available => VanishedCheck::Available,
+        Availability::Unavailable | _ => VanishedCheck::Unavailable,
     }
 }
 

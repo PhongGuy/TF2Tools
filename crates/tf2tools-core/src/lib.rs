@@ -68,19 +68,20 @@ pub use demostf::{
 };
 pub use error::{
     AnimSlotsError, ApplyModulesError, ApplyPresetError, ApplyProfileError, ArchiveError,
-    BorrowSourceError, BrowseError, CatalogError, CopyHudError, DataDirError, DemoCacheError,
-    DemoClearError, DemoHeaderError, DemoSnapshotError, DemoTracksError, DemosError, DetectError,
-    DownloadError, FilesError, FontCheckError, FontInstallError, GbAddonCheckError,
-    GbAddonFetchError, GbAddonInstallError, GbMapInstallError, GbMapRemoveError, GbMapSearchError,
-    HistoryError, HudFilesError, HudLoadError, ImageError, ImportError, InstallError,
-    InstallMastercomfigError, KeepHudError, KvParseError, LibraryError, LogError, LogParseError,
-    LogsCacheError, LogsFetchError, LogsSyncError, MakeHudError, MapDownloadError, MapMeshError,
-    MapRemoveError, MastercomfigStatusError, ModuleCatalogError, OpenError, PackAudioError,
-    PaintError, PlayerInputError, PngReadError, PngWriteError, PresetError, PreviewError,
-    ProfileError, QueryError, RecipeError, ReinstallError, RemoveMastercomfigError, ResolveError,
-    RestoreMastercomfigError, RigLoadError, SchemaError, SettingPicturesError, SettingsError,
-    StorageError, SyncError, TakeOverError, UpdateApplyError, UpdateCheckError, UpdateCopyError,
-    UpdateDownloadError, VpkError, VtfError, WavError, WeaponIconsError, WeaponNamesError,
+    BorrowSourceError, BrowseError, CatalogError, CheckFavoriteError, CopyHudError, DataDirError,
+    DemoCacheError, DemoClearError, DemoHeaderError, DemoSnapshotError, DemoTracksError,
+    DemosError, DetectError, DownloadError, FavoriteError, FilesError, FontCheckError,
+    FontInstallError, GbAddonCheckError, GbAddonFetchError, GbAddonInstallError, GbMapInstallError,
+    GbMapRemoveError, GbMapSearchError, HistoryError, HudFilesError, HudLoadError, ImageError,
+    ImportError, InstallError, InstallMastercomfigError, KeepHudError, KvParseError, LibraryError,
+    LogError, LogParseError, LogsCacheError, LogsFetchError, LogsSyncError, MakeHudError,
+    MapDownloadError, MapMeshError, MapRemoveError, MastercomfigStatusError, ModuleCatalogError,
+    OpenError, PackAudioError, PaintError, PlayerInputError, PngReadError, PngWriteError,
+    PresetError, PreviewError, ProfileError, QueryError, RecipeError, ReinstallError,
+    RemoveMastercomfigError, ResolveError, RestoreMastercomfigError, RigLoadError, SchemaError,
+    SettingPicturesError, SettingsError, StorageError, SyncError, TakeOverError, UpdateApplyError,
+    UpdateCheckError, UpdateCopyError, UpdateDownloadError, VpkError, VtfError, WavError,
+    WeaponIconsError, WeaponNamesError,
 };
 pub use fonts::{
     FontCheck, FontHost, FontHostError, FontInstallReport, FontIssue, FontSkipReason, HudFont,
@@ -161,12 +162,13 @@ pub use setting_pictures::{
 pub use settings::{LookSensitivity, Settings, Volume};
 pub use store::{
     AddonCard, AddonCatalog, AddonCategory, AddonCredit, AddonCreditGroup, AddonCursor, AddonFile,
-    AddonProfile, AddonQuery, AddonSection, AddonSort, AddonStep, DownloadPhase, DownloadProgress,
-    Endpoints, GbAddonDownload, GbMapCard, GbMapCursor, GbMapDownload, GbMapGamemode, GbMapLibrary,
-    GbMapQuery, GbMapSearchProgress, GbMapShow, GbMapSort, INDEX_STEP_CALLS, MastercomfigRelease,
-    MemberRefusal, MemberVerdict, PackListing, PackMember, PackSkip, SEARCH_STEP_CALLS, STEP_CARDS,
-    StoreCard, StoreClient, StoreConfig, StoreCursor, StoreFile, StoreItem, StoreItemId, StoreKind,
-    StoreQuery, StoreSort, StoreSyncStatus, SyncOutcome, SyncProgress,
+    AddonProfile, AddonQuery, AddonSection, AddonSort, AddonStep, Availability, DownloadPhase,
+    DownloadProgress, Endpoints, Favorite, GbAddonDownload, GbMapCard, GbMapCursor, GbMapDownload,
+    GbMapGamemode, GbMapLibrary, GbMapQuery, GbMapSearchProgress, GbMapShow, GbMapSort,
+    INDEX_STEP_CALLS, MastercomfigRelease, MemberRefusal, MemberVerdict, PackListing, PackMember,
+    PackSkip, SEARCH_STEP_CALLS, STEP_CARDS, StoreCard, StoreClient, StoreConfig, StoreCursor,
+    StoreFile, StoreItem, StoreItemId, StoreKind, StoreQuery, StoreSort, StoreSyncStatus,
+    SyncOutcome, SyncProgress,
 };
 pub use store::{
     CommunityMap, MapEntry, MapSource, MapState, find_installed_map, parse_serveme_maps,

@@ -19,8 +19,9 @@ use gpui_kit::{
     IntoElement, ParentElement as _, Pixels, Render, SharedString, StatefulInteractiveElement as _,
     Styled as _, Subscription, Task, TestSupportExt as _, WeakEntity, Window, div, point, px,
 };
-use tf2tools_core::{StoreCard, StoreKind, StoreQuery, StoreSort};
+use tf2tools_core::{Favorite, StoreCard, StoreKind, StoreQuery, StoreSort};
 
+use crate::favorites::{Favorites, favorites_toggle, missing_section};
 use crate::i18n::{self, Phrase, counted_plural, tr};
 use crate::ids;
 use crate::library_events::{LibraryChanged, LibraryEvents};
@@ -29,7 +30,7 @@ use crate::pages::common::{
     SkeletonTop, empty_state_with_action, removable_filter_badge, skeleton_cards,
 };
 use crate::remote_images::{ImageKey, RemoteImage, RemoteImages};
-use crate::services::run_blocking;
+use crate::services::{OpError, run_blocking};
 use crate::store_detail::OnTag;
 use crate::store_download::SessionDownloads;
 use crate::store_messages::read_failed;
@@ -226,6 +227,9 @@ pub struct StoreGrid {
     sort: StoreSort,
     category: Option<String>,
     tag: Option<String>,
+    favorites_only: bool,
+    /// Favorites this store dropped, matching the search, while the Favorites filter is on.
+    missing: Vec<Favorite>,
     shown: Option<u64>,
     total: Option<u64>,
     counting: bool,
@@ -290,6 +294,10 @@ impl StoreGrid {
                 },
             ),
         ];
+        // Stars redraw wherever a favorite flips, on this grid or in a detail dialog.
+        if let Some(favorites) = Favorites::global(cx) {
+            subscriptions.push(cx.observe(&favorites, |_, _, cx| cx.notify()));
+        }
         // Image cards redraw as thumbnails arrive, and hand their wants back when the grid goes.
         let viewer = format!("store-grid:{}", cx.entity_id());
         let images = RemoteImages::global(cx);
@@ -340,6 +348,8 @@ impl StoreGrid {
             sort: StoreSort::MostLiked,
             category: None,
             tag: None,
+            favorites_only: false,
+            missing: Vec::new(),
             shown: None,
             total: None,
             counting: false,
@@ -511,6 +521,32 @@ impl StoreGrid {
         }
     }
 
+    /// Whether the grid shows only starred cards.
+    pub fn favorites_only(&self) -> bool {
+        self.favorites_only
+    }
+
+    /// Shows only starred cards, or every card, and restarts from the top; the same value is a no-op.
+    pub fn set_favorites_only(&mut self, on: bool, cx: &mut Context<Self>) {
+        if on != self.favorites_only {
+            self.favorites_only = on;
+            self.restart(cx);
+        }
+    }
+
+    /// The starred items this store no longer lists, read with the Favorites filter's query.
+    pub fn missing(&self) -> &[Favorite] {
+        &self.missing
+    }
+
+    // Drops the tag and the Favorites filter in one new query; the search box keeps its text.
+    fn clear_filters(&mut self, cx: &mut Context<Self>) {
+        if self.tag.is_some() || self.favorites_only {
+            (self.tag, self.favorites_only) = (None, false);
+            self.restart(cx);
+        }
+    }
+
     /// Clears the error and asks again for whichever of the counts and the page failed.
     pub fn retry(&mut self, cx: &mut Context<Self>) {
         self.error = None;
@@ -523,13 +559,14 @@ impl StoreGrid {
         cx.notify();
     }
 
-    // The current search, sort, category and tag as a first-page query.
+    // The current search, sort, category, tag and Favorites filter as a first-page query.
     fn query(&self) -> StoreQuery {
         query_for(
             self.sort,
             &self.search,
             self.category.as_deref(),
             self.tag.as_deref(),
+            self.favorites_only,
             PAGE,
         )
     }
@@ -557,7 +594,38 @@ impl StoreGrid {
         self.visible = 0..0;
         self.count(cx);
         self.next_page(cx);
+        self.read_missing(cx);
         cx.notify();
+    }
+
+    // The vanished favorites belong to the Favorites view alone; a tag or category hides them,
+    // since a snapshot keeps neither. A read a newer query overtook is dropped.
+    fn read_missing(&mut self, cx: &mut Context<Self>) {
+        self.missing.clear();
+        if !self.favorites_only || self.tag.is_some() || self.category.is_some() {
+            return;
+        }
+        let (kind, started) = (self.config.kind, self.query_started);
+        let search = (!self.search.trim().is_empty()).then(|| self.search.clone());
+        let reading = run_blocking(cx, move |s| {
+            s.store
+                .missing_favorites(kind, search.as_deref())
+                .map_err(|e| OpError::Internal(e.to_string()))
+        });
+        cx.spawn(async move |grid, cx| {
+            let read = reading.await;
+            let _ = grid.update(cx, |grid, cx| {
+                if grid.query_started != started {
+                    return;
+                }
+                match read {
+                    Ok(missing) => grid.missing = missing,
+                    Err(err) => tracing::warn!("could not read the vanished favorites: {err}"),
+                }
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
     fn count(&mut self, cx: &mut Context<Self>) {
@@ -705,12 +773,20 @@ impl StoreGrid {
             .map(|c| c.feed_id());
         let (kind, sort, search) = (self.config.kind, self.sort, self.search.clone());
         let (category, tag) = (self.category.clone(), self.tag.clone());
+        let favorites_only = self.favorites_only;
         let loaded = self.feed.items().len();
         // Downloads recorded before the read began are in the library rows it reads.
         let recorded = self.session.as_ref().map(SessionDownloads::snapshot);
         let reading = run_blocking(cx, move |s| {
             reload(loaded, anchor.as_ref(), |after, limit| {
-                let query = query_for(sort, &search, category.as_deref(), tag.as_deref(), limit);
+                let query = query_for(
+                    sort,
+                    &search,
+                    category.as_deref(),
+                    tag.as_deref(),
+                    favorites_only,
+                    limit,
+                );
                 let query = match after {
                     Some(cursor) => query.with_after(cursor),
                     None => query,
@@ -854,14 +930,22 @@ impl StoreGrid {
             .into_any_element()
     }
 
-    // The search box with the tag chip just after it, as one group so the count stays right.
+    // The search box, the Favorites toggle and the tag chip, as one group so the count stays
+    // right; a grid without search keeps the toggle.
     fn search_with_tag(&self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         h_flex()
             .gap_2()
             .items_center()
             .min_w_0()
-            .child(self.search_box(cx))
+            .when(self.config.search, |row| row.child(self.search_box(cx)))
+            .child(self.favorites_toggle(cx))
             .children(self.tag_chip(window, cx))
+    }
+
+    fn favorites_toggle(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let on = self.favorites_only;
+        favorites_toggle(ids::store_favorites_filter(self.config.kind), on)
+            .on_click(cx.listener(move |grid, _, _, cx| grid.set_favorites_only(!on, cx)))
     }
 
     // While a tag filters the grid, "Tag: <name>" as a filled pill capped at 240 px; a click
@@ -906,11 +990,7 @@ impl StoreGrid {
     // v5's order: search left with count and Sort right; a grid without search keeps count and
     // Sort at the right, since the top bar already names the page.
     fn header(&self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let left = if self.config.search {
-            self.search_with_tag(window, cx).into_any_element()
-        } else {
-            div().into_any_element()
-        };
+        let left = self.search_with_tag(window, cx).into_any_element();
         let right = h_flex()
             .gap_4()
             .items_center()
@@ -1007,22 +1087,27 @@ impl StoreGrid {
     }
 
     fn no_match_card(&self, cx: &mut Context<Self>) -> AnyElement {
-        // A tag is a filter even in a store that has no filters of its own.
-        let filters = self.config.filters || self.tag.is_some();
+        // A tag or Favorites is a filter even in a store that has no filters of its own.
+        let filters = self.config.filters || self.tag.is_some() || self.favorites_only;
         let hint = if filters {
             tr!("store_grid.hint.filters")
         } else {
             tr!("store_grid.hint.search")
         };
-        // Clear drops only the tag; the search box keeps its text.
+        // Clear drops the tag and Favorites; the search box keeps its text.
         let this = cx.entity().downgrade();
-        let clear = self.tag.is_some().then(|| {
+        let label = if self.favorites_only {
+            tr!("store_grid.favorites.clear")
+        } else {
+            tr!("store_grid.clear_tag")
+        };
+        let clear = (self.tag.is_some() || self.favorites_only).then(|| {
             Button::new(ids::STORE_EMPTY_CLEAR)
                 .ghost()
                 .icon(IconName::X)
-                .label(tr!("store_grid.clear_tag"))
+                .label(label)
                 .on_click(move |_, _, cx| {
-                    this.update(cx, |grid, cx| grid.set_tag(None, cx)).ok();
+                    this.update(cx, |grid, cx| grid.clear_filters(cx)).ok();
                 })
                 .into_any_element()
         });
@@ -1090,16 +1175,17 @@ pub(crate) fn same_search(a: &str, b: &str) -> bool {
     a == b || (a.trim().is_empty() && b.trim().is_empty())
 }
 
-// The first page of `limit` cards in `sort` order, filtered by `search` unless it is blank
-// and by `category` and `tag` when set.
+// The first page of `limit` cards in `sort` order, filtered by `search` unless it is blank,
+// by `category` and `tag` when set, and to starred cards when `favorites_only`.
 fn query_for(
     sort: StoreSort,
     search: &str,
     category: Option<&str>,
     tag: Option<&str>,
+    favorites_only: bool,
     limit: u32,
 ) -> StoreQuery {
-    let mut query = StoreQuery::new(sort, limit);
+    let mut query = StoreQuery::new(sort, limit).with_favorites_only(favorites_only);
     if !search.trim().is_empty() {
         query = query.with_search(search.to_owned());
     }
@@ -1124,5 +1210,8 @@ impl Render for StoreGrid {
             })
             .children(self.error_line(cx))
             .child(div().flex_1().min_h_0().child(self.body(window, cx)))
+            .when(!self.missing.is_empty(), |this| {
+                this.child(missing_section(self.config.kind, &self.missing, cx))
+            })
     }
 }

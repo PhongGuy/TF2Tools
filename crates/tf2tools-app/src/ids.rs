@@ -729,6 +729,8 @@ pub const STORE_DETAIL_BADGE: &str = "store-detail-badge";
 pub const STORE_DETAIL_PROGRESS: &str = "store-detail-progress";
 /// The detail dialog's download progress bar, inside `STORE_DETAIL_PROGRESS`.
 pub const STORE_DETAIL_BAR: &str = "store-detail-bar";
+/// A vanished favorite's availability line under the detail header, labelled with its text.
+pub const STORE_DETAIL_CHECK: &str = "store-detail-check";
 /// The detail dialog's file listing error, labelled with the message.
 pub const STORE_FILES_ERROR: &str = "store-files-error";
 /// The detail dialog's Retry button after a failed file listing.
@@ -1922,10 +1924,60 @@ pub fn store_description(kind: StoreKind, id: &StoreItemId) -> ElementId {
     keyed("store-description", &store_key(kind, id))
 }
 
+/// A store card's favorite star: "store-favorite:<slug>:<id>", keyed as `store_card`.
+pub fn store_favorite(kind: StoreKind, id: &StoreItemId) -> ElementId {
+    keyed("store-favorite", &store_key(kind, id))
+}
+
+/// The favorite star in an item's detail header: "store-detail-favorite:<slug>:<id>".
+pub fn store_detail_favorite(kind: StoreKind, id: &StoreItemId) -> ElementId {
+    keyed("store-detail-favorite", &store_key(kind, id))
+}
+
+/// The Retry beside a failed availability check: "store-detail-retry-check:<slug>:<id>".
+pub fn store_detail_retry_check(kind: StoreKind, id: &StoreItemId) -> ElementId {
+    keyed("store-detail-retry-check", &store_key(kind, id))
+}
+
 /// A store grid's active "Tag: <name>" chip beside search, keyed by the store's slug:
 /// "store-tag-filter:<slug>"; a click clears the tag.
 pub fn store_tag_filter(kind: StoreKind) -> ElementId {
     keyed("store-tag-filter", store_slug(kind))
+}
+
+/// A store grid's Favorites toggle beside search: "store-favorites-filter:<slug>".
+pub fn store_favorites_filter(kind: StoreKind) -> ElementId {
+    keyed("store-favorites-filter", store_slug(kind))
+}
+
+/// The "No longer in the store" section under a store grid: "store-missing-favorites:<slug>".
+pub fn store_missing_favorites(kind: StoreKind) -> ElementId {
+    keyed("store-missing-favorites", store_slug(kind))
+}
+
+/// The scrolled list of cards in that section: "store-missing-list:<slug>".
+pub fn store_missing_list(kind: StoreKind) -> ElementId {
+    keyed("store-missing-list", store_slug(kind))
+}
+
+/// A vanished favorite's card in that section: "store-missing-card:<slug>:<id>".
+pub fn store_missing_card(kind: StoreKind, id: &StoreItemId) -> ElementId {
+    keyed("store-missing-card", &store_key(kind, id))
+}
+
+/// A vanished favorite's name on its card: "store-missing-name:<slug>:<id>".
+pub fn store_missing_name(kind: StoreKind, id: &StoreItemId) -> ElementId {
+    keyed("store-missing-name", &store_key(kind, id))
+}
+
+/// A vanished favorite's "by <author>" line on its card: "store-missing-author:<slug>:<id>".
+pub fn store_missing_author(kind: StoreKind, id: &StoreItemId) -> ElementId {
+    keyed("store-missing-author", &store_key(kind, id))
+}
+
+/// A vanished favorite's Open page button: "store-missing-open:<slug>:<id>".
+pub fn store_missing_open(kind: StoreKind, id: &StoreItemId) -> ElementId {
+    keyed("store-missing-open", &store_key(kind, id))
 }
 
 /// A category filter pill, keyed by its slug: "store-category:<slug>".
@@ -3457,6 +3509,11 @@ pub fn map_state(name: &str) -> ElementId {
 /// An Addon Store tab: "addon-store-tab:<key>", the key being "mastercomfig" or a section key.
 pub fn addon_store_tab(key: &str) -> ElementId {
     keyed("addon-store-tab", key)
+}
+
+/// A GameBanana add-on tab's Favorites toggle: "addon-favorites-filter:<section>".
+pub fn addon_favorites_filter(section: &str) -> ElementId {
+    keyed("addon-favorites-filter", section)
 }
 
 /// A GameBanana add-on card: "addon-gb-card:<section>:<id>".

@@ -58,7 +58,8 @@ impl CardBadge {
 /// A GameBanana add-on card: thumbnail, name (tagged with `badge`, "Installed" or "Update",
 /// when given, else "Outdated" when obsolete), author and likes. A click calls `open`;
 /// with `reveal`, a "Mature" cover hides the thumbnail and a click on the cover calls
-/// `reveal` instead.
+/// `reveal` instead. A `star` rides the thumbnail's top right corner.
+#[allow(clippy::too_many_arguments)]
 pub fn gb_addon_card(
     section: &str,
     card: &AddonCard,
@@ -66,6 +67,7 @@ pub fn gb_addon_card(
     badge: Option<CardBadge>,
     open: OpenAddon,
     reveal: Option<OpenAddon>,
+    star: Option<AnyElement>,
     cx: &App,
 ) -> AnyElement {
     let theme = cx.theme();
@@ -114,7 +116,9 @@ pub fn gb_addon_card(
             .child(Icon::new(IconName::EyeOff))
             .child(tr!("addon_store.card.mature"))
     });
-    let shot = shot.children(cover);
+    // The star sits above the mature cover, so starring never needs a reveal first.
+    let star = star.map(|star| div().absolute().top_2().right_2().child(star));
+    let shot = shot.children(cover).children(star);
     // One status badge at most, so the name keeps its room on a narrow card; the install
     // badge wins over "Outdated".
     let outdated = (card.obsolete && badge.is_none()).then(|| {

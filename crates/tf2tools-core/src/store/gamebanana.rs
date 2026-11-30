@@ -100,7 +100,7 @@ pub(crate) fn index_url(base: &str, kind: StoreKind, page: u32) -> Option<String
 
 /// The API model a GameBanana store's items live under: sounds are `Sound`, HUDs and
 /// crosshairs are `Mod`. None for a non-GameBanana kind.
-fn model(kind: StoreKind) -> Option<&'static str> {
+pub(super) fn model(kind: StoreKind) -> Option<&'static str> {
     match kind {
         StoreKind::Sounds => Some("Sound"),
         StoreKind::Crosshairs | StoreKind::GameBananaHuds => Some("Mod"),

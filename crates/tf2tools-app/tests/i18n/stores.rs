@@ -1190,3 +1190,17 @@ fn the_tag_chip_reads_in_russian(cx: &mut TestAppContext) {
 fn the_tag_chip_reads_in_chinese(cx: &mut TestAppContext) {
     tag_chip_reads_in(cx, "zh-CN", "标签：Pack", "清除标签");
 }
+
+#[gpui_kit::test]
+fn the_favorites_toggle_reads_in_russian(cx: &mut TestAppContext) {
+    let _guard = LocaleGuard::hold();
+    let env = support::env();
+    let (win, _grid) =
+        support::store_grid_window(cx, &env, StoreGridConfig::new(StoreKind::Sounds), |_| {});
+    tf2tools_app::i18n::apply("ru");
+    cx.update(|cx| cx.refresh_windows());
+    assert_eq!(
+        support::label_of(cx, win, ids::store_favorites_filter(StoreKind::Sounds)).as_deref(),
+        Some("Избранное")
+    );
+}

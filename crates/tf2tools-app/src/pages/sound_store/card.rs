@@ -12,12 +12,13 @@ use gpui_kit::{
     StatefulInteractiveElement as _, Styled as _, TestSupportExt as _, WeakEntity, Window, div, px,
     transparent_black,
 };
-use tf2tools_core::{StoreCard, StoreItemId, StoreKind};
+use tf2tools_core::{Favorite, StoreCard, StoreItemId, StoreKind};
 
 use super::body::sound_body;
 use super::model::category_label;
 use crate::audio::player::{PlayState, Player};
 use crate::counts::count_stat;
+use crate::favorites::favorite_star;
 use crate::i18n::tr;
 use crate::ids;
 use crate::pages::common::{badge_rows, card_frame, tag_badge, tag_button};
@@ -92,6 +93,11 @@ pub(super) fn sound_card(
             tag_button(id, t.clone(), Rc::clone(&on_tag), window, cx)
         })
         .collect();
+    let star = favorite_star(
+        ids::store_favorite(StoreKind::Sounds, &card.id),
+        Favorite::from_card(StoreKind::Sounds, card),
+        cx,
+    );
     let theme = cx.theme();
     let hover = crate::theme::card_hover(theme);
     // The muted header is the card's image area, so tests and the pilot find it by that id.
@@ -101,6 +107,7 @@ pub(super) fn sound_card(
         .flex_none()
         .w_full()
         .h(px(HEADER_HEIGHT))
+        .relative()
         .bg(theme.muted)
         .flex()
         .items_center()
@@ -109,7 +116,9 @@ pub(super) fn sound_card(
             Icon::new(IconName::Volume2)
                 .large()
                 .text_color(theme.muted_foreground.opacity(0.3)),
-        );
+        )
+        // The star rides the header's top right corner, clear of the name and play button.
+        .child(div().absolute().top_2().right_2().child(star));
     let badge = tag_badge(
         ids::store_card_category(StoreKind::Sounds, &card.id),
         Tag::secondary(),

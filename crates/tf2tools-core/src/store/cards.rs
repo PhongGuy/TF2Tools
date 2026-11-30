@@ -55,6 +55,8 @@ pub struct StoreQuery {
     pub after: Option<StoreCursor>,
     /// The most cards to return.
     pub limit: u32,
+    /// Keep only cards starred in this store.
+    pub favorites_only: bool,
 }
 
 impl StoreQuery {
@@ -67,6 +69,7 @@ impl StoreQuery {
             tag: None,
             after: None,
             limit,
+            favorites_only: false,
         }
     }
 
@@ -85,6 +88,12 @@ impl StoreQuery {
     /// Keep only cards carrying exactly `tag`.
     pub fn with_tag(mut self, tag: impl Into<String>) -> Self {
         self.tag = Some(tag.into());
+        self
+    }
+
+    /// Keep only cards starred in this store when `on`.
+    pub fn with_favorites_only(mut self, on: bool) -> Self {
+        self.favorites_only = on;
         self
     }
 
@@ -222,7 +231,7 @@ pub(super) fn cards_sql(
     }
     let search = q.search.as_deref().filter(|t| !t.trim().is_empty());
     let tag = q.tag.as_deref().filter(|t| !t.trim().is_empty());
-    let filtering = search.is_some() || tag.is_some();
+    let filtering = search.is_some() || tag.is_some() || q.favorites_only;
     if let Some(text) = search {
         let pattern = like_pattern(text);
         filters.push("(s.name LIKE ? ESCAPE '\\' OR s.author LIKE ? ESCAPE '\\')".to_owned());
@@ -239,6 +248,15 @@ pub(super) fn cards_sql(
         );
         params.push(Value::Text(tag.to_owned()));
     }
+    // Favorites keep GameBanana ids as text, so the list is cast back to compare with gb_id.
+    if q.favorites_only {
+        filters.push(
+            "s.gb_id IN (SELECT CAST(item_key AS INTEGER) FROM store_favorites \
+             WHERE kind = ? AND source = 'gb')"
+                .to_owned(),
+        );
+        params.push(Value::Text(kind.key().to_owned()));
+    }
     if count {
         let clause = where_clause(&filters);
         return Some((format!("SELECT COUNT(*) FROM {table} s{clause}"), params));
@@ -251,6 +269,7 @@ pub(super) fn cards_sql(
     let clause = where_clause(&filters);
     // Neither LIKE nor a tag lookup can use an index, so a filtered page scans the table once
     // and top-N sorts the matches; walking the sort index instead visits every row when rare.
+    // A favorites page still reaches its few rows by rowid, which NOT INDEXED allows.
     let scan = if filtering { " NOT INDEXED" } else { "" };
     params.push(Value::Integer(i64::from(q.limit)));
     let sql = format!(
@@ -418,6 +437,59 @@ mod tests {
                 }
             }
         }
+    }
+
+    // The favorites list is read by its primary key prefix, not scanned.
+    #[test]
+    fn a_favorites_page_reads_the_favorites_by_primary_key() {
+        let tmp = tempfile::tempdir().unwrap();
+        let db = Database::open(&DataDir::at(tmp.path().join("data"))).unwrap();
+        seed(&db);
+        let q = StoreQuery::new(StoreSort::MostLiked, 60).with_favorites_only(true);
+        let (sql, params) = cards_sql(StoreKind::Sounds, &q, false).unwrap();
+        let plan = plan(&db, &sql, &params);
+        assert!(plan.contains("store_favorites"), "{plan}");
+        assert!(!plan.contains("SCAN store_favorites"), "{plan}");
+    }
+
+    #[test]
+    #[ignore = "timing; run by hand and record the numbers in docs/research"]
+    fn favorites_page_latency_against_search() {
+        let tmp = tempfile::tempdir().unwrap();
+        let db = Database::open(&DataDir::at(tmp.path().join("data"))).unwrap();
+        db.write(|c| {
+            c.execute_batch(
+                "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 20000)
+                 INSERT INTO store_sounds (gb_id, name, author, like_count, view_count, date_added, fetched_at)
+                 SELECT i, 'sound ' || i, 'author ' || (i % 300), i % 97, i % 1009, i * 7, 'x' FROM n;
+                 WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 200)
+                 INSERT INTO store_favorites (kind, source, item_key, name, added_at)
+                 SELECT 'sounds', 'gb', CAST(i * 97 AS TEXT), 'sound ' || (i * 97), i FROM n;
+                 ANALYZE;",
+            )
+        })
+        .unwrap();
+        let time = |q: &StoreQuery| {
+            let (sql, params) = cards_sql(StoreKind::Sounds, q, false).unwrap();
+            let start = std::time::Instant::now();
+            for _ in 0..50 {
+                db.read(|c| {
+                    let mut stmt = c.prepare(&sql)?;
+                    let rows = stmt.query_map(rusqlite::params_from_iter(&params), |_| Ok(()))?;
+                    Ok(rows.count())
+                })
+                .unwrap();
+            }
+            (start.elapsed() / 50, plan(&db, &sql, &params))
+        };
+        let search = StoreQuery::new(StoreSort::MostLiked, 60).with_search("sound 1");
+        let favorites = StoreQuery::new(StoreSort::MostLiked, 60).with_favorites_only(true);
+        let (s, s_plan) = time(&search);
+        let (f, f_plan) = time(&favorites);
+        println!(
+            "20000 sounds, 200 favorites: search {s:?} [{s_plan}], favorites {f:?} [{f_plan}]"
+        );
+        assert!(f <= s * 2, "favorites {f:?} against search {s:?}");
     }
 
     // A LIKE filter cannot use an index, so walking a sort index for it visits every row

@@ -187,6 +187,7 @@ pub fn start(boot: Boot, cx: &mut App) -> anyhow::Result<AnyWindowHandle> {
                     MapsSync::install(cx, gb_maps_runner(store.clone()));
                     RemoteImages::install(cx, store_fetch(store));
                     StoreDownloads::install(cx);
+                    crate::favorites::Favorites::install(cx);
                     crate::pages::maps::MapListSource::install(cx, store_for_maps);
                     let updates = Updater::install(cx, update_source, updater::system_restart());
                     activity::watch_stores(cx);

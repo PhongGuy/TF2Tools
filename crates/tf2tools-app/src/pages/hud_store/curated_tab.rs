@@ -1,7 +1,7 @@
 //! The HUD Store's Curated tab: every hud-db HUD read once, filtered in memory with v5's
 //! toolbar, on a virtualized card grid.
 
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet};
 use std::ops::Range;
 use std::rc::Rc;
 
@@ -19,10 +19,11 @@ use gpui_kit::{
     StatefulInteractiveElement as _, Styled as _, StyledImage as _, Subscription, Task,
     TestSupportExt as _, Window, div, img, px,
 };
-use tf2tools_core::{Provenance, StoreItemId, StoreKind};
+use tf2tools_core::{Favorite, Provenance, StoreItemId, StoreKind};
 
 use super::bodies::{OnFacet, curated_body};
 use super::curated::{CuratedFilter, CuratedHud, Facet, Os, count_label, facets};
+use crate::favorites::{Favorites, favorite_star, favorites_toggle, missing_section};
 use crate::gb_card::OpenCard;
 use crate::i18n::{self, Phrase, tr};
 use crate::ids;
@@ -31,7 +32,7 @@ use crate::pages::common::{
     SkeletonTop, badge_rows, card_frame, empty_state_card, skeleton_cards, tag_button,
 };
 use crate::remote_images::{ImageKey, RemoteImage, RemoteImages};
-use crate::services::run_blocking;
+use crate::services::{OpError, run_blocking};
 use crate::store_detail::{DetailItem, OnTag, open_detail};
 use crate::store_download::{DownloadEvent, StoreDownloads, download_button};
 use crate::store_messages::read_failed;
@@ -67,9 +68,15 @@ fn facet_title(facet: Facet) -> SharedString {
 /// The Curated tab. Filters apply in memory, so every change redraws at once.
 pub struct CuratedTab {
     huds: Rc<[CuratedHud]>,
+    /// Each HUD's favorite snapshot, index-aligned with `huds`.
+    snapshots: Rc<[Favorite]>,
     /// Every facet's values across the HUDs, in `FACET_ROWS` order.
     facet_values: Vec<Vec<String>>,
     filter: CuratedFilter,
+    favorites_only: bool,
+    /// Starred HUDs the store dropped, matching the search, while the Favorites filter is on.
+    missing: Vec<Favorite>,
+    missing_load: Option<Task<()>>,
     /// Indices into `huds` that pass the filter.
     shown: Rc<[usize]>,
     /// The `hud_id`s of curated HUDs in the library.
@@ -125,6 +132,11 @@ impl CuratedTab {
                 }
             }));
         }
+        // A star click only redraws, so an unstarred card stays in the Favorites view until
+        // the next refilter.
+        if let Some(favorites) = Favorites::global(cx) {
+            subscriptions.push(cx.observe(&favorites, |_, _, cx| cx.notify()));
+        }
         // Thumbnails redraw the tab as they land, and the tab's wants go with it.
         let viewer = format!("hud-store-curated:{}", cx.entity_id());
         if let Some(images) = RemoteImages::global(cx) {
@@ -151,8 +163,12 @@ impl CuratedTab {
         };
         let mut tab = Self {
             huds: Rc::from(Vec::new()),
+            snapshots: Rc::from(Vec::new()),
             facet_values: Vec::new(),
             filter: CuratedFilter::new(Os::current()),
+            favorites_only: false,
+            missing: Vec::new(),
+            missing_load: None,
             shown: Rc::from(Vec::new()),
             downloaded: Rc::default(),
             loaded: false,
@@ -200,6 +216,24 @@ impl CuratedTab {
         &self.filter
     }
 
+    /// Whether the Favorites filter is on.
+    pub fn favorites_only(&self) -> bool {
+        self.favorites_only
+    }
+
+    /// Turns the Favorites filter on or off and refilters.
+    pub fn set_favorites_only(&mut self, on: bool, cx: &mut Context<Self>) {
+        if on != self.favorites_only {
+            self.favorites_only = on;
+            self.refilter(cx);
+        }
+    }
+
+    /// The starred HUDs the store no longer lists, read while the Favorites filter is on.
+    pub fn missing(&self) -> &[Favorite] {
+        &self.missing
+    }
+
     /// Filters on `text` at once; the list is in memory, so there is no debounce.
     pub fn set_search(&mut self, text: String, cx: &mut Context<Self>) {
         self.filter.search = text;
@@ -240,7 +274,10 @@ impl CuratedTab {
                 .library
                 .list_huds()
                 .map_err(|e| describe_library(&e).into_op(tr!("messages.action.load_the_store")))?;
-            let huds: Vec<CuratedHud> = items.iter().filter_map(CuratedHud::from_item).collect();
+            let (huds, snapshots): (Vec<CuratedHud>, Vec<Favorite>) = items
+                .iter()
+                .filter_map(|i| CuratedHud::from_item(i).map(|h| (h, Favorite::from_item(KIND, i))))
+                .unzip();
             let downloaded: HashSet<String> = library
                 .iter()
                 .filter_map(|hud| match hud.provenance() {
@@ -248,15 +285,16 @@ impl CuratedTab {
                     Provenance::Local | Provenance::GameBanana { .. } | _ => None,
                 })
                 .collect();
-            Ok((huds, downloaded))
+            Ok((huds, snapshots, downloaded))
         });
         self.load = Some(cx.spawn(async move |tab, cx| {
             let read = read.await;
             let _ = tab.update(cx, |tab, cx| {
                 match read {
-                    Ok((huds, downloaded)) => {
+                    Ok((huds, snapshots, downloaded)) => {
                         tab.facet_values = FACET_ROWS.iter().map(|f| facets(&huds, *f)).collect();
                         tab.huds = huds.into();
+                        tab.snapshots = snapshots.into();
                         tab.downloaded = Rc::new(downloaded);
                         tab.error = None;
                     }
@@ -273,12 +311,47 @@ impl CuratedTab {
     // Applies the filter. The re-armed grid hook asks for the new cards' thumbnails on the
     // next frame; an empty list draws no grid, so it asks directly to drop the old ones.
     fn refilter(&mut self, cx: &mut Context<Self>) {
-        self.shown = self.filter.apply(&self.huds).into();
+        let mut shown = self.filter.apply(&self.huds);
+        if self.favorites_only {
+            let favorites = Favorites::global(cx);
+            let favorites = favorites.as_ref().map(|f| f.read(cx));
+            shown.retain(|&ix| {
+                let id = StoreItemId::Curated(self.huds[ix].hud_id.clone());
+                favorites.is_some_and(|f| f.contains(KIND, &id))
+            });
+        }
+        self.shown = shown.into();
         self.grid.rearm();
         if self.shown.is_empty() {
             self.want_images(cx);
         }
+        self.read_missing(cx);
         cx.notify();
+    }
+
+    // Rereads the vanished favorites for the Favorites view; a newer read drops one in flight.
+    fn read_missing(&mut self, cx: &mut Context<Self>) {
+        self.missing.clear();
+        self.missing_load = None;
+        if !self.favorites_only || !untouched_beyond_search(&self.filter) {
+            return;
+        }
+        let search = (!self.filter.search.trim().is_empty()).then(|| self.filter.search.clone());
+        let reading = run_blocking(cx, move |s| {
+            s.store
+                .missing_favorites(KIND, search.as_deref())
+                .map_err(|e| OpError::Internal(e.to_string()))
+        });
+        self.missing_load = Some(cx.spawn(async move |tab, cx| {
+            let read = reading.await;
+            let _ = tab.update(cx, |tab, cx| {
+                match read {
+                    Ok(missing) => tab.missing = missing,
+                    Err(err) => tracing::warn!("could not read the vanished favorites: {err}"),
+                }
+                cx.notify();
+            });
+        }));
     }
 
     fn edit_filter(&mut self, edit: impl FnOnce(&mut CuratedFilter), cx: &mut Context<Self>) {
@@ -298,10 +371,11 @@ impl CuratedTab {
         }
     }
 
-    // v5's Clear: the filter's defaults, and an emptied search box.
+    // v5's Clear: the filter's defaults, Favorites off, and an emptied search box.
     fn clear(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.search
             .update(cx, |input, cx| input.set_value("", window, cx));
+        self.favorites_only = false;
         self.edit_filter(CuratedFilter::clear, cx);
     }
 
@@ -419,16 +493,33 @@ impl CuratedTab {
                                 h_flex()
                                     .ml_auto()
                                     .gap_2()
-                                    // v5 offers Clear only under hasActiveFilters.
-                                    .children(self.filter.is_active().then(|| {
-                                        Button::new(ids::STORE_FILTER_CLEAR)
-                                            .ghost()
-                                            .icon(IconName::X)
-                                            .label(tr!("hud_store.filter.clear"))
-                                            .on_click(cx.listener(|tab, _, window, cx| {
-                                                tab.clear(window, cx)
-                                            }))
-                                    }))
+                                    .child(
+                                        favorites_toggle(
+                                            ids::store_favorites_filter(KIND),
+                                            self.favorites_only,
+                                        )
+                                        // Clear and More's height, so the filter row keeps v5's.
+                                        .h_8()
+                                        .on_click(
+                                            cx.listener(|tab, _, _, cx| {
+                                                tab.set_favorites_only(!tab.favorites_only, cx)
+                                            }),
+                                        ),
+                                    )
+                                    // v5 offers Clear only under hasActiveFilters; Favorites counts.
+                                    .children(
+                                        (self.filter.is_active() || self.favorites_only).then(
+                                            || {
+                                                Button::new(ids::STORE_FILTER_CLEAR)
+                                                    .ghost()
+                                                    .icon(IconName::X)
+                                                    .label(tr!("hud_store.filter.clear"))
+                                                    .on_click(cx.listener(|tab, _, window, cx| {
+                                                        tab.clear(window, cx)
+                                                    }))
+                                            },
+                                        ),
+                                    )
                                     .child(
                                         Button::new(ids::STORE_FILTER_MORE)
                                             .ghost()
@@ -548,8 +639,9 @@ impl CuratedTab {
                 cx,
             ));
         }
-        let (huds, shown, downloaded, on_facet) = (
+        let (huds, snapshots, shown, downloaded, on_facet) = (
             Rc::clone(&self.huds),
+            Rc::clone(&self.snapshots),
             Rc::clone(&self.shown),
             Rc::clone(&self.downloaded),
             Rc::clone(&self.on_facet),
@@ -559,10 +651,31 @@ impl CuratedTab {
                 .render_sized(shown.len(), card_height, move |ix, window, cx| {
                     let hud = &huds[shown[ix]];
                     let downloaded = downloaded.contains(&hud.hud_id);
-                    curated_card(hud, downloaded, &on_facet, window, cx)
+                    curated_card(
+                        hud,
+                        &snapshots[shown[ix]],
+                        downloaded,
+                        &on_facet,
+                        window,
+                        cx,
+                    )
                 }),
         )
     }
+}
+
+// Whether only a search, besides the first-load OS preset or no OS at all, narrows the list.
+// A snapshot keeps no OS or facet data, so the vanished section follows a search alone.
+fn untouched_beyond_search(filter: &CuratedFilter) -> bool {
+    let mut cleared = CuratedFilter::new(Os::current());
+    cleared.clear();
+    let os_untouched = filter.os.is_empty() || filter.os == BTreeSet::from([Os::current()]);
+    let rest = CuratedFilter {
+        search: String::new(),
+        os: BTreeSet::new(),
+        ..filter.clone()
+    };
+    os_untouched && rest == cleared
 }
 
 // A card's 16:9 screenshot over its text, in a cell `width` wide.
@@ -584,6 +697,7 @@ fn chip(id: gpui_kit::ElementId, label: impl Into<SharedString>, selected: bool)
 // flags that select their facet, and the button that opens the detail dialog.
 fn curated_card(
     hud: &CuratedHud,
+    favorite: &Favorite,
     downloaded: bool,
     on_facet: &OnFacet,
     window: &mut Window,
@@ -610,6 +724,7 @@ fn curated_card(
             )
         })
         .collect();
+    let star = favorite_star(ids::store_favorite(KIND, &id), favorite.clone(), cx);
     let theme = cx.theme();
     let hover = crate::theme::card_hover(theme);
     let item = DetailItem {
@@ -621,6 +736,7 @@ fn curated_card(
     let shot = div()
         .id(ids::store_card_image(KIND, &id))
         .test_support()
+        .relative()
         .flex_none()
         .w_full()
         .aspect_ratio(16. / 9.)
@@ -637,6 +753,16 @@ fn curated_card(
         }
         _ => shot,
     };
+    // The star sits on the screenshot's top right, on a backdrop so it reads over any image.
+    let shot = shot.child(
+        div()
+            .absolute()
+            .top_2()
+            .right_2()
+            .rounded_md()
+            .bg(theme.background.opacity(0.8))
+            .child(star),
+    );
     let label = if downloaded {
         tr!("store_download.button.redownload")
     } else {
@@ -782,5 +908,8 @@ impl Render for CuratedTab {
                     .min_h(self.grid.row_height_for(card_height))
                     .children(self.body(viewport_width, cx)),
             )
+            .when(!self.missing.is_empty(), |this| {
+                this.child(missing_section(KIND, &self.missing, cx))
+            })
     }
 }

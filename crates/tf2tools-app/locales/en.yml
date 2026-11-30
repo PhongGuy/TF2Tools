@@ -462,6 +462,12 @@ store_detail:
     none: "No files to download"
   badge:
     downloaded: "Downloaded"
+  check:
+    checking: "Checking..."
+    available: "No longer listed in the store, but still downloadable. Download it now to keep a copy."
+    unavailable: "No longer available."
+    failed: "Couldn't check"
+    retry: "Retry"
 
 addon_detail:
   mature: "Mature content: %{reasons}"
@@ -713,6 +719,14 @@ maps:
       sync: "Sync"
 
 store_grid:
+  favorites:
+    add: "Add to favorites"
+    remove: "Remove from favorites"
+    save_failed: "Couldn't save your favorites"
+    filter: "Favorites"
+    missing: "No longer in the store"
+    open_page: "Open page"
+    clear: "Clear filters"
   count:
     huds: { one: "%{shown} of %{count} HUD", other: "%{shown} of %{count} HUDs" }
     sounds: { one: "%{shown} of %{count} sound", other: "%{shown} of %{count} sounds" }

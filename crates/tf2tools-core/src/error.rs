@@ -803,6 +803,72 @@ pub enum QueryError {
     },
 }
 
+/// Why a store favorite could not be starred, unstarred or listed.
+#[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
+pub enum FavoriteError {
+    /// SQLite failed to read or write the favorites table.
+    #[error("favorites database error: {message}")]
+    Database {
+        /// SQLite's description of the failure.
+        message: String,
+    },
+}
+
+/// Why a favorite's availability could not be checked; the answer is unknown, not "gone".
+#[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
+pub enum CheckFavoriteError {
+    /// The item is not starred in that store.
+    #[error("{what} is not a favorite")]
+    NotFavorite {
+        /// The item that was asked for.
+        what: String,
+    },
+    /// SQLite failed to read the favorite or its store row.
+    #[error("favorites database error: {message}")]
+    Database {
+        /// SQLite's description of the failure.
+        message: String,
+    },
+    /// The server kept answering HTTP 429.
+    #[error("{url} is rate limiting requests; try again later")]
+    RateLimited {
+        /// The address that was asked.
+        url: String,
+    },
+    /// GameBanana kept answering with an empty reply until the pacer gave up.
+    #[error("{url} kept answering with an empty reply; GameBanana is throttling requests")]
+    Throttled {
+        /// The address that was asked.
+        url: String,
+    },
+    /// The server answered with a status that says nothing about the item.
+    #[error("{url} answered HTTP {status}")]
+    Http {
+        /// The address that was asked.
+        url: String,
+        /// The HTTP status code.
+        status: u16,
+    },
+    /// The server could not be reached, or the address was refused before any request.
+    #[error("cannot reach {url}: {message}")]
+    Network {
+        /// The address that was asked.
+        url: String,
+        /// What went wrong.
+        message: String,
+    },
+    /// The response did not have the expected shape.
+    #[error("unexpected response from {url}: {message}")]
+    Malformed {
+        /// The address that was asked.
+        url: String,
+        /// What was wrong with the response.
+        message: String,
+    },
+}
+
 /// Why an item's downloadable files could not be listed.
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]

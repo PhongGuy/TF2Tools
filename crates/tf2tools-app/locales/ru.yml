@@ -460,6 +460,12 @@ store_detail:
     none: "Нет файлов для скачивания"
   badge:
     downloaded: "Скачано"
+  check:
+    checking: "Проверка..."
+    available: "Больше нет в списке магазина, но ещё можно скачать. Скачайте сейчас, чтобы сохранить копию."
+    unavailable: "Больше недоступно."
+    failed: "Не удалось проверить"
+    retry: "Повторить"
 
 addon_detail:
   mature: "Для взрослых: %{reasons}"
@@ -711,6 +717,14 @@ maps:
       sync: "Синхронизировать"
 
 store_grid:
+  favorites:
+    add: "Добавить в избранное"
+    remove: "Удалить из избранного"
+    save_failed: "Не удалось сохранить избранное"
+    filter: "Избранное"
+    missing: "Больше нет в магазине"
+    open_page: "Открыть страницу"
+    clear: "Сбросить фильтры"
   count:
     huds: { one: "%{shown} из %{count} HUD", few: "%{shown} из %{count} HUD", many: "%{shown} из %{count} HUD" }
     sounds: { one: "%{shown} из %{count} звука", few: "%{shown} из %{count} звуков", many: "%{shown} из %{count} звуков" }

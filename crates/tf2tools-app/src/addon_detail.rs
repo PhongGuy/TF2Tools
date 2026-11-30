@@ -13,8 +13,12 @@ use gpui_kit::{
     StatefulInteractiveElement as _, Styled as _, Subscription, Task, TestSupportExt as _, Window,
     div, transparent_black,
 };
-use tf2tools_core::{AddonCard, AddonFile, AddonProfile, AddonSection, BrowseError, DownloadPhase};
+use tf2tools_core::{
+    AddonCard, AddonFile, AddonProfile, AddonSection, BrowseError, DownloadPhase, Favorite,
+    StoreItemId, StoreKind,
+};
 
+use crate::favorites::{Favorites, favorite_star};
 use crate::gb_addon_installs::{
     GbAddonInstalls, GbAddonOffer as Offer, GbAddonStage, install_blocker, map_install_blocker,
 };
@@ -53,6 +57,7 @@ pub struct AddonDetail {
     card: AddonCard,
     installs: Entity<GbAddonInstalls>,
     _installs_changed: Subscription,
+    _favorites_changed: Option<Subscription>,
     profile: ProfileState,
     carousel: Entity<Carousel>,
     scroll: ScrollHandle,
@@ -66,11 +71,14 @@ impl AddonDetail {
         let carousel = cx.new(|cx| Carousel::new(Vec::new(), cx));
         let installs = GbAddonInstalls::global(cx);
         let installs_changed = cx.observe(&installs, |_, _, cx| cx.notify());
+        let favorites_changed =
+            Favorites::global(cx).map(|f| cx.observe(&f, |_, _, cx| cx.notify()));
         let mut detail = Self {
             section,
             card,
             installs,
             _installs_changed: installs_changed,
+            _favorites_changed: favorites_changed,
             profile: ProfileState::Loading,
             carousel,
             scroll: ScrollHandle::new(),
@@ -112,12 +120,18 @@ impl AddonDetail {
                 Ok(Ok(profile)) => Ok(profile),
                 Ok(Err(err)) => {
                     describe_browse(&err).log("add-on profile");
-                    let phrase = browse_phrase(&err);
-                    Err(if matches!(err, BrowseError::Gone { .. }) {
-                        ProfileState::Gone(phrase)
+                    // An item's own page answering 404 means the item is gone, the same as
+                    // a trashed one, so it reads as gone and offers no retry.
+                    if matches!(
+                        err,
+                        BrowseError::Gone { .. } | BrowseError::Http { status: 404, .. }
+                    ) {
+                        Err(ProfileState::Gone(Phrase::new(|| {
+                            tr!("messages.store.browse.gone")
+                        })))
                     } else {
-                        ProfileState::Failed(phrase)
-                    })
+                        Err(ProfileState::Failed(browse_phrase(&err)))
+                    }
                 }
                 Err(_) => {
                     addon_stopped("the add-on profile task stopped unexpectedly".to_owned())
@@ -511,9 +525,23 @@ impl Render for AddonDetail {
             tr!("addon_detail.open"),
             gamebanana_page(&self.card.profile_url, self.card.id),
         );
-        let actions = control
-            .map(IntoElement::into_any_element)
-            .into_iter()
+        // The star snapshots the card, as the grid's star does, so both toggle one favorite.
+        let card = &self.card;
+        let star = favorite_star(
+            ids::store_detail_favorite(StoreKind::Addons, &StoreItemId::GameBanana(card.id)),
+            Favorite::gb_addon(
+                self.section,
+                card.id,
+                &card.name,
+                &card.author,
+                card.thumbnail_url.clone(),
+                &card.profile_url,
+                card.mature,
+            ),
+            cx,
+        );
+        let actions = std::iter::once(star)
+            .chain(control.map(IntoElement::into_any_element))
             .chain(remove)
             .chain([link.into_any_element()]);
         let author = div()

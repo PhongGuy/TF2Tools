@@ -289,11 +289,32 @@ const M23_PROFILE_SLOTS: &str = "
     ALTER TABLE profiles ADD COLUMN addons_only INTEGER NOT NULL DEFAULT 0;
 ";
 
+/// The favorites table migration 26 adds, as the schema should hold it.
+const M26_FAVORITES: &str = "
+    CREATE TABLE IF NOT EXISTS store_favorites (
+        kind TEXT NOT NULL,
+        source TEXT NOT NULL CHECK(source IN ('gb','curated','addon')),
+        item_key TEXT NOT NULL,
+        name TEXT NOT NULL,
+        author TEXT NOT NULL DEFAULT '',
+        thumbnail_url TEXT,
+        profile_url TEXT NOT NULL DEFAULT '',
+        section TEXT,
+        mature INTEGER NOT NULL DEFAULT 0,
+        download_url TEXT,
+        file_size INTEGER,
+        release_tag TEXT,
+        added_at INTEGER NOT NULL,
+        PRIMARY KEY(kind, source, item_key)
+    ) WITHOUT ROWID;
+";
+
 /// The v5 fixture's shape plus migration 10's indexes, plus migration 12's map tables,
 /// migration 13's mastercomfig tables, migration 14's add-on table, migration 15's logs.tf
 /// tables, migration 16's weapon rows, migration 17's HUD checks, migration 18's damage taken, migration 19's
 /// nicknames, migration 20's GameBanana maps, migration 21's log opened time, migration 23's
-/// profile slots and migration 25's sound pack member: the schema v6 opens to.
+/// profile slots, migration 25's sound pack member and migration 26's store favorites: the schema
+/// v6 opens to.
 pub fn current_shape() -> SchemaShape {
     let conn = v5_fixture_connection();
     conn.execute_batch(M12_TABLES).unwrap();
@@ -308,6 +329,7 @@ pub fn current_shape() -> SchemaShape {
     conn.execute_batch(M21_COLUMNS).unwrap();
     conn.execute_batch(M23_PROFILE_SLOTS).unwrap();
     conn.execute_batch(M25_COLUMNS).unwrap();
+    conn.execute_batch(M26_FAVORITES).unwrap();
     let mut shape = schema_shape(&conn);
     for (name, table) in M10_INDEXES {
         shape

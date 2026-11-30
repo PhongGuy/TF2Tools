@@ -10,9 +10,10 @@ use gpui_kit::{
     ParentElement as _, StatefulInteractiveElement as _, Styled as _, StyledImage as _,
     TestSupportExt as _, Window, div, img, px,
 };
-use tf2tools_core::{StoreCard, StoreKind};
+use tf2tools_core::{Favorite, StoreCard, StoreKind};
 
 use crate::counts::count_stat;
+use crate::favorites::favorite_star;
 use crate::i18n::tr;
 use crate::ids;
 use crate::pages::common::{badge_rows, card_frame, tag_button};
@@ -70,6 +71,11 @@ pub fn gamebanana_card(
             tag_button(id, t.clone(), Rc::clone(&on_tag), window, cx)
         })
         .collect();
+    let star = favorite_star(
+        ids::store_favorite(kind, &card.id),
+        Favorite::from_card(kind, card),
+        cx,
+    );
     let theme = cx.theme();
     let hover = crate::theme::card_hover(theme);
     let shot = div()
@@ -79,6 +85,7 @@ pub fn gamebanana_card(
         .w_full()
         .aspect_ratio(16. / 9.)
         .overflow_hidden()
+        .relative()
         .bg(theme.muted)
         .flex()
         .items_center()
@@ -93,6 +100,8 @@ pub fn gamebanana_card(
                 .text_color(theme.muted_foreground),
         ),
     };
+    // The star rides the image's top right corner, so it never moves the card's text.
+    let shot = shot.child(div().absolute().top_2().right_2().child(star));
     let label = if in_library {
         tr!("store_download.button.in_library")
     } else {
