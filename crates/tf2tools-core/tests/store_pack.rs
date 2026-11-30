@@ -800,3 +800,42 @@ async fn importing_pack_members_reports_the_fetched_size() {
     assert_eq!(importing, [(len, Some(len)), (len, Some(len))]);
     env.server.verify().await;
 }
+
+#[tokio::test]
+async fn closing_another_file_leaves_the_open_pack_alone() {
+    let env = store_env().await;
+    let a = gb_file(&env, StoreKind::Sounds, GB, "pack.zip", pack(), "").await;
+    let b = gb_file(&env, StoreKind::Sounds, 93301, "pack.zip", pack(), "").await;
+    env.client.close_pack_of(&a);
+    env.client.open_pack(&a, &|_| {}).await.unwrap();
+    env.client.close_pack_of(&b);
+    assert!(
+        env.client
+            .pack_audio(&a, "a.zip/hitsound.wav")
+            .await
+            .is_ok()
+    );
+    assert_eq!(tmp_entries(&env).len(), 1);
+    env.client.close_pack_of(&a);
+    assert!(common::tmp_is_empty(&env.dir));
+    let gone = env.client.pack_audio(&a, "a.zip/hitsound.wav").await;
+    assert!(matches!(gone, Err(PackAudioError::NotOpen)), "{gone:?}");
+}
+
+#[tokio::test]
+async fn only_audio_members_are_previewable() {
+    let env = store_env().await;
+    let file = gb_file(&env, StoreKind::Sounds, GB, "pack.zip", pack(), "").await;
+    let listing = env.client.open_pack(&file, &|_| {}).await.unwrap();
+    assert!(listing.members().iter().all(PackMember::previewable));
+    let vpk = vpk_bytes(&[("sound/ui/hitsound.wav", wav().as_slice())]);
+    let body = zip_bytes(&[("pack/hit.vpk", vpk.as_slice())]);
+    let file = gb_file(&env, StoreKind::Sounds, 93301, "vpk.zip", body, "").await;
+    let listing = env.client.open_pack(&file, &|_| {}).await.unwrap();
+    let flags: Vec<bool> = listing
+        .members()
+        .iter()
+        .map(PackMember::previewable)
+        .collect();
+    assert_eq!(flags, [false]);
+}
