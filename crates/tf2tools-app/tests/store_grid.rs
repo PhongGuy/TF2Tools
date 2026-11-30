@@ -966,8 +966,8 @@ fn the_empty_state_clear_drops_only_the_tag(cx: &mut TestAppContext) {
     assert_eq!(cx.update(|cx| grid.read(cx).tag().map(str::to_owned)), None);
 }
 
-// Steady typing with gaps shorter than the debounce kept the last query's cards and count on
-// screen for the whole burst; the search must catch up with the box while the keys still fall.
+// Steady typing with gaps under the debounce still searches within `SEARCH_MAX_WAIT` of a
+// burst's first key, and again as the keys keep falling.
 #[gpui_kit::test]
 fn steady_typing_searches_before_the_last_key(cx: &mut TestAppContext) {
     let env = support::env();
@@ -976,20 +976,25 @@ fn steady_typing_searches_before_the_last_key(cx: &mut TestAppContext) {
     let typed = "super hitsound pack";
     let gap = Duration::from_millis(150);
     assert!(gap < SEARCH_DEBOUNCE);
-    let mut caught_up = None;
+    let mut commits: Vec<(usize, String)> = Vec::new();
     for n in 1..=typed.len() {
         let text = typed[..n].to_owned();
         cx.update(|cx| grid.update(cx, |g, cx| g.search_typed(text, cx)));
         cx.executor().advance_clock(gap);
         cx.run_until_parked();
-        if caught_up.is_none() && !cx.update(|cx| grid.read(cx).search().is_empty()) {
-            caught_up = Some(n);
+        let search = cx.update(|cx| grid.read(cx).search().to_owned());
+        if !search.is_empty() && commits.last().is_none_or(|(_, last)| *last != search) {
+            commits.push((n, search));
         }
     }
-    // Each key is one gap of clock, so the first committed search says how long the box led.
-    let keys = caught_up.expect("no search ran while typing");
+    // Each key is one gap of clock, so the first commit says how long the box led.
+    let (keys, _) = commits.first().expect("no search ran while typing");
     assert!(
-        gap * keys as u32 <= SEARCH_MAX_WAIT + gap,
+        gap * *keys as u32 <= SEARCH_MAX_WAIT + gap,
         "the search waited {keys} keys of {gap:?}"
+    );
+    assert!(
+        commits.len() >= 2,
+        "one search for the whole burst: {commits:?}"
     );
 }
