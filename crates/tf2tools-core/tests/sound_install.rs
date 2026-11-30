@@ -9,7 +9,7 @@ use common::{
 };
 use tf2tools_core::{
     InstallError, LibraryError, LibraryKind, Provenance, SoundEntry, SoundFormat, SoundId,
-    SoundKind, to_tf2_wav,
+    SoundKind, inspect_wav, to_tf2_wav,
 };
 
 const UI: &str = "tf2tools-sounds/sound/ui";
@@ -635,4 +635,38 @@ fn installed_sound_bytes_plays_a_legacy_vpks_slot_wav() {
             .unwrap(),
         kill
     );
+}
+
+/// The real-world case behind #1512: a store hitsound VPK holding only an 8-bit unsigned
+/// mono 22,050 Hz `hitsound.wav`, which must reach the killsound slot in a form TF2 plays.
+#[test]
+fn an_8_bit_22_khz_hitsound_vpk_becomes_a_playable_killsound() {
+    let assert_playable_killsound = |env: &LibraryEnv| {
+        let custom = env.tf2.custom_dir();
+        assert_eq!(tree(&custom), [format!("{UI}/killsound.wav")]);
+        let info = inspect_wav(&fs::read(custom.join(UI).join("killsound.wav")).unwrap())
+            .expect("TF2 plays the installed killsound");
+        assert_eq!(
+            (info.bits_per_sample(), info.sample_rate(), info.channels()),
+            (16, 44_100, 2)
+        );
+    };
+    let quake = wav_bytes(1, 1, 22_050, 8, 2_205);
+    let entries: &[(&str, &[u8])] = &[("sound/ui/hitsound.wav", quake.as_slice())];
+
+    let env = library_env();
+    let sound = import_vpk_with(&env, "Quake III Hitsound", entries);
+    env.lib
+        .install_sound(sound.id(), SoundKind::Killsound, &env.tf2)
+        .unwrap();
+    assert_playable_killsound(&env);
+
+    // An older build left the same VPK raw in tf/custom; the startup repair fixes it.
+    let env = library_env();
+    let sound = import_vpk_with(&env, "Quake III Hitsound", entries);
+    let custom = env.tf2.custom_dir();
+    write_file(&custom.join("tf2tools-killsound.vpk"), &vpk_bytes(entries));
+    set_setting(&env.dir, "installed_killsound_folder", sound.folder_name());
+    env.lib.repair_sound_vpks(&env.tf2).unwrap();
+    assert_playable_killsound(&env);
 }
