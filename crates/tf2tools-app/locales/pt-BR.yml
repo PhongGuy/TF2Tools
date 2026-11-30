@@ -2786,6 +2786,7 @@ messages:
       archive: "Não foi possível descompactar este arquivo compactado. Escolha outro arquivo."
       not_a_hud: "Este arquivo não contém um HUD. Escolha outro arquivo."
       wav_unsupported: "O TF2 não consegue tocar o formato deste som. Salve-o como WAV estéreo com qualidade de CD e tente de novo."
+      wav_too_long: "Este som tem mais de cinco minutos. Corte-o e tente de novo."
       wav: "Não foi possível ler este arquivo de som. Escolha outro arquivo."
       vtf: "Não foi possível ler esta imagem. Escolha outro arquivo PNG ou VTF."
     png_read:
