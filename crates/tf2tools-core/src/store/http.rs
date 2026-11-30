@@ -3,7 +3,7 @@
 
 use std::cell::Cell;
 use std::pin::pin;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use std::task::Poll;
 use std::time::Duration;
 
@@ -255,6 +255,18 @@ fn policy(redirects: &Redirects, loopback_only: bool) -> reqwest::redirect::Poli
     })
 }
 
+/// A client with `timeouts` that follows redirects under `redirect`.
+// Building fails only when the TLS backend cannot start, which Client::new treats as fatal too.
+#[allow(clippy::expect_used)]
+fn build_client(timeouts: Timeouts, redirect: reqwest::redirect::Policy) -> reqwest::Client {
+    reqwest::Client::builder()
+        .connect_timeout(timeouts.connect)
+        .read_timeout(timeouts.read)
+        .redirect(redirect)
+        .build()
+        .expect("the HTTP client's TLS backend starts")
+}
+
 /// A probe holds every hop to https or loopback, and a loopback-only probe to loopback.
 fn probe_policy(loopback_only: bool) -> reqwest::redirect::Policy {
     reqwest::redirect::Policy::custom(move |attempt| {
@@ -284,7 +296,9 @@ pub(crate) fn under_prefix(url: &str, prefix: &str) -> bool {
 pub(crate) struct Http {
     client: reqwest::Client,
     /// The same settings as `client` with `probe_policy`, so availability checks stay on https.
-    probe_client: reqwest::Client,
+    /// Built on the first probe, since most clients never probe.
+    probe_client: Arc<OnceLock<reqwest::Client>>,
+    timeouts: Timeouts,
     spacing: Duration,
     backoff: Duration,
     user_agent: Arc<str>,
@@ -324,19 +338,10 @@ impl Http {
         redirects: &Redirects,
         loopback_only: bool,
     ) -> Self {
-        // Building fails only when the TLS backend cannot start, which Client::new treats as fatal too.
-        #[allow(clippy::expect_used)]
-        let build = |redirect| {
-            reqwest::Client::builder()
-                .connect_timeout(timeouts.connect)
-                .read_timeout(timeouts.read)
-                .redirect(redirect)
-                .build()
-                .expect("the HTTP client's TLS backend starts")
-        };
         Self {
-            client: build(policy(redirects, loopback_only)),
-            probe_client: build(probe_policy(loopback_only)),
+            client: build_client(timeouts, policy(redirects, loopback_only)),
+            probe_client: Arc::default(),
+            timeouts,
             spacing,
             backoff,
             user_agent: user_agent.into(),
@@ -465,8 +470,10 @@ impl Http {
             return Err(offline(url));
         }
         // Only the status matters, so the response is dropped unread and its body never arrives.
-        let response = self
+        let client = self
             .probe_client
+            .get_or_init(|| build_client(self.timeouts, probe_policy(self.loopback_only)));
+        let response = client
             .get(url)
             .header(reqwest::header::USER_AGENT, &*self.user_agent)
             .header(reqwest::header::RANGE, "bytes=0-0")
