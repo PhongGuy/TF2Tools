@@ -6,8 +6,9 @@ use gpui_kit::component::WindowExt as _;
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{AppContext as _, TestAppContext};
 use tf2tools_app::ids;
+use tf2tools_app::pages::sound_store::body::sound_body;
 use tf2tools_app::services::Services;
-use tf2tools_app::store_detail::has_screenshots;
+use tf2tools_app::store_detail::{DetailItem, has_screenshots, open_detail};
 use tf2tools_app::store_download::StoreDownloads;
 use tf2tools_core::{GbId, Provenance, StoreItemId, StoreKind};
 
@@ -174,4 +175,100 @@ fn the_sound_detail_badges_are_the_cards_21_px_badges(cx: &mut TestAppContext) {
         let badge = support::bounds_of(cx, w.win, id.clone()).expect("a badge");
         assert_eq!(badge.size.height, gpui_kit::px(21.), "{id:?}");
     }
+}
+
+/// a.zip/hitsound.wav and b.zip/hitsound.wav, both ready.
+fn nested_pack() -> Vec<u8> {
+    let wav = wav(4_410);
+    let a = support::zip_of(&[("hitsound.wav", wav.as_slice())]);
+    let b = support::zip_of(&[("hitsound.wav", wav.as_slice())]);
+    support::zip_of(&[("a.zip", a.as_slice()), ("b.zip", b.as_slice())])
+}
+
+fn pack_store(
+    cx: &mut TestAppContext,
+    env: &support::Env,
+    server: &support::StoreServer,
+    delay: Duration,
+) -> support::SoundStoreWindow {
+    server.mount_sound_files(5, &[("pack.zip", nested_pack())], delay);
+    support::sound_store_window(cx, env, server, |env| {
+        support::seed_sounds(env, &[(5, "Pack", "hitsound", None)]);
+    })
+}
+
+#[gpui_kit::test]
+fn choose_sounds_opens_the_pack_over_the_detail(cx: &mut TestAppContext) {
+    let env = support::env();
+    let server = support::StoreServer::start();
+    let w = pack_store(cx, &env, &server, Duration::ZERO);
+    support::click_id(cx, w.win, ids::store_download(S, &gb(5)));
+    support::wait_real(cx, "the file row", |cx| {
+        support::present(cx, w.win, ids::store_pack_choose(0))
+    });
+    assert_eq!(
+        support::label_of(cx, w.win, ids::store_pack_choose(0)).as_deref(),
+        Some("Choose sounds")
+    );
+    support::click_id(cx, w.win, ids::store_pack_choose(0));
+    support::wait_real(cx, "the members", |cx| {
+        support::present(cx, w.win, ids::store_pack_check(1))
+    });
+    assert!(
+        support::present(cx, w.win, ids::STORE_DETAIL),
+        "the detail stays under it"
+    );
+    cx.update_window(w.win, |_, window, cx| window.close_dialog(cx))
+        .unwrap();
+    support::wait_real(cx, "the pack dialog to close", |cx| {
+        !support::present(cx, w.win, ids::STORE_PACK)
+    });
+    assert!(
+        support::present(cx, w.win, ids::STORE_DETAIL),
+        "only the top dialog closes"
+    );
+}
+
+#[gpui_kit::test]
+fn choose_sounds_stays_open_for_an_item_in_the_library(cx: &mut TestAppContext) {
+    let env = support::env();
+    let server = support::StoreServer::start();
+    let w = pack_store(cx, &env, &server, Duration::ZERO);
+    let player = cx.update(|cx| w.page.read(cx).player().downgrade());
+    let item = DetailItem {
+        kind: S,
+        id: gb(5),
+        name: "Pack".into(),
+        in_library: true,
+    };
+    cx.update_window(w.win, |_, window, cx| {
+        open_detail(item, sound_body(player, None), window, cx)
+    })
+    .unwrap();
+    support::wait_real(cx, "the file row", |cx| {
+        support::present(cx, w.win, ids::store_pack_choose(0))
+    });
+    assert!(support::disabled_of(cx, w.win, ids::store_file(0)));
+    assert!(!support::disabled_of(cx, w.win, ids::store_pack_choose(0)));
+}
+
+#[gpui_kit::test]
+fn choose_sounds_waits_while_a_download_runs(cx: &mut TestAppContext) {
+    let env = support::env();
+    let server = support::StoreServer::start();
+    let w = pack_store(cx, &env, &server, Duration::from_secs(2));
+    support::click_id(cx, w.win, ids::store_download(S, &gb(5)));
+    support::wait_real(cx, "the file row", |cx| {
+        support::present(cx, w.win, ids::store_pack_choose(0))
+    });
+    assert!(!support::disabled_of(cx, w.win, ids::store_pack_choose(0)));
+    support::settle(cx, w.win);
+    cx.update_window(w.win, |_, win, cx| win.click(ids::store_file(0), cx))
+        .unwrap();
+    let dl = cx.update(|cx| StoreDownloads::global(cx)).unwrap();
+    assert!(cx.update(|cx| dl.read(cx).is_busy()));
+    assert!(support::disabled_of(cx, w.win, ids::store_pack_choose(0)));
+    support::wait_real(cx, "the download", |cx| {
+        cx.update(|cx| !dl.read(cx).is_busy())
+    });
 }

@@ -15,7 +15,7 @@ use crate::i18n::tr;
 use crate::library_events::LibraryEvents;
 use crate::services::{OpError, Services, Tf2Global, run_blocking};
 use crate::shell::toast::{ToastKind, toast, toast_error};
-use crate::store_download::{DownloadEvent, DownloadTarget, StoreDownloads};
+use crate::store_download::{DownloadEvent, DownloadJob, DownloadTarget, StoreDownloads};
 use crate::store_messages::{
     StoreFailure, busy_text, busy_title, describe_files, describe_install, listing_stopped, no_tf2,
     release_has_no_file,
@@ -162,7 +162,9 @@ impl AddonUpdates {
             item: item.clone(),
             name: display,
         };
-        let started = downloads.update(cx, |d, cx| d.start(target, file, win, cx));
+        let started = downloads.update(cx, |d, cx| {
+            d.start(target, file, DownloadJob::Whole, win, cx)
+        });
         if !started {
             // A refusal because this same addon already downloads keeps that run's reinstall,
             // and that run's own end settles it; any other refusal tells the player to wait,
