@@ -1504,7 +1504,8 @@ fn the_detail_lists_the_card_s_tags_and_a_click_closes_it_and_filters(cx: &mut T
         8,
         serde_json::json!({
             "_idRow": 8, "_sName": "Addon 8", "_aSubmitter": {"_sName": "vex"},
-            "_sProfileUrl": "https://gamebanana.com/mods/8", "_aTags": [{"_sValue": "ignored"}]
+            "_sProfileUrl": "https://gamebanana.com/mods/8", "_aTags": [{"_sValue": "ignored"}],
+            "_aFiles": [{"_idRow": 2, "_sFile": "new.zip", "_nFilesize": 2048, "_tsDateAdded": 200, "_sAvResult": "clean", "_sDownloadUrl": "https://gamebanana.com/dl/2"}]
         }),
     );
     let w = window(cx, &env, &server);
@@ -1513,7 +1514,12 @@ fn the_detail_lists_the_card_s_tags_and_a_click_closes_it_and_filters(cx: &mut T
     support::click_id(cx, w.win, ids::addon_gb_card("textures", GbId::new(8)));
     support::wait_real(cx, "the detail's tags", |cx| {
         support::present(cx, w.win, ids::store_detail_tag("tags", 1))
+            && support::present(cx, w.win, ids::addon_detail_file(0))
     });
+    // The tags sit above the files, so a player finds them without scrolling.
+    let tag = support::bounds_of(cx, w.win, ids::store_detail_tag("tags", 0)).unwrap();
+    let file = support::bounds_of(cx, w.win, ids::addon_detail_file(0)).unwrap();
+    assert!(tag.top() < file.top(), "{tag:?} should be above {file:?}");
     assert_eq!(
         support::label_of(cx, w.win, ids::store_detail_tag("tags", 0)).as_deref(),
         Some("cartoon")

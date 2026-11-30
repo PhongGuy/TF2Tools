@@ -341,8 +341,13 @@ impl AddonDetail {
         cx.notify();
     }
 
-    // The ratings, images, downloads, description, credits and files, in that order.
-    fn ready_body(&self, profile: &AddonProfile, cx: &App) -> Vec<AnyElement> {
+    // The ratings, images, downloads, tags, description, credits and files, in that order.
+    fn ready_body(
+        &self,
+        profile: &AddonProfile,
+        tags: Option<AnyElement>,
+        cx: &App,
+    ) -> Vec<AnyElement> {
         let muted = cx.theme().muted_foreground;
         let heading = |text: SharedString| {
             div()
@@ -383,6 +388,8 @@ impl AddonDetail {
             )
             .into_any_element(),
         );
+        // Tags come right after the summary so a player never scrolls past the files to find them.
+        body.extend(tags);
         if !profile.description().is_empty() {
             body.push(
                 labelled(
@@ -431,16 +438,14 @@ impl AddonDetail {
         }
         body
     }
-}
 
-impl AddonDetail {
     // The tag buttons, from the card or, when it has none, the loaded profile; none without
     // `on_tag`, so Maps shows no row.
     fn tag_row(&self, window: &mut Window, cx: &mut App) -> Option<AnyElement> {
         let on_tag = self.on_tag.as_ref()?;
         let tags = match self.ready() {
             Some(profile) if self.card.tags.is_empty() => profile.tags(),
-            Some(_) | None => &self.card.tags,
+            _ => &self.card.tags,
         };
         if tags.is_empty() {
             return None;
@@ -518,7 +523,8 @@ impl Render for AddonDetail {
                 tr!("addon_store.card.outdated"),
             )
         });
-        let tags = self.tag_row(window, cx);
+        // The ready body takes the tag row; any other state shows it after the body.
+        let mut tags = self.tag_row(window, cx);
         let body: Vec<AnyElement> = match &self.profile {
             ProfileState::Loading => vec![
                 div()
@@ -550,7 +556,7 @@ impl Render for AddonDetail {
                 )
                 .into_any_element(),
             ],
-            ProfileState::Ready(profile) => self.ready_body(profile, cx),
+            ProfileState::Ready(profile) => self.ready_body(profile, tags.take(), cx),
         };
         let (control, blocked) = self.install_control(cx);
         let remove = self.remove_control(cx);
