@@ -4,32 +4,36 @@
 pub mod selection;
 pub mod text;
 
+use std::borrow::Cow;
 use std::ops::Range;
 
+use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::checkbox::Checkbox;
-use gpui_kit::component::{ActiveTheme as _, Disableable as _, WindowExt as _, h_flex, v_flex};
+use gpui_kit::component::{
+    ActiveTheme as _, Disableable as _, Sizable as _, WindowExt as _, h_flex, v_flex,
+};
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, Entity, FontWeight, InteractiveElement as _,
     IntoElement, ParentElement as _, Render, SharedString, Styled as _, Subscription, Task,
     TestSupportExt as _, UniformListScrollHandle, WeakEntity, Window, div, px, uniform_list,
 };
-use tf2tools_core::{DownloadProgress, GbId, StoreFile, StoreItemId, StoreKind};
+use tf2tools_core::{DownloadProgress, GbId, StoreFile, StoreItemId, StoreKind, to_tf2_wav};
 
 use self::selection::{PackRow, PackSelection};
-use crate::audio::player::Player;
+use crate::audio::player::{NowPlaying, Player};
 use crate::i18n::tr;
 use crate::ids;
-use crate::services::{Services, run_blocking};
+use crate::services::{OpError, Services, run_blocking};
 use crate::store_download::{
     DownloadEvent, DownloadJob, DownloadTarget, Progress, StoreDownloads, format_bytes,
     progress_label,
 };
-use crate::store_messages::{describe_download, download_stopped};
+use crate::store_messages::{StoreFailure, describe_download, download_stopped};
 use crate::tokio_bridge;
 use crate::widgets::dialog_frame::{DIALOG_WIDTH, DialogFrame};
-use crate::widgets::labelled;
 use crate::widgets::scroll::{BAR_WIDTH, scroll_area};
+use crate::widgets::{Named as _, labelled};
 
 /// One member row's fixed height, so the virtual list can place rows without measuring them.
 const ROW_HEIGHT: f32 = 32.;
@@ -55,7 +59,6 @@ pub enum PackState {
 /// The pack dialog's state: the target, the open progress, and the listing once open.
 pub struct PackDialog {
     target: PackTarget,
-    #[expect(dead_code, reason = "the play buttons drive the page's player")]
     player: WeakEntity<Player>,
     state: PackState,
     progress: Option<Progress>,
@@ -70,7 +73,19 @@ pub struct PackDialog {
 impl PackDialog {
     fn new(target: PackTarget, player: WeakEntity<Player>, cx: &mut Context<Self>) -> Self {
         // Closing touches the disk, so it runs off the UI thread; the hook holds no dialog handle.
+        // A member still in the player stops with it, since its pack is going away.
         cx.on_release(|dialog: &mut Self, cx| {
+            if let Some(player) = dialog.player.upgrade() {
+                let prefix = dialog.key_prefix();
+                player.update(cx, |player, cx| {
+                    if player
+                        .now_playing()
+                        .is_some_and(|now| now.key.starts_with(prefix.as_str()))
+                    {
+                        player.stop(cx);
+                    }
+                });
+            }
             let file = dialog.target.file.clone();
             run_blocking(cx, move |s| {
                 s.store.close_pack_of(&file);
@@ -79,8 +94,12 @@ impl PackDialog {
             .detach();
         })
         .detach();
-        // Redraw on the shared download's busy state, and re-list when this item's import lands.
+        // Redraw on the player's state and the shared download's busy state, and re-list when
+        // this item's import lands.
         let mut downloads = Vec::new();
+        if let Some(p) = player.upgrade() {
+            downloads.push(cx.observe(&p, |_, _, cx| cx.notify()));
+        }
         if let Some(d) = StoreDownloads::global(cx) {
             downloads.push(cx.observe(&d, |_, _, cx| cx.notify()));
             downloads.push(cx.subscribe(&d, |this: &mut Self, _, event, cx| {
@@ -239,6 +258,59 @@ impl PackDialog {
         });
     }
 
+    // Every member key of this dialog's file starts with this, so the release hook can find them.
+    fn key_prefix(&self) -> String {
+        format!("store-pack:{}:{}:", self.target.gb, self.target.file_index)
+    }
+
+    // Plays member `index` as import would write it: a usable member goes through the same WAV
+    // conversion on the tokio worker, a refused one plays raw so the player hears why.
+    fn play(&mut self, index: usize, cx: &mut Context<Self>) {
+        let (Some(row), Some(player)) = (
+            self.selection.as_ref().and_then(|s| s.rows().get(index)),
+            self.player.upgrade(),
+        ) else {
+            return;
+        };
+        let now = NowPlaying {
+            key: pack_key(self.target.gb, self.target.file_index, index),
+            name: row.shown_label().into(),
+            subtitle: self.target.name.clone().into(),
+        };
+        let (key, usable) = (row.key.clone(), row.usable());
+        let file = self.target.file.clone();
+        let store = cx.global::<Services>().store.clone();
+        player.update(cx, |player, cx| {
+            player
+                .toggle_with(
+                    now,
+                    move |cx| {
+                        let run = tokio_bridge::spawn(cx, async move {
+                            let bytes = store.pack_audio(&file, &key).await?;
+                            match usable {
+                                true => Ok(to_tf2_wav(&bytes).map(Cow::into_owned)),
+                                false => Ok(Ok(bytes)),
+                            }
+                        });
+                        cx.spawn(async move |_| match run.await {
+                            Ok(Ok(Ok(wav))) => Ok(wav),
+                            Ok(Ok(Err(err))) => Err(play_failed(StoreFailure::new(
+                                tr!("sound_store.pack.audio.unreadable"),
+                                err.to_string(),
+                            ))),
+                            Ok(Err(err)) => Err(play_failed(text::describe_pack_audio(&err))),
+                            Err(join) => Err(play_failed(StoreFailure::new(
+                                tr!("sound_store.pack.audio.unreadable"),
+                                join.to_string(),
+                            ))),
+                        })
+                    },
+                    cx,
+                )
+                .detach()
+        });
+    }
+
     fn toggle(&mut self, index: usize, cx: &mut Context<Self>) {
         if let Some(selection) = &mut self.selection {
             selection.toggle(index);
@@ -257,12 +329,15 @@ impl PackDialog {
         }
     }
 
-    // The member rows in `range`: a checkbox with the cut label, the size, and any status.
+    // The member rows in `range`: a play button for a member that can be previewed, a checkbox
+    // with the cut label, any status, and the size.
     fn member_rows(&mut self, range: Range<usize>, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let Some(selection) = &self.selection else {
             return Vec::new();
         };
         let muted = cx.theme().muted_foreground;
+        let player = self.player.upgrade();
+        let (gb, file_index) = (self.target.gb, self.target.file_index);
         range
             .filter_map(|i| selection.rows().get(i).map(|row| (i, row)))
             .map(|(i, row)| {
@@ -278,10 +353,26 @@ impl PackDialog {
                         status,
                     )
                 });
+                let play = row.previewable.then(|| {
+                    let key = pack_key(gb, file_index, i);
+                    let playing = player
+                        .as_ref()
+                        .and_then(|p| p.read(cx).state_of(&key))
+                        .is_some();
+                    let button = Button::new(ids::store_pack_play(i)).outline().small();
+                    let button = match playing {
+                        true => button
+                            .icon(IconName::Square)
+                            .named(tr!("sounds.button.stop")),
+                        false => button.icon(IconName::Play).named(tr!("sounds.button.play")),
+                    };
+                    button.on_click(cx.listener(move |d, _, _, cx| d.play(i, cx)))
+                });
                 h_flex()
                     .h(px(ROW_HEIGHT))
                     .gap_3()
                     .min_w_0()
+                    .children(play)
                     .child(div().flex_1().min_w_0().overflow_hidden().child(check))
                     .children(status)
                     .child(
@@ -435,6 +526,12 @@ pub fn open_pack_dialog(
         });
     });
     dialog
+}
+
+// The player reads only the plain message; the raw error goes to the developer log.
+fn play_failed(failure: StoreFailure) -> OpError {
+    failure.log("sound pack play");
+    OpError::core(tr!("messages.action.play_sound"), failure.message)
 }
 
 /// The player key of member `member` of file `file_index` of item `gb`.

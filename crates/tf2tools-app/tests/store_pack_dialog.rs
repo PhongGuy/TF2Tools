@@ -4,11 +4,13 @@ use std::time::Duration;
 
 use gpui_kit::component::WindowExt as _;
 use gpui_kit::{AppContext as _, Entity, TestAppContext};
+use tf2tools_app::audio::AudioCall;
 use tf2tools_app::ids;
 use tf2tools_app::services::Services;
 use tf2tools_app::store_download::{DownloadJob, DownloadTarget, StoreDownloads};
 use tf2tools_app::store_pack::{PackDialog, PackState, PackTarget, open_pack_dialog, pack_key};
 use tf2tools_app::tokio_bridge;
+use tf2tools_core::to_tf2_wav;
 use tf2tools_core::{GbId, StoreFile, StoreItemId, StoreKind};
 
 /// 441 frames of 44.1 kHz mono 16-bit silence: listed Converted.
@@ -320,4 +322,74 @@ fn another_download_disables_download_selected(cx: &mut TestAppContext) {
         cx.update(|cx| !d.read(cx).is_busy())
     });
     assert!(!support::disabled_of(cx, w.win, ids::STORE_PACK_DOWNLOAD));
+}
+
+fn now_playing(
+    cx: &mut TestAppContext,
+    w: &support::SoundStoreWindow,
+) -> Option<(String, String, String)> {
+    cx.update(|cx| {
+        w.page.read(cx).player().read(cx).now_playing().map(|n| {
+            (
+                n.key.to_string(),
+                n.name.to_string(),
+                n.subtitle.to_string(),
+            )
+        })
+    })
+}
+
+#[gpui_kit::test]
+fn each_member_plays_what_import_would_write(cx: &mut TestAppContext) {
+    let env = support::env();
+    let server = support::StoreServer::start();
+    let (w, _dialog) = opened(cx, &env, &server, pack());
+    wait_rows(cx, &w);
+    support::click_id(cx, w.win, ids::store_pack_play(0));
+    support::wait_real(cx, "the ready member", |_| w.audio.plays().len() == 1);
+    assert_eq!(w.audio.plays()[0].0, support::wav_bytes());
+    support::click_id(cx, w.win, ids::store_pack_play(1));
+    support::wait_real(cx, "the converted member", |_| w.audio.plays().len() == 2);
+    let converted = to_tf2_wav(&mono_wav()).unwrap().into_owned();
+    assert_eq!(w.audio.plays()[1].0, converted);
+    assert_ne!(w.audio.plays()[1].0, mono_wav());
+    support::click_id(cx, w.win, ids::store_pack_play(2));
+    support::wait_real(cx, "the refused member", |_| w.audio.plays().len() == 3);
+    assert_eq!(w.audio.plays()[2].0, b"ID3".to_vec());
+    assert_eq!(
+        now_playing(cx, &w),
+        Some(("store-pack:5:0:2".into(), "extra".into(), "Pack".into()))
+    );
+    support::click_id(cx, w.win, ids::store_pack_play(2));
+    assert_eq!(now_playing(cx, &w), None, "a second click stops it");
+}
+
+#[gpui_kit::test]
+fn a_vpk_member_has_no_play_button(cx: &mut TestAppContext) {
+    let env = support::env();
+    let server = support::StoreServer::start();
+    let wav = support::wav_bytes();
+    let vpk = support::vpk_bytes(&[("sound/ui/hitsound.wav", wav.as_slice())]);
+    let body = support::zip_of(&[("pack/hit.vpk", vpk.as_slice())]);
+    let (w, _dialog) = opened(cx, &env, &server, body);
+    wait_rows(cx, &w);
+    assert!(!support::present(cx, w.win, ids::store_pack_play(0)));
+}
+
+#[gpui_kit::test]
+fn closing_the_dialog_stops_its_member(cx: &mut TestAppContext) {
+    let env = support::env();
+    let server = support::StoreServer::start();
+    let (w, dialog) = opened(cx, &env, &server, pack());
+    wait_rows(cx, &w);
+    support::click_id(cx, w.win, ids::store_pack_play(0));
+    support::wait_real(cx, "the member", |_| w.audio.plays().len() == 1);
+    drop(dialog);
+    cx.update_window(w.win, |_, window, cx| window.close_dialog(cx))
+        .unwrap();
+    support::wait_real(cx, "the player to stop", |cx| {
+        support::settle(cx, w.win);
+        now_playing(cx, &w).is_none()
+    });
+    assert_eq!(w.audio.calls().last(), Some(&AudioCall::Stop));
 }

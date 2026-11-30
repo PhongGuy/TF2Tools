@@ -3809,6 +3809,11 @@ pub fn store_pack_skip(index: usize) -> ElementId {
     keyed("store-pack-skip", &index.to_string())
 }
 
+/// One pack member's play button, by row: "store-pack-play:<i>".
+pub fn store_pack_play(index: usize) -> ElementId {
+    keyed("store-pack-play", &index.to_string())
+}
+
 /// A kind of stored data in ids, following `sync::store_slug`.
 pub fn storage_slug(kind: StorageKind) -> &'static str {
     match kind {
