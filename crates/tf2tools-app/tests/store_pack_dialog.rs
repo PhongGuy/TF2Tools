@@ -296,6 +296,28 @@ fn download_selected_imports_the_ticks_and_marks_them(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn select_all_is_disabled_once_every_usable_member_is_in_the_library(cx: &mut TestAppContext) {
+    let env = support::env();
+    let server = support::StoreServer::start();
+    let (w, _dialog) = opened(cx, &env, &server, pack());
+    wait_rows(cx, &w);
+    assert!(!support::disabled_of(cx, w.win, ids::STORE_PACK_SELECT_ALL));
+    support::click_id(cx, w.win, ids::STORE_PACK_DOWNLOAD);
+    let d = cx.update(|cx| StoreDownloads::global(cx)).unwrap();
+    support::wait_real(cx, "the import", |cx| cx.update(|cx| !d.read(cx).is_busy()));
+    support::wait_real(cx, "both rows marked", |cx| {
+        (0..2).all(|i| {
+            support::label_of(cx, w.win, ids::store_pack_status(i)).as_deref() == Some("In Library")
+        })
+    });
+    assert!(support::disabled_of(cx, w.win, ids::STORE_PACK_DOWNLOAD));
+    assert!(
+        support::disabled_of(cx, w.win, ids::STORE_PACK_SELECT_ALL),
+        "no row can be ticked, so select all has nothing to do"
+    );
+}
+
+#[gpui_kit::test]
 fn another_download_disables_download_selected(cx: &mut TestAppContext) {
     let env = support::env();
     let server = support::StoreServer::start();

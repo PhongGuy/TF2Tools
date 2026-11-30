@@ -434,6 +434,7 @@ impl PackDialog {
                 Button::new(ids::STORE_PACK_SELECT_ALL)
                     .outline()
                     .label(all)
+                    .disabled(!selection.any_selectable())
                     .on_click(cx.listener(|d, _, _, cx| d.toggle_all(cx))),
             )
             .child(
