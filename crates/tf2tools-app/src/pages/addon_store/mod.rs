@@ -491,6 +491,8 @@ impl AddonStorePage {
                     .gap_2()
                     .child(
                         favorites_toggle(ids::store_favorites_filter(KIND), self.favorites_only)
+                            // Refresh's height, so the header keeps v5's.
+                            .h_8()
                             .on_click(cx.listener(|page, _, _, cx| {
                                 page.set_mastercomfig_favorites_only(!page.favorites_only, cx)
                             })),
