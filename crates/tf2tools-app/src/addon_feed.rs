@@ -163,8 +163,8 @@ impl<T: Keyed, C: Clone> AddonFeed<T, C> {
             return StepAfter::End;
         };
         self.cursor = next;
-        // A step that met the threshold clears the dry rule; an empty one continues once by itself,
-        // and an empty one after that, or after a click, waits for the player.
+        // A step that met the threshold clears the dry rule; a thin one continues once by itself,
+        // and a thin one after that, or after a click, waits for the player.
         if self.added >= self.thin_below {
             self.dry = false;
             self.from_button = false;

@@ -825,18 +825,17 @@ impl AddonTab {
                 .outline()
                 .label(tr!("addon_store.button.load_more"))
                 .on_click(cx.listener(|tab, _, _, cx| tab.load_more(cx)));
-            let note = self.tag.is_some().then(|| {
-                labelled(
+            if self.tag.is_none() {
+                return div().child(button).into_any_element();
+            }
+            v_flex()
+                .gap_2()
+                .child(button)
+                .child(labelled(
                     div().text_sm().text_color(cx.theme().muted_foreground),
                     ids::ADDON_TAG_PARTIAL,
                     tr!("addon_store.tag_partial"),
-                )
-            });
-            v_flex()
-                .items_start()
-                .gap_2()
-                .child(button)
-                .children(note)
+                ))
                 .into_any_element()
         })
     }

@@ -130,6 +130,13 @@ fn a_dry_step_continues_once_then_shows_load_more(cx: &mut TestAppContext) {
         "two steps of four calls"
     );
     assert!(support::present(cx, w.win, ids::ADDON_LOAD_MORE));
+    // Untagged, the button spans the row under the toolbar rather than shrinking to its label.
+    let button = support::bounds_of(cx, w.win, ids::ADDON_LOAD_MORE).unwrap();
+    let category = support::bounds_of(cx, w.win, ids::ADDON_CATEGORY).unwrap();
+    assert!(
+        button.right() >= category.right(),
+        "{button:?} narrower than the toolbar up to {category:?}"
+    );
     assert!(
         !support::present(cx, w.win, ids::ADDON_EMPTY),
         "no results only shows at the end"
