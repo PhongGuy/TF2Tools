@@ -271,7 +271,7 @@ impl Library {
             .extension()
             .map(|e| e.to_string_lossy().to_lowercase())
             .unwrap_or_default();
-        // A WAV is read once and stored as TF2 plays it (mono turned stereo); a VPK is copied.
+        // A WAV is read once and stored as TF2 plays it (converted when it is not already); a VPK is copied.
         let (format, wav) = match ext.as_str() {
             "vpk" => {
                 check_vpk_magic(path)?;
