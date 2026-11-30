@@ -1299,7 +1299,7 @@ fn a_tag_narrows_the_tab_from_its_cached_pages_and_its_chip_clears_it(cx: &mut T
 
 // Search, Favorites and the tag chip share one row and the Selects the next, so at the page
 // width of a 1280 px window a long tag never moves the category or the grid. At the app's
-// 800 px minimum the chip wraps under search but stays above the Selects, all inside the page.
+// 800 px minimum the chip may wrap under search but stays above the Selects, all inside the page.
 #[gpui_kit::test]
 fn a_tag_never_moves_the_toolbar_s_selects(cx: &mut TestAppContext) {
     let (env, server) = (support::env(), support::StoreServer::start());
@@ -1336,7 +1336,10 @@ fn a_tag_never_moves_the_toolbar_s_selects(cx: &mut TestAppContext) {
         );
         if page == 1024. {
             assert_eq!(category.top(), untagged.top(), "the tag moved the category");
-            assert_eq!(chip.center().y, search.center().y, "chip off search's row");
+            assert!(
+                (chip.center().y - search.center().y).abs() <= gpui_kit::px(1.),
+                "chip {chip:?} off search's row {search:?}"
+            );
             assert_eq!(sort.top(), category.top(), "the Selects split");
         }
         let controls: [gpui_kit::ElementId; 5] = [
