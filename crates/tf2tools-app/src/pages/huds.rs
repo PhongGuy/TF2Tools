@@ -1115,7 +1115,7 @@ impl HudsPage {
     }
 }
 
-// Imports the HUD archive at `path` into the library as a local HUD, logging it as v5 did.
+// Imports the HUD archive at `path` into the library as a local HUD and logs it by name.
 fn hud_import_job(s: &Services, path: &Path) -> Result<Done, OpError> {
     let hud = (s.library.import_hud(path, Provenance::Local))
         .map_err(|e| describe_import(&e).into_op(tr!("messages.action.import_hud")))?;
