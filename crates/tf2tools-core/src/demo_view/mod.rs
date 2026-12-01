@@ -14,6 +14,7 @@ mod lumps;
 mod map_textures;
 mod materials;
 mod mesh;
+mod placement;
 mod playback;
 mod ray_grid;
 mod snapshot;
