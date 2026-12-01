@@ -26,7 +26,7 @@ use super::math::{
 use super::rig::{self, ModelLoader, Rig, RigLoader, core_models, rigs_only};
 use super::skin_draw::{
     self, GpuSkins, ModelSkins, PLAYER_SKIN_BUDGET, PLAYER_SKIN_SIDE, SkinLoader, SkinLoads,
-    core_skins,
+    SkinPipelines, core_skins,
 };
 use super::viewmodel::{GpuArms, ViewRig, ViewmodelPass};
 use super::{
@@ -841,7 +841,7 @@ struct Gpu {
     queue: wgpu::Queue,
     mover_pipeline: wgpu::RenderPipeline,
     box_pipeline: wgpu::RenderPipeline,
-    skin_pipeline: wgpu::RenderPipeline,
+    skin_pipelines: SkinPipelines,
     map_layouts: MapLayouts,
     map_pipelines: MapPipelines,
     uniforms: wgpu::Buffer,
@@ -1009,8 +1009,7 @@ impl Gpu {
         let skin_sampler = gpu_texture::base_sampler(&device);
         let (flat_texel, flat_group) =
             skin_draw::flat_group(&device, &queue, &skin_layout, &skin_sampler);
-        let skin_pipeline =
-            skin_draw::skin_pipeline(&device, &layout, &palette_layout, &skin_layout);
+        let skin_pipelines = SkinPipelines::new(&device, &layout, &palette_layout, &skin_layout);
         let alignment = device.limits().min_uniform_buffer_offset_alignment;
         let viewmodel = ViewmodelPass::new(&device, &layout, &palette_layout, alignment);
         let map_layouts = MapLayouts::new(&device);
@@ -1022,7 +1021,7 @@ impl Gpu {
             queue,
             mover_pipeline,
             box_pipeline,
-            skin_pipeline,
+            skin_pipelines,
             map_layouts,
             map_pipelines,
             uniforms,
@@ -1058,7 +1057,7 @@ impl Gpu {
             queue,
             mover_pipeline,
             box_pipeline,
-            skin_pipeline,
+            skin_pipelines,
             map_layouts,
             map_pipelines,
             uniforms,
@@ -1102,7 +1101,7 @@ impl Gpu {
         drop(uniforms);
         drop(map_pipelines);
         drop(map_layouts);
-        drop(skin_pipeline);
+        drop(skin_pipelines);
         drop(box_pipeline);
         drop(mover_pipeline);
         drop(queue);
@@ -1559,46 +1558,72 @@ impl Gpu {
                 pass.draw(0..self.players.count, 0..1);
             }
             // After the boxes: one bind per model at its palette block, then per range its
-            // material from the player's class and team skin, or the flat group.
+            // material from the player's class and team skin, or the flat group. Opaque ranges
+            // first; translucent ones after every opaque model, so they blend over them.
             if let Some(group) = &self.palettes.group {
-                pass.set_pipeline(&self.skin_pipeline);
                 pass.set_bind_group(0, &self.bind_group, &[]);
-                for (i, (slot, input)) in self.posed.modelled.iter().enumerate() {
-                    let RigSlot::Ready(model) = &models.slots[*slot] else {
-                        continue;
-                    };
-                    let mesh = model.rig.mesh();
-                    if mesh.ranges().is_empty() {
-                        continue;
+                for translucent_pass in [false, true] {
+                    for (i, (slot, input)) in self.posed.modelled.iter().enumerate() {
+                        let RigSlot::Ready(model) = &models.slots[*slot] else {
+                            continue;
+                        };
+                        let mesh = model.rig.mesh();
+                        if mesh.ranges().is_empty() {
+                            continue;
+                        }
+                        let looks = (self.player_skins.as_ref())
+                            .zip(skin_draw::skin_entry(input.class(), input.team()))
+                            .and_then(|(skins, entry)| skins.looks.get(entry))
+                            .map(Vec::as_slice);
+                        let mut bound = false;
+                        for (range, material) in mesh.ranges().iter().zip(mesh.range_materials()) {
+                            let (pipeline, look, translucent) = skin_draw::look_draw(
+                                looks,
+                                *material,
+                                &self.flat_group,
+                                &self.skin_pipelines,
+                            );
+                            if translucent != translucent_pass {
+                                continue;
+                            }
+                            if !bound {
+                                let offset = skin::palette_offset(i, self.alignment);
+                                pass.set_bind_group(1, group, &[offset]);
+                                pass.set_vertex_buffer(0, model.vertices.slice(..));
+                                let indices = model.indices.slice(..);
+                                pass.set_index_buffer(indices, wgpu::IndexFormat::Uint16);
+                                bound = true;
+                            }
+                            pass.set_pipeline(pipeline);
+                            pass.set_bind_group(2, look, &[]);
+                            pass.draw_indexed(range.clone(), 0, 0..1);
+                        }
                     }
-                    let looks = (self.player_skins.as_ref())
-                        .zip(skin_draw::skin_entry(input.class(), input.team()))
-                        .and_then(|(skins, entry)| skins.looks.get(entry))
-                        .map(Vec::as_slice);
-                    pass.set_bind_group(1, group, &[skin::palette_offset(i, self.alignment)]);
-                    pass.set_vertex_buffer(0, model.vertices.slice(..));
-                    pass.set_index_buffer(model.indices.slice(..), wgpu::IndexFormat::Uint16);
-                    for (range, material) in mesh.ranges().iter().zip(mesh.range_materials()) {
-                        let look = skin_draw::look_group(looks, *material, &self.flat_group);
-                        pass.set_bind_group(2, look, &[]);
-                        pass.draw_indexed(range.clone(), 0, 0..1);
+                    if translucent_pass {
+                        break;
                     }
-                }
-                // Then each held weapon at its own grey block, flat, with the same pipeline.
-                pass.set_bind_group(2, &self.flat_group, &[]);
-                for (path, block) in &self.posed.weapons {
-                    let Some(weapon) = models.weapons.peek(path) else {
-                        continue;
-                    };
-                    let ranges = weapon.mesh().ranges();
-                    if ranges.is_empty() {
-                        continue;
-                    }
-                    pass.set_bind_group(1, group, &[skin::palette_offset(*block, self.alignment)]);
-                    pass.set_vertex_buffer(0, weapon.vertices.slice(..));
-                    pass.set_index_buffer(weapon.indices.slice(..), wgpu::IndexFormat::Uint16);
-                    for range in ranges {
-                        pass.draw_indexed(range.clone(), 0, 0..1);
+                    // Each held weapon at its own grey block, flat and two-sided, between the
+                    // opaque and translucent models.
+                    pass.set_pipeline(&self.skin_pipelines.cull_none);
+                    pass.set_bind_group(2, &self.flat_group, &[]);
+                    for (path, block) in &self.posed.weapons {
+                        let Some(weapon) = models.weapons.peek(path) else {
+                            continue;
+                        };
+                        let ranges = weapon.mesh().ranges();
+                        if ranges.is_empty() {
+                            continue;
+                        }
+                        pass.set_bind_group(
+                            1,
+                            group,
+                            &[skin::palette_offset(*block, self.alignment)],
+                        );
+                        pass.set_vertex_buffer(0, weapon.vertices.slice(..));
+                        pass.set_index_buffer(weapon.indices.slice(..), wgpu::IndexFormat::Uint16);
+                        for range in ranges {
+                            pass.draw_indexed(range.clone(), 0, 0..1);
+                        }
                     }
                 }
             }
@@ -1612,7 +1637,7 @@ impl Gpu {
         if let Some(ArmsSlot::Ready(arms)) = arms.map(|i| &models.arms[i]) {
             let views = (&targets.color_view, &targets.depth_view);
             let weapon = (self.viewmodel.weapon_path()).and_then(|p| models.weapons.peek(p));
-            let skinned = (&self.skin_pipeline, &self.flat_group);
+            let skinned = (&self.skin_pipelines.cull_none, &self.flat_group);
             (self.viewmodel).encode(&mut encoder, views, skinned, (arms, weapon));
         }
         let slot = self.next_slot;

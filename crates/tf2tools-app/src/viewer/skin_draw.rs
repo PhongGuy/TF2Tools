@@ -205,7 +205,8 @@ const KIND_FLAT: u32 = 5;
 
 // Skinned models: each vertex blends up to three bones of its palette block, whose bones already
 // hold the world transform. A textured group is half-Lambert lit; the flat kind keeps the palette
-// colour lit two-sided. The texture is sampled before branching, in uniform control flow.
+// colour lit two-sided. The texture is sampled before branching, in uniform control flow; an
+// alpha-tested texel under half alpha is cut out, and only translucent groups keep their alpha.
 const SKIN_SHADER: &str = r"
 struct Uniforms { view_proj: mat4x4<f32>, light: vec4<f32> };
 @group(0) @binding(0) var<uniform> u: Uniforms;
@@ -260,74 +261,107 @@ fn fs(in: Out) -> @location(0) vec4<f32> {
     if (m.kind == 5u) {
         return vec4<f32>(pow(palette.color.rgb, vec3<f32>(2.2)) * (0.35 + 0.65 * abs(dot(n, u.light.xyz))), 1.0);
     }
+    if (m.kind == 1u && albedo.a < 0.5) {
+        discard;
+    }
+    let alpha = select(1.0, albedo.a, m.kind == 2u);
     let h = 0.5 * dot(n, u.light.xyz) + 0.5;
-    return vec4<f32>(albedo.rgb * (0.35 + 0.65 * h * h), 1.0);
+    return vec4<f32>(albedo.rgb * (0.35 + 0.65 * h * h), alpha);
 }
 ";
 
-/// The model pipeline: 48 B skinning vertices; group 0 the frame uniforms, group 1 a palette
-/// block at a dynamic offset, group 2 a `gpu_texture::material_layout` group; the map's depth
-/// and no culling.
-pub(crate) fn skin_pipeline(
-    device: &wgpu::Device,
-    layout: &wgpu::BindGroupLayout,
-    palette_layout: &wgpu::BindGroupLayout,
-    material_layout: &wgpu::BindGroupLayout,
-) -> wgpu::RenderPipeline {
-    let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-        label: Some("viewer models"),
-        source: wgpu::ShaderSource::Wgsl(SKIN_SHADER.into()),
-    });
-    let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-        label: Some("viewer models"),
-        bind_group_layouts: &[Some(layout), Some(palette_layout), Some(material_layout)],
-        immediate_size: 0,
-    });
-    let attributes = wgpu::vertex_attr_array![
-        0 => Float32x3,
-        1 => Float32x3,
-        2 => Uint8x4,
-        3 => Float32x3,
-        4 => Float32x2,
-    ];
-    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-        label: Some("viewer models"),
-        layout: Some(&pipeline_layout),
-        vertex: wgpu::VertexState {
-            module: &shader,
-            entry_point: Some("vs"),
-            compilation_options: Default::default(),
-            buffers: &[Some(wgpu::VertexBufferLayout {
-                array_stride: skin::SKIN_VERTEX_BYTES as u64,
-                step_mode: wgpu::VertexStepMode::Vertex,
-                attributes: &attributes,
-            })],
-        },
-        primitive: wgpu::PrimitiveState {
-            cull_mode: None,
-            ..Default::default()
-        },
-        depth_stencil: Some(wgpu::DepthStencilState {
-            format: DEPTH_FORMAT,
-            depth_write_enabled: Some(true),
-            depth_compare: Some(wgpu::CompareFunction::Less),
-            stencil: Default::default(),
-            bias: Default::default(),
-        }),
-        multisample: Default::default(),
-        fragment: Some(wgpu::FragmentState {
-            module: &shader,
-            entry_point: Some("fs"),
-            compilation_options: Default::default(),
-            targets: &[Some(wgpu::ColorTargetState {
-                format: COLOR_FORMAT,
-                blend: None,
-                write_mask: wgpu::ColorWrites::ALL,
-            })],
-        }),
-        multiview_mask: None,
-        cache: None,
-    })
+/// The skinned model pipelines. All take 48 B skinning vertices, group 0 the frame uniforms,
+/// group 1 a palette block at a dynamic offset and group 2 a `gpu_texture::material_layout`
+/// group, and test against the map's depth.
+pub(crate) struct SkinPipelines {
+    /// Clockwise front faces (Source's winding) with back faces culled; writes depth.
+    pub(crate) cull_back: wgpu::RenderPipeline,
+    /// Both sides, for flat and `$nocull` groups; writes depth.
+    pub(crate) cull_none: wgpu::RenderPipeline,
+    /// Both sides, alpha blended, depth tested but not written, so nothing behind is hidden.
+    pub(crate) blended: wgpu::RenderPipeline,
+}
+
+impl SkinPipelines {
+    pub(crate) fn new(
+        device: &wgpu::Device,
+        layout: &wgpu::BindGroupLayout,
+        palette_layout: &wgpu::BindGroupLayout,
+        material_layout: &wgpu::BindGroupLayout,
+    ) -> Self {
+        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("viewer models"),
+            source: wgpu::ShaderSource::Wgsl(SKIN_SHADER.into()),
+        });
+        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("viewer models"),
+            bind_group_layouts: &[Some(layout), Some(palette_layout), Some(material_layout)],
+            immediate_size: 0,
+        });
+        let attributes = wgpu::vertex_attr_array![
+            0 => Float32x3,
+            1 => Float32x3,
+            2 => Uint8x4,
+            3 => Float32x3,
+            4 => Float32x2,
+        ];
+        let build = |label, cull_mode, depth_write, blend| {
+            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some(label),
+                layout: Some(&pipeline_layout),
+                vertex: wgpu::VertexState {
+                    module: &shader,
+                    entry_point: Some("vs"),
+                    compilation_options: Default::default(),
+                    buffers: &[Some(wgpu::VertexBufferLayout {
+                        array_stride: skin::SKIN_VERTEX_BYTES as u64,
+                        step_mode: wgpu::VertexStepMode::Vertex,
+                        attributes: &attributes,
+                    })],
+                },
+                primitive: wgpu::PrimitiveState {
+                    front_face: wgpu::FrontFace::Cw,
+                    cull_mode,
+                    ..Default::default()
+                },
+                depth_stencil: Some(wgpu::DepthStencilState {
+                    format: DEPTH_FORMAT,
+                    depth_write_enabled: Some(depth_write),
+                    depth_compare: Some(wgpu::CompareFunction::Less),
+                    stencil: Default::default(),
+                    bias: Default::default(),
+                }),
+                multisample: Default::default(),
+                fragment: Some(wgpu::FragmentState {
+                    module: &shader,
+                    entry_point: Some("fs"),
+                    compilation_options: Default::default(),
+                    targets: &[Some(wgpu::ColorTargetState {
+                        format: COLOR_FORMAT,
+                        blend,
+                        write_mask: wgpu::ColorWrites::ALL,
+                    })],
+                }),
+                multiview_mask: None,
+                cache: None,
+            })
+        };
+        Self {
+            cull_back: build(
+                "viewer models cull back",
+                Some(wgpu::Face::Back),
+                true,
+                None,
+            ),
+            cull_none: build("viewer models cull none", None, true, None),
+            blended: build(
+                "viewer models blended",
+                None,
+                false,
+                Some(wgpu::BlendState::ALPHA_BLENDING),
+            ),
+        }
+    }
 }
 
 /// The shared flat group: a 1x1 white texel with kind `FLAT`, built once per device. The
@@ -344,32 +378,31 @@ pub(crate) fn flat_group(
     (white, group)
 }
 
-/// The bind group range `r` of a model draws with: `looks[material]` when present with an
-/// in-range texture, else the flat group.
-pub(crate) fn look_group<'a>(
+/// How one model range draws: its pipeline, its material group, and whether it waits for the
+/// translucent pass. `looks[material]` when present with an uploaded texture, else flat with
+/// `cull_none`.
+pub(crate) fn look_draw<'a>(
     looks: Option<&'a [LookGroup]>,
     material: usize,
     flat: &'a wgpu::BindGroup,
-) -> &'a wgpu::BindGroup {
-    looks
+    pipelines: &'a SkinPipelines,
+) -> (&'a wgpu::RenderPipeline, &'a wgpu::BindGroup, bool) {
+    let textured = looks
         .and_then(|row| row.get(material))
-        .and_then(|look| look.group.as_ref())
-        .unwrap_or(flat)
+        .and_then(|look| look.group.as_ref().map(|group| (look, group)));
+    match textured {
+        Some((look, group)) if look.kind == KIND_TRANSLUCENT => (&pipelines.blended, group, true),
+        Some((look, group)) if look.two_sided => (&pipelines.cull_none, group, false),
+        Some((_, group)) => (&pipelines.cull_back, group, false),
+        None => (&pipelines.cull_none, flat, false),
+    }
 }
 
 /// One material slot on the GPU: its group when its texture is present and uploaded, else
 /// `None`, which draws flat.
 pub(crate) struct LookGroup {
     pub(crate) group: Option<wgpu::BindGroup>,
-    #[expect(
-        dead_code,
-        reason = "the cull and blend pipelines read the kind and sidedness"
-    )]
     pub(crate) kind: u32,
-    #[expect(
-        dead_code,
-        reason = "the cull and blend pipelines read the kind and sidedness"
-    )]
     pub(crate) two_sided: bool,
 }
 

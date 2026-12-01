@@ -2261,3 +2261,54 @@ fn failing_skins_leave_the_team_colours() {
     assert!(!loaded);
     assert!(is_red(red) && is_blue(blu), "red {red:?} blu {blu:?}");
 }
+
+fn down_plate() -> FakeRig {
+    FakeRig::plate([0., 0., 0.], false)
+}
+
+// The lit grey floor under a model, not the clear colour.
+fn is_lit_floor((r, g, b): (u8, u8, u8)) -> bool {
+    r > 40 && r.abs_diff(g) < 12 && g.abs_diff(b) < 12
+}
+
+#[test]
+fn an_alpha_tested_cut_out_shows_the_floor_and_an_opaque_one_ignores_alpha() {
+    let _turn = one_at_a_time();
+    let (_, cut, _) = scout_centres(up_plate, green(0, Surface::AlphaTest, false));
+    assert!(is_lit_floor(cut), "the cut-out drew: {cut:?}");
+    let (_, opaque, _) = scout_centres(up_plate, green(0, Surface::Opaque, false));
+    assert!(
+        is_green(opaque),
+        "an opaque texture's alpha was used: {opaque:?}"
+    );
+}
+
+#[test]
+fn a_translucent_material_blends_over_the_floor() {
+    let _turn = one_at_a_time();
+    let (_, (r, g, b), _) = scout_centres(up_plate, green(128, Surface::Translucent, false));
+    assert!(
+        g > r.saturating_add(20) && r > 20 && b > 20,
+        "not blended: {:?}",
+        (r, g, b)
+    );
+}
+
+#[test]
+fn back_faces_draw_only_for_nocull_materials() {
+    let _turn = one_at_a_time();
+    let (_, culled, _) = scout_centres(down_plate, green(255, Surface::Opaque, false));
+    assert!(is_lit_floor(culled), "a back face drew: {culled:?}");
+    let (_, two_sided, _) = scout_centres(down_plate, green(255, Surface::Opaque, true));
+    assert!(
+        is_green(two_sided),
+        "a $nocull back face was culled: {two_sided:?}"
+    );
+}
+
+#[test]
+fn a_flat_model_still_draws_both_sides() {
+    let _turn = one_at_a_time();
+    let (_, red, _) = scout_centres(down_plate, skin_loader(|_| Err("none".into())));
+    assert!(is_red(red), "{red:?}");
+}
