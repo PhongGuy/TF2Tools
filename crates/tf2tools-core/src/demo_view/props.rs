@@ -197,10 +197,21 @@ impl MapProps {
 
 /// The load's caps and budgets.
 #[derive(Debug, Clone, Copy)]
-pub(crate) struct PropLimits {}
+pub(crate) struct PropLimits {
+    /// Ranked models past this many are missing.
+    pub(crate) max_models: usize,
+    /// Placements past this many in sprp order are missing and do not rank.
+    pub(crate) max_instances: usize,
+    /// GPU bytes plus light layout bytes the loaded models may hold.
+    pub(crate) mesh_bytes: u64,
+}
 
 impl PropLimits {
-    pub(crate) const DEFAULT: PropLimits = PropLimits {};
+    pub(crate) const DEFAULT: PropLimits = PropLimits {
+        max_models: 512,
+        max_instances: 16_384,
+        mesh_bytes: 48 << 20,
+    };
 }
 
 /// What a loaded model's `.vhv` files are checked and mapped against.
@@ -228,7 +239,7 @@ pub(crate) fn load_map_props_with(
     map: &Path,
     hdr: bool,
     cancel: &AtomicBool,
-    _limits: PropLimits,
+    limits: PropLimits,
 ) -> Result<MapProps, MapPropsError> {
     let bsp = read_map(map).map_err(|e| match e {
         MapTexturesError::MapUnreadable(s) => MapPropsError::MapUnreadable(s),
@@ -245,11 +256,12 @@ pub(crate) fn load_map_props_with(
     drop(bsp);
     let mut fs = MaterialFs::open(tf_dir, map, pakfile);
 
-    // Rank the distinct models by how often they are placed, ties to the one placed first, so
-    // the caps that come later drop the least-used models.
+    // Only the first placements count. Rank their distinct models by how often they are
+    // placed, ties to the one placed first, so the caps drop the least-used models.
+    let counted = &placement.statics[..placement.statics.len().min(limits.max_instances)];
     let mut ranked: Vec<(&str, usize, usize)> = Vec::new();
     let mut slot: HashMap<&str, usize> = HashMap::new();
-    for (i, prop) in placement.statics.iter().enumerate() {
+    for (i, prop) in counted.iter().enumerate() {
         let at = *slot.entry(prop.model.as_str()).or_insert_with(|| {
             ranked.push((prop.model.as_str(), 0, i));
             ranked.len() - 1
@@ -257,8 +269,11 @@ pub(crate) fn load_map_props_with(
         ranked[at].1 += 1;
     }
     ranked.sort_by_key(|&(_, count, first)| (std::cmp::Reverse(count), first));
+    ranked.truncate(limits.max_models);
 
-    // A model that fails to load is skipped; its placements count as missing.
+    // A model that fails to load is skipped; its placements count as missing. The mesh budget
+    // keeps the longest ranked prefix that fits: the first model past it ends the loop.
+    let mut charged = 0u64;
     let mut models = Vec::new();
     let mut sources = Vec::new();
     let mut loaded: HashMap<&str, u32> = HashMap::new();
@@ -267,19 +282,24 @@ pub(crate) fn load_map_props_with(
             return Err(MapPropsError::Cancelled);
         }
         let read = &mut |name: &str| Ok(fs.read_capped(name, MAX_FILE_BYTES));
-        let Ok(prop) = load_prop_with(path, read) else {
+        let Ok(mut prop) = load_prop_with(path, read) else {
             continue;
         };
-        loaded.insert(path, models.len() as u32);
-        sources.push(LightSource {
+        let source = LightSource {
             checksum: prop.checksum,
-            layout: prop.layout.clone(),
-        });
-        models.push(PropModel::from_studio(prop));
+            layout: prop.layout.take(),
+        };
+        let model = PropModel::from_studio(prop);
+        charged += model.gpu_bytes() + source.layout.as_ref().map_or(0, VhvLayout::bytes);
+        if charged > limits.mesh_bytes {
+            break;
+        }
+        loaded.insert(path, models.len() as u32);
+        sources.push(source);
+        models.push(model);
     }
 
-    let instances: Vec<PropInstance> = placement
-        .statics
+    let instances: Vec<PropInstance> = counted
         .iter()
         .filter_map(|prop| {
             Some(PropInstance {
@@ -393,7 +413,6 @@ mod tests {
         (tf, map)
     }
 
-    #[expect(dead_code, reason = "Tasks 4 to 6 load with their own limits")]
     fn load(tf: &Path, map: &Path, hdr: bool, limits: PropLimits) -> MapProps {
         load_map_props_with(tf, map, hdr, &AtomicBool::new(false), limits).unwrap()
     }
@@ -408,6 +427,87 @@ mod tests {
             .iter()
             .map(|i| props.models()[i.model() as usize].path())
             .collect()
+    }
+
+    #[test]
+    fn caps_and_the_mesh_budget_drop_the_least_placed_models_first() {
+        let tmp = tempfile::tempdir().unwrap();
+        // Charged bytes (GPU plus layout, 4 per LOD0 hardware vertex and 20 per strip group):
+        // a: 3 placements, 6 vertices, 204 + 44 = 248; b: 2, 9, 306 + 56 = 362; c: 1, 3, 102 + 32 = 134.
+        let mut pak = model_files("models/a", 1, &seq(6));
+        pak.extend(model_files("models/b", 2, &seq(9)));
+        pak.extend(model_files("models/c", 3, &seq(3)));
+        let order = [
+            "models/c.mdl",
+            "models/b.mdl",
+            "models/a.mdl",
+            "models/b.mdl",
+            "models/a.mdl",
+            "models/a.mdl",
+        ];
+        let props = order.iter().map(|&m| PropSpec::at(m, [0.; 3])).collect();
+        let (tf, map) = write_map(tmp.path(), props, &pak);
+
+        let all = load(&tf, &map, false, PropLimits::DEFAULT);
+        assert_eq!(
+            paths(&all),
+            ["models/a.mdl", "models/b.mdl", "models/c.mdl"]
+        );
+        assert_eq!((all.instances().len(), all.missing_models()), (6, 0));
+
+        let two = load(
+            &tf,
+            &map,
+            false,
+            PropLimits {
+                max_models: 2,
+                ..PropLimits::DEFAULT
+            },
+        );
+        assert_eq!(paths(&two), ["models/a.mdl", "models/b.mdl"]);
+        assert_eq!((two.instances().len(), two.missing_models()), (5, 1));
+
+        // b would pass 400 bytes, so b and every model after it (c, though it fits) are dropped.
+        let budget = load(
+            &tf,
+            &map,
+            false,
+            PropLimits {
+                mesh_bytes: 400,
+                ..PropLimits::DEFAULT
+            },
+        );
+        assert_eq!(paths(&budget), ["models/a.mdl"]);
+        assert_eq!((budget.instances().len(), budget.missing_models()), (3, 3));
+
+        // a's mesh alone (204) fits 247 but its layout does not, so nothing loads.
+        let layout = load(
+            &tf,
+            &map,
+            false,
+            PropLimits {
+                mesh_bytes: 247,
+                ..PropLimits::DEFAULT
+            },
+        );
+        assert!(paths(&layout).is_empty());
+        assert_eq!((layout.instances().len(), layout.missing_models()), (0, 6));
+
+        // Only the first four placements count (c, b, a, b), so b ranks first, then c before a.
+        let four = load(
+            &tf,
+            &map,
+            false,
+            PropLimits {
+                max_instances: 4,
+                ..PropLimits::DEFAULT
+            },
+        );
+        assert_eq!(
+            paths(&four),
+            ["models/b.mdl", "models/c.mdl", "models/a.mdl"]
+        );
+        assert_eq!((four.instances().len(), four.missing_models()), (4, 2));
     }
 
     #[test]

@@ -14,6 +14,14 @@ pub(crate) struct VhvLayout {
     pub(crate) lod0: Vec<Vec<u32>>,
 }
 
+impl VhvLayout {
+    /// Bytes the layout holds as the budget counts them: 4 per LOD0 hardware vertex, 20 per strip group.
+    pub(crate) fn bytes(&self) -> u64 {
+        let vertices: usize = self.lod0.iter().map(Vec::len).sum();
+        4 * vertices as u64 + 20 * self.groups.len() as u64
+    }
+}
+
 /// A static prop's LOD 0 default-body mesh, its materials and the layout its light maps onto.
 #[derive(Debug, Clone)]
 pub(crate) struct StudioProp {
@@ -129,6 +137,7 @@ mod tests {
         );
         let layout = prop.layout.unwrap();
         assert_eq!(layout.lod0, [vec![5, 4, 3, 2, 1, 0]]);
+        assert_eq!(layout.bytes(), 4 * 6 + 20 * 2);
         assert_eq!(
             layout.groups,
             vtx_strip_groups(&f[&format!("{STEM}.dx90.vtx")]).unwrap()
