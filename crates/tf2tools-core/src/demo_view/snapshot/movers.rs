@@ -222,7 +222,7 @@ impl Movers {
     }
 
     /// None unless `entity`'s life is a prop class naming a studio model slot with a pose on the
-    /// map; Hidden for `EF_NODRAW`, a non-zero attachment, or a parent chain that is broken
+    /// map; Hidden for `EF_NODRAW`, a non-zero attachment anywhere up the chain, or a chain that is broken
     /// (a parent nothing sent or without an origin), longer than `MAX_PARENT_DEPTH` or a cycle.
     #[cfg_attr(not(test), expect(dead_code, reason = "read by Task 4's flush"))]
     pub(crate) fn prop_seen(&self, entity: u32) -> Option<Seen> {
@@ -245,7 +245,10 @@ impl Movers {
             let Some(parent) = self.entities.get(&index) else {
                 return Some(Seen::Hidden);
             };
-            let (Some(origin), true) = (parent.origin, links < MAX_PARENT_DEPTH) else {
+            // A link riding an attachment is placed in that attachment's frame, which is not sent.
+            let (Some(origin), true, 0) =
+                (parent.origin, links < MAX_PARENT_DEPTH, parent.attachment)
+            else {
                 return Some(Seen::Hidden);
             };
             chain[links] = (origin, parent.angles);
@@ -626,6 +629,34 @@ mod tests {
         props[6] = Attachment(2);
         m.update(70, life(1), &props);
         assert_eq!(m.prop_seen(70), Some(Seen::Hidden));
+    }
+
+    #[test]
+    fn a_link_riding_an_attachment_hides_the_props_above_it() {
+        let mut m = prop_movers();
+        m.update(50, Some(Life::default()), &[Origin([0.; 3])]);
+        m.update(
+            60,
+            Some(Life::default()),
+            &[Origin([5., 0., 0.]), Parent(50), Attachment(1)],
+        );
+        let mut props = locker(5, 0.);
+        props[3] = Parent(60);
+        m.update(70, life(1), &props);
+        assert_eq!(m.prop_seen(70), Some(Seen::Hidden));
+    }
+
+    #[test]
+    fn a_hidden_prop_stays_hidden_off_the_map_and_a_self_parent_is_hidden() {
+        let mut m = prop_movers();
+        let mut props = locker(5, 1e9);
+        props[5] = Effects(EF_NODRAW);
+        m.update(70, life(1), &props);
+        assert_eq!(m.prop_seen(70), Some(Seen::Hidden));
+        let mut props = locker(5, 0.);
+        props[3] = Parent(71);
+        m.update(71, life(1), &props);
+        assert_eq!(m.prop_seen(71), Some(Seen::Hidden));
     }
 
     #[test]
