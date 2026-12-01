@@ -1194,13 +1194,7 @@ impl Gpu {
                     textures = textures.textures().len(),
                     "the demo viewer loaded the map's textures"
                 );
-                map.apply(
-                    &self.device,
-                    &self.queue,
-                    &self.map_layouts,
-                    &textures,
-                    self.bc,
-                );
+                map.apply(&self.device, &self.queue, &self.map_layouts, &textures);
                 true
             }
             (Ok(_), None) => false,

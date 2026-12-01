@@ -10,6 +10,7 @@ use std::time::Duration;
 use gpui_kit::RenderImage;
 use tf2tools_core::{MapMesh, MoverPose, PlaybackEvent, Team, TfClass, ViewInput, WeaponModels};
 
+pub mod gpu_texture;
 pub mod held;
 pub mod load;
 pub mod map_draw;

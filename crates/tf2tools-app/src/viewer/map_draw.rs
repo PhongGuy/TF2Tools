@@ -7,12 +7,10 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, mpsc};
 
-use tf2tools_core::{
-    Lightmap, MapMesh, MapTexture, MapTextures, Surface, TexelFormat, TextureLimits,
-    load_map_textures,
-};
+use tf2tools_core::{Lightmap, MapMesh, MapTextures, Surface, TextureLimits, load_map_textures};
 use wgpu::util::DeviceExt as _;
 
+use super::gpu_texture;
 use super::renderer::{COLOR_FORMAT, Command, DEPTH_FORMAT};
 
 /// Loads one map's textures; the real one is `tf2tools_core::load_map_textures`, tests fake it.
@@ -192,54 +190,14 @@ pub(crate) struct MapLayouts {
 
 impl MapLayouts {
     pub(crate) fn new(device: &wgpu::Device) -> Self {
-        let layout = |label, uniform_bytes| {
-            let entry = |binding, ty| wgpu::BindGroupLayoutEntry {
-                binding,
-                visibility: wgpu::ShaderStages::FRAGMENT,
-                ty,
-                count: None,
-            };
-            device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-                label: Some(label),
-                entries: &[
-                    entry(
-                        0,
-                        wgpu::BindingType::Texture {
-                            sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                            view_dimension: wgpu::TextureViewDimension::D2,
-                            multisampled: false,
-                        },
-                    ),
-                    entry(
-                        1,
-                        wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
-                    ),
-                    entry(
-                        2,
-                        wgpu::BindingType::Buffer {
-                            ty: wgpu::BufferBindingType::Uniform,
-                            has_dynamic_offset: false,
-                            min_binding_size: wgpu::BufferSize::new(uniform_bytes),
-                        },
-                    ),
-                ],
-            })
-        };
+        let layout = |label, uniform_bytes| gpu_texture::group_layout(device, label, uniform_bytes);
         let lightmap_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("viewer lightmap"),
             mag_filter: wgpu::FilterMode::Linear,
             min_filter: wgpu::FilterMode::Linear,
             ..Default::default()
         });
-        let base_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
-            label: Some("viewer map textures"),
-            address_mode_u: wgpu::AddressMode::Repeat,
-            address_mode_v: wgpu::AddressMode::Repeat,
-            mag_filter: wgpu::FilterMode::Linear,
-            min_filter: wgpu::FilterMode::Linear,
-            mipmap_filter: wgpu::MipmapFilterMode::Linear,
-            ..Default::default()
-        });
+        let base_sampler = gpu_texture::base_sampler(device);
         Self {
             lightmap: layout("viewer lightmap", LIT_BYTES),
             material: layout("viewer material", LOOK_BYTES),
@@ -293,30 +251,8 @@ impl MapLayouts {
         sampler: &wgpu::Sampler,
         uniform: &[u8],
     ) -> wgpu::BindGroup {
-        let uniform = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("viewer map uniform"),
-            contents: uniform,
-            usage: wgpu::BufferUsages::UNIFORM,
-        });
         let view = texture.create_view(&Default::default());
-        device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("viewer map group"),
-            layout,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: wgpu::BindingResource::TextureView(&view),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: wgpu::BindingResource::Sampler(sampler),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 2,
-                    resource: uniform.as_entire_binding(),
-                },
-            ],
-        })
+        gpu_texture::group(device, layout, &view, sampler, uniform)
     }
 }
 
@@ -462,12 +398,8 @@ impl MapScene {
             .iter()
             .map(|material| {
                 let texel = material.reflectivity().map(srgb_byte);
-                let texture = texel_texture(
-                    device,
-                    queue,
-                    wgpu::TextureFormat::Rgba8UnormSrgb,
-                    [texel[0], texel[1], texel[2], 255],
-                );
+                let texture =
+                    gpu_texture::texel(device, queue, [texel[0], texel[1], texel[2], 255]);
                 let group = layouts.material_group(device, &texture, Surface::Opaque);
                 Material {
                     surface: Surface::Opaque,
@@ -476,7 +408,7 @@ impl MapScene {
                 }
             })
             .collect();
-        let white = texel_texture(
+        let white = gpu_texture::texel_in(
             device,
             queue,
             wgpu::TextureFormat::Rgb9e5Ufloat,
@@ -516,10 +448,9 @@ impl MapScene {
         queue: &wgpu::Queue,
         layouts: &MapLayouts,
         textures: &MapTextures,
-        bc: bool,
     ) {
         let uploaded: Vec<Option<wgpu::Texture>> = (textures.textures().iter())
-            .map(|texture| upload_texture(device, queue, texture, bc))
+            .map(|texture| gpu_texture::upload(device, queue, texture, "viewer map texture"))
             .collect();
         let skipped = uploaded.iter().filter(|t| t.is_none()).count();
         if skipped > 0 {
@@ -630,128 +561,6 @@ fn surface_kind(surface: Surface) -> u32 {
 
 /// Packed RGB9E5 for (1, 1, 1): mantissas of 256 under a shared exponent of 16.
 const RGB9E5_WHITE: u32 = 256 | (256 << 9) | (256 << 18) | (16 << 27);
-
-// A 1x1 texture of `format` holding the four bytes of `texel`.
-fn texel_texture(
-    device: &wgpu::Device,
-    queue: &wgpu::Queue,
-    format: wgpu::TextureFormat,
-    texel: [u8; 4],
-) -> wgpu::Texture {
-    let size = wgpu::Extent3d {
-        width: 1,
-        height: 1,
-        depth_or_array_layers: 1,
-    };
-    let texture = device.create_texture(&wgpu::TextureDescriptor {
-        label: Some("viewer map texel"),
-        size,
-        mip_level_count: 1,
-        sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
-        format,
-        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-        view_formats: &[],
-    });
-    queue.write_texture(
-        texture.as_image_copy(),
-        &texel,
-        wgpu::TexelCopyBufferLayout {
-            offset: 0,
-            bytes_per_row: Some(4),
-            rows_per_image: Some(1),
-        },
-        size,
-    );
-    texture
-}
-
-// `texture` with every mip it stores, or None when the device lacks its format (BC without the
-// feature) or its sizes and bytes would fail validation. A BC mip under 4x4 is one whole block,
-// so each level copies at its physical, block-rounded size.
-fn upload_texture(
-    device: &wgpu::Device,
-    queue: &wgpu::Queue,
-    texture: &MapTexture,
-    bc: bool,
-) -> Option<wgpu::Texture> {
-    let (format, block_bytes) = match texture.format() {
-        TexelFormat::Bc1 => (wgpu::TextureFormat::Bc1RgbaUnormSrgb, 8),
-        TexelFormat::Bc2 => (wgpu::TextureFormat::Bc2RgbaUnormSrgb, 16),
-        TexelFormat::Bc3 => (wgpu::TextureFormat::Bc3RgbaUnormSrgb, 16),
-        TexelFormat::Rgba8Srgb => (wgpu::TextureFormat::Rgba8UnormSrgb, 4),
-        _ => return None,
-    };
-    if format.is_compressed() && !bc {
-        return None;
-    }
-    let (width, height, mips) = (texture.width(), texture.height(), texture.mips());
-    let (block_w, block_h) = format.block_dimensions();
-    let max_side = device.limits().max_texture_dimension_2d;
-    let full_chain = 32 - width.max(height).leading_zeros();
-    let fits = width > 0
-        && height > 0
-        && width <= max_side
-        && height <= max_side
-        && width.is_multiple_of(block_w)
-        && height.is_multiple_of(block_h)
-        && !mips.is_empty()
-        && mips.len() as u32 <= full_chain;
-    if !fits {
-        return None;
-    }
-    let size = wgpu::Extent3d {
-        width,
-        height,
-        depth_or_array_layers: 1,
-    };
-    // Every level's layout first, so a short mip uploads nothing rather than half a texture.
-    let levels: Vec<(wgpu::Extent3d, u32, u32)> = (0..mips.len() as u32)
-        .map(|level| {
-            let extent = size
-                .mip_level_size(level, wgpu::TextureDimension::D2)
-                .physical_size(format);
-            (
-                extent,
-                extent.width / block_w * block_bytes,
-                extent.height / block_h,
-            )
-        })
-        .collect();
-    let whole = (levels.iter().zip(mips))
-        .all(|((_, row, rows), bytes)| bytes.len() == *row as usize * *rows as usize);
-    if !whole {
-        return None;
-    }
-    let gpu = device.create_texture(&wgpu::TextureDescriptor {
-        label: Some("viewer map texture"),
-        size,
-        mip_level_count: mips.len() as u32,
-        sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
-        format,
-        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-        view_formats: &[],
-    });
-    for (level, ((extent, row, rows), bytes)) in levels.into_iter().zip(mips).enumerate() {
-        queue.write_texture(
-            wgpu::TexelCopyTextureInfo {
-                texture: &gpu,
-                mip_level: level as u32,
-                origin: wgpu::Origin3d::ZERO,
-                aspect: wgpu::TextureAspect::All,
-            },
-            bytes,
-            wgpu::TexelCopyBufferLayout {
-                offset: 0,
-                bytes_per_row: Some(row),
-                rows_per_image: Some(rows),
-            },
-            extent,
-        );
-    }
-    Some(gpu)
-}
 
 // The lightmap atlas as one RGB9E5 texture, or None when its side and texels disagree or the
 // device cannot hold it.
