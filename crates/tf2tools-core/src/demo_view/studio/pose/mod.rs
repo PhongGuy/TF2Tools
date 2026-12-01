@@ -4,6 +4,7 @@ mod activity;
 mod blend;
 mod input;
 
+pub(crate) use blend::AL_POSE;
 pub(crate) use input::LOOKBACK_S;
 pub use input::{AnimInput, AnimSlot, MoveState};
 #[cfg(test)]

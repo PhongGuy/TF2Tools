@@ -2554,6 +2554,18 @@ pub enum AnimSlotsError {
     },
 }
 
+/// Why the game's weapon model table could not be read.
+#[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
+pub enum WeaponModelsError {
+    /// `tf_dir` is not a directory.
+    #[error("no TF2 game files were found")]
+    NoInstall,
+    /// items_game.txt is missing, unreadable, not a file or over 64 MiB.
+    #[error("cannot read items_game.txt: {0}")]
+    Unreadable(String),
+}
+
 /// Why the game's weapon names could not be read.
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]

@@ -39,20 +39,8 @@ pub(crate) fn merge_within(files: &[MdlFile], caps: AnimCaps) -> Result<Merged, 
             animations: Vec::new(),
         });
     };
-    let skeleton = Skeleton {
-        bones: base
-            .bones
-            .iter()
-            .map(|b| RigBone {
-                name: b.name.clone(),
-                parent: b.parent,
-                bind: BonePose::new(b.file.pos, b.file.quat),
-                pose_to_bone: b.pose_to_bone,
-            })
-            .collect(),
-    };
     let mut merged = Merged {
-        skeleton,
+        skeleton: skeleton_of(base),
         pose_params: Vec::new(),
         sequences: Vec::new(),
         animations: Vec::new(),
@@ -62,6 +50,22 @@ pub(crate) fn merge_within(files: &[MdlFile], caps: AnimCaps) -> Result<Merged, 
         append_file(&mut merged, file, f == 0, &mut load)?;
     }
     Ok(merged)
+}
+
+/// `file`'s bones as a skeleton, each at its bind pose.
+pub(crate) fn skeleton_of(file: &MdlFile) -> Skeleton {
+    Skeleton {
+        bones: file
+            .bones
+            .iter()
+            .map(|b| RigBone {
+                name: b.name.clone(),
+                parent: b.parent,
+                bind: BonePose::new(b.file.pos, b.file.quat),
+                pose_to_bone: b.pose_to_bone,
+            })
+            .collect(),
+    }
 }
 
 /// Appends one file's pose parameters, animations and sequences. Like the engine's `numCheck`,

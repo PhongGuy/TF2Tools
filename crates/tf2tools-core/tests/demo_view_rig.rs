@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
-use tf2tools_core::{ClassRig, RigLoadError, TfClass};
+use tf2tools_core::{ClassRig, RigLoadError, StudioPak, TfClass};
 
 use crate::common;
 
@@ -168,4 +168,29 @@ fn each_rig_loads_within_100_ms() {
         println!("{class:?}: median {:.1} ms", times[2]);
         assert!(times[2] <= 100., "{class:?}: {:.1} ms", times[2]);
     }
+}
+
+#[test]
+fn a_studio_pak_needs_the_misc_pak() {
+    let dir = tempfile::tempdir().unwrap();
+    assert!(matches!(
+        StudioPak::open(&dir.path().join("tf")),
+        Err(RigLoadError::NoInstall)
+    ));
+}
+
+#[test]
+fn rigs_from_one_open_pak_read_their_own_files() {
+    let (_dir, tf) = tf_with(&[("models/player/soldier.mdl", b"x")]);
+    let pak = StudioPak::open(&tf).unwrap();
+    assert!(matches!(ClassRig::load_from(&pak, TfClass::Scout),
+        Err(RigLoadError::Missing { path }) if path == "models/player/scout.mdl"));
+    assert!(matches!(ClassRig::load_from(&pak, TfClass::Soldier),
+        Err(RigLoadError::Missing { path }) if path == "models/player/soldier.vvd"));
+}
+
+#[test]
+fn a_studio_pak_moves_to_a_loader_thread() {
+    fn send_sync<T: Send + Sync>() {}
+    send_sync::<StudioPak>();
 }
