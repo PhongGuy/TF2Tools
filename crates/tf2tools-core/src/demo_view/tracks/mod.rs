@@ -15,6 +15,7 @@ mod motion;
 mod movers;
 mod projectiles;
 mod smooth;
+mod view;
 
 use crate::demo_view::snapshot::{KillRow, MoverRow, PartyRow, ProjectileRow};
 pub(crate) use actions::ActionKind;
@@ -449,17 +450,8 @@ impl DemoTracks {
         let Some(track) = self.players.iter().find(|p| p.entity == id.0) else {
             return FollowPose::Absent;
         };
-        let first = |r: &TrackRun| {
-            r.samples
-                .first()
-                .map_or(f64::INFINITY, |s| f64::from(s.tick))
-        };
         // Before the first run, the camera waits on that run's first sample.
-        let Some(found) = track
-            .runs
-            .partition_point(|r| first(r) <= tick)
-            .checked_sub(1)
-        else {
+        let Some(found) = run_index_at(track, tick) else {
             return match track
                 .runs
                 .first()
@@ -733,18 +725,23 @@ fn entity_row(entity: u32, p: &SnapshotPlayer) -> TickRow {
     }
 }
 
-/// The run covering `tick` and the index of its last sample at or before it; None off every run,
-/// as `player_at`. The last sample covers one tick after it.
-fn run_at(track: &PlayerTrack, tick: f64) -> Option<(&TrackRun, usize)> {
+/// The index of the last run whose first sample is at or before `tick`; None before every run.
+fn run_index_at(track: &PlayerTrack, tick: f64) -> Option<usize> {
     let first = |r: &TrackRun| {
         r.samples
             .first()
             .map_or(f64::INFINITY, |s| f64::from(s.tick))
     };
-    let found = track
+    track
         .runs
         .partition_point(|r| first(r) <= tick)
-        .checked_sub(1)?;
+        .checked_sub(1)
+}
+
+/// The run covering `tick` and the index of its last sample at or before it; None off every run,
+/// as `player_at`. The last sample covers one tick after it.
+fn run_at(track: &PlayerTrack, tick: f64) -> Option<(&TrackRun, usize)> {
+    let found = run_index_at(track, tick)?;
     let run = &track.runs[found];
     let last = run.samples.last()?;
     if tick >= f64::from(last.tick) + 1. {

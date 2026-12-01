@@ -18,6 +18,7 @@ pub(crate) type Prefabs<'a> = HashMap<String, &'a [KvPair]>;
 #[non_exhaustive]
 pub struct AnimSlots {
     slots: HashMap<u32, [Option<AnimSlot>; 9]>,
+    used: HashMap<u32, u16>,
 }
 
 impl AnimSlots {
@@ -35,11 +36,23 @@ impl AnimSlots {
     /// The slots from an already parsed `items_game` block and its prefab lookup.
     pub(crate) fn from_root(root: &[KvPair], prefabs: &Prefabs<'_>) -> AnimSlots {
         let mut slots: HashMap<u32, [Option<AnimSlot>; 9]> = HashMap::new();
+        let mut used: HashMap<u32, u16> = HashMap::new();
         for pair in root.iter().filter(|p| p.key.eq_ignore_ascii_case("items")) {
             for item in block(pair).unwrap_or_default() {
                 let (Ok(defindex), Some(body)) = (item.key.parse::<u32>(), block(item)) else {
                     continue;
                 };
+                // The first block for a defindex wins, for slots and classes alike.
+                if let std::collections::hash_map::Entry::Vacant(entry) = used.entry(defindex) {
+                    let mask = TfClass::ALL
+                        .iter()
+                        .enumerate()
+                        .filter(|(_, class)| class_entry(body, prefabs, **class, 0).is_some())
+                        .fold(0u16, |mask, (i, _)| mask | 1 << i);
+                    if mask != 0 {
+                        entry.insert(mask);
+                    }
+                }
                 if slots.contains_key(&defindex) {
                     continue;
                 }
@@ -49,7 +62,7 @@ impl AnimSlots {
                 }
             }
         }
-        AnimSlots { slots }
+        AnimSlots { slots, used }
     }
 
     /// Reads `<tf_dir>/scripts/items/items_game.txt`, at most 64 MiB.
@@ -63,6 +76,20 @@ impl AnimSlots {
     pub fn slot(&self, defindex: u32, class: TfClass) -> Option<AnimSlot> {
         let index = TfClass::ALL.iter().position(|c| *c == class)?;
         self.slots.get(&defindex)?[index]
+    }
+
+    /// Whether items_game lists `class` in the item's used_by_classes (own or prefab).
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "only the real-install checks ask yet")
+    )]
+    pub(crate) fn used_by(&self, defindex: u32, class: TfClass) -> bool {
+        let Some(index) = TfClass::ALL.iter().position(|c| *c == class) else {
+            return false;
+        };
+        self.used
+            .get(&defindex)
+            .is_some_and(|mask| mask & 1 << index != 0)
     }
 
     /// How many items have a slot for at least one class.
@@ -220,6 +247,26 @@ mod tests {
         assert_eq!(s.slot(300, TfClass::Scout), None, "a prefab cycle ends");
         assert_eq!(s.slot(7777, TfClass::Scout), None);
         assert_eq!(s.len(), 5);
+    }
+
+    #[test]
+    fn used_by_follows_used_by_classes_through_prefabs() {
+        let s = AnimSlots::from_items_game(
+            r#""items_game"
+{
+    "prefabs" { "weapon_mangler" { "item_slot" "primary" "used_by_classes" { "soldier" "1" } } }
+    "items"
+    {
+        "441" { "name" "Mangler" "prefab" "weapon_mangler" "anim_slot" "primary2" }
+        "500" { "name" "Anyone" "item_slot" "melee" }
+    }
+}"#,
+        );
+        assert!(s.used_by(441, TfClass::Soldier));
+        assert!(!s.used_by(441, TfClass::Scout));
+        for class in TfClass::ALL {
+            assert!(!s.used_by(500, class), "{class:?}");
+        }
     }
 
     #[test]

@@ -59,9 +59,10 @@ pub use demo_view::{
     MaterialLook, MaterialRange, MeshGroup, MoveState, Movement, MoverPart, MoverPose,
     PlaybackClock, PlaybackEvent, PlayerId, PoseParam, ProjectileKind, ProjectileView, RigBone,
     RigMesh, Sequence, Skeleton, SnapshotPlayer, SpectatorCamera, StudioPak, Surface, TargetLife,
-    TexelFormat, TextureLimits, TrackCut, WeaponModel, WeaponModels, load_map_file,
-    load_map_file_capped, load_map_mesh, load_map_textures, load_map_textures_capped,
-    read_demo_header, read_demo_playback, read_demo_snapshot, read_demo_tracks,
+    TexelFormat, TextureLimits, TrackCut, ViewAction, ViewEvent, ViewInput, WeaponModel,
+    WeaponModels, load_map_file, load_map_file_capped, load_map_mesh, load_map_textures,
+    load_map_textures_capped, read_demo_header, read_demo_playback, read_demo_snapshot,
+    read_demo_tracks,
 };
 // The logs page already owns `TrackedPlayer` at the root, so the demo one is renamed here.
 pub use demo_view::TrackedPlayer as DemoTrackedPlayer;
