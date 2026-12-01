@@ -115,28 +115,55 @@ fn is_tools(name: &str) -> bool {
         .is_some_and(|p| p.eq_ignore_ascii_case("tools/"))
 }
 
+// Brush classes the game never draws as solid geometry: triggers, respawn room shells, volumes.
+const NEVER_DRAWN: [&str; 13] = [
+    "func_respawnroomvisualizer",
+    "func_respawnroom",
+    "func_nobuild",
+    "func_regenerate",
+    "func_areaportal",
+    "func_areaportalwindow",
+    "func_occluder",
+    "func_capturezone",
+    "func_upgradestation",
+    "func_clip_vphysics",
+    "func_viscluster",
+    "func_dustmotes",
+    "func_dustcloud",
+];
+
+// An entity whose brush the game leaves out: a trigger, a listed class or rendermode 10 (none).
+fn never_drawn(entity: &vbsp::RawEntity) -> bool {
+    let class = entity.prop("classname").unwrap_or("");
+    class
+        .get(..8)
+        .is_some_and(|p| p.eq_ignore_ascii_case("trigger_"))
+        || class.eq_ignore_ascii_case("dispenser_touch_trigger")
+        || NEVER_DRAWN.iter().any(|c| class.eq_ignore_ascii_case(c))
+        || entity.prop("rendermode").map(str::trim) == Some("10")
+}
+
 fn build(bsp: &[u8], max_triangles: usize) -> Result<MapMesh, MapMeshError> {
     let bsp = vbsp::Bsp::read(bsp).map_err(|e| MapMeshError::Unreadable(e.to_string()))?;
 
-    // Brush model `*i` takes the origin and angles of the entity that names it.
-    let placement = |index: usize| -> ([f32; 3], [[f32; 3]; 3]) {
+    // Brush model `*i` belongs to the entity that names it, which places it; None if unnamed.
+    let owner = |index: usize| {
         let wanted = format!("*{index}");
         bsp.entities
             .iter()
             .find(|e| e.prop("model") == Some(wanted.as_str()))
-            .map_or(([0.0; 3], angle_matrix([0.0; 3])), |e| {
-                (vec3(e.prop("origin")), angle_matrix(vec3(e.prop("angles"))))
-            })
     };
 
     let (mut positions, mut normals) = (Vec::new(), Vec::new());
     for (index, model) in bsp.models().enumerate() {
-        // Model 0 is the world and stays where it is.
-        let (origin, matrix) = if index == 0 {
-            ([0.0; 3], angle_matrix([0.0; 3]))
-        } else {
-            placement(index)
-        };
+        // Model 0 is the world: never skipped and never moved.
+        let entity = if index == 0 { None } else { owner(index) };
+        if entity.as_ref().is_some_and(never_drawn) {
+            continue;
+        }
+        let (origin, matrix) = entity.map_or(([0.0; 3], angle_matrix([0.0; 3])), |e| {
+            (vec3(e.prop("origin")), angle_matrix(vec3(e.prop("angles"))))
+        });
         for face in model.faces() {
             if !face.is_visible() || is_tools(face.texture().name()) {
                 continue;

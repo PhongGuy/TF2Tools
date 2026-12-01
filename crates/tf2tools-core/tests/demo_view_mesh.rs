@@ -196,3 +196,57 @@ fn a_bad_ray_never_hits() {
     assert_eq!(mesh.ray_hit([32., 32., 50.], [0., 0., -1.], f32::NAN), None);
     assert_eq!(mesh.ray_hit([32., 32., 50.], [0., 0., -1.], -5.), None);
 }
+
+fn drawn_with(class: &'static str, rendermode: Option<&'static str>) -> usize {
+    mesh(BspOptions {
+        brush_class: class,
+        brush_rendermode: rendermode,
+        ..BspOptions::default()
+    })
+    .triangle_count()
+}
+
+#[test]
+fn a_respawn_room_visualizer_is_not_drawn() {
+    // Only the world floor's two triangles remain.
+    assert_eq!(drawn_with("func_respawnroomvisualizer", None), 2);
+}
+
+#[test]
+fn every_trigger_brush_is_not_drawn() {
+    assert_eq!(drawn_with("trigger_capture_area", None), 2);
+    assert_eq!(drawn_with("TRIGGER_HURT", None), 2);
+}
+
+#[test]
+fn the_other_listed_brushes_are_not_drawn() {
+    for class in [
+        "func_respawnroom",
+        "func_nobuild",
+        "func_regenerate",
+        "func_areaportal",
+        "func_areaportalwindow",
+        "func_occluder",
+        "func_capturezone",
+        "func_upgradestation",
+        "func_clip_vphysics",
+        "func_viscluster",
+        "func_dustmotes",
+        "func_dustcloud",
+        "dispenser_touch_trigger",
+    ] {
+        assert_eq!(drawn_with(class, None), 2, "{class} was drawn");
+    }
+}
+
+#[test]
+fn a_brush_with_rendermode_10_is_not_drawn() {
+    assert_eq!(drawn_with("func_brush", Some("10")), 2);
+}
+
+#[test]
+fn other_brushes_are_still_drawn() {
+    assert_eq!(drawn_with("func_brush", None), 4);
+    assert_eq!(drawn_with("func_illusionary", Some("0")), 4);
+    assert_eq!(drawn_with("func_door", None), 4);
+}
