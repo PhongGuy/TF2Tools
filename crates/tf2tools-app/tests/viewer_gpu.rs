@@ -3,7 +3,7 @@
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 use std::time::{Duration, Instant};
 
@@ -2142,15 +2142,13 @@ fn failing_or_panicking_skins_upload_nothing() {
 #[test]
 fn a_skin_result_for_an_older_folder_is_dropped_and_its_load_cancelled() {
     let _turn = one_at_a_time();
-    let (calls, saw_cancel) = (
-        Arc::new(AtomicUsize::new(0)),
-        Arc::new(AtomicBool::new(false)),
-    );
-    let (counted, seen) = (Arc::clone(&calls), Arc::clone(&saw_cancel));
-    // The first load waits for its cancel and then answers 84 bytes; the second answers none.
+    let saw_cancel = Arc::new(AtomicBool::new(false));
+    let seen = Arc::clone(&saw_cancel);
+    // The old folder's load waits for its cancel and then answers 84 bytes; the new one answers
+    // none. Keyed on the folder, since the two skin threads may reach the loader in either order.
     let skins: SkinLoader = Arc::new(
-        move |_: &Path, limits: TextureLimits, cancel: &AtomicBool| {
-            if counted.fetch_add(1, Ordering::SeqCst) == 0 {
+        move |dir: &Path, limits: TextureLimits, cancel: &AtomicBool| {
+            if dir == Path::new("old-tf") {
                 let deadline = Instant::now() + Duration::from_secs(10);
                 while !cancel.load(Ordering::Relaxed) && Instant::now() < deadline {
                     std::thread::sleep(Duration::from_millis(5));
