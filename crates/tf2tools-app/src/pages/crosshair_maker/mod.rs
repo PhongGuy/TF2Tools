@@ -53,6 +53,7 @@ use crate::shell::confirm::{Confirm, confirm};
 use crate::shell::route::Page;
 use crate::shell::toast::{ToastKind, toast, toast_error};
 use crate::widgets::crosshair_picker::IN_GAME_SIZE;
+use crate::widgets::file_drop::FileDrop;
 use crate::widgets::label_option::LabelOption;
 use crate::widgets::scroll::scroll_area;
 use crate::widgets::tip::tip_box;
@@ -152,8 +153,8 @@ pub struct CrosshairMakerPage {
     opening: bool,
     /// True while Import PNG's file dialog is open, so a second click opens no second one.
     picking: bool,
-    /// True while files from the desktop are dragged over the page, to show the drop target.
-    file_over: bool,
+    /// Whether files from the desktop are dragged over the page, to show the drop target.
+    file_drop: FileDrop,
     /// Whether the centre guides show over the grid.
     guides: bool,
     /// The cell under the pointer, for the position readout.
@@ -275,7 +276,7 @@ impl CrosshairMakerPage {
             saving_as_new: false,
             opening: false,
             picking: false,
-            file_over: false,
+            file_drop: FileDrop::default(),
             guides: true,
             hover: None,
             grid_lines: false,
@@ -536,7 +537,7 @@ impl CrosshairMakerPage {
 
     // Files dropped from the desktop open the first PNG among them as Import PNG would.
     fn drop_files(&mut self, paths: &ExternalPaths, window: &mut Window, cx: &mut Context<Self>) {
-        self.file_over = false;
+        self.file_drop.clear();
         cx.notify();
         let Some(path) = paths.paths().iter().find(|p| is_png_name(p)) else {
             toast(window, cx, ToastKind::Info, drop_a_png(), "");
@@ -590,9 +591,7 @@ impl CrosshairMakerPage {
 
     // Tracks whether a desktop file drag is over the page; it lapses once the drag ends.
     fn file_drag(&mut self, ev: &DragMoveEvent<ExternalPaths>, cx: &mut Context<Self>) {
-        let over = ev.bounds.contains(&ev.event.position);
-        if over != self.file_over {
-            self.file_over = over;
+        if self.file_drop.track(ev) {
             cx.notify();
         }
     }
@@ -1773,29 +1772,6 @@ fn is_png_name(path: &Path) -> bool {
         .is_some_and(|ext| ext.eq_ignore_ascii_case("png"))
 }
 
-// A dashed frame over the whole page while a file is dragged over it, saying what to drop.
-fn drop_target(cx: &Context<CrosshairMakerPage>) -> impl IntoElement {
-    let theme = cx.theme();
-    div()
-        .id(ids::CROSSHAIR_MAKER_DROP_TARGET)
-        .aria_label(drop_hint())
-        .test_support()
-        .absolute()
-        .inset_0()
-        .flex()
-        .items_center()
-        .justify_center()
-        .rounded_lg()
-        .border_2()
-        .border_dashed()
-        .border_color(theme.ring)
-        .bg(theme.background.opacity(0.85))
-        .text_lg()
-        .font_weight(FontWeight::SEMIBOLD)
-        .text_color(theme.foreground)
-        .child(drop_hint())
-}
-
 fn size_label(side: u32) -> String {
     format!("{side}x{side}")
 }
@@ -1832,11 +1808,11 @@ impl Render for CrosshairMakerPage {
             .gap_4()
             .child(column)
             .child(self.panel(panel_width, cx));
-        // A drag that left the window or was let go elsewhere ends with no move to say so.
-        if !cx.has_active_drag() {
-            self.file_over = false;
-        }
-        let target = self.file_over.then(|| drop_target(cx));
+        self.file_drop.settle(cx);
+        let target = self
+            .file_drop
+            .over()
+            .then(|| FileDrop::overlay(ids::CROSSHAIR_MAKER_DROP_TARGET, drop_hint(), cx));
         v_flex()
             .id(ids::page(Page::CrosshairMaker))
             .test_support()

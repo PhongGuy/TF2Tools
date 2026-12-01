@@ -197,6 +197,311 @@ fn a_bad_ray_never_hits() {
     assert_eq!(mesh.ray_hit([32., 32., 50.], [0., 0., -1.], -5.), None);
 }
 
+fn drawn_with(class: &'static str, rendermode: Option<&'static str>) -> usize {
+    mesh(BspOptions {
+        brush_class: class,
+        brush_rendermode: rendermode,
+        ..BspOptions::default()
+    })
+    .triangle_count()
+}
+
+#[test]
+fn a_respawn_room_visualizer_is_not_drawn() {
+    // Only the world floor's two triangles remain.
+    assert_eq!(drawn_with("func_respawnroomvisualizer", None), 2);
+}
+
+#[test]
+fn every_trigger_brush_is_not_drawn() {
+    assert_eq!(drawn_with("trigger_capture_area", None), 2);
+    assert_eq!(drawn_with("TRIGGER_HURT", None), 2);
+}
+
+#[test]
+fn the_other_listed_brushes_are_not_drawn() {
+    for class in [
+        "func_respawnroom",
+        "func_nobuild",
+        "func_regenerate",
+        "func_areaportal",
+        "func_areaportalwindow",
+        "func_occluder",
+        "func_capturezone",
+        "func_upgradestation",
+        "func_clip_vphysics",
+        "func_viscluster",
+        "func_dustmotes",
+        "func_dustcloud",
+        "dispenser_touch_trigger",
+    ] {
+        assert_eq!(drawn_with(class, None), 2, "{class} was drawn");
+    }
+}
+
+#[test]
+fn a_brush_with_rendermode_10_is_not_drawn() {
+    assert_eq!(drawn_with("func_brush", Some("10")), 2);
+}
+
+#[test]
+fn other_brushes_are_still_drawn() {
+    assert_eq!(drawn_with("func_brush", None), 4);
+    assert_eq!(drawn_with("func_illusionary", Some("0")), 4);
+    // A door is still drawn, as a mover rather than in the static mesh.
+    let door = mesh(BspOptions {
+        brush_class: "func_door",
+        ..BspOptions::default()
+    });
+    assert_eq!(door.triangle_count(), 2);
+    assert_eq!(door.mover(1).map(|p| p.positions().len()), Some(6));
+}
+
+fn near2(a: [f32; 2], b: [f32; 2]) -> bool {
+    (a[0] - b[0]).abs() < 1e-4 && (a[1] - b[1]).abs() < 1e-4
+}
+
+#[test]
+fn every_vertex_has_a_uv_from_its_texture_axes() {
+    let mesh = mesh(BspOptions::default());
+    assert_eq!(mesh.uvs().len(), mesh.positions().len());
+    // The world floor spans 0..64 on a 64x64 texture, so its corners map to 0..1.
+    for (p, uv) in mesh.positions().iter().zip(mesh.uvs()) {
+        if near(*p, [64., 0., 0.]) {
+            assert!(near2(*uv, [1., 0.]), "{uv:?}");
+        }
+        if near(*p, [0., 64., 0.]) {
+            assert!(near2(*uv, [0., 1.]), "{uv:?}");
+        }
+    }
+}
+
+#[test]
+fn a_placed_brush_keeps_the_uvs_of_its_local_corners() {
+    // *1 is turned 90 degrees and moved to x 36..100; its UVs still span 0..1.
+    let mesh = mesh(BspOptions::default());
+    let at = |corner: [f32; 3]| {
+        let i = mesh
+            .positions()
+            .iter()
+            .position(|p| near(*p, corner))
+            .unwrap();
+        mesh.uvs()[i]
+    };
+    let (a, b) = (at([100., 0., 0.]), at([36., 64., 0.]));
+    for uv in [a, b] {
+        assert!(
+            (0.0..=1.0).contains(&uv[0]) && (0.0..=1.0).contains(&uv[1]),
+            "{uv:?}"
+        );
+    }
+    assert!(!near2(a, b));
+}
+
+#[test]
+fn drawn_materials_are_listed_once_lowercased_in_first_use_order() {
+    let one = mesh(BspOptions::default());
+    let names: Vec<&str> = one.materials().iter().map(|m| m.name()).collect();
+    assert_eq!(names, ["dev/grey"]);
+    assert_eq!(one.materials()[0].reflectivity(), [0.5, 0.5, 0.5]);
+
+    let two = mesh(BspOptions {
+        brush_blue: true,
+        ..BspOptions::default()
+    });
+    let names: Vec<&str> = two.materials().iter().map(|m| m.name()).collect();
+    assert_eq!(names, ["dev/grey", "dev/blue"]);
+    assert_eq!(two.materials()[1].reflectivity(), [0.1, 0.2, 0.9]);
+}
+
+#[test]
+fn a_texdata_name_loses_its_vmt_suffix_and_backslashes() {
+    let mesh = mesh(BspOptions {
+        grey_name: "WATER\\WELL.vmt",
+        ..BspOptions::default()
+    });
+    assert_eq!(mesh.materials()[0].name(), "water/well");
+}
+
+#[test]
+fn ranges_cover_every_vertex_in_material_order() {
+    let mesh = mesh(BspOptions {
+        brush_blue: true,
+        ..BspOptions::default()
+    });
+    let spans: Vec<(u32, u32, u32)> = mesh
+        .ranges()
+        .iter()
+        .map(|r| (r.material(), r.first_vertex(), r.vertex_count()))
+        .collect();
+    assert_eq!(spans, [(0, 0, 6), (1, 6, 6)]);
+    // The blue range holds the placed brush, which sits at x >= 36.
+    assert!(mesh.positions()[6..12].iter().all(|p| p[0] >= 36. - 1e-3));
+    assert!(mesh.ray_hit([50., 32., 50.], [0., 0., -1.], 96.).is_some());
+}
+
+#[test]
+#[ignore = "needs TF2TOOLS_TF2_GAME"]
+fn real_displacement_triangles_match_vbsps() {
+    let tf =
+        std::path::PathBuf::from(std::env::var("TF2TOOLS_TF2_GAME").expect("TF2TOOLS_TF2_GAME"))
+            .join("tf");
+    // koth_product_final has 557 displacement faces. vbsp's own triangulation of the drawn
+    // displacement faces must give exactly the positions core's does, as a multiset.
+    let path = tf.join("maps/koth_product_final.bsp");
+    let mesh = load_map_file(&path).unwrap();
+    assert_eq!(mesh.uvs().len(), mesh.positions().len());
+    let bytes = std::fs::read(&path).unwrap();
+    let bsp = vbsp::Bsp::read(&bytes).unwrap();
+    let key = |p: [f32; 3]| p.map(|v| (v * 8.).round() as i64);
+    let mut theirs: Vec<[i64; 3]> = bsp
+        .models()
+        .next()
+        .unwrap()
+        .faces()
+        .filter(|f| {
+            f.is_visible()
+                && f.displacement().is_some()
+                && !f
+                    .texture()
+                    .name()
+                    .to_ascii_lowercase()
+                    .starts_with("tools/")
+        })
+        .flat_map(|f| {
+            f.vertex_positions()
+                .map(|v| key([v.x, v.y, v.z]))
+                .collect::<Vec<_>>()
+        })
+        .collect();
+    let mut ours: Vec<[i64; 3]> = mesh.positions().iter().map(|p| key(*p)).collect();
+    theirs.sort_unstable();
+    ours.sort_unstable();
+    // Every vbsp displacement vertex appears in core's mesh at least as often.
+    let mut at = 0;
+    for v in &theirs {
+        while at < ours.len() && ours[at] < *v {
+            at += 1;
+        }
+        assert!(
+            at < ours.len() && ours[at] == *v,
+            "vbsp vertex {v:?} missing from the mesh"
+        );
+        at += 1;
+    }
+}
+
+#[test]
+fn an_unlit_map_has_no_layout_and_every_vertex_samples_white() {
+    let mesh = mesh(BspOptions::default());
+    assert!(mesh.lightmap_layout().is_none());
+    assert_eq!(mesh.lightmap_uvs().len(), mesh.positions().len());
+    let first = mesh.lightmap_uvs()[0];
+    assert!(mesh.lightmap_uvs().iter().all(|uv| *uv == first));
+}
+
+#[test]
+fn a_lit_face_gets_a_tile_and_uvs_across_it() {
+    let mesh = mesh(BspOptions {
+        lit: true,
+        ..BspOptions::default()
+    });
+    let layout = mesh.lightmap_layout().expect("a layout");
+    assert_eq!(layout.side(), 512);
+    assert_eq!(layout.tiles().len(), 1);
+    let tile = layout.tiles()[0];
+    assert_eq!(
+        (tile.width(), tile.height(), tile.offset(), tile.styles()),
+        (5, 5, 0, 1)
+    );
+    assert!(!tile.bumped());
+    let side = 512.0;
+    // World floor vertex (64, 0, 0): s = 64 / 16 = 4, t = 0.
+    let i = mesh
+        .positions()
+        .iter()
+        .position(|p| near(*p, [64., 0., 0.]))
+        .unwrap();
+    let expect = [
+        (tile.x() as f32 + 4.5) / side,
+        (tile.y() as f32 + 0.5) / side,
+    ];
+    assert!(
+        near2(mesh.lightmap_uvs()[i], expect),
+        "{:?} vs {expect:?}",
+        mesh.lightmap_uvs()[i]
+    );
+}
+
+#[test]
+fn an_hdr_only_map_takes_the_floor_tile_from_the_hdr_faces() {
+    let mesh = mesh(BspOptions {
+        hdr_only: true,
+        ..BspOptions::default()
+    });
+    let layout = mesh.lightmap_layout().expect("a layout from the HDR faces");
+    assert_eq!(layout.tiles().len(), 1);
+    let tile = layout.tiles()[0];
+    assert_eq!(
+        (
+            tile.face(),
+            tile.width(),
+            tile.height(),
+            tile.offset(),
+            tile.styles()
+        ),
+        (0, 5, 5, 0, 1)
+    );
+}
+
+#[test]
+fn a_short_hdr_faces_lump_leaves_the_map_unlit() {
+    let mesh = mesh(BspOptions {
+        hdr_only: true,
+        short_faces_hdr: true,
+        ..BspOptions::default()
+    });
+    assert!(mesh.lightmap_layout().is_none());
+}
+
+#[test]
+fn the_unlit_brush_samples_the_white_tile_and_no_tiles_overlap() {
+    let mesh = mesh(BspOptions {
+        lit: true,
+        ..BspOptions::default()
+    });
+    let layout = mesh.lightmap_layout().unwrap();
+    let white = layout.white();
+    let centre = [
+        (white.x() as f32 + 1.) / 512.,
+        (white.y() as f32 + 1.) / 512.,
+    ];
+    let i = mesh
+        .positions()
+        .iter()
+        .position(|p| near(*p, [100., 0., 0.]))
+        .unwrap();
+    assert!(near2(mesh.lightmap_uvs()[i], centre));
+    let tile = layout.tiles()[0];
+    let apart = tile.x() + tile.width() < white.x()
+        || white.x() + white.width() < tile.x()
+        || tile.y() + tile.height() < white.y()
+        || white.y() + white.height() < tile.y();
+    assert!(apart, "{tile:?} overlaps {white:?}");
+}
+
+#[test]
+fn a_face_with_two_vertices_draws_nothing_and_lists_no_material() {
+    let mesh = mesh(BspOptions {
+        brush_blue: true,
+        short_brush: true,
+        ..BspOptions::default()
+    });
+    assert_eq!(mesh.triangle_count(), 2, "only the world floor");
+    assert!(mesh.materials().iter().all(|m| m.name() != "dev/blue"));
+    assert!(mesh.ranges().iter().all(|r| r.vertex_count() > 0));
+}
+
 #[test]
 fn a_door_is_a_mover_part_in_local_coordinates_with_its_rest_pose() {
     let mesh = mesh(BspOptions {
@@ -300,4 +605,32 @@ fn mover_triangles_count_toward_the_cap() {
     let mesh = load_map_file_capped(&path, MAX_MAP_BYTES, 4).unwrap();
     assert_eq!(mesh.triangle_count(), 2);
     assert_eq!(mesh.movers().len(), 1);
+}
+
+#[test]
+fn a_door_stays_out_of_the_materials_ranges_and_atlas() {
+    let mesh = mesh(BspOptions {
+        brush_class: "func_door",
+        brush_blue: true,
+        lit: true,
+        ..BspOptions::default()
+    });
+    assert!(mesh.materials().iter().all(|m| m.name() != "dev/blue"));
+    let covered: u32 = mesh.ranges().iter().map(|r| r.vertex_count()).sum();
+    assert_eq!(covered as usize, mesh.positions().len());
+    assert_eq!(mesh.uvs().len(), mesh.positions().len());
+    assert_eq!(mesh.lightmap_uvs().len(), mesh.positions().len());
+    let tiles = mesh.lightmap_layout().map_or(0, |l| l.tiles().len());
+    assert_eq!(tiles, 1, "only the world floor is lit");
+}
+
+#[test]
+fn a_door_with_rendermode_10_is_not_a_mover() {
+    let mesh = mesh(BspOptions {
+        brush_class: "func_door",
+        brush_rendermode: Some("10"),
+        ..BspOptions::default()
+    });
+    assert!(mesh.movers().is_empty());
+    assert_eq!(mesh.triangle_count(), 2);
 }

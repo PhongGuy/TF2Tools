@@ -947,6 +947,7 @@ crosshairs_page:
   on_weapons: { one: "Auf %{count} Waffe", other: "Auf %{count} Waffen" }
   no_tf2: "Lege den TF2-Ordner in den Einstellungen fest, um Fadenkreuze zu installieren."
   gallery_hint: "Klicke auf eines oder ziehe es auf das Raster"
+  drop_hint: "Zieh Fadenkreuze hierher, um sie zu importieren"
   sync:
     saving: "Wird in TF2 gespeichert..."
     in_game: "In TF2"
@@ -1129,6 +1130,7 @@ huds:
   edit_wait: "Warte, bis TF2Tools fertig ist, dann bearbeite es"
   not_reinstalled: "Aktualisiert, aber die installierte Kopie konnte nicht aktualisiert werden. Schließ TF2 und installiere das HUD unter HUDs erneut."
   no_tf2: "Lege den TF2-Ordner in den Einstellungen fest, um HUDs zu installieren."
+  drop_hint: "Zieh HUDs hierher, um sie zu importieren"
   copy_name:
     first: "%{name} (Kopie)"
     nth: "%{name} (Kopie %{n})"
@@ -1199,6 +1201,7 @@ huds:
 sounds:
   search: "Sounds suchen..."
   no_tf2: "Lege den TF2-Ordner in den Einstellungen fest, um Sounds zu installieren."
+  drop_hint: "Zieh Sounds hierher, um sie zu importieren"
   heading:
     library: "Bibliothek"
   slot:
@@ -2739,6 +2742,7 @@ messages:
     library_disk: "TF2Tools konnte seine Dateien nicht lesen oder speichern. Stell sicher, dass genug Speicherplatz frei ist und TF2Tools in seinen Ordner schreiben darf, dann versuch es erneut."
     gone: "Dieser Eintrag ist nicht mehr in deiner Bibliothek. Wähle einen anderen."
     unusable: "TF2Tools kann diese Art von Datei nicht verwenden. Wähle eine andere Datei."
+    busy_import: "Warte, bis TF2Tools fertig ist, und versuch es dann erneut."
     unreadable_sound: "Dieser Sound kann nicht installiert werden, weil seine Datei nicht gelesen werden konnte. Lösche ihn und füge ihn erneut hinzu."
     new_external_hud: "In deinem TF2-Ordner ist ein weiteres HUD aufgetaucht, daher wurde nichts geändert. Versuch es erneut."
     profile_gone: "Dieses Profil existiert nicht mehr. Wähle ein anderes Profil."

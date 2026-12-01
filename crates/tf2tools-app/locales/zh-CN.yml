@@ -946,6 +946,7 @@ crosshairs_page:
   on_weapons: { other: "用于 %{count} 件武器" }
   no_tf2: "请在设置中指定 TF2 文件夹以安装准星。"
   gallery_hint: "点击准星或将其拖到面板上"
+  drop_hint: "拖放准星以导入"
   sync:
     saving: "正在保存到 TF2…"
     in_game: "已在 TF2 中"
@@ -1128,6 +1129,7 @@ huds:
   edit_wait: "请等待 TF2Tools 完成后再编辑"
   not_reinstalled: "已更新，但无法更新已安装的副本。请关闭 TF2，然后在 HUD 页面重新安装。"
   no_tf2: "请在设置中指定 TF2 文件夹以安装 HUD。"
+  drop_hint: "拖放 HUD 以导入"
   copy_name:
     first: "%{name}（副本）"
     nth: "%{name}（副本 %{n}）"
@@ -1198,6 +1200,7 @@ huds:
 sounds:
   search: "搜索音效…"
   no_tf2: "请在设置中指定 TF2 文件夹以安装音效。"
+  drop_hint: "拖放音效以导入"
   heading:
     library: "我的库"
   slot:
@@ -2738,6 +2741,7 @@ messages:
     library_disk: "TF2Tools 无法读取或保存其文件。请确保磁盘有可用空间且 TF2Tools 可以写入其文件夹，然后重试。"
     gone: "此物品已不在库中。请选择其他物品。"
     unusable: "TF2Tools 无法使用此类文件。请选择其他文件。"
+    busy_import: "请等待 TF2Tools 完成后再试。"
     unreadable_sound: "无法安装此音效，因为无法读取它的文件。请删除后重新添加。"
     new_external_hud: "TF2 文件夹中出现了另一个 HUD，因此未做任何更改。请重试。"
     profile_gone: "此配置文件已不存在。请选择其他配置文件。"
