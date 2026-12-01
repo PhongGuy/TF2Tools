@@ -193,6 +193,11 @@ impl GpuHeld {
         self.held.mesh()
     }
 
+    /// A fresh merge onto `parent`, for a skeleton that is no class's body (the arms).
+    pub(crate) fn merge_onto(&self, parent: Option<&Skeleton>) -> Option<Arc<dyn Merge>> {
+        self.held.merge_onto(parent)
+    }
+
     /// This model's merge onto `class`'s body `rig`, built on the class's first call and kept;
     /// None when it cannot merge, and the weapon is then not drawn.
     pub(crate) fn merge_for(&self, class: TfClass, rig: &dyn Rig) -> Option<Arc<dyn Merge>> {
@@ -244,8 +249,13 @@ impl Weapons {
     /// The model path of the weapon `input` holds, touched when cached. A path neither cached,
     /// loading nor failed is returned to be asked for, unless the failed set is full.
     pub(crate) fn wanted(&mut self, input: &AnimInput) -> Option<String> {
+        self.wanted_by(input.weapon()?, input.class())
+    }
+
+    /// `wanted` for `class` holding the item `defindex`, as the first-person arms ask.
+    pub(crate) fn wanted_by(&mut self, defindex: u32, class: TfClass) -> Option<String> {
         let table = self.table.as_ref()?;
-        let path = table.model(input.weapon()?, input.class())?;
+        let path = table.model(defindex, class)?;
         if self.cache.get(path, self.frame).is_some()
             || self.loading.contains(path)
             || self.failed.contains(path)
@@ -264,8 +274,13 @@ impl Weapons {
 
     /// The cached weapon `input` holds and its path, touched at this pose.
     pub(crate) fn held(&mut self, input: &AnimInput) -> Option<(&str, &GpuHeld)> {
+        self.held_by(input.weapon()?, input.class())
+    }
+
+    /// `held` for `class` holding the item `defindex`, as the first-person arms ask.
+    pub(crate) fn held_by(&mut self, defindex: u32, class: TfClass) -> Option<(&str, &GpuHeld)> {
         let table = self.table.as_ref()?;
-        let path = table.model(input.weapon()?, input.class())?;
+        let path = table.model(defindex, class)?;
         let gpu = self.cache.get(path, self.frame)?;
         Some((path, gpu))
     }

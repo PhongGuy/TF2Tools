@@ -179,3 +179,28 @@ fn a_folder_without_items_game_sends_no_weapon_table(cx: &mut TestAppContext) {
     assert_eq!(stub.models(), [missing]);
     assert!(stub.weapons().is_empty());
 }
+
+#[gpui_kit::test]
+fn arms_that_load_ask_for_a_fresh_frame_and_failed_ones_do_not(cx: &mut TestAppContext) {
+    let (win, viewport, stub) = viewport_window(cx, StubAnswer::Frames);
+    cx.update(|cx| viewport.update(cx, |v, cx| v.set_tracks(walker(), cx)));
+    support::settle(cx, win);
+    let before = stub.draws().len();
+    stub.events
+        .try_send(RenderEvent::ArmsLoaded {
+            class: TfClass::Soldier,
+            loaded: true,
+        })
+        .unwrap();
+    support::settle(cx, win);
+    let after = stub.draws().len();
+    assert!(after > before, "no frame after the arms loaded");
+    stub.events
+        .try_send(RenderEvent::ArmsLoaded {
+            class: TfClass::Soldier,
+            loaded: false,
+        })
+        .unwrap();
+    support::settle(cx, win);
+    assert_eq!(stub.draws().len(), after, "failed arms asked for a frame");
+}

@@ -23,6 +23,7 @@ use super::math::{
     eye_of, mover_vertices, padded_row_bytes, player_box_vertices, projectile_vertices, unpad_rows,
 };
 use super::rig::{self, ModelLoader, Rig, RigLoader, core_models, rigs_only};
+use super::viewmodel::{GpuArms, ViewRig, ViewmodelPass};
 use super::{
     DrawRequest, FrameStats, PlayerBox, PlayerDraw, ProjectileShot, RenderEvent, RendererError,
     RendererFactory, SceneRenderer, skin,
@@ -33,7 +34,7 @@ pub(crate) const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth3
 /// `[position; 3, normal or colour; 3]` as f32, for mover and box vertices alike.
 const VERTEX_STRIDE: u64 = 24;
 /// The view-projection, then the light direction as a vec4.
-const UNIFORM_BYTES: u64 = 80;
+pub(crate) const UNIFORM_BYTES: u64 = 80;
 const CLEAR: wgpu::Color = wgpu::Color {
     r: 0.08,
     g: 0.09,
@@ -174,6 +175,11 @@ pub(crate) enum Command {
         generation: u64,
         result: Result<MapTextures, String>,
     },
+    ArmsDone {
+        generation: u64,
+        class: TfClass,
+        arms: Result<Arc<dyn ViewRig>, String>,
+    },
     Draw(DrawRequest),
     Stop,
 }
@@ -182,6 +188,14 @@ enum RigSlot {
     Unasked,
     Loading,
     Ready(GpuRig),
+    Failed,
+}
+
+// A class's first-person arms, asked for by the first draw that shows that class's view.
+enum ArmsSlot {
+    Unasked,
+    Loading,
+    Ready(GpuArms),
     Failed,
 }
 
@@ -241,11 +255,13 @@ fn class_index(class: TfClass) -> Option<usize> {
 enum Want {
     Rig(TfClass),
     Weapon(String),
+    Arms(TfClass),
 }
 
 // Where models come from, what each class has and the folder's weapons. `epoch` moves whenever a
 // class or weapon settles, a table arrives or the folder changes, and keys the players' split, so
-// neither boxes nor palettes outlive a model change.
+// neither boxes nor palettes outlive a model change. The arms slots leave `epoch` alone, since
+// the viewmodel is no part of the players' split.
 struct Models {
     loader: ModelLoader,
     loopback: mpsc::Sender<Command>,
@@ -254,6 +270,7 @@ struct Models {
     folder: Option<PathBuf>,
     slots: [RigSlot; 9],
     weapons: Weapons,
+    arms: [ArmsSlot; 9],
     epoch: u64,
 }
 
@@ -267,19 +284,21 @@ impl Models {
             folder: None,
             slots: std::array::from_fn(|_| RigSlot::Unasked),
             weapons: Weapons::default(),
+            arms: std::array::from_fn(|_| ArmsSlot::Unasked),
             epoch: 0,
         }
     }
 
-    // A new folder forgets every rig and weapon. Dropping the old request sender ends the old
-    // thread after its current load, and that load's result carries the old generation, so
-    // `done` drops it.
+    // A new folder forgets every rig, weapon and set of arms. Dropping the old request sender
+    // ends the old thread after its current load, and that load's result carries the old
+    // generation, so `done` drops it.
     // The thread opens the folder's one source first; if that fails, every request gets its error.
     fn load(&mut self, tf_dir: PathBuf) {
         self.generation += 1;
         self.epoch += 1;
         self.slots = std::array::from_fn(|_| RigSlot::Unasked);
         self.weapons = Weapons::default();
+        self.arms = std::array::from_fn(|_| ArmsSlot::Unasked);
         self.folder = Some(tf_dir.clone());
         let (requests, wanted) = mpsc::channel::<Want>();
         let (loader, loopback) = (Arc::clone(&self.loader), self.loopback.clone());
@@ -303,6 +322,11 @@ impl Models {
                             generation,
                             held: serve_want(&mut source, |source| source.weapon(&path)),
                             path,
+                        },
+                        Want::Arms(class) => Command::ArmsDone {
+                            generation,
+                            class,
+                            arms: serve_want(&mut source, |source| source.arms(class)),
                         },
                     };
                     if loopback.send(done).is_err() {
@@ -340,6 +364,44 @@ impl Models {
         }
     }
 
+    // Asks for a class's arms the first time a draw shows its view; without a folder nothing is.
+    fn want_arms(&mut self, class: TfClass) {
+        let Some(slot) = class_index(class).map(|i| &mut self.arms[i]) else {
+            return;
+        };
+        if matches!(slot, ArmsSlot::Unasked)
+            && (self.requests.as_ref()).is_some_and(|r| r.send(Want::Arms(class)).is_ok())
+        {
+            *slot = ArmsSlot::Loading;
+        }
+    }
+
+    // Keeps the current folder's arms result, uploaded; an older folder's is dropped unsent.
+    fn arms_done(
+        &mut self,
+        generation: u64,
+        class: TfClass,
+        arms: Result<Arc<dyn ViewRig>, String>,
+        device: &wgpu::Device,
+        events: &async_channel::Sender<RenderEvent>,
+    ) {
+        let Some(i) = class_index(class).filter(|_| generation == self.generation) else {
+            return;
+        };
+        let loaded = match arms {
+            Ok(arms) => {
+                self.arms[i] = ArmsSlot::Ready(GpuArms::upload(device, arms));
+                true
+            }
+            Err(error) => {
+                tracing::warn!(?class, %error, "the demo viewer shows no first-person arms for this class");
+                self.arms[i] = ArmsSlot::Failed;
+                false
+            }
+        };
+        let _ = events.try_send(RenderEvent::ArmsLoaded { class, loaded });
+    }
+
     // A table read for another folder than the last one named is stale and dropped.
     fn set_weapons(&mut self, tf_dir: &Path, table: Arc<WeaponModels>) {
         if self.folder.as_deref() == Some(tf_dir) {
@@ -350,7 +412,13 @@ impl Models {
 
     // Asks for the weapon a ready body holds when it is new to this folder.
     fn want_weapon(&mut self, input: &AnimInput) {
-        let Some(path) = self.weapons.wanted(input) else {
+        let path = self.weapons.wanted(input);
+        self.ask_weapon(path);
+    }
+
+    // Sends a path `Weapons` says is wanted, and marks it loading once sent.
+    fn ask_weapon(&mut self, path: Option<String>) {
+        let Some(path) = path else {
             return;
         };
         let Some(requests) = &self.requests else {
@@ -686,6 +754,11 @@ fn step(
                 path,
                 held,
             } => models.weapon_done(generation, path, held, &gpu.device, events),
+            Command::ArmsDone {
+                generation,
+                class,
+                arms,
+            } => models.arms_done(generation, class, arms, &gpu.device, events),
             Command::Draw(request) => draw = Some(request),
             Command::Stop => return Ok(true),
         }
@@ -802,6 +875,7 @@ struct Gpu {
     movers: Movers,
     posed: Posed,
     palettes: Palettes,
+    viewmodel: ViewmodelPass,
     targets: Option<Targets>,
     next_slot: usize,
 }
@@ -944,6 +1018,7 @@ impl Gpu {
         });
         let skin_pipeline = Self::skin_pipeline(&device, &layout, &palette_layout);
         let alignment = device.limits().min_uniform_buffer_offset_alignment;
+        let viewmodel = ViewmodelPass::new(&device, &layout, &palette_layout, alignment);
         let map_layouts = MapLayouts::new(&device);
         let map_pipelines = MapPipelines::new(&device, &layout, &map_layouts);
         Ok(Self {
@@ -967,6 +1042,7 @@ impl Gpu {
             movers: Movers::default(),
             posed: Posed::default(),
             palettes: Palettes::default(),
+            viewmodel,
             targets: None,
             next_slot: 0,
         })
@@ -1054,6 +1130,7 @@ impl Gpu {
             movers,
             posed,
             palettes,
+            viewmodel,
             targets,
             next_slot: _,
         } = self;
@@ -1062,6 +1139,7 @@ impl Gpu {
         drop(targets);
         drop(posed);
         drop(palettes);
+        drop(viewmodel);
         drop(players);
         drop(movers);
         drop(map);
@@ -1368,6 +1446,41 @@ impl Gpu {
         Ok(())
     }
 
+    // The one place that decides whether this frame shows first-person arms: a view that is not
+    // hidden, its class's arms ready, and a pose that says yes. Arms are asked for hidden or not,
+    // so a scoped Sniper's are ready when he unscopes. The weapon follows the players' rules
+    // (asked once, touched while cached, a failure never retried) and missing it leaves the arms
+    // drawn alone. The aspect is the request's own. Returns the arms slot to draw.
+    fn pose_viewmodel(&mut self, request: &DrawRequest, models: &mut Models) -> Option<usize> {
+        let view = request.viewmodel?;
+        let class = view.class();
+        models.want_arms(class);
+        if view.hidden() {
+            return None;
+        }
+        let index = class_index(class)?;
+        if !matches!(models.arms[index], ArmsSlot::Ready(_)) {
+            return None;
+        }
+        if let Some(defindex) = view.weapon() {
+            let path = models.weapons.wanted_by(defindex, class);
+            models.ask_weapon(path);
+        }
+        let ArmsSlot::Ready(arms) = &models.arms[index] else {
+            return None;
+        };
+        let held = view.weapon().and_then(|d| models.weapons.held_by(d, class));
+        let merge = held.and_then(|(path, gpu)| {
+            let skeleton = arms.arms.skeleton();
+            (self.viewmodel).merge_for(models.generation, class, path, gpu, skeleton)
+        });
+        let size = (request.width, request.height);
+        let rigs = (arms.arms.as_ref(), merge.as_deref());
+        (self.viewmodel)
+            .prepare(&self.queue, rigs, &view, size)
+            .then_some(index)
+    }
+
     // Encodes and submits one frame, copies it into the free readback slot and starts mapping.
     fn render(
         &mut self,
@@ -1377,7 +1490,13 @@ impl Gpu {
         events: &async_channel::Sender<RenderEvent>,
     ) -> Result<Pending, Option<RendererError>> {
         self.ensure_targets(request.width, request.height, pending, events)?;
-        let pose = self.pose_players(&request.players, models);
+        let mut pose = self.pose_players(&request.players, models);
+        // Only a draw with a view adds posing time, so an unchanged world frame still reports none.
+        let posing = Instant::now();
+        let arms = self.pose_viewmodel(&request, models);
+        if request.viewmodel.is_some() {
+            pose += posing.elapsed();
+        }
         let boxes = Arc::clone(&self.posed.boxes);
         self.set_players(&boxes, &request.projectiles);
         self.set_movers(&request.movers);
@@ -1486,6 +1605,12 @@ impl Gpu {
                 let eye = eye_of(request.view_proj);
                 map.draw_blended(&mut pass, &self.map_pipelines, &self.bind_group, eye);
             }
+        }
+        // Over everything the world drew, translucent surfaces included.
+        if let Some(ArmsSlot::Ready(arms)) = arms.map(|i| &models.arms[i]) {
+            let views = (&targets.color_view, &targets.depth_view);
+            let weapon = (self.viewmodel.weapon_path()).and_then(|p| models.weapons.peek(p));
+            (self.viewmodel).encode(&mut encoder, views, &self.skin_pipeline, (arms, weapon));
         }
         let slot = self.next_slot;
         self.next_slot = 1 - slot;

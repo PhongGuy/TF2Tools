@@ -20,6 +20,12 @@ pub const NEAR: f32 = 4.0;
 pub const FAR: f32 = 32768.0;
 /// Half the vertical field of view as a tangent: 90 degrees horizontal at 4:3.
 pub const TAN_HALF_VFOV: f32 = 0.75;
+/// tan(27 deg) * 3/4: Source's 54 degree viewmodel FOV, horizontal at 4:3, as a vertical tan-half.
+pub const VIEWMODEL_TAN_HALF_VFOV: f32 = 0.382;
+/// The viewmodel pass's near clip distance in map units.
+pub const VIEWMODEL_NEAR: f32 = 1.0;
+/// The viewmodel pass's far clip distance in map units.
+pub const VIEWMODEL_FAR: f32 = 256.0;
 
 /// A player box's side in map units.
 pub const BOX_WIDTH: f32 = 48.0;
@@ -70,20 +76,40 @@ fn cross(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
 
 /// The column-major view-projection for a camera at `eye`, mapping depth `NEAR..FAR` to `0..1`.
 pub fn view_proj(eye: [f32; 3], yaw_deg: f32, pitch_deg: f32, aspect: f32) -> [[f32; 4]; 4] {
+    perspective(eye, yaw_deg, pitch_deg, aspect, TAN_HALF_VFOV, NEAR, FAR)
+}
+
+/// The column-major projection of eye space (x forward, y left, z up, eye at the origin),
+/// mapping depth VIEWMODEL_NEAR..VIEWMODEL_FAR to 0..1 and keeping the vertical FOV at any aspect.
+pub fn viewmodel_proj(aspect: f32) -> [[f32; 4]; 4] {
+    let (tan_half, near, far) = (VIEWMODEL_TAN_HALF_VFOV, VIEWMODEL_NEAR, VIEWMODEL_FAR);
+    perspective([0.; 3], 0., 0., aspect, tan_half, near, far)
+}
+
+// A camera at `eye` with vertical tan-half `tan_half`, mapping depth `near..far` to `0..1`.
+fn perspective(
+    eye: [f32; 3],
+    yaw_deg: f32,
+    pitch_deg: f32,
+    aspect: f32,
+    tan_half: f32,
+    near: f32,
+    far: f32,
+) -> [[f32; 4]; 4] {
     let (sy, cy) = yaw_deg.to_radians().sin_cos();
     let (sp, cp) = pitch_deg.to_radians().sin_cos();
     let forward = [cp * cy, cp * sy, -sp];
     let right = [sy, -cy, 0.0];
     let up = cross(right, forward);
     // Each clip row is a scaled view axis dotted with (p - eye); w carries the view distance d,
-    // so the divide yields `FAR / (FAR - NEAR) * (d - NEAR) / d`, 0 at NEAR and 1 at FAR.
-    let sx = 1.0 / (TAN_HALF_VFOV * aspect);
-    let sz = 1.0 / TAN_HALF_VFOV;
-    let depth = FAR / (FAR - NEAR);
+    // so the divide yields `far / (far - near) * (d - near) / d`, 0 at near and 1 at far.
+    let sx = 1.0 / (tan_half * aspect);
+    let sz = 1.0 / tan_half;
+    let depth = far / (far - near);
     let rows = [
         (right, sx, 0.0),
         (up, sz, 0.0),
-        (forward, depth, -depth * NEAR),
+        (forward, depth, -depth * near),
         (forward, 1.0, 0.0),
     ];
     let mut m = [[0.0; 4]; 4];
@@ -264,7 +290,7 @@ fn normalize(a: [f32; 3]) -> [f32; 3] {
     a.map(|c| c / len)
 }
 
-fn team_color(team: Team) -> [f32; 3] {
+pub(crate) fn team_color(team: Team) -> [f32; 3] {
     match team {
         Team::Red => RED,
         Team::Blue | _ => BLU,

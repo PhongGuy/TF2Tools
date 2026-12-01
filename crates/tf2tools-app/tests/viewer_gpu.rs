@@ -3,19 +3,24 @@
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, mpsc};
 use std::time::{Duration, Instant};
 
 use crate::support::demo_view_fixtures::{BspOptions, bsp};
-use crate::support::fake_rig::{FakeModels, SCATTERGUN, fake_loader, items, pose_input};
+use crate::support::fake_rig::{
+    Asked, FakeModels, SCATTERGUN, fake_loader, items, pose_input, view_input, view_input_with,
+};
+use tf2tools_app::viewer::held::WEAPON_CACHE_BYTES;
 use tf2tools_app::viewer::map_draw::{TextureLoader, core_textures};
 use tf2tools_app::viewer::renderer::join_render_workers;
+use tf2tools_app::viewer::rig::core_models;
 use tf2tools_app::viewer::rig::{ModelLoader, RigLoader, core_rigs};
 use tf2tools_app::viewer::{DrawRequest, RenderEvent, Renderer, SceneRenderer, math};
 use tf2tools_app::viewer::{FrameStats, PlayerBox, PlayerDraw, ProjectileShot};
+use tf2tools_core::ItemTables;
 use tf2tools_core::load_map_mesh;
-use tf2tools_core::{AnimSlots, MoverPose, Team, Tf2Install, TfClass, read_demo_tracks};
+use tf2tools_core::{AnimSlots, MoverPose, Team, Tf2Install, TfClass, ViewInput, read_demo_tracks};
 use tf2tools_core::{
     Lightmap, MapMesh, MapTexture, MapTextures, MaterialLook, Surface, TexelFormat, TextureLimits,
 };
@@ -74,6 +79,7 @@ fn the_worker_renders_the_synthetic_map_and_stops_when_dropped() {
         players: Arc::from([]),
         projectiles: Arc::from([]),
         movers: Arc::from([]),
+        viewmodel: None,
     });
     let RenderEvent::Frame { image, seq, .. } = next_event(&events, "the frame") else {
         panic!("expected a frame");
@@ -120,6 +126,7 @@ fn a_burst_of_draws_ends_on_the_newest_at_an_unaligned_width() {
             players: Arc::from([]),
             projectiles: Arc::from([]),
             movers: Arc::from([]),
+            viewmodel: None,
         });
     }
     let mut seen = Vec::new();
@@ -165,6 +172,7 @@ fn centre_with_a_red_box(view_proj: [[f32; 4]; 4]) -> (u8, u8, u8) {
         })]),
         projectiles: Arc::from([]),
         movers: Arc::from([]),
+        viewmodel: None,
     });
     let RenderEvent::Frame { image, .. } = next_event(&events, "the frame") else {
         panic!("expected a frame");
@@ -212,6 +220,7 @@ fn centre_of(
         players: boxes.iter().copied().map(PlayerDraw::from).collect(),
         projectiles: Arc::from([]),
         movers: Arc::from([]),
+        viewmodel: None,
     });
     let RenderEvent::Frame { image, .. } = next_event(events, "the frame") else {
         panic!("expected a frame");
@@ -277,6 +286,7 @@ fn quit_stops_a_live_renderer_and_joins_it_quickly() {
         players: Arc::from([]),
         projectiles: Arc::from([]),
         movers: Arc::from([]),
+        viewmodel: None,
     });
     drop(renderer);
 }
@@ -330,6 +340,7 @@ fn a_shot_draws_lighter_than_its_box_and_moves_under_unchanged_boxes() {
             players: Arc::clone(&none),
             projectiles: Arc::from([shot]),
             movers: Arc::from([]),
+            viewmodel: None,
         });
         let RenderEvent::Frame { image, .. } = next_event(&events, "the frame") else {
             panic!("expected a frame");
@@ -402,6 +413,7 @@ fn frame_of(
         players,
         projectiles: Arc::from([]),
         movers: Arc::from([]),
+        viewmodel: None,
     });
     loop {
         match next_event(events, "the frame") {
@@ -692,6 +704,7 @@ fn centre_over_the_door(movers: Arc<[MoverPose]>) -> (u8, u8, u8) {
         players: Arc::from([]),
         projectiles: Arc::from([]),
         movers,
+        viewmodel: None,
     });
     let RenderEvent::Frame { image, .. } = next_event(&events, "the frame") else {
         panic!("expected a frame");
@@ -741,6 +754,7 @@ fn centre_pixel(
         players: Arc::from([]),
         projectiles: Arc::from([]),
         movers: Arc::from([]),
+        viewmodel: None,
     });
     loop {
         if let RenderEvent::Frame {
@@ -1172,6 +1186,7 @@ fn a_box_behind_a_translucent_surface_still_shows() {
         })]),
         projectiles: Arc::from([]),
         movers: Arc::from([]),
+        viewmodel: None,
     });
     let RenderEvent::Frame { image, .. } = next_event(&events, "the frame") else {
         panic!("expected a frame");
@@ -1330,6 +1345,7 @@ fn frame_loads(
         players,
         projectiles,
         movers,
+        viewmodel: None,
     });
     loop {
         match next_event(events, "the frame") {
@@ -1596,6 +1612,454 @@ fn many_armed_players_keep_their_own_palette_blocks() {
     assert!(b > r, "the BLU body: {:?}", (r, b));
     let held = frame_loads(&renderer, &events, crowd(Some(13)), 4, &mut loads);
     assert!(is_grey(held), "the last weapon block: {held:?}");
+    drop(renderer);
+    wait_closed(&events);
+}
+
+// Fake class rigs 500 units off, first-person arms from `arms`, and every weapon failing.
+fn vm_models(arms: Option<([f32; 3], bool)>) -> FakeModels {
+    FakeModels {
+        rig: Some([500., 0., 0.]),
+        arms,
+        ..FakeModels::default()
+    }
+}
+
+// Plan 3's armed renderer over `models`, with what its sources were asked.
+fn ready_vm(models: FakeModels) -> (Renderer, async_channel::Receiver<RenderEvent>, Arc<Asked>) {
+    let (loader, asked) = models.loader();
+    let (renderer, events) = ready_armed(loader);
+    (renderer, events, asked)
+}
+
+// One 64x48 frame, waiting for exactly that frame and keeping every other event in `seen`;
+// its BGRA bytes and stats.
+fn vm_frame(
+    renderer: &Renderer,
+    events: &async_channel::Receiver<RenderEvent>,
+    (players, view_proj): (Arc<[PlayerDraw]>, [[f32; 4]; 4]),
+    viewmodel: Option<ViewInput>,
+    seq: u64,
+    seen: &mut Vec<RenderEvent>,
+) -> (Vec<u8>, FrameStats) {
+    renderer.draw(DrawRequest {
+        width: 64,
+        height: 48,
+        view_proj,
+        seq,
+        players,
+        projectiles: Arc::from([]),
+        movers: Arc::from([]),
+        viewmodel,
+    });
+    loop {
+        match next_event(events, "the frame") {
+            RenderEvent::Frame {
+                image,
+                seq: got,
+                stats,
+            } if got == seq => {
+                return (image.as_bytes(0).expect("one frame").to_vec(), stats);
+            }
+            other => seen.push(other),
+        }
+    }
+}
+
+// No players, the eye 6 units over the synthetic map's floor at (50, 32), looking straight down.
+fn floor_view() -> (Arc<[PlayerDraw]>, [[f32; 4]; 4]) {
+    (
+        Arc::from([]),
+        math::view_proj([50., 32., 6.], 0., 89., 64. / 48.),
+    )
+}
+
+fn next_arms(
+    events: &async_channel::Receiver<RenderEvent>,
+    seen: &mut Vec<RenderEvent>,
+) -> (TfClass, bool) {
+    if let Some(i) = seen
+        .iter()
+        .position(|e| matches!(e, RenderEvent::ArmsLoaded { .. }))
+        && let RenderEvent::ArmsLoaded { class, loaded } = seen.remove(i)
+    {
+        return (class, loaded);
+    }
+    loop {
+        if let RenderEvent::ArmsLoaded { class, loaded } = next_event(events, "the arms") {
+            return (class, loaded);
+        }
+    }
+}
+
+fn wait_for(what: &str, done: impl Fn() -> bool) {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !done() {
+        assert!(Instant::now() < deadline, "timed out waiting for {what}");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+#[test]
+fn arms_load_once_per_folder_and_only_for_a_draw_with_a_viewmodel() {
+    let _turn = one_at_a_time();
+    let (renderer, events, asked) = ready_vm(vm_models(Some(([30., 0., -41.], true))));
+    let mut seen = Vec::new();
+    vm_frame(&renderer, &events, floor_view(), None, 1, &mut seen);
+    assert_eq!(
+        asked.arms.load(Ordering::SeqCst),
+        0,
+        "a draw without a viewmodel asked for arms"
+    );
+    let scout = Some(view_input(Team::Red, TfClass::Scout, false));
+    vm_frame(&renderer, &events, floor_view(), scout, 2, &mut seen);
+    assert_eq!(next_arms(&events, &mut seen), (TfClass::Scout, true));
+    for seq in 3..6 {
+        vm_frame(&renderer, &events, floor_view(), scout, seq, &mut seen);
+    }
+    assert_eq!(asked.arms.load(Ordering::SeqCst), 1);
+    // Another folder forgets the arms; they are read once more, from that folder's own source.
+    renderer.load_models(PathBuf::from("other-tf"));
+    vm_frame(&renderer, &events, floor_view(), scout, 6, &mut seen);
+    assert_eq!(next_arms(&events, &mut seen), (TfClass::Scout, true));
+    drop(renderer);
+    wait_closed(&events);
+    assert_eq!(asked.arms.load(Ordering::SeqCst), 2);
+    assert_eq!(
+        asked.opens.load(Ordering::SeqCst),
+        2,
+        "one source per folder"
+    );
+}
+
+#[test]
+fn arms_that_fail_are_asked_for_once() {
+    let _turn = one_at_a_time();
+    let (renderer, events, asked) = ready_vm(vm_models(None));
+    let mut seen = Vec::new();
+    let scout = Some(view_input(Team::Red, TfClass::Scout, false));
+    vm_frame(&renderer, &events, floor_view(), scout, 1, &mut seen);
+    assert_eq!(next_arms(&events, &mut seen), (TfClass::Scout, false));
+    for seq in 2..6 {
+        vm_frame(&renderer, &events, floor_view(), scout, seq, &mut seen);
+    }
+    drop(renderer);
+    wait_closed(&events);
+    assert_eq!(asked.arms.load(Ordering::SeqCst), 1);
+}
+
+#[test]
+fn arms_from_a_folder_left_mid_load_are_dropped_and_the_new_folder_asks_again() {
+    let _turn = one_at_a_time();
+    let (release, gate) = mpsc::channel();
+    let models = FakeModels {
+        arms_gate: Some(Arc::new(Mutex::new(gate))),
+        ..vm_models(Some(([30., 0., -41.], true)))
+    };
+    let (renderer, events, asked) = ready_vm(models);
+    let mut seen = Vec::new();
+    let scout = Some(view_input(Team::Red, TfClass::Scout, false));
+    vm_frame(&renderer, &events, floor_view(), scout, 1, &mut seen);
+    wait_for("the first folder's arms load to start", || {
+        asked.arms.load(Ordering::SeqCst) == 1
+    });
+    renderer.load_models(PathBuf::from("other-tf"));
+    vm_frame(&renderer, &events, floor_view(), scout, 2, &mut seen);
+    // The old folder's load fails only now, after the folder changed; the new folder's succeeds.
+    release.send(false).unwrap();
+    release.send(true).unwrap();
+    assert_eq!(
+        next_arms(&events, &mut seen),
+        (TfClass::Scout, true),
+        "the old folder's failure was kept"
+    );
+    drop(renderer);
+    wait_closed(&events);
+    assert_eq!(
+        asked.arms.load(Ordering::SeqCst),
+        2,
+        "the new folder did not ask again"
+    );
+    assert!(
+        !seen
+            .iter()
+            .any(|e| matches!(e, RenderEvent::ArmsLoaded { loaded: false, .. })),
+        "a stale result reached the viewport"
+    );
+}
+
+fn centre(bgra: &[u8]) -> (u8, u8, u8) {
+    let at = (24 * 64 + 32) * 4;
+    (bgra[at + 2], bgra[at + 1], bgra[at])
+}
+
+// The floor is neutral grey; the clear colour is bluish (b - r about 14).
+fn is_floor((r, g, b): (u8, u8, u8)) -> bool {
+    r.abs_diff(g) <= 4 && r.abs_diff(b) <= 4
+}
+
+// One renderer, arms that load; frames with `viewmodel` until the arms arrive, then one more.
+fn after_arms_load(shown: bool, viewmodel: ViewInput) -> ((u8, u8, u8), (u8, u8, u8)) {
+    let (renderer, events, _) = ready_vm(vm_models(Some(([30., 0., -41.], shown))));
+    let mut seen = Vec::new();
+    let before = centre(&vm_frame(&renderer, &events, floor_view(), None, 1, &mut seen).0);
+    vm_frame(
+        &renderer,
+        &events,
+        floor_view(),
+        Some(viewmodel),
+        2,
+        &mut seen,
+    );
+    assert!(next_arms(&events, &mut seen).1, "the arms failed to load");
+    let after = centre(
+        &vm_frame(
+            &renderer,
+            &events,
+            floor_view(),
+            Some(viewmodel),
+            3,
+            &mut seen,
+        )
+        .0,
+    );
+    drop(renderer);
+    wait_closed(&events);
+    (before, after)
+}
+
+#[test]
+fn the_viewmodel_shows_in_front_of_a_floor_nearer_than_it() {
+    let _turn = one_at_a_time();
+    // The fake arms' face is 6 units ahead in eye space, behind nothing but the floor's depth.
+    let (floor, arms) = after_arms_load(true, view_input(Team::Red, TfClass::Scout, false));
+    assert!(is_floor(floor), "the floor 6 units below: {floor:?}");
+    assert!(is_red(arms), "the world's depth hid the arms: {arms:?}");
+}
+
+#[test]
+fn a_hidden_view_or_arms_without_an_idle_clip_draw_no_viewmodel() {
+    let _turn = one_at_a_time();
+    let (_, hidden) = after_arms_load(true, view_input(Team::Red, TfClass::Scout, true));
+    assert!(is_floor(hidden), "a hidden viewmodel drew: {hidden:?}");
+    let (_, no_idle) = after_arms_load(false, view_input(Team::Red, TfClass::Scout, false));
+    assert!(is_floor(no_idle), "the bind pose drew: {no_idle:?}");
+}
+
+#[test]
+fn a_weapon_that_fails_to_load_leaves_the_arms_drawn_and_is_asked_for_once() {
+    let _turn = one_at_a_time();
+    let (renderer, events, asked) = ready_vm(vm_models(Some(([30., 0., -41.], true))));
+    let mut seen = Vec::new();
+    let scattergun = Some(view_input_with(Team::Red, TfClass::Scout, 13));
+    vm_frame(&renderer, &events, floor_view(), scattergun, 1, &mut seen);
+    assert_eq!(next_arms(&events, &mut seen), (TfClass::Scout, true));
+    // Draw until the weapon's one load has been tried.
+    let (deadline, mut seq) = (Instant::now() + Duration::from_secs(10), 2);
+    while asked.weapons.lock().unwrap().is_empty() {
+        assert!(Instant::now() < deadline, "the weapon was never asked for");
+        vm_frame(&renderer, &events, floor_view(), scattergun, seq, &mut seen);
+        seq += 1;
+    }
+    for _ in 0..3 {
+        let pixel =
+            centre(&vm_frame(&renderer, &events, floor_view(), scattergun, seq, &mut seen).0);
+        assert!(is_red(pixel), "the arms went with the weapon: {pixel:?}");
+        seq += 1;
+    }
+    drop(renderer);
+    wait_closed(&events);
+    assert_eq!(
+        asked.weapons.lock().unwrap().len(),
+        1,
+        "a failed weapon was asked for again"
+    );
+}
+
+fn real_tf() -> PathBuf {
+    let game = std::env::var("TF2TOOLS_TF2_GAME").expect("TF2TOOLS_TF2_GAME names the TF2 folder");
+    Tf2Install::from_path(Path::new(&game))
+        .expect("a TF2 install")
+        .tf_dir()
+}
+
+#[test]
+#[ignore = "needs TF2TOOLS_TF2_GAME; run with --release"]
+fn every_class_arms_load_and_fit_beside_the_weapon_cache() {
+    let tf = real_tf();
+    let mut source = core_models()(&tf).expect("a model source");
+    let mut total = 0usize;
+    for class in TfClass::ALL {
+        let rig = source
+            .arms(class)
+            .unwrap_or_else(|e| panic!("{class:?} arms: {e}"));
+        let bytes = rig.heap_bytes() + rig.mesh().gpu_bytes();
+        println!("{class:?} arms: {bytes} bytes");
+        total += bytes;
+    }
+    println!("all 9 arms: {total} bytes");
+    // Arms and weapons share core's 48 MiB mesh gate; the weapon cache holds 32 of it.
+    let room = (48 << 20) - WEAPON_CACHE_BYTES;
+    assert!(total <= room, "{total} bytes over {room}");
+}
+
+// Counts (team red, neutral grey) pixels; the clear colour is bluish and counts as neither.
+fn red_and_grey(bgra: &[u8]) -> (usize, usize) {
+    bgra.as_chunks::<4>()
+        .0
+        .iter()
+        .fold((0, 0), |(red, grey), p| {
+            let (r, g, b) = (p[2], p[1], p[0]);
+            let is_grey = r.abs_diff(g) <= 6 && r.abs_diff(b) <= 6 && r > 40;
+            (
+                red + usize::from(is_red((r, g, b))),
+                grey + usize::from(is_grey),
+            )
+        })
+}
+
+#[test]
+#[ignore = "needs TF2TOOLS_TF2_GAME; run with --release"]
+fn a_real_scout_holds_his_scattergun_in_first_person() {
+    let _turn = one_at_a_time();
+    let renderer = Renderer::spawn();
+    let events = renderer.events();
+    assert!(matches!(
+        next_event(&events, "the device"),
+        RenderEvent::Ready
+    ));
+    renderer.load_scene(Arc::new(
+        load_map_mesh(&bsp(&BspOptions::default())).unwrap(),
+    ));
+    let tf = real_tf();
+    let (_, table) = ItemTables::read(&tf).expect("items_game").into_parts();
+    renderer.load_models(tf.clone());
+    renderer.load_weapons(tf, Arc::new(table));
+    // Looking up from far above the map, so only the viewmodel covers the clear colour.
+    let sky = (
+        Arc::from([]) as Arc<[PlayerDraw]>,
+        math::view_proj([0., 0., 10000.], 0., -89., 64. / 48.),
+    );
+    let scattergun = Some(view_input_with(Team::Red, TfClass::Scout, 13));
+    let mut seen = Vec::new();
+    let (deadline, mut seq) = (Instant::now() + Duration::from_secs(10), 1);
+    let (red, grey) = loop {
+        let counts =
+            red_and_grey(&vm_frame(&renderer, &events, sky.clone(), scattergun, seq, &mut seen).0);
+        if counts.0 > 0 && counts.1 > 0 {
+            break counts;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "after 10 s (red, grey) = {counts:?}"
+        );
+        seq += 1;
+    };
+    println!("Scout arms {red} px, scattergun {grey} px");
+    assert!(
+        seen.iter()
+            .any(|e| matches!(e, RenderEvent::ArmsLoaded { loaded: true, .. }))
+    );
+    drop(renderer);
+    wait_closed(&events);
+}
+
+#[test]
+#[ignore = "needs a TF2 install and the koth demo; run with --release"]
+fn the_worker_poses_the_koth_players_and_a_viewmodel_at_p95_within_1_2_ms() {
+    let _turn = one_at_a_time();
+    let tf = real_tf();
+    let dem = std::env::var("TF2TOOLS_DEMO").expect("TF2TOOLS_DEMO names the koth demo");
+    let tracks = read_demo_tracks(Path::new(&dem), &AtomicBool::new(false)).expect("tracks");
+    let (slots, table) = ItemTables::read(&tf).expect("items_game").into_parts();
+    let renderer = Renderer::spawn();
+    let events = renderer.events();
+    assert!(matches!(
+        next_event(&events, "the device"),
+        RenderEvent::Ready
+    ));
+    renderer.load_scene(Arc::new(
+        load_map_mesh(&bsp(&BspOptions::default())).unwrap(),
+    ));
+    renderer.load_models(tf.clone());
+    renderer.load_weapons(tf, Arc::new(table));
+    let (first, last) = (
+        f64::from(tracks.first_tick()),
+        f64::from(tracks.last_tick()),
+    );
+    // Each frame follows the first player alive and shown at its tick, as first person would.
+    let frames: Vec<(Arc<[PlayerDraw]>, Option<ViewInput>)> = (0..600)
+        .map(|i| {
+            let tick = first + (last - first) * f64::from(i) / 600.;
+            let eye = tracks.players().iter().find_map(|p| {
+                tracks
+                    .view_input(p.id(), tick, &slots)
+                    .filter(|v| !v.hidden())
+                    .map(|v| (p.id(), v))
+            });
+            let players = math::player_draws(&tracks, tick, eye.map(|e| e.0), &slots);
+            (players, eye.map(|e| e.1))
+        })
+        .collect();
+    let mut seen = Vec::new();
+    let mut seq = 0;
+    // The first pass asks for every rig, arms and weapon shown; then wait 5 s for their loads.
+    for (players, vm) in &frames {
+        seq += 1;
+        vm_frame(
+            &renderer,
+            &events,
+            (Arc::clone(players), above(64. / 48.)),
+            *vm,
+            seq,
+            &mut seen,
+        );
+    }
+    std::thread::sleep(Duration::from_secs(5));
+    let mut poses: Vec<Duration> = frames
+        .iter()
+        .map(|(players, vm)| {
+            seq += 1;
+            vm_frame(
+                &renderer,
+                &events,
+                (Arc::clone(players), above(64. / 48.)),
+                *vm,
+                seq,
+                &mut seen,
+            )
+            .1
+            .pose
+        })
+        .collect();
+    poses.sort_unstable();
+    let rank = |p: usize| poses[(poses.len() * p).div_ceil(100) - 1];
+    println!(
+        "worker pose with viewmodel: p50 {:?} p95 {:?} max {:?}",
+        rank(50),
+        rank(95),
+        rank(100)
+    );
+    let failed = |e: &RenderEvent| {
+        matches!(
+            e,
+            RenderEvent::RigLoaded { loaded: false, .. }
+                | RenderEvent::ArmsLoaded { loaded: false, .. }
+        )
+    };
+    assert!(
+        !seen.iter().any(failed),
+        "a rig or arms failed, so the timing is light"
+    );
+    assert!(
+        seen.iter()
+            .any(|e| matches!(e, RenderEvent::ArmsLoaded { loaded: true, .. }))
+    );
+    assert!(
+        rank(95) <= Duration::from_micros(1200),
+        "p95 {:?}",
+        rank(95)
+    );
     drop(renderer);
     wait_closed(&events);
 }

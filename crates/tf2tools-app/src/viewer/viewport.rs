@@ -16,7 +16,7 @@ use gpui_kit::{
 };
 use tf2tools_core::{
     AnimSlots, CameraMode, CameraView, DemoSnapshot, DemoTracks, FlyInput, FreeFly, ItemTables,
-    MapMesh, MoverPose, PlaybackClock, PlayerId, SpectatorCamera, TargetLife,
+    MapMesh, MoverPose, PlaybackClock, PlayerId, SpectatorCamera, TargetLife, ViewInput,
 };
 
 use super::pointer::PointerLock;
@@ -135,6 +135,9 @@ pub struct DemoViewport {
     shots: Arc<[ProjectileShot]>,
     /// The tick and hidden player the boxes were built for, once tracks drive them.
     boxes_for: Option<(f64, Option<PlayerId>)>,
+    /// The followed player's first-person view, rebuilt with the boxes; None unless the camera
+    /// is first person on a live target.
+    viewmodel: Option<ViewInput>,
     /// The moving parts' poses at the shown tick; kept while unchanged so the worker writes once.
     movers: Arc<[MoverPose]>,
     /// The tick the movers were built for.
@@ -246,6 +249,7 @@ impl DemoViewport {
             boxes: draws(&math::player_boxes(snapshot)),
             shots: Arc::from([]),
             boxes_for: None,
+            viewmodel: None,
             movers: Arc::from([]),
             movers_for: None,
             slots: Arc::default(),
@@ -507,6 +511,10 @@ impl DemoViewport {
             let key = (tick, self.view.hidden());
             if self.boxes_for != Some(key) {
                 self.boxes = math::player_draws(&tracks, tick, key.1, &self.slots);
+                // The camera hides only a live first-person target, so that is the view shown.
+                self.viewmodel = key
+                    .1
+                    .and_then(|id| tracks.view_input(id, tick, &self.slots));
                 self.boxes_for = Some(key);
             }
         }
@@ -561,6 +569,11 @@ impl DemoViewport {
                 cx.notify();
             }
             RenderEvent::TexturesLoaded { loaded: false } => {}
+            RenderEvent::ArmsLoaded { loaded: true, .. } => {
+                self.draw();
+                cx.notify();
+            }
+            RenderEvent::ArmsLoaded { loaded: false, .. } => {}
         }
     }
 
@@ -630,6 +643,7 @@ impl DemoViewport {
             players: Arc::clone(&self.boxes),
             projectiles: Arc::clone(&self.shots),
             movers: Arc::clone(&self.movers),
+            viewmodel: self.viewmodel,
         });
         self.drawn_size = Some((width, height));
     }
