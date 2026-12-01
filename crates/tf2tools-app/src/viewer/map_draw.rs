@@ -113,8 +113,8 @@ fn map_shader() -> String {
 }
 
 // The map's look: each texel of the base texture (water: its tint at half alpha) times either
-// the flat two-sided shade the viewer always drew or, once a lightmap arrives, its baked light
-// (stored at half scale). Unlit surfaces take full light.
+// the flat two-sided shade the viewer always drew or, once a lightmap arrives, twice its baked
+// light (Source's overbright; untiled faces sample a neutral 0.5). Unlit surfaces take full light.
 const MAP_SHADER: &str = r"
 struct Uniforms { view_proj: mat4x4<f32>, light: vec4<f32> };
 @group(0) @binding(0) var<uniform> u: Uniforms;
@@ -267,8 +267,9 @@ impl MapLayouts {
         texture: &wgpu::Texture,
         surface: Surface,
     ) -> wgpu::BindGroup {
+        // `$fogcolor` is gamma-encoded, so it is decoded to match the sRGB-sampled textures.
         let tint = if let Surface::Water { tint } = surface {
-            tint
+            tint.map(srgb_to_linear)
         } else {
             [0.0; 3]
         };
@@ -587,7 +588,8 @@ impl MapScene {
         }
         let ranges = &self.ranges;
         let far = |i: &usize| distance2(ranges[*i].centroid, eye);
-        self.blended.sort_by(|a, b| far(b).total_cmp(&far(a)));
+        self.blended
+            .sort_unstable_by(|a, b| far(b).total_cmp(&far(a)));
         self.bind(pass, frame);
         pass.set_pipeline(&pipelines.translucent);
         for &i in &self.blended {
@@ -802,6 +804,16 @@ fn srgb_byte(linear: f32) -> u8 {
         1.055 * c.powf(1.0 / 2.4) - 0.055
     };
     (encoded * 255.0).round() as u8
+}
+
+// A gamma-encoded 0..1 channel as linear, by the standard sRGB transfer.
+fn srgb_to_linear(encoded: f32) -> f32 {
+    let c = encoded.clamp(0.0, 1.0);
+    if c <= 0.040_45 {
+        c / 12.92
+    } else {
+        ((c + 0.055) / 1.055).powf(2.4)
+    }
 }
 
 fn centroid(positions: &[[f32; 3]]) -> [f32; 3] {

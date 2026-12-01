@@ -1021,6 +1021,46 @@ fn the_lightmap_darkens_and_brightens_the_texture() {
     let dim = centre_after_textures(lit_world(GREY_QUARTER), lit_opts());
     let bright = centre_after_textures(lit_world(GREY_ONE), lit_opts());
     assert!(dim.0 + 40 < bright.0, "dim {dim:?} bright {bright:?}");
+    // A lightmap of 1.0 overbrights the 128 grey texel by 2x; without the 2x it stays at 128.
+    assert!(bright.0 > 150, "no overbright: {bright:?}");
+}
+
+#[test]
+fn a_face_without_a_lightmap_tile_draws_at_its_own_colour() {
+    let _turn = one_at_a_time();
+    // The core loader fills the real atlas: the lit floor's tile and the neutral tile that the
+    // untiled brush on top samples. That brush must come out at its 128 grey texel, not 2x.
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let map = dir.path().join("m.bsp");
+    let opts = BspOptions {
+        brush: ("0 0 1", "0 0 0"),
+        ..lit_opts()
+    };
+    std::fs::write(&map, bsp(&opts)).expect("the map written");
+    let (tf, path) = (dir.path().to_path_buf(), map.clone());
+    let loader = texture_loader(move |mesh, limits, cancel| {
+        let real = tf2tools_core::load_map_textures(&tf, &path, mesh, limits, cancel)
+            .map_err(|e| e.to_string())?;
+        let lightmap = real.lightmap().expect("a lit map");
+        let lightmap = Lightmap::new(lightmap.side(), lightmap.texels().to_vec());
+        let looks = mesh
+            .materials()
+            .iter()
+            .map(|_| MaterialLook::new(Some(0), Surface::Opaque))
+            .collect();
+        Ok(MapTextures::new(
+            vec![solid([128, 128, 128, 255])],
+            looks,
+            Some(lightmap),
+            0,
+        ))
+    });
+    let (r, g, b) = centre_after_textures(loader, opts);
+    assert!(
+        r.abs_diff(128) < 12,
+        "the untiled face drew {:?}",
+        (r, g, b)
+    );
 }
 
 fn two_layer(world: [u8; 4], top: [u8; 4], surface: Surface) -> TextureLoader {
@@ -1043,11 +1083,22 @@ fn two_layer(world: [u8; 4], top: [u8; 4], surface: Surface) -> TextureLoader {
 #[test]
 fn an_alpha_tested_hole_shows_what_is_under_it() {
     let _turn = one_at_a_time();
+    // Alpha 100 is under the 0.5 cutoff: discarded outright, not blended in.
     let (r, _, b) = centre_after_textures(
-        two_layer([255, 0, 0, 255], [0, 0, 255, 0], Surface::AlphaTest),
+        two_layer([255, 0, 0, 255], [0, 0, 255, 100], Surface::AlphaTest),
         blue_on_top(),
     );
-    assert!(r > b, "the cut-out blue still drew: {:?}", (r, b));
+    assert!(r > b && b < 10, "the cut-out blue still drew: {:?}", (r, b));
+    // Alpha 160 is over it: drawn solid, nothing of the red below shows.
+    let (r, _, b) = centre_after_textures(
+        two_layer([255, 0, 0, 255], [0, 0, 255, 160], Surface::AlphaTest),
+        blue_on_top(),
+    );
+    assert!(
+        b > 100 && r < 10,
+        "the kept blue was not solid: {:?}",
+        (r, b)
+    );
 }
 
 #[test]
@@ -1073,6 +1124,19 @@ fn water_blends_its_tint_in_place_of_its_texture() {
         blue_on_top(),
     );
     assert!(r > 30 && b > 30 && g < 30, "not a tint: {:?}", (r, g, b));
+    // `$fogcolor` is gamma-encoded: a half blue tint is about 0.21 linear and lands near 85
+    // after half-alpha blending and the top shade; used as linear it would land near 129.
+    let (_, _, b) = centre_after_textures(
+        two_layer(
+            [255, 0, 0, 255],
+            [0, 255, 0, 255],
+            Surface::Water {
+                tint: [0., 0., 0.5],
+            },
+        ),
+        blue_on_top(),
+    );
+    assert!((70..105).contains(&b), "the tint was not decoded: {b}");
 }
 
 #[test]
@@ -1111,7 +1175,8 @@ fn a_box_behind_a_translucent_surface_still_shows() {
     let bytes = image.as_bytes(0).expect("one frame");
     let at = (24 * 64 + 32) * 4;
     let (r, b) = (bytes[at + 2], bytes[at]);
-    assert!(r > 30 && b > 30, "the box behind the glass: {:?}", (r, b));
+    // Glass over the box tips the pixel to blue; the box drawn over the glass stays red.
+    assert!(r > 30 && b > r, "the box behind the glass: {:?}", (r, b));
     drop(renderer);
     wait_closed(&events);
 }
