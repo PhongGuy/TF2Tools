@@ -76,6 +76,7 @@ fn bench_size(mesh: &Arc<MapMesh>, width: u32, height: u32, frames: u64) -> Resu
         Ok(
             RenderEvent::Frame { .. }
             | RenderEvent::RigLoaded { .. }
+            | RenderEvent::WeaponLoaded { .. }
             | RenderEvent::TexturesLoaded { .. },
         )
         | Err(_) => {
@@ -121,6 +122,7 @@ fn bench_size(mesh: &Arc<MapMesh>, width: u32, height: u32, frames: u64) -> Resu
             Ok(
                 RenderEvent::Ready
                 | RenderEvent::RigLoaded { .. }
+                | RenderEvent::WeaponLoaded { .. }
                 | RenderEvent::TexturesLoaded { .. },
             ) => {}
             Ok(RenderEvent::Failed(error)) => return Err(error.to_string()),

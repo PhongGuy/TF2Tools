@@ -253,6 +253,12 @@ impl AnimInput {
         self.weapon
     }
 
+    /// This input holding `weapon` as its active item definition index; a seam for app tests.
+    #[doc(hidden)]
+    pub fn with_weapon(self, weapon: Option<u32>) -> AnimInput {
+        AnimInput { weapon, ..self }
+    }
+
     /// Horizontal units walked in the current run.
     pub fn stride(&self) -> f64 {
         self.stride

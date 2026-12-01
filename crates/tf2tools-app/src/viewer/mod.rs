@@ -8,8 +8,9 @@ use std::sync::atomic::AtomicBool;
 use std::time::Duration;
 
 use gpui_kit::RenderImage;
-use tf2tools_core::{MapMesh, MoverPose, PlaybackEvent, Team, TfClass};
+use tf2tools_core::{MapMesh, MoverPose, PlaybackEvent, Team, TfClass, WeaponModels};
 
+pub mod held;
 pub mod load;
 pub mod map_draw;
 pub mod math;
@@ -63,6 +64,8 @@ pub enum RenderEvent {
     Failed(RendererError),
     /// A class's rig finished loading; `loaded` means it now draws as its model.
     RigLoaded { class: TfClass, loaded: bool },
+    /// A weapon model finished loading; `loaded` means players holding it now draw it.
+    WeaponLoaded { path: String, loaded: bool },
     /// The map's textures finished loading; `loaded` means the map now draws textured.
     TexturesLoaded { loaded: bool },
 }
@@ -117,6 +120,9 @@ pub trait SceneRenderer {
     fn load_scene(&self, mesh: Arc<MapMesh>);
     /// Lets later draws pose players as class models read from `tf_dir`; until then all are boxes.
     fn load_models(&self, tf_dir: PathBuf);
+    /// The weapon-model table read from `tf_dir`; dropped unless `tf_dir` is the folder the last
+    /// `load_models` named.
+    fn load_weapons(&self, tf_dir: PathBuf, table: Arc<WeaponModels>);
     /// Loads `map`'s textures and lightmap from `tf_dir` for the scene loaded last; until they
     /// arrive, and if they fail, the map draws flat.
     fn load_textures(&self, tf_dir: PathBuf, map: PathBuf);

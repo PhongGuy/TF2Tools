@@ -301,6 +301,7 @@ mod vendor_patch;
 mod vendor_pointer_lock;
 mod version;
 mod viewer_gpu;
+mod viewer_held;
 mod viewer_math;
 mod viewer_rig;
 mod viewer_skin;

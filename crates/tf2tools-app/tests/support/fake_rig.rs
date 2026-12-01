@@ -1,12 +1,16 @@
 //! A one-bone box rig and real pose inputs for the viewer's model tests.
 
 use std::path::Path;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 
-use tf2tools_app::viewer::rig::{Rig, RigLoader};
+use tf2tools_app::viewer::held::{Held, Merge};
+use tf2tools_app::viewer::rig::{ModelLoader, ModelSource, Rig, RigLoader};
 use tf2tools_app::viewer::skin::{SkinGroup, SkinMesh, SkinParts};
-use tf2tools_core::{AnimInput, AnimSlots, BoneMatrix, DemoTracks, SnapshotPlayer, Team, TfClass};
+use tf2tools_core::{
+    AnimInput, AnimSlots, BoneMatrix, DemoTracks, Skeleton, SnapshotPlayer, Team, TfClass,
+    WeaponModels,
+};
 
 /// A 48 x 48 x 82 box on its feet, every vertex on bone 0, which poses `offset` from the feet.
 pub struct FakeRig {
@@ -16,48 +20,8 @@ pub struct FakeRig {
 
 impl FakeRig {
     pub fn cube(offset: [f32; 3]) -> Self {
-        let positions: Vec<[f32; 3]> = (0..8)
-            .map(|i| {
-                let x = if i & 1 == 0 { -24. } else { 24. };
-                let y = if i & 2 == 0 { -24. } else { 24. };
-                let z = if i & 4 == 0 { 0. } else { 82. };
-                [x, y, z]
-            })
-            .collect();
-        let normals: Vec<[f32; 3]> = positions
-            .iter()
-            .map(|p| {
-                let v = [p[0], p[1], p[2] - 41.];
-                let len = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
-                v.map(|c| c / len)
-            })
-            .collect();
-        const FACES: [[u16; 4]; 6] = [
-            [1, 3, 7, 5],
-            [0, 4, 6, 2],
-            [2, 6, 7, 3],
-            [0, 1, 5, 4],
-            [4, 5, 7, 6],
-            [0, 2, 3, 1],
-        ];
-        let indices: Vec<u16> = FACES
-            .iter()
-            .flat_map(|q| [q[0], q[1], q[2], q[0], q[2], q[3]])
-            .collect();
-        let parts = SkinParts {
-            positions: &positions,
-            normals: &normals,
-            bone_indices: &[[0; 3]; 8],
-            bone_weights: &[[1., 0., 0.]; 8],
-            indices: &indices,
-            groups: &[SkinGroup {
-                first: 0,
-                count: 36,
-                eyeball: false,
-            }],
-        };
         Self {
-            mesh: SkinMesh::new(&parts, 1).expect("a valid box"),
+            mesh: box_mesh(24., 82.),
             offset,
         }
     }
@@ -120,4 +84,169 @@ pub fn pose_input(team: Team, class: TfClass, feet: [f32; 3]) -> AnimInput {
     tracks
         .anim_input(id, 1005., &AnimSlots::default())
         .expect("a living player")
+}
+
+/// A box `2 * half` wide and `height` tall on its feet, every vertex on bone 0.
+pub fn box_mesh(half: f32, height: f32) -> SkinMesh {
+    let positions: Vec<[f32; 3]> = (0..8)
+        .map(|i| {
+            let x = if i & 1 == 0 { -half } else { half };
+            let y = if i & 2 == 0 { -half } else { half };
+            let z = if i & 4 == 0 { 0. } else { height };
+            [x, y, z]
+        })
+        .collect();
+    let normals: Vec<[f32; 3]> = positions
+        .iter()
+        .map(|p| {
+            let v = [p[0], p[1], p[2] - height / 2.];
+            let len = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
+            v.map(|c| c / len)
+        })
+        .collect();
+    const FACES: [[u16; 4]; 6] = [
+        [1, 3, 7, 5],
+        [0, 4, 6, 2],
+        [2, 6, 7, 3],
+        [0, 1, 5, 4],
+        [4, 5, 7, 6],
+        [0, 2, 3, 1],
+    ];
+    let indices: Vec<u16> = FACES
+        .iter()
+        .flat_map(|q| [q[0], q[1], q[2], q[0], q[2], q[3]])
+        .collect();
+    let parts = SkinParts {
+        positions: &positions,
+        normals: &normals,
+        bone_indices: &[[0; 3]; 8],
+        bone_weights: &[[1., 0., 0.]; 8],
+        indices: &indices,
+        groups: &[SkinGroup {
+            first: 0,
+            count: 36,
+            eyeball: false,
+        }],
+    };
+    SkinMesh::new(&parts, 1).expect("a valid box")
+}
+
+/// Puts its one bone `lift` above the parent's bone 0.
+pub struct Lift(pub f32);
+
+impl Merge for Lift {
+    fn bones(&self) -> usize {
+        1
+    }
+    fn apply(&self, parent: &[BoneMatrix], out: &mut [BoneMatrix]) {
+        out[0] = tf2tools_app::viewer::skin::compose(&parent[0], &FakeRig::bone([0., 0., self.0]));
+    }
+}
+
+/// A 16 x 16 x 6 plate on bone 0 that merges 85 units above its parent's bone 0, just over a
+/// FakeRig cube's 82-unit top. It merges onto any parent, skeleton or not, counting each merge
+/// in `merges`.
+pub struct FakeHeld {
+    mesh: SkinMesh,
+    merges: Arc<AtomicUsize>,
+}
+
+impl FakeHeld {
+    pub fn plate(merges: Arc<AtomicUsize>) -> Self {
+        Self {
+            mesh: box_mesh(8., 6.),
+            merges,
+        }
+    }
+}
+
+impl Held for FakeHeld {
+    fn mesh(&self) -> &SkinMesh {
+        &self.mesh
+    }
+    fn merge_onto(&self, _: Option<&Skeleton>) -> Option<Arc<dyn Merge>> {
+        self.merges.fetch_add(1, Ordering::SeqCst);
+        Some(Arc::new(Lift(85.)))
+    }
+    fn heap_bytes(&self) -> usize {
+        self.mesh.heap_bytes()
+    }
+    fn gpu_bytes(&self) -> usize {
+        self.mesh.gpu_bytes()
+    }
+}
+
+/// Scout's Scattergun (13) and Force-A-Nature (45), shaped as items_game names them.
+pub const ITEMS: &str = r#""items_game" { "items" {
+    "13" { "name" "TF_WEAPON_SCATTERGUN" "item_class" "tf_weapon_scattergun"
+           "model_player" "models/weapons/c_models/c_scattergun.mdl" }
+    "45" { "name" "The Force-A-Nature" "item_class" "tf_weapon_scattergun"
+           "model_player" "models/weapons/c_models/c_double_barrel.mdl" }
+} }"#;
+pub const SCATTERGUN: &str = "models/weapons/c_models/c_scattergun.mdl";
+
+/// `ITEMS` as the weapon-model table a viewport would send.
+pub fn items() -> Arc<WeaponModels> {
+    Arc::new(WeaponModels::from_items_game(ITEMS))
+}
+
+/// What fake sources were asked, across every folder.
+#[derive(Default)]
+pub struct Asked {
+    pub opens: AtomicUsize,
+    pub rigs: AtomicUsize,
+    pub weapons: Mutex<Vec<String>>,
+    /// Merges built by every weapon handed out.
+    pub merges: Arc<AtomicUsize>,
+}
+
+/// Sources handing out `FakeRig::cube(rig)` (failing for None) and `FakeHeld::plate` for each
+/// path in `weapons` (any other path fails). With `open_fails` every folder fails to open.
+#[derive(Clone, Default)]
+pub struct FakeModels {
+    pub rig: Option<[f32; 3]>,
+    pub weapons: Vec<&'static str>,
+    pub open_fails: bool,
+}
+
+struct FakeSource {
+    models: FakeModels,
+    asked: Arc<Asked>,
+}
+
+impl ModelSource for FakeSource {
+    fn rig(&mut self, _: TfClass) -> Result<Arc<dyn Rig>, String> {
+        self.asked.rigs.fetch_add(1, Ordering::SeqCst);
+        match self.models.rig {
+            Some(offset) => Ok(Arc::new(FakeRig::cube(offset)) as Arc<dyn Rig>),
+            None => Err("no rig in this folder".to_owned()),
+        }
+    }
+    fn weapon(&mut self, path: &str) -> Result<Arc<dyn Held>, String> {
+        self.asked.weapons.lock().unwrap().push(path.to_owned());
+        if self.models.weapons.contains(&path) {
+            Ok(Arc::new(FakeHeld::plate(Arc::clone(&self.asked.merges))) as Arc<dyn Held>)
+        } else {
+            Err("no such model".to_owned())
+        }
+    }
+}
+
+impl FakeModels {
+    pub fn loader(self) -> (ModelLoader, Arc<Asked>) {
+        let asked = Arc::new(Asked::default());
+        let counted = Arc::clone(&asked);
+        let loader: ModelLoader = Arc::new(move |_: &Path| {
+            counted.opens.fetch_add(1, Ordering::SeqCst);
+            if self.open_fails {
+                return Err("no TF2 here".to_owned());
+            }
+            let source = FakeSource {
+                models: self.clone(),
+                asked: Arc::clone(&counted),
+            };
+            Ok(Box::new(source) as Box<dyn ModelSource>)
+        });
+        (loader, asked)
+    }
 }
