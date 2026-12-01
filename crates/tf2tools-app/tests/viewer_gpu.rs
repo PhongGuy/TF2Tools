@@ -1780,3 +1780,61 @@ fn arms_from_a_folder_left_mid_load_are_dropped_and_the_new_folder_asks_again() 
         "a stale result reached the viewport"
     );
 }
+
+fn centre(bgra: &[u8]) -> (u8, u8, u8) {
+    let at = (24 * 64 + 32) * 4;
+    (bgra[at + 2], bgra[at + 1], bgra[at])
+}
+
+// The floor is neutral grey; the clear colour is bluish (b - r about 14).
+fn is_floor((r, g, b): (u8, u8, u8)) -> bool {
+    r.abs_diff(g) <= 4 && r.abs_diff(b) <= 4
+}
+
+// One renderer, arms that load; frames with `viewmodel` until the arms arrive, then one more.
+fn after_arms_load(shown: bool, viewmodel: ViewInput) -> ((u8, u8, u8), (u8, u8, u8)) {
+    let (renderer, events, _) = ready_vm(vm_models(Some(([30., 0., -41.], shown))));
+    let mut seen = Vec::new();
+    let before = centre(&vm_frame(&renderer, &events, floor_view(), None, 1, &mut seen).0);
+    vm_frame(
+        &renderer,
+        &events,
+        floor_view(),
+        Some(viewmodel),
+        2,
+        &mut seen,
+    );
+    assert!(next_arms(&events, &mut seen).1, "the arms failed to load");
+    let after = centre(
+        &vm_frame(
+            &renderer,
+            &events,
+            floor_view(),
+            Some(viewmodel),
+            3,
+            &mut seen,
+        )
+        .0,
+    );
+    drop(renderer);
+    wait_closed(&events);
+    (before, after)
+}
+
+#[test]
+fn the_viewmodel_shows_in_front_of_a_floor_nearer_than_it() {
+    let _turn = one_at_a_time();
+    // The fake arms' face is 6 units ahead in eye space, behind nothing but the floor's depth.
+    let (floor, arms) = after_arms_load(true, view_input(Team::Red, TfClass::Scout, false));
+    assert!(is_floor(floor), "the floor 6 units below: {floor:?}");
+    assert!(is_red(arms), "the world's depth hid the arms: {arms:?}");
+}
+
+#[test]
+fn a_hidden_view_or_arms_without_an_idle_clip_draw_no_viewmodel() {
+    let _turn = one_at_a_time();
+    let (_, hidden) = after_arms_load(true, view_input(Team::Red, TfClass::Scout, true));
+    assert!(is_floor(hidden), "a hidden viewmodel drew: {hidden:?}");
+    let (_, no_idle) = after_arms_load(false, view_input(Team::Red, TfClass::Scout, false));
+    assert!(is_floor(no_idle), "the bind pose drew: {no_idle:?}");
+}

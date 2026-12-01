@@ -23,7 +23,7 @@ use super::math::{
     eye_of, mover_vertices, padded_row_bytes, player_box_vertices, projectile_vertices, unpad_rows,
 };
 use super::rig::{self, ModelLoader, Rig, RigLoader, core_models, rigs_only};
-use super::viewmodel::{GpuArms, ViewRig};
+use super::viewmodel::{GpuArms, ViewRig, ViewmodelPass};
 use super::{
     DrawRequest, FrameStats, PlayerBox, PlayerDraw, ProjectileShot, RenderEvent, RendererError,
     RendererFactory, SceneRenderer, skin,
@@ -34,7 +34,7 @@ pub(crate) const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth3
 /// `[position; 3, normal or colour; 3]` as f32, for mover and box vertices alike.
 const VERTEX_STRIDE: u64 = 24;
 /// The view-projection, then the light direction as a vec4.
-const UNIFORM_BYTES: u64 = 80;
+pub(crate) const UNIFORM_BYTES: u64 = 80;
 const CLEAR: wgpu::Color = wgpu::Color {
     r: 0.08,
     g: 0.09,
@@ -192,7 +192,6 @@ enum RigSlot {
 }
 
 // A class's first-person arms, asked for by the first draw that shows that class's view.
-#[expect(dead_code, reason = "the viewmodel pass draws the ready arms")]
 enum ArmsSlot {
     Unasked,
     Loading,
@@ -870,6 +869,7 @@ struct Gpu {
     movers: Movers,
     posed: Posed,
     palettes: Palettes,
+    viewmodel: ViewmodelPass,
     targets: Option<Targets>,
     next_slot: usize,
 }
@@ -1012,6 +1012,7 @@ impl Gpu {
         });
         let skin_pipeline = Self::skin_pipeline(&device, &layout, &palette_layout);
         let alignment = device.limits().min_uniform_buffer_offset_alignment;
+        let viewmodel = ViewmodelPass::new(&device, &layout, &palette_layout, alignment);
         let map_layouts = MapLayouts::new(&device);
         let map_pipelines = MapPipelines::new(&device, &layout, &map_layouts);
         Ok(Self {
@@ -1035,6 +1036,7 @@ impl Gpu {
             movers: Movers::default(),
             posed: Posed::default(),
             palettes: Palettes::default(),
+            viewmodel,
             targets: None,
             next_slot: 0,
         })
@@ -1122,6 +1124,7 @@ impl Gpu {
             movers,
             posed,
             palettes,
+            viewmodel,
             targets,
             next_slot: _,
         } = self;
@@ -1130,6 +1133,7 @@ impl Gpu {
         drop(targets);
         drop(posed);
         drop(palettes);
+        drop(viewmodel);
         drop(players);
         drop(movers);
         drop(map);
@@ -1436,6 +1440,26 @@ impl Gpu {
         Ok(())
     }
 
+    // The one place that decides whether this frame shows first-person arms: a view that is not
+    // hidden, its class's arms ready, and a pose that says yes. Arms are asked for hidden or not,
+    // so a scoped Sniper's are ready when he unscopes. The aspect is the request's own. Returns
+    // the arms slot to draw.
+    fn pose_viewmodel(&mut self, request: &DrawRequest, models: &mut Models) -> Option<usize> {
+        let view = request.viewmodel?;
+        models.want_arms(view.class());
+        if view.hidden() {
+            return None;
+        }
+        let index = class_index(view.class())?;
+        let ArmsSlot::Ready(arms) = &models.arms[index] else {
+            return None;
+        };
+        let size = (request.width, request.height);
+        (self.viewmodel)
+            .prepare(&self.queue, arms.arms.as_ref(), &view, size)
+            .then_some(index)
+    }
+
     // Encodes and submits one frame, copies it into the free readback slot and starts mapping.
     fn render(
         &mut self,
@@ -1445,10 +1469,12 @@ impl Gpu {
         events: &async_channel::Sender<RenderEvent>,
     ) -> Result<Pending, Option<RendererError>> {
         self.ensure_targets(request.width, request.height, pending, events)?;
-        let pose = self.pose_players(&request.players, models);
-        // Asked for hidden or not, so a scoped Sniper's arms are ready when he unscopes.
-        if let Some(view) = &request.viewmodel {
-            models.want_arms(view.class());
+        let mut pose = self.pose_players(&request.players, models);
+        // Only a draw with a view adds posing time, so an unchanged world frame still reports none.
+        let posing = Instant::now();
+        let arms = self.pose_viewmodel(&request, models);
+        if request.viewmodel.is_some() {
+            pose += posing.elapsed();
         }
         let boxes = Arc::clone(&self.posed.boxes);
         self.set_players(&boxes, &request.projectiles);
@@ -1558,6 +1584,11 @@ impl Gpu {
                 let eye = eye_of(request.view_proj);
                 map.draw_blended(&mut pass, &self.map_pipelines, &self.bind_group, eye);
             }
+        }
+        // Over everything the world drew, translucent surfaces included.
+        if let Some(ArmsSlot::Ready(arms)) = arms.map(|i| &models.arms[i]) {
+            let views = (&targets.color_view, &targets.depth_view);
+            (self.viewmodel).encode(&mut encoder, views, &self.skin_pipeline, arms);
         }
         let slot = self.next_slot;
         self.next_slot = 1 - slot;
