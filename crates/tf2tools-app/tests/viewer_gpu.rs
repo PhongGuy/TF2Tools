@@ -17,7 +17,7 @@ use tf2tools_app::viewer::{FrameStats, PlayerBox, PlayerDraw, ProjectileShot};
 use tf2tools_core::load_map_mesh;
 use tf2tools_core::{AnimSlots, MoverPose, Team, Tf2Install, TfClass, read_demo_tracks};
 use tf2tools_core::{
-    MapMesh, MapTexture, MapTextures, MaterialLook, Surface, TexelFormat, TextureLimits,
+    Lightmap, MapMesh, MapTexture, MapTextures, MaterialLook, Surface, TexelFormat, TextureLimits,
 };
 
 // The GPU tests take turns: the NVIDIA Vulkan/EGL driver deadlocks when one device is torn
@@ -946,4 +946,169 @@ fn a_bc1_texture_uploads_with_its_sub_block_mips_when_the_device_has_bc() {
     println!("BC path taken: {}", used_bc.load(Ordering::Relaxed));
     drop(renderer);
     wait_closed(&events);
+}
+
+// Rgb9e5 words for a grey of 0.25 and of 1.0: mantissa 256 with exponents 14 and 16.
+const GREY_QUARTER: u32 = 256 | 256 << 9 | 256 << 18 | 14 << 27;
+const GREY_ONE: u32 = 256 | 256 << 9 | 256 << 18 | 16 << 27;
+
+fn lit_world(word: u32) -> TextureLoader {
+    texture_loader(move |mesh, _, _| {
+        let side = mesh.lightmap_layout().expect("a lit map").side();
+        let looks = mesh
+            .materials()
+            .iter()
+            .map(|_| MaterialLook::new(Some(0), Surface::Opaque))
+            .collect();
+        let lightmap = Lightmap::new(side, vec![word; (side * side) as usize]);
+        Ok(MapTextures::new(
+            vec![solid([128, 128, 128, 255])],
+            looks,
+            Some(lightmap),
+            0,
+        ))
+    })
+}
+
+fn lit_opts() -> BspOptions {
+    let lighting: Vec<u8> = (0..25).flat_map(|_| [255u8, 255, 255, 0]).collect();
+    BspOptions {
+        lit: true,
+        lighting: Some(lighting),
+        ..world_only()
+    }
+}
+
+fn centre_after_textures(loader: TextureLoader, opts: BspOptions) -> (u8, u8, u8) {
+    let (renderer, events) = textured(loader, opts);
+    renderer.load_textures(PathBuf::from("/tf"), PathBuf::from("/tf/maps/m.bsp"));
+    assert!(wait_textures(&events), "the textures did not load");
+    let pixel = centre_pixel(&renderer, &events, 1);
+    drop(renderer);
+    wait_closed(&events);
+    pixel
+}
+
+#[test]
+fn the_lightmap_darkens_and_brightens_the_texture() {
+    let _turn = one_at_a_time();
+    let dim = centre_after_textures(lit_world(GREY_QUARTER), lit_opts());
+    let bright = centre_after_textures(lit_world(GREY_ONE), lit_opts());
+    assert!(dim.0 + 40 < bright.0, "dim {dim:?} bright {bright:?}");
+}
+
+fn two_layer(world: [u8; 4], top: [u8; 4], surface: Surface) -> TextureLoader {
+    texture_loader(move |mesh, _, _| {
+        // Material 0 is the world, material 1 the brush on top.
+        let looks = vec![
+            MaterialLook::new(Some(0), Surface::Opaque),
+            MaterialLook::new(Some(1), surface),
+        ];
+        assert_eq!(mesh.materials().len(), 2, "the world and the brush");
+        Ok(MapTextures::new(
+            vec![solid(world), solid(top)],
+            looks,
+            None,
+            0,
+        ))
+    })
+}
+
+#[test]
+fn an_alpha_tested_hole_shows_what_is_under_it() {
+    let _turn = one_at_a_time();
+    let (r, _, b) = centre_after_textures(
+        two_layer([255, 0, 0, 255], [0, 0, 255, 0], Surface::AlphaTest),
+        blue_on_top(),
+    );
+    assert!(r > b, "the cut-out blue still drew: {:?}", (r, b));
+}
+
+#[test]
+fn a_translucent_surface_blends_over_what_is_under_it() {
+    let _turn = one_at_a_time();
+    let (r, _, b) = centre_after_textures(
+        two_layer([255, 0, 0, 255], [0, 0, 255, 128], Surface::Translucent),
+        blue_on_top(),
+    );
+    assert!(r > 30 && b > 30, "not blended: {:?}", (r, b));
+}
+
+#[test]
+fn water_blends_its_tint_in_place_of_its_texture() {
+    let _turn = one_at_a_time();
+    // The water's texture is opaque green; only its blue tint at half alpha may show.
+    let (r, g, b) = centre_after_textures(
+        two_layer(
+            [255, 0, 0, 255],
+            [0, 255, 0, 255],
+            Surface::Water { tint: [0., 0., 1.] },
+        ),
+        blue_on_top(),
+    );
+    assert!(r > 30 && b > 30 && g < 30, "not a tint: {:?}", (r, g, b));
+}
+
+#[test]
+fn a_box_behind_a_translucent_surface_still_shows() {
+    let _turn = one_at_a_time();
+    // The translucent blue brush at z 150 sits between the camera and a red box standing on a
+    // green floor. This pins the draw order: glass drawn before the box with depth writes on
+    // would hide it and no red would show.
+    let (renderer, events) = textured(
+        two_layer([0, 255, 0, 255], [0, 0, 255, 128], Surface::Translucent),
+        BspOptions {
+            brush: ("0 0 150", "0 0 0"),
+            brush_blue: true,
+            ..BspOptions::default()
+        },
+    );
+    renderer.load_textures(PathBuf::from("/tf"), PathBuf::from("/tf/maps/m.bsp"));
+    assert!(wait_textures(&events));
+    renderer.draw(DrawRequest {
+        width: 64,
+        height: 48,
+        view_proj: above(64. / 48.),
+        seq: 1,
+        players: Arc::from([PlayerDraw::from(PlayerBox {
+            feet: [50., 32., 0.],
+            yaw_deg: 0.,
+            ducked: false,
+            team: Team::Red,
+        })]),
+        projectiles: Arc::from([]),
+        movers: Arc::from([]),
+    });
+    let RenderEvent::Frame { image, .. } = next_event(&events, "the frame") else {
+        panic!("expected a frame");
+    };
+    let bytes = image.as_bytes(0).expect("one frame");
+    let at = (24 * 64 + 32) * 4;
+    let (r, b) = (bytes[at + 2], bytes[at]);
+    assert!(r > 30 && b > 30, "the box behind the glass: {:?}", (r, b));
+    drop(renderer);
+    wait_closed(&events);
+}
+
+#[test]
+fn an_unlit_surface_ignores_the_lightmap() {
+    let _turn = one_at_a_time();
+    let unlit = texture_loader(|mesh, _, _| {
+        let side = mesh.lightmap_layout().unwrap().side();
+        let looks = mesh
+            .materials()
+            .iter()
+            .map(|_| MaterialLook::new(Some(0), Surface::Unlit))
+            .collect();
+        let lightmap = Lightmap::new(side, vec![GREY_QUARTER; (side * side) as usize]);
+        Ok(MapTextures::new(
+            vec![solid([128, 128, 128, 255])],
+            looks,
+            Some(lightmap),
+            0,
+        ))
+    });
+    let unlit_px = centre_after_textures(unlit, lit_opts());
+    let dim = centre_after_textures(lit_world(GREY_QUARTER), lit_opts());
+    assert!(unlit_px.0 > dim.0 + 20, "unlit {unlit_px:?} dim {dim:?}");
 }

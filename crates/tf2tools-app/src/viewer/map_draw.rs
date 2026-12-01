@@ -94,14 +94,27 @@ impl TextureLoads {
 
 /// `[position; 3, normal; 3, uv; 2, lightmap uv; 2]` as f32.
 pub(crate) const MAP_VERTEX_BYTES: u64 = 40;
-/// One `vec4<u32>` uniform: the lightmap's `lit` flag, or a material's surface kind.
-const FLAG_BYTES: u64 = 16;
-/// A material's surface kind as the shader reads it; only unlit changes the light today.
-const KIND_LIT: u32 = 0;
-const KIND_UNLIT: u32 = 1;
+/// The lightmap's uniform: one `vec4<u32>` whose x is the `lit` flag.
+const LIT_BYTES: u64 = 16;
+/// A material's uniform: its water tint as `vec4<f32>`, then its surface kind as `vec4<u32>`.
+const LOOK_BYTES: u64 = 32;
+/// A material's surface kind as the shader reads it; `map_shader` hands these to the WGSL.
+const KIND_OPAQUE: u32 = 0;
+const KIND_ALPHA_TEST: u32 = 1;
+const KIND_TRANSLUCENT: u32 = 2;
+const KIND_WATER: u32 = 3;
+const KIND_UNLIT: u32 = 4;
 
-// The map's look: each texel of the base texture times either the flat two-sided shade the
-// viewer always drew or, once a lightmap arrives, its baked light (stored at half scale).
+// The shader with the Rust surface kinds declared as WGSL constants, so the two never drift.
+fn map_shader() -> String {
+    format!(
+        "const KIND_WATER: u32 = {KIND_WATER}u;\nconst KIND_UNLIT: u32 = {KIND_UNLIT}u;\n{MAP_SHADER}"
+    )
+}
+
+// The map's look: each texel of the base texture (water: its tint at half alpha) times either
+// the flat two-sided shade the viewer always drew or, once a lightmap arrives, its baked light
+// (stored at half scale). Unlit surfaces take full light.
 const MAP_SHADER: &str = r"
 struct Uniforms { view_proj: mat4x4<f32>, light: vec4<f32> };
 @group(0) @binding(0) var<uniform> u: Uniforms;
@@ -112,7 +125,8 @@ struct Uniforms { view_proj: mat4x4<f32>, light: vec4<f32> };
 
 @group(2) @binding(0) var base: texture_2d<f32>;
 @group(2) @binding(1) var base_sampler: sampler;
-@group(2) @binding(2) var<uniform> kind: vec4<u32>;
+struct Look { tint: vec4<f32>, kind: vec4<u32> };
+@group(2) @binding(2) var<uniform> look: Look;
 
 struct Out {
     @builtin(position) pos: vec4<f32>,
@@ -137,11 +151,12 @@ fn vs(
 }
 
 fn shade(in: Out) -> vec4<f32> {
-    let albedo = textureSample(base, base_sampler, in.uv);
+    let sampled = textureSample(base, base_sampler, in.uv);
+    let albedo = select(sampled, vec4<f32>(look.tint.rgb, 0.5), look.kind.x == KIND_WATER);
     let baked = textureSample(lightmap, lightmap_sampler, in.lightmap_uv).rgb * 2.0;
     let plain = vec3<f32>(0.35 + 0.65 * abs(dot(normalize(in.normal), u.light.xyz)));
     var light = select(plain, baked, lit.x != 0u);
-    light = select(light, vec3<f32>(1.0), kind.x == 1u);
+    light = select(light, vec3<f32>(1.0), look.kind.x == KIND_UNLIT);
     return vec4<f32>(albedo.rgb * light, albedo.a);
 }
 
@@ -176,7 +191,7 @@ pub(crate) struct MapLayouts {
 
 impl MapLayouts {
     pub(crate) fn new(device: &wgpu::Device) -> Self {
-        let layout = |label| {
+        let layout = |label, uniform_bytes| {
             let entry = |binding, ty| wgpu::BindGroupLayoutEntry {
                 binding,
                 visibility: wgpu::ShaderStages::FRAGMENT,
@@ -203,7 +218,7 @@ impl MapLayouts {
                         wgpu::BindingType::Buffer {
                             ty: wgpu::BufferBindingType::Uniform,
                             has_dynamic_offset: false,
-                            min_binding_size: wgpu::BufferSize::new(FLAG_BYTES),
+                            min_binding_size: wgpu::BufferSize::new(uniform_bytes),
                         },
                     ),
                 ],
@@ -225,27 +240,60 @@ impl MapLayouts {
             ..Default::default()
         });
         Self {
-            lightmap: layout("viewer lightmap"),
-            material: layout("viewer material"),
+            lightmap: layout("viewer lightmap", LIT_BYTES),
+            material: layout("viewer material", LOOK_BYTES),
             lightmap_sampler,
             base_sampler,
         }
     }
 
-    // One texture, sampler and flag uniform bound as a group of `layout`.
+    // The lightmap group: its texture, sampler and `lit` flag.
+    fn lightmap_group(
+        &self,
+        device: &wgpu::Device,
+        texture: &wgpu::Texture,
+        lit: bool,
+    ) -> wgpu::BindGroup {
+        let mut bytes = [0u8; LIT_BYTES as usize];
+        bytes[..4].copy_from_slice(&u32::from(lit).to_ne_bytes());
+        let sampler = &self.lightmap_sampler;
+        self.group(device, &self.lightmap, texture, sampler, &bytes)
+    }
+
+    // One material's group: its texture, sampler, and its surface as kind and water tint.
+    fn material_group(
+        &self,
+        device: &wgpu::Device,
+        texture: &wgpu::Texture,
+        surface: Surface,
+    ) -> wgpu::BindGroup {
+        let tint = if let Surface::Water { tint } = surface {
+            tint
+        } else {
+            [0.0; 3]
+        };
+        let mut bytes = Vec::with_capacity(LOOK_BYTES as usize);
+        for value in tint.iter().chain(&[0.0]) {
+            bytes.extend_from_slice(&value.to_ne_bytes());
+        }
+        for value in [surface_kind(surface), 0, 0, 0] {
+            bytes.extend_from_slice(&value.to_ne_bytes());
+        }
+        self.group(device, &self.material, texture, &self.base_sampler, &bytes)
+    }
+
+    // One texture, sampler and uniform bound as a group of `layout`.
     fn group(
         &self,
         device: &wgpu::Device,
         layout: &wgpu::BindGroupLayout,
         texture: &wgpu::Texture,
         sampler: &wgpu::Sampler,
-        flag: u32,
+        uniform: &[u8],
     ) -> wgpu::BindGroup {
-        let mut bytes = [0u8; FLAG_BYTES as usize];
-        bytes[..4].copy_from_slice(&flag.to_ne_bytes());
         let uniform = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("viewer map flag"),
-            contents: &bytes,
+            label: Some("viewer map uniform"),
+            contents: uniform,
             usage: wgpu::BufferUsages::UNIFORM,
         });
         let view = texture.create_view(&Default::default());
@@ -286,7 +334,7 @@ impl MapPipelines {
     ) -> Self {
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("viewer map"),
-            source: wgpu::ShaderSource::Wgsl(MAP_SHADER.into()),
+            source: wgpu::ShaderSource::Wgsl(map_shader().into()),
         });
         let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("viewer map"),
@@ -375,6 +423,8 @@ pub(crate) struct MapScene {
     materials: Vec<Material>,
     lightmap: wgpu::BindGroup,
     ranges: Vec<MapRange>,
+    // Indices of the translucent and water ranges, re-sorted far to near in place each frame.
+    blended: Vec<usize>,
 }
 
 impl MapScene {
@@ -416,13 +466,7 @@ impl MapScene {
                     wgpu::TextureFormat::Rgba8UnormSrgb,
                     [texel[0], texel[1], texel[2], 255],
                 );
-                let group = layouts.group(
-                    device,
-                    &layouts.material,
-                    &texture,
-                    &layouts.base_sampler,
-                    surface_kind(Surface::Opaque),
-                );
+                let group = layouts.material_group(device, &texture, Surface::Opaque);
                 Material {
                     surface: Surface::Opaque,
                     texel: texture,
@@ -436,13 +480,7 @@ impl MapScene {
             wgpu::TextureFormat::Rgb9e5Ufloat,
             RGB9E5_WHITE.to_ne_bytes(),
         );
-        let lightmap = layouts.group(
-            device,
-            &layouts.lightmap,
-            &white,
-            &layouts.lightmap_sampler,
-            0,
-        );
+        let lightmap = layouts.lightmap_group(device, &white, false);
         // A range past the buffer would fail validation, so only whole ones inside it draw.
         let ranges = mesh
             .ranges()
@@ -463,6 +501,7 @@ impl MapScene {
             materials,
             lightmap,
             ranges,
+            blended: Vec::new(),
         })
     }
 
@@ -493,24 +532,18 @@ impl MapScene {
                 .and_then(|i| uploaded.get(i as usize)?.as_ref())
                 .unwrap_or(&material.texel);
             material.surface = look.surface();
-            material.group = layouts.group(
-                device,
-                &layouts.material,
-                texture,
-                &layouts.base_sampler,
-                surface_kind(material.surface),
-            );
+            material.group = layouts.material_group(device, texture, material.surface);
         }
+        let materials = &self.materials;
+        self.blended = (0..self.ranges.len())
+            .filter(|&i| {
+                (materials.get(self.ranges[i].material)).is_some_and(|m| is_blended(m.surface))
+            })
+            .collect();
         if let Some(lightmap) = textures.lightmap() {
             match upload_lightmap(device, queue, lightmap) {
                 Some(texture) => {
-                    self.lightmap = layouts.group(
-                        device,
-                        &layouts.lightmap,
-                        &texture,
-                        &layouts.lightmap_sampler,
-                        1,
-                    );
+                    self.lightmap = layouts.lightmap_group(device, &texture, true);
                 }
                 None => tracing::warn!(
                     side = lightmap.side(),
@@ -543,25 +576,23 @@ impl MapScene {
     /// Translucent and water ranges, far to near from `eye`, depth write off. `render` calls it
     /// after the boxes and skinned players.
     pub(crate) fn draw_blended(
-        &self,
+        &mut self,
         pass: &mut wgpu::RenderPass<'_>,
         pipelines: &MapPipelines,
         frame: &wgpu::BindGroup,
         eye: [f32; 3],
     ) {
-        let mut blended: Vec<(&MapRange, &Material)> = self
-            .drawn()
-            .filter(|(_, material)| is_blended(material.surface))
-            .collect();
-        if blended.is_empty() {
+        if self.blended.is_empty() {
             return;
         }
-        blended
-            .sort_by(|a, b| distance2(b.0.centroid, eye).total_cmp(&distance2(a.0.centroid, eye)));
+        let ranges = &self.ranges;
+        let far = |i: &usize| distance2(ranges[*i].centroid, eye);
+        self.blended.sort_by(|a, b| far(b).total_cmp(&far(a)));
         self.bind(pass, frame);
         pass.set_pipeline(&pipelines.translucent);
-        for (range, material) in blended {
-            pass.set_bind_group(2, &material.group, &[]);
+        for &i in &self.blended {
+            let range = &self.ranges[i];
+            pass.set_bind_group(2, &self.materials[range.material].group, &[]);
             pass.draw(range.vertices.clone(), 0..1);
         }
     }
@@ -584,12 +615,13 @@ fn is_blended(surface: Surface) -> bool {
 
 fn surface_kind(surface: Surface) -> u32 {
     match surface {
+        Surface::Opaque => KIND_OPAQUE,
+        Surface::AlphaTest => KIND_ALPHA_TEST,
+        Surface::Translucent => KIND_TRANSLUCENT,
+        Surface::Water { .. } => KIND_WATER,
         Surface::Unlit => KIND_UNLIT,
-        Surface::Opaque | Surface::AlphaTest | Surface::Translucent | Surface::Water { .. } => {
-            KIND_LIT
-        }
-        // A surface kind added later is drawn lit until the viewer learns it.
-        _ => KIND_LIT,
+        // A surface kind added later is drawn opaque until the viewer learns it.
+        _ => KIND_OPAQUE,
     }
 }
 

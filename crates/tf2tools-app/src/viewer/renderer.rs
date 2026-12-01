@@ -999,6 +999,12 @@ impl Gpu {
         }
         let loaded = match (result, self.map.as_mut()) {
             (Ok(textures), Some(map)) => {
+                // A partial load still draws; the count shows how much of the map went missing.
+                tracing::info!(
+                    misses = textures.misses(),
+                    textures = textures.textures().len(),
+                    "the demo viewer loaded the map's textures"
+                );
                 map.apply(
                     &self.device,
                     &self.queue,
@@ -1329,7 +1335,7 @@ impl Gpu {
                 }
             }
             // Glass and water last, so the players behind them still show through.
-            if let Some(map) = &self.map {
+            if let Some(map) = &mut self.map {
                 let eye = eye_of(request.view_proj);
                 map.draw_blended(&mut pass, &self.map_pipelines, &self.bind_group, eye);
             }
