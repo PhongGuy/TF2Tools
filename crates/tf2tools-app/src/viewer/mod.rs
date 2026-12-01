@@ -19,6 +19,7 @@ pub mod renderer;
 pub mod rig;
 pub mod skin;
 pub mod stats;
+pub mod viewmodel;
 pub mod viewport;
 
 pub use renderer::{Renderer, join_render_workers, wgpu_renderers};
