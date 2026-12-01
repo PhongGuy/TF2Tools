@@ -23,6 +23,7 @@ mod studio;
 #[cfg(test)]
 pub(crate) mod test_support;
 mod tracks;
+mod vhv;
 mod weapon_models;
 
 pub use anim_slots::AnimSlots;
