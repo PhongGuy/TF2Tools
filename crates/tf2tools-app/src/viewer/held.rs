@@ -384,16 +384,48 @@ impl Weapons {
     /// The materials to ask `path`'s set at `side` with: a cached model with materials whose
     /// set is neither loaded, pending nor refused (for room or a failed load).
     pub(crate) fn wants_textures(&self, path: &str, side: u32) -> Option<Arc<StudioMaterials>> {
-        // Runs for every drawn weapon each frame, so it looks things up by `&str` and allocates
-        // nothing.
         let held = self.cache.peek(path)?;
-        if self.ledger.has_textures(path, side)
-            || self.ledger.refused(path, side)
-            || has_side(&self.pending, path, side)
+        self.wants(path, side, held.materials.as_ref())
+    }
+
+    /// Puts a class's first-person arms in the ledger under `key` at mesh bytes 0 when absent
+    /// (their mesh lives in the session's arms slots), and marks them drawn this frame.
+    pub(crate) fn touch_arms(&mut self, key: &str) {
+        if !self.ledger.contains(key) {
+            let evicted = self.ledger.insert_mesh(key, 0);
+            self.evict(&evicted);
+        }
+        self.ledger.touch(key);
+    }
+
+    /// `wants_textures` for arms under `key`, whose materials live beside them.
+    pub(crate) fn wants_arms_textures(
+        &self,
+        key: &str,
+        side: u32,
+        materials: Option<&Arc<StudioMaterials>>,
+    ) -> Option<Arc<StudioMaterials>> {
+        if !self.ledger.contains(key) {
+            return None;
+        }
+        self.wants(key, side, materials)
+    }
+
+    // Runs for every drawn model each frame, so it looks things up by `&str` and allocates
+    // nothing until a set is wanted.
+    fn wants(
+        &self,
+        key: &str,
+        side: u32,
+        materials: Option<&Arc<StudioMaterials>>,
+    ) -> Option<Arc<StudioMaterials>> {
+        if self.ledger.has_textures(key, side)
+            || self.ledger.refused(key, side)
+            || has_side(&self.pending, key, side)
         {
             return None;
         }
-        held.materials.clone()
+        materials.cloned()
     }
 
     /// Notes that `path`'s set at `side` was asked for.

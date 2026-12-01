@@ -219,6 +219,22 @@ pub(crate) fn upload_mesh(
     (vertices, indices)
 }
 
+// A class's arms in the cache ledger; never a weapon path, which always starts `models/`.
+fn arms_key(class: TfClass) -> Option<&'static str> {
+    Some(match class {
+        TfClass::Scout => "arms/Scout",
+        TfClass::Soldier => "arms/Soldier",
+        TfClass::Pyro => "arms/Pyro",
+        TfClass::Demoman => "arms/Demoman",
+        TfClass::Heavy => "arms/Heavy",
+        TfClass::Engineer => "arms/Engineer",
+        TfClass::Medic => "arms/Medic",
+        TfClass::Sniper => "arms/Sniper",
+        TfClass::Spy => "arms/Spy",
+        _ => return None,
+    })
+}
+
 fn class_index(class: TfClass) -> Option<usize> {
     TfClass::ALL.iter().position(|c| *c == class)
 }
@@ -436,18 +452,52 @@ impl Models {
         let Some(materials) = self.weapons.wants_textures(path, side) else {
             return;
         };
+        self.ask_textures(path, materials, skins, (side, limits));
+    }
+
+    // Keeps the shown viewmodel in the ledger, so neither its arms nor its weapon can leave
+    // while drawn, and asks once for each one's set at the first-person side. The arms are keyed
+    // `arms/<class>`, never a weapon path, and take skins 0 RED and 1 BLU.
+    fn touch_viewmodel(
+        &mut self,
+        (index, class): (usize, TfClass),
+        weapon: Option<(&str, u32)>,
+        (side, limits): (u32, TextureLimits),
+    ) {
+        if let (Some(key), ArmsSlot::Ready(arms)) = (arms_key(class), &self.arms[index]) {
+            self.weapons.touch_arms(key);
+            let wanted = (self.weapons).wants_arms_textures(key, side, arms.materials.as_ref());
+            if let Some(materials) = wanted {
+                self.ask_textures(key, materials, [0, 1], (side, limits));
+            }
+        }
+        if let Some((path, defindex)) = weapon {
+            self.weapons.touch(path);
+            let skins = self.weapons.skins(defindex, class);
+            self.want_textures(path, skins, side, limits);
+        }
+    }
+
+    // Sends one texture request and notes it pending once sent.
+    fn ask_textures(
+        &mut self,
+        key: &str,
+        materials: Arc<StudioMaterials>,
+        skins: [u8; 2],
+        (side, limits): (u32, TextureLimits),
+    ) {
         let Some(requests) = &self.requests else {
             return;
         };
         let want = Want::Textures {
-            path: path.to_owned(),
+            path: key.to_owned(),
             side,
             materials,
             skins,
             limits,
         };
         if requests.send(want).is_ok() {
-            self.weapons.asked_textures(path, side);
+            self.weapons.asked_textures(key, side);
         }
     }
 
@@ -1614,6 +1664,17 @@ impl Gpu {
         if request.viewmodel.is_some() {
             pose += posing.elapsed();
         }
+        // A shown viewmodel stays cached through this frame and asks for its first-person sets.
+        let first_person = texture_side(true, self.bc);
+        let first_limits = TextureLimits::new(self.bc)
+            .with_max_side(first_person)
+            .with_budget(models.caps.textures);
+        let view = request.viewmodel.as_ref();
+        if let Some((index, view)) = arms.zip(view) {
+            let weapon = (self.viewmodel.weapon_path()).zip(view.weapon());
+            let at = (first_person, first_limits);
+            models.touch_viewmodel((index, view.class()), weapon, at);
+        }
         let boxes = Arc::clone(&self.posed.boxes);
         self.set_players(&boxes, &request.projectiles);
         self.set_movers(&request.movers);
@@ -1740,12 +1801,29 @@ impl Gpu {
                 map.draw_blended(&mut pass, &self.map_pipelines, &self.bind_group, eye);
             }
         }
-        // Over everything the world drew, translucent surfaces included.
-        if let Some(ArmsSlot::Ready(arms)) = arms.map(|i| &models.arms[i]) {
+        // Over everything the world drew, translucent surfaces included; the arms and weapon
+        // take their team's row (0 RED, 1 BLU) of their first-person sets, flat until those arrive.
+        let view = request.viewmodel.as_ref();
+        if let Some((ArmsSlot::Ready(arms), view)) = arms.map(|i| &models.arms[i]).zip(view) {
             let views = (&targets.color_view, &targets.depth_view);
-            let weapon = (self.viewmodel.weapon_path()).and_then(|p| models.weapons.peek(p));
-            let skinned = (&self.skin_pipelines.cull_none, &self.flat_group);
-            (self.viewmodel).encode(&mut encoder, views, skinned, (arms, weapon));
+            let row = usize::from(view.team() != Team::Red);
+            let looks = |key: &str| {
+                (models.weapons.looks(key, first_person))
+                    .and_then(|rows| rows.get(row))
+                    .map(Vec::as_slice)
+            };
+            let arms_looks = arms_key(view.class()).and_then(&looks);
+            let path = self.viewmodel.weapon_path();
+            let weapon = path.and_then(|p| models.weapons.peek(p));
+            let weapon_looks = path.and_then(&looks);
+            let flat = (&self.flat_group, &self.skin_pipelines);
+            (self.viewmodel).encode(
+                &mut encoder,
+                views,
+                flat,
+                (arms, arms_looks),
+                (weapon, weapon_looks),
+            );
         }
         let slot = self.next_slot;
         self.next_slot = 1 - slot;
@@ -1856,7 +1934,7 @@ impl Gpu {
 
 // Draws `mesh`'s ranges of one translucency through `looks`, flat where a look is missing,
 // binding the model at its palette block before its first range.
-fn draw_ranges(
+pub(crate) fn draw_ranges(
     pass: &mut wgpu::RenderPass<'_>,
     mesh: &skin::SkinMesh,
     (vertices, indices): (&wgpu::Buffer, &wgpu::Buffer),

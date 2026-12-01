@@ -2602,3 +2602,148 @@ fn eviction_drops_a_weapons_textures_and_drawing_it_again_reloads_both() {
     drop(renderer);
     wait_closed(&events);
 }
+
+#[test]
+fn first_person_arms_ask_for_their_textures_once_at_the_first_person_side() {
+    let _turn = one_at_a_time();
+    let models = FakeModels {
+        rig: Some([500., 0., 0.]),
+        arms: Some(([30., 0., -41.], true)),
+        textures: Some([0, 255, 0, 255]),
+        ..FakeModels::default()
+    };
+    let (renderer, events, asked) = ready_vm(models);
+    let scout = Some(view_input(Team::Red, TfClass::Scout, false));
+    let mut seen = Vec::new();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let mut seq = 0;
+    loop {
+        seq += 1;
+        let (_, stats) = vm_frame(&renderer, &events, floor_view(), scout, seq, &mut seen);
+        if stats.model_texture_bytes > 0 {
+            break;
+        }
+        assert!(Instant::now() < deadline, "the arms never textured");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let mut pixel = (0, 0, 0);
+    for _ in 0..5 {
+        seq += 1;
+        pixel = centre(&vm_frame(&renderer, &events, floor_view(), scout, seq, &mut seen).0);
+    }
+    assert!(
+        is_green(pixel),
+        "the arms drew without their texture: {pixel:?}"
+    );
+    let textures = asked.textures.lock().unwrap().clone();
+    assert_eq!(textures.len(), 1, "{textures:?}");
+    assert!(
+        textures[0].0.starts_with("arms/"),
+        "arms are keyed apart from weapon paths: {}",
+        textures[0].0
+    );
+    assert!(
+        matches!(textures[0].1, 512 | 1024),
+        "a first-person side: {}",
+        textures[0].1
+    );
+    drop(renderer);
+    wait_closed(&events);
+}
+
+#[test]
+fn a_first_person_weapon_asks_for_its_textures_at_the_first_person_side() {
+    let _turn = one_at_a_time();
+    let models = FakeModels {
+        rig: Some([500., 0., 0.]),
+        arms: Some(([30., 0., -41.], true)),
+        weapons: vec![SCATTERGUN],
+        textures: Some([0, 255, 0, 255]),
+        ..FakeModels::default()
+    };
+    let (renderer, events, asked) = ready_vm(models);
+    let scattergun = Some(view_input_with(Team::Red, TfClass::Scout, 13));
+    let mut seen = Vec::new();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let mut seq = 0;
+    // The arms' set and the weapon's, 84 bytes each.
+    loop {
+        seq += 1;
+        let (_, stats) = vm_frame(&renderer, &events, floor_view(), scattergun, seq, &mut seen);
+        if stats.model_texture_bytes == 168 {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "the viewmodel never textured: {stats:?}"
+        );
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    drop(renderer);
+    wait_closed(&events);
+    let textures = asked.textures.lock().unwrap().clone();
+    let weapon: Vec<_> = textures.iter().filter(|(p, _)| p == SCATTERGUN).collect();
+    assert_eq!(weapon.len(), 1, "{textures:?}");
+    assert!(
+        matches!(weapon[0].1, 512 | 1024),
+        "a first-person side: {}",
+        weapon[0].1
+    );
+}
+
+#[test]
+fn a_first_person_weapon_stays_cached_while_it_shows() {
+    let _turn = one_at_a_time();
+    // A one-byte cache keeps only what was drawn last frame, so an untouched first-person
+    // weapon would leave when the third-person one loads, and be asked for again.
+    let caps = ModelCaps {
+        cache: 1,
+        textures: 1,
+    };
+    let models = FakeModels {
+        rig: Some([500., 0., 0.]),
+        arms: Some(([30., 0., -41.], true)),
+        weapons: vec![SCATTERGUN, DOUBLE_BARREL],
+        ..FakeModels::default()
+    };
+    let (renderer, events, asked) = ready_capped(models, caps);
+    let scattergun = Some(view_input_with(Team::Red, TfClass::Scout, 13));
+    let mut seen = Vec::new();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let mut seq = 0;
+    // The first-person weapon loads first, alone; then a player holding another one appears.
+    let loaded = |seen: &[RenderEvent], want: &str| {
+        seen.iter()
+            .any(|e| matches!(e, RenderEvent::WeaponLoaded { path, loaded: true } if path == want))
+    };
+    while !loaded(&seen, SCATTERGUN) {
+        assert!(
+            Instant::now() < deadline,
+            "the first-person weapon never loaded"
+        );
+        seq += 1;
+        vm_frame(&renderer, &events, floor_view(), scattergun, seq, &mut seen);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    while !loaded(&seen, DOUBLE_BARREL) {
+        assert!(
+            Instant::now() < deadline,
+            "the third-person weapon never loaded"
+        );
+        seq += 1;
+        let view = (holding(45), floor_view().1);
+        vm_frame(&renderer, &events, view, scattergun, seq, &mut seen);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    for _ in 0..20 {
+        seq += 1;
+        let view = (holding(45), floor_view().1);
+        vm_frame(&renderer, &events, view, scattergun, seq, &mut seen);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    drop(renderer);
+    wait_closed(&events);
+    let weapons = asked.weapons.lock().unwrap().clone();
+    let scatterguns = weapons.iter().filter(|p| *p == SCATTERGUN).count();
+    assert_eq!(scatterguns, 1, "the shown weapon was evicted: {weapons:?}");
+}

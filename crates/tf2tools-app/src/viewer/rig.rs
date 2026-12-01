@@ -6,8 +6,9 @@ use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 
 use tf2tools_core::{
-    AnimInput, ArmsRig, BoneMatrix, BoneMerge, ClassRig, RigLoadError, RigMesh, Skeleton,
-    StudioMaterials, StudioPak, Team, TextureLimits, TfClass, WeaponModel,
+    AnimInput, ArmsRig, BoneMatrix, BoneMerge, ClassRig, GameMaterials, RigLoadError, RigMesh,
+    Skeleton, StudioMaterials, StudioPak, Team, TextureLimits, TfClass, WeaponModel,
+    load_model_textures,
 };
 
 use super::held::{Held, Merge};
@@ -149,22 +150,53 @@ pub(crate) fn pack(mesh: &RigMesh, bones: usize) -> Result<SkinMesh, String> {
 // Opens a folder's pak; a seam so a test can count the opens.
 type OpenPak = Arc<dyn Fn(&Path) -> Result<StudioPak, RigLoadError> + Send + Sync>;
 
+// Opens a folder's game materials; a seam so a test can count the opens.
+type OpenMaterials = Arc<dyn Fn(&Path) -> Result<GameMaterials, String> + Send + Sync>;
+
+// A folder's game materials, opened on the first texture request and kept for the session;
+// a failed open is kept too, so every later request fails at once with the same error.
+struct MaterialsOnce {
+    tf_dir: PathBuf,
+    open: OpenMaterials,
+    opened: Option<Result<GameMaterials, String>>,
+}
+
+impl MaterialsOnce {
+    fn new(tf_dir: &Path, open: OpenMaterials) -> Self {
+        Self {
+            tf_dir: tf_dir.to_owned(),
+            open,
+            opened: None,
+        }
+    }
+
+    fn get(&mut self) -> Result<&mut GameMaterials, String> {
+        let opened = (self.opened).get_or_insert_with(|| (self.open)(&self.tf_dir));
+        opened.as_mut().map_err(|e| e.clone())
+    }
+}
+
 /// Per folder: one `StudioPak::open`, then `ClassRig::load_from`, `WeaponModel::load` and
-/// `ArmsRig::load` from it.
+/// `ArmsRig::load` from it; the game materials open once, on the first texture request.
 pub fn core_models() -> ModelLoader {
     core_models_with(Arc::new(StudioPak::open))
 }
 
 fn core_models_with(open: OpenPak) -> ModelLoader {
+    let materials: OpenMaterials =
+        Arc::new(|tf_dir| GameMaterials::open(tf_dir).map_err(|e| e.to_string()));
     Arc::new(move |tf_dir| {
         let pak = open(tf_dir).map_err(|e| e.to_string())?;
-        Ok(Box::new(CoreSource { pak }) as Box<dyn ModelSource>)
+        let materials = MaterialsOnce::new(tf_dir, Arc::clone(&materials));
+        Ok(Box::new(CoreSource { pak, materials }) as Box<dyn ModelSource>)
     })
 }
 
-// A folder's one pak, read for every rig, weapon and set of arms of its session.
+// A folder's one pak and one set of game materials, read for every rig, weapon, set of arms
+// and texture set of its session.
 struct CoreSource {
     pak: StudioPak,
+    materials: MaterialsOnce,
 }
 
 impl ModelSource for CoreSource {
@@ -179,6 +211,20 @@ impl ModelSource for CoreSource {
     fn arms(&mut self, class: TfClass) -> Result<Arc<dyn ViewRig>, String> {
         let arms = ArmsRig::load(&self.pak, class).map_err(|e| e.to_string())?;
         Ok(Arc::new(CoreArms::new(arms)?) as Arc<dyn ViewRig>)
+    }
+    fn textures(
+        &mut self,
+        _path: &str,
+        materials: &StudioMaterials,
+        skins: [u8; 2],
+        limits: TextureLimits,
+        cancel: &AtomicBool,
+    ) -> Result<ModelSkins, String> {
+        let game = self.materials.get()?;
+        let batch = [(materials, skins[0]), (materials, skins[1])];
+        let loaded =
+            load_model_textures(game, &batch, limits, cancel).map_err(|e| e.to_string())?;
+        Ok(ModelSkins::from_core(loaded))
     }
 }
 
@@ -202,6 +248,9 @@ impl Held for CoreHeld {
     }
     fn gpu_bytes(&self) -> usize {
         self.model.gpu_bytes()
+    }
+    fn materials(&self) -> Option<&StudioMaterials> {
+        Some(self.model.materials())
     }
 }
 
@@ -276,6 +325,23 @@ mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     use super::*;
+
+    #[test]
+    fn a_folder_opens_its_game_materials_once_and_keeps_the_failure() {
+        let dir = tempfile::tempdir().unwrap();
+        let opens = Arc::new(AtomicUsize::new(0));
+        let counted = Arc::clone(&opens);
+        let open: OpenMaterials = Arc::new(move |tf: &Path| {
+            counted.fetch_add(1, Ordering::SeqCst);
+            GameMaterials::open(tf).map_err(|e| e.to_string())
+        });
+        let mut materials = MaterialsOnce::new(dir.path(), open);
+        let first = materials.get().map(|_| ()).unwrap_err();
+        for _ in 0..3 {
+            assert_eq!(materials.get().map(|_| ()).unwrap_err(), first);
+        }
+        assert_eq!(opens.load(Ordering::SeqCst), 1, "opened per request");
+    }
 
     #[test]
     #[ignore = "needs TF2TOOLS_TF2_GAME"]

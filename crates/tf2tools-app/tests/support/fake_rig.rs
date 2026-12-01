@@ -268,9 +268,9 @@ pub struct Asked {
 /// path in `weapons` (any other path fails). With `open_fails` every folder fails to open.
 /// `arms` hands out `FakeArms::cube(offset, shown)` (None fails); with `arms_gate` each arms
 /// load first waits for one value: `true` answers as `arms` says, `false` fails. With
-/// `textures` each weapon is `FakeHeld::textured` and every texture set is one solid texture of
-/// that colour; with `texture_gate` each texture load first waits for one value; with
-/// `texture_fails` every texture load fails.
+/// `textures` each weapon is `FakeHeld::textured`, the arms carry `fake_materials`, and every
+/// texture set is one solid texture of that colour; with `texture_gate` each texture load
+/// first waits for one value; with `texture_fails` every texture load fails.
 #[derive(Clone, Default)]
 pub struct FakeModels {
     pub rig: Option<[f32; 3]>,
@@ -335,7 +335,9 @@ impl ModelSource for FakeSource {
         let answer = gate.is_none_or(|g| g.recv().unwrap_or(false));
         match self.models.arms {
             Some((offset, shown)) if answer => {
-                Ok(Arc::new(FakeArms::cube(offset, shown)) as Arc<dyn ViewRig>)
+                let mut arms = FakeArms::cube(offset, shown);
+                arms.materials = self.models.textures.map(|_| fake_materials());
+                Ok(Arc::new(arms) as Arc<dyn ViewRig>)
             }
             _ => Err("no arms in this folder".to_owned()),
         }
@@ -361,10 +363,12 @@ impl FakeModels {
     }
 }
 
-/// FakeRig's box as first-person arms; `shown` is what `pose` answers.
+/// FakeRig's box as first-person arms; `shown` is what `pose` answers. With `materials` the
+/// worker asks for their textures.
 pub struct FakeArms {
     rig: FakeRig,
     shown: bool,
+    pub materials: Option<StudioMaterials>,
 }
 
 impl FakeArms {
@@ -372,6 +376,7 @@ impl FakeArms {
         Self {
             rig: FakeRig::cube(offset),
             shown,
+            materials: None,
         }
     }
 }
@@ -394,6 +399,9 @@ impl ViewRig for FakeArms {
     }
     fn heap_bytes(&self) -> usize {
         self.rig.mesh.heap_bytes()
+    }
+    fn materials(&self) -> Option<&StudioMaterials> {
+        self.materials.as_ref()
     }
 }
 

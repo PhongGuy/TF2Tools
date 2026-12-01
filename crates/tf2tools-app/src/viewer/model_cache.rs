@@ -164,6 +164,10 @@ impl CacheLedger {
         }
     }
 
+    pub fn contains(&self, key: &str) -> bool {
+        self.entries.iter().any(|e| e.key == key)
+    }
+
     pub fn has_textures(&self, key: &str, side: u32) -> bool {
         self.entries
             .iter()
