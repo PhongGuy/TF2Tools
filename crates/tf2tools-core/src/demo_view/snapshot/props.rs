@@ -10,6 +10,11 @@ use crate::demo_view::mesh::angle_matrix;
 pub(crate) const PROP_CLASSES: &[&str] =
     &["CDynamicProp", "CPhysicsProp", "CPhysicsPropMultiplayer"];
 
+/// The `m_fEffects` bit that hides an entity.
+pub(crate) const EF_NODRAW: i64 = 0x20;
+/// The most parent links a prop's chain may have.
+pub(crate) const MAX_PARENT_DEPTH: usize = 8;
+
 /// Origin then angles (pitch, yaw, roll in degrees).
 pub(crate) type Pose = ([f32; 3], [f32; 3]);
 

@@ -25,8 +25,9 @@ use tf_demo_parser::{Demo, DemoParser, MessageType, ParserState};
 
 use super::anim_events::{ANIM_EVENT_CLASS, ActionRow, SentEvent, anim_actions, sent_events};
 use super::kills::{Death, KillRow, PartyRow, kill_row};
-use super::movers::{Movers, mover_props};
+use super::movers::{Life, Movers, mover_props};
 use super::pick::{SENTINEL_TICK, SnapshotPicker, Step, TickFrame, TickRow, into_snapshot};
+use super::props::is_prop_class;
 use super::shots::{ShotProp, Shots, is_projectile};
 use super::weapons::{NULL_HANDLE, WeaponEntities, is_item_class};
 use super::{DemoSnapshot, MAX_SNAPSHOT_BYTES};
@@ -198,9 +199,11 @@ impl MessageHandler for Tracker {
             if entity.update_type == UpdateType::Delete {
                 self.movers.remove(index);
             } else {
-                let enter = entity.update_type == UpdateType::Enter;
-                self.movers
-                    .update(index, enter, &mover_props(entity, state));
+                let life = (entity.update_type == UpdateType::Enter).then(|| Life {
+                    serial: entity.serial_number,
+                    prop: is_prop_class(class.name.as_str()),
+                });
+                self.movers.update(index, life, &mover_props(entity, state));
             }
             if self.is_item(entity.server_class, state) {
                 let wanted =
@@ -1049,12 +1052,12 @@ mod tests {
         let mut t = Tracker::default();
         t.handle_string_entry("modelprecache", 2, &entry(Some("*3")), &state);
         let door = |z| [Model(2), Origin([1., 2., z]), Parent(NULL_HANDLE)];
-        t.movers.update(40, true, &door(0.));
+        t.movers.update(40, Some(Life::default()), &door(0.));
         t.movers.flush();
         assert_eq!(t.movers.take_rows().len(), 1);
         // A userdata-only change sends the entry with no text.
         t.handle_string_entry("modelprecache", 2, &entry(None), &state);
-        t.movers.update(40, false, &[Origin([1., 2., 8.])]);
+        t.movers.update(40, None, &[Origin([1., 2., 8.])]);
         t.movers.flush();
         let rows = t.movers.take_rows();
         assert_eq!(rows.len(), 1, "the door still moves");

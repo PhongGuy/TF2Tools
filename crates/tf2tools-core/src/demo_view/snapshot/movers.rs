@@ -1,19 +1,26 @@
-//! Brush entities that move (doors, gates, lifts): their brush model and pose as sent.
+//! Brush entities that move (doors, gates, lifts): their brush model and pose as sent. Prop
+//! entities are read from the same tracker, composed onto their parents.
 
 use std::cell::Cell;
 use std::collections::{BTreeMap, HashMap};
+use std::sync::Arc;
 
 use tf_demo_parser::ParserState;
 use tf_demo_parser::demo::message::packetentities::{PacketEntity, UpdateType};
 use tf_demo_parser::demo::sendprop::{SendProp, SendPropIdentifier};
 use tf_demo_parser::demo::vector::Vector;
 
+use super::props::{EF_NODRAW, MAX_PARENT_DEPTH, Pose, Precached, compose, precached};
 use super::weapons::NULL_HANDLE;
 
 const ORIGIN: SendPropIdentifier = SendPropIdentifier::new("DT_BaseEntity", "m_vecOrigin");
 const ANGLES: SendPropIdentifier = SendPropIdentifier::new("DT_BaseEntity", "m_angRotation");
 const MODEL: SendPropIdentifier = SendPropIdentifier::new("DT_BaseEntity", "m_nModelIndex");
 const PARENT: SendPropIdentifier = SendPropIdentifier::new("DT_BaseEntity", "moveparent");
+const SKIN: SendPropIdentifier = SendPropIdentifier::new("DT_BaseAnimating", "m_nSkin");
+const EFFECTS: SendPropIdentifier = SendPropIdentifier::new("DT_BaseEntity", "m_fEffects");
+const ATTACHMENT: SendPropIdentifier =
+    SendPropIdentifier::new("DT_BaseEntity", "m_iParentAttachment");
 
 /// Precache slots past this are ignored; Source networks model indices in at most 13 bits.
 const MAX_PRECACHE: usize = 1 << 13;
@@ -30,13 +37,37 @@ pub(crate) struct MoverRow {
     pub angles: [f32; 3],
 }
 
-/// One `DT_BaseEntity` prop a mover is read from.
+/// One send prop a mover or a prop entity is read from.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) enum MoverProp {
     Origin([f32; 3]),
     Angles([f32; 3]),
     Model(i64),
     Parent(i64),
+    Skin(i64),
+    Effects(i64),
+    Attachment(i64),
+}
+
+/// What an Enter brings: the entity's serial and whether its class is a prop class.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub(crate) struct Life {
+    pub serial: u32,
+    pub prop: bool,
+}
+
+/// What a prop entity shows now. The model is the precache slot's shared text, so comparing two
+/// `Seen`s never clones a string.
+#[cfg_attr(not(test), expect(dead_code, reason = "read by Task 4's flush"))]
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum Seen {
+    Shown {
+        model: Arc<str>,
+        origin: [f32; 3],
+        angles: [f32; 3],
+        skin: u8,
+    },
+    Hidden,
 }
 
 /// The mover props of one entity update; an Enter reads its baseline under its own props.
@@ -57,6 +88,9 @@ fn mover_prop(prop: &SendProp) -> Option<MoverProp> {
         id if id == ANGLES => vector().map(MoverProp::Angles),
         id if id == MODEL => integer().map(MoverProp::Model),
         id if id == PARENT => integer().map(MoverProp::Parent),
+        id if id == SKIN => integer().map(MoverProp::Skin),
+        id if id == EFFECTS => integer().map(MoverProp::Effects),
+        id if id == ATTACHMENT => integer().map(MoverProp::Attachment),
         _ => None,
     }
 }
@@ -70,20 +104,31 @@ pub(crate) fn brush_model(text: &str) -> Option<u32> {
     digits.parse().ok().filter(|&n| n > 0)
 }
 
-// What one entity last sent, and the row last emitted for it.
+// What one entity last sent, and the row last emitted for it. The parent is an entity index.
 #[derive(Debug, Default, Clone, Copy)]
 struct Entity {
     origin: Option<[f32; 3]>,
     angles: [f32; 3],
     model: Option<i64>,
-    parented: bool,
+    parent: Option<u32>,
+    skin: i64,
+    effects: i64,
+    attachment: i64,
+    prop: bool,
     emitted: Option<MoverRow>,
+}
+
+// What a model precache slot names, kept in the form its reader wants.
+#[derive(Debug, Clone, PartialEq)]
+enum Slot {
+    Brush(u32),
+    Studio(Arc<str>),
 }
 
 /// Every entity's brush model and pose, turning changes into rows the next frame takes.
 #[derive(Default)]
 pub(crate) struct Movers {
-    precache: Vec<Option<u32>>,
+    precache: Vec<Option<Slot>>,
     entities: HashMap<u32, Entity>,
     dirty: Vec<u32>,
     // Set when a precache slot changes, since any entity may name it.
@@ -106,28 +151,40 @@ impl Movers {
         if self.precache.len() <= index {
             self.precache.resize(index + 1, None);
         }
-        let model = brush_model(text);
-        if self.precache[index] != model {
-            self.precache[index] = model;
+        let slot = precached(text).map(|p| match p {
+            Precached::Brush(n) => Slot::Brush(n),
+            Precached::Studio(path) => Slot::Studio(path.into()),
+        });
+        if self.precache[index] != slot {
+            self.precache[index] = slot;
             self.all_dirty = true;
         }
     }
 
-    /// One entity update: `enter` starts a new life, then the props apply in order.
-    pub(crate) fn update(&mut self, entity: u32, enter: bool, props: &[MoverProp]) {
-        if entity >= MAX_ENTITIES || (!enter && props.is_empty()) {
+    /// One entity update: a `life` (sent on Enter) starts a new one, then the props apply in order.
+    pub(crate) fn update(&mut self, entity: u32, life: Option<Life>, props: &[MoverProp]) {
+        if entity >= MAX_ENTITIES || (life.is_none() && props.is_empty()) {
             return;
         }
         let state = self.entities.entry(entity).or_default();
-        if enter {
-            *state = Entity::default();
+        if let Some(life) = life {
+            *state = Entity {
+                prop: life.prop,
+                ..Entity::default()
+            };
         }
         for prop in props {
             match *prop {
                 MoverProp::Origin(o) => state.origin = Some(o),
                 MoverProp::Angles(a) => state.angles = a,
                 MoverProp::Model(m) => state.model = Some(m),
-                MoverProp::Parent(p) => state.parented = p != NULL_HANDLE,
+                // A handle's low 11 bits are the entity index; its serial is not matched.
+                MoverProp::Parent(p) => {
+                    state.parent = u32::try_from(p & 0x7FF).ok().filter(|_| p != NULL_HANDLE);
+                }
+                MoverProp::Skin(s) => state.skin = s,
+                MoverProp::Effects(e) => state.effects = e,
+                MoverProp::Attachment(a) => state.attachment = a,
             }
         }
         self.dirty.push(entity);
@@ -163,18 +220,70 @@ impl Movers {
     pub(crate) fn take_rows(&self) -> Vec<MoverRow> {
         self.pending.take().into_values().collect()
     }
+
+    /// None unless `entity`'s life is a prop class naming a studio model slot with a pose on the
+    /// map; Hidden for `EF_NODRAW`, a non-zero attachment, or a parent chain that is broken
+    /// (a parent nothing sent or without an origin), longer than `MAX_PARENT_DEPTH` or a cycle.
+    #[cfg_attr(not(test), expect(dead_code, reason = "read by Task 4's flush"))]
+    pub(crate) fn prop_seen(&self, entity: u32) -> Option<Seen> {
+        let state = self.entities.get(&entity).filter(|s| s.prop)?;
+        let slot = usize::try_from(state.model?).ok()?;
+        let Some(Slot::Studio(model)) = self.precache.get(slot)? else {
+            return None;
+        };
+        let own = (state.origin?, state.angles);
+        // Only the prop's own EF_NODRAW hides it: Source sends a nodraw entity only when
+        // something rides on it, so a nodraw parent still carries a shown child.
+        if state.effects & EF_NODRAW != 0 || state.attachment != 0 {
+            return Some(Seen::Hidden);
+        }
+        // Collect the parents' local poses from the prop up.
+        let mut chain: [Pose; MAX_PARENT_DEPTH] = [([0.; 3], [0.; 3]); MAX_PARENT_DEPTH];
+        let mut links = 0;
+        let mut next = state.parent;
+        while let Some(index) = next {
+            let Some(parent) = self.entities.get(&index) else {
+                return Some(Seen::Hidden);
+            };
+            let (Some(origin), true) = (parent.origin, links < MAX_PARENT_DEPTH) else {
+                return Some(Seen::Hidden);
+            };
+            chain[links] = (origin, parent.angles);
+            links += 1;
+            next = parent.parent;
+        }
+        // Fold from the root down, so each link is placed in its parent's world frame.
+        let (origin, angles) = chain[..links]
+            .iter()
+            .rev()
+            .copied()
+            .reduce(compose)
+            .map_or(own, |world| compose(world, own));
+        let sane = origin
+            .iter()
+            .chain(&angles)
+            .all(|c| c.is_finite() && c.abs() <= MAX_COORD);
+        sane.then(|| Seen::Shown {
+            model: Arc::clone(model),
+            origin,
+            angles,
+            skin: u8::try_from(state.skin.clamp(0, 255)).unwrap_or(u8::MAX),
+        })
+    }
 }
 
 // The row an entity draws as: an unparented `*N` model with a pose on the map.
-fn row_of(state: &Entity, precache: &[Option<u32>]) -> Option<MoverRow> {
+fn row_of(state: &Entity, precache: &[Option<Slot>]) -> Option<MoverRow> {
     let slot = usize::try_from(state.model?).ok()?;
-    let model = (*precache.get(slot)?)?;
+    let Some(Slot::Brush(model)) = *precache.get(slot)? else {
+        return None;
+    };
     let origin = state.origin?;
     let sane = origin
         .iter()
         .chain(&state.angles)
         .all(|c| c.is_finite() && c.abs() <= MAX_COORD);
-    (sane && !state.parented).then_some(MoverRow {
+    (sane && state.parent.is_none()).then_some(MoverRow {
         model,
         origin,
         angles: state.angles,
@@ -183,8 +292,9 @@ fn row_of(state: &Entity, precache: &[Option<u32>]) -> Option<MoverRow> {
 
 #[cfg(test)]
 mod tests {
+    use super::super::props::EF_NODRAW;
     use super::*;
-    use MoverProp::{Angles, Model, Origin, Parent};
+    use MoverProp::{Angles, Attachment, Effects, Model, Origin, Parent, Skin};
 
     fn door(model: i64, z: f32) -> Vec<MoverProp> {
         vec![
@@ -264,7 +374,7 @@ mod tests {
     #[test]
     fn a_door_entity_emits_its_brush_model_and_pose() {
         let mut m = movers();
-        m.update(40, true, &door(2, 0.));
+        m.update(40, Some(Life::default()), &door(2, 0.));
         let rows = seen(&mut m);
         assert_eq!(
             rows,
@@ -279,13 +389,13 @@ mod tests {
     #[test]
     fn rows_are_sent_only_on_change() {
         let mut m = movers();
-        m.update(40, true, &door(2, 0.));
+        m.update(40, Some(Life::default()), &door(2, 0.));
         assert_eq!(seen(&mut m).len(), 1);
-        m.update(40, false, &[Origin([100., 200., 0.])]);
+        m.update(40, None, &[Origin([100., 200., 0.])]);
         assert!(seen(&mut m).is_empty(), "same pose");
-        m.update(40, false, &[Origin([100., 200., 8.])]);
+        m.update(40, None, &[Origin([100., 200., 8.])]);
         assert_eq!(seen(&mut m)[0].origin, [100., 200., 8.]);
-        m.update(40, false, &[Angles([0., 95., 0.])]);
+        m.update(40, None, &[Angles([0., 95., 0.])]);
         let rows = seen(&mut m);
         assert_eq!(
             (rows[0].origin, rows[0].angles),
@@ -296,11 +406,11 @@ mod tests {
     #[test]
     fn rows_wait_until_taken_and_keep_the_latest_per_entity() {
         let mut m = movers();
-        m.update(40, true, &door(2, 0.));
+        m.update(40, Some(Life::default()), &door(2, 0.));
         m.flush();
-        m.update(40, false, &[Origin([100., 200., 4.])]);
+        m.update(40, None, &[Origin([100., 200., 4.])]);
         m.flush();
-        m.update(41, true, &door(3, 0.));
+        m.update(41, Some(Life::default()), &door(3, 0.));
         m.flush();
         let rows = m.take_rows();
         assert_eq!(rows.len(), 2);
@@ -313,11 +423,11 @@ mod tests {
     fn non_brush_unknown_and_world_models_emit_nothing() {
         let mut m = movers();
         m.precache(4, Some("*0"));
-        m.update(40, true, &door(1, 0.));
-        m.update(41, true, &door(4, 0.));
-        m.update(42, true, &door(99, 0.));
-        m.update(43, true, &door(-1, 0.));
-        m.update(44, true, &[Origin([1., 2., 3.])]);
+        m.update(40, Some(Life::default()), &door(1, 0.));
+        m.update(41, Some(Life::default()), &door(4, 0.));
+        m.update(42, Some(Life::default()), &door(99, 0.));
+        m.update(43, Some(Life::default()), &door(-1, 0.));
+        m.update(44, Some(Life::default()), &[Origin([1., 2., 3.])]);
         assert!(seen(&mut m).is_empty());
     }
 
@@ -326,20 +436,20 @@ mod tests {
         let mut m = movers();
         let mut props = door(2, 0.);
         props[3] = Parent(5 | (1 << 11));
-        m.update(40, true, &props);
+        m.update(40, Some(Life::default()), &props);
         assert!(seen(&mut m).is_empty());
-        m.update(40, false, &[Parent(NULL_HANDLE)]);
+        m.update(40, None, &[Parent(NULL_HANDLE)]);
         assert_eq!(seen(&mut m).len(), 1, "unparented again");
     }
 
     #[test]
     fn a_pose_off_the_map_or_not_finite_is_refused() {
         let mut m = movers();
-        m.update(40, true, &door(2, 70_000.));
-        m.update(41, true, &door(2, f32::NAN));
+        m.update(40, Some(Life::default()), &door(2, 70_000.));
+        m.update(41, Some(Life::default()), &door(2, f32::NAN));
         let mut bad_angle = door(3, 0.);
         bad_angle[2] = Angles([0., f32::INFINITY, 0.]);
-        m.update(42, true, &bad_angle);
+        m.update(42, Some(Life::default()), &bad_angle);
         assert!(seen(&mut m).is_empty());
     }
 
@@ -347,15 +457,15 @@ mod tests {
     fn out_of_range_slots_and_entities_are_ignored() {
         let mut m = movers();
         m.precache(MAX_PRECACHE, Some("*5"));
-        m.update(40, true, &door(MAX_PRECACHE as i64, 0.));
-        m.update(MAX_ENTITIES, true, &door(2, 0.));
+        m.update(40, Some(Life::default()), &door(MAX_PRECACHE as i64, 0.));
+        m.update(MAX_ENTITIES, Some(Life::default()), &door(2, 0.));
         assert!(seen(&mut m).is_empty());
     }
 
     #[test]
     fn a_late_precache_entry_resolves_entities_already_seen() {
         let mut m = Movers::default();
-        m.update(40, true, &door(2, 0.));
+        m.update(40, Some(Life::default()), &door(2, 0.));
         assert!(seen(&mut m).is_empty());
         m.precache(2, Some("*3"));
         assert_eq!(seen(&mut m)[0].model, 3);
@@ -364,13 +474,233 @@ mod tests {
     #[test]
     fn a_new_life_resends_its_pose_and_a_removed_entity_is_forgotten() {
         let mut m = movers();
-        m.update(40, true, &door(2, 0.));
+        m.update(40, Some(Life::default()), &door(2, 0.));
         seen(&mut m);
         m.remove(40);
-        m.update(40, true, &door(2, 0.));
+        m.update(40, Some(Life::default()), &door(2, 0.));
         assert_eq!(seen(&mut m).len(), 1, "recreated at rest");
         m.remove(40);
-        m.update(40, false, &[Origin([0., 0., 1.])]);
+        m.update(40, None, &[Origin([0., 0., 1.])]);
         assert!(seen(&mut m).is_empty(), "a delta without a model");
+    }
+
+    const LOCKER: &str = "models/props_gameplay/resupply_locker.mdl";
+
+    fn prop_movers() -> Movers {
+        let mut m = Movers::default();
+        m.precache(2, Some("*3"));
+        m.precache(5, Some(LOCKER));
+        m.precache(6, Some("Models\\Props\\Door.MDL"));
+        m.precache(7, Some("sprites/glow01.vmt"));
+        m
+    }
+
+    fn life(serial: u32) -> Option<Life> {
+        Some(Life { serial, prop: true })
+    }
+
+    fn locker(model: i64, x: f32) -> Vec<MoverProp> {
+        vec![
+            Model(model),
+            Origin([x, 0., 0.]),
+            Angles([0., 90., 0.]),
+            Parent(NULL_HANDLE),
+            Skin(1),
+            Effects(0),
+            Attachment(0),
+        ]
+    }
+
+    fn near(a: [f32; 3], b: [f32; 3]) -> bool {
+        (0..3).all(|i| (a[i] - b[i]).abs() < 1e-3)
+    }
+
+    fn shown(m: &Movers, entity: u32) -> (String, [f32; 3], [f32; 3], u8) {
+        match m.prop_seen(entity) {
+            Some(Seen::Shown {
+                model,
+                origin,
+                angles,
+                skin,
+            }) => (model.to_string(), origin, angles, skin),
+            other => panic!("{entity}: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn the_new_props_decode_from_their_tables() {
+        use tf_demo_parser::demo::sendprop::SendPropValue;
+        let prop = |identifier, value| SendProp {
+            index: 0,
+            identifier,
+            value,
+        };
+        assert_eq!(
+            mover_prop(&prop(SKIN, SendPropValue::Integer(2))),
+            Some(Skin(2))
+        );
+        assert_eq!(
+            mover_prop(&prop(EFFECTS, SendPropValue::Integer(0x20))),
+            Some(Effects(0x20))
+        );
+        assert_eq!(
+            mover_prop(&prop(ATTACHMENT, SendPropValue::Integer(1))),
+            Some(Attachment(1))
+        );
+    }
+
+    #[test]
+    fn a_prop_entity_with_a_studio_model_shows_its_pose_and_clamped_skin() {
+        let mut m = prop_movers();
+        m.update(70, life(9), &locker(5, 10.));
+        m.update(71, life(4), &locker(6, 20.));
+        assert_eq!(
+            shown(&m, 70),
+            (LOCKER.to_owned(), [10., 0., 0.], [0., 90., 0.], 1)
+        );
+        assert_eq!(shown(&m, 71).0, "models/props/door.mdl");
+        m.update(70, None, &[Skin(300)]);
+        assert_eq!(shown(&m, 70).3, 255);
+        m.update(70, None, &[Skin(-4)]);
+        assert_eq!(shown(&m, 70).3, 0);
+        m.flush();
+        assert!(m.take_rows().is_empty(), "a studio model is no mover");
+    }
+
+    #[test]
+    fn only_prop_classes_with_studio_models_are_props() {
+        let mut m = prop_movers();
+        m.update(
+            70,
+            Some(Life {
+                serial: 1,
+                prop: false,
+            }),
+            &locker(5, 0.),
+        );
+        m.update(71, life(1), &locker(2, 0.));
+        m.update(72, life(1), &locker(7, 0.));
+        m.update(73, life(1), &locker(99, 0.));
+        for e in 70..=74 {
+            assert_eq!(m.prop_seen(e), None, "{e}");
+        }
+        m.flush();
+        assert_eq!(m.take_rows().len(), 1, "the *3 entity is still a mover");
+    }
+
+    #[test]
+    fn nodraw_hides_the_prop_until_it_clears() {
+        let mut m = prop_movers();
+        m.update(70, life(1), &locker(5, 0.));
+        m.update(70, None, &[Effects(EF_NODRAW | 0x10)]);
+        assert_eq!(m.prop_seen(70), Some(Seen::Hidden));
+        m.update(70, None, &[Effects(0x10)]);
+        assert_eq!(shown(&m, 70).1, [0.; 3]);
+    }
+
+    #[test]
+    fn a_parents_nodraw_leaves_its_child_shown() {
+        let mut m = prop_movers();
+        m.update(
+            50,
+            Some(Life::default()),
+            &[Origin([100., 0., 0.]), Effects(EF_NODRAW)],
+        );
+        let mut props = locker(5, 10.);
+        props[2] = Angles([0.; 3]);
+        props[3] = Parent(50);
+        m.update(70, life(1), &props);
+        assert!(
+            near(shown(&m, 70).1, [110., 0., 0.]),
+            "{:?}",
+            m.prop_seen(70)
+        );
+    }
+
+    #[test]
+    fn a_prop_on_a_parent_attachment_is_hidden() {
+        let mut m = prop_movers();
+        m.update(50, Some(Life::default()), &[Origin([0.; 3])]);
+        let mut props = locker(5, 0.);
+        props[3] = Parent(50);
+        props[6] = Attachment(2);
+        m.update(70, life(1), &props);
+        assert_eq!(m.prop_seen(70), Some(Seen::Hidden));
+    }
+
+    #[test]
+    fn a_parented_prop_composes_onto_its_parent_and_follows_it() {
+        let mut m = prop_movers();
+        m.update(
+            50,
+            Some(Life::default()),
+            &[Origin([100., 0., 0.]), Angles([0., 90., 0.])],
+        );
+        let mut props = locker(5, 10.);
+        props[2] = Angles([0.; 3]);
+        props[3] = Parent(50 | (3 << 11));
+        m.update(70, life(1), &props);
+        let (_, origin, angles, _) = shown(&m, 70);
+        assert!(near(origin, [100., 10., 0.]), "{origin:?}");
+        assert!(near(angles, [0., 90., 0.]), "{angles:?}");
+        m.update(50, None, &[Origin([200., 0., 0.])]);
+        assert!(near(shown(&m, 70).1, [200., 10., 0.]));
+    }
+
+    #[test]
+    fn a_chain_past_eight_parents_a_cycle_or_an_unknown_parent_hides_the_prop() {
+        let mut m = prop_movers();
+        // 101..=109 each one unit along x from the next; 109 has no parent.
+        for e in 101..=109u32 {
+            let parent = if e == 109 {
+                NULL_HANDLE
+            } else {
+                i64::from(e + 1)
+            };
+            m.update(
+                e,
+                Some(Life::default()),
+                &[Origin([1., 0., 0.]), Parent(parent)],
+            );
+        }
+        let on = |parent: i64| {
+            let mut props = locker(5, 0.);
+            props[2] = Angles([0.; 3]);
+            props[3] = Parent(parent);
+            props
+        };
+        m.update(70, life(1), &on(101)); // nine links
+        m.update(71, life(1), &on(102)); // eight links
+        m.update(80, Some(Life::default()), &[Origin([0.; 3]), Parent(81)]);
+        m.update(81, Some(Life::default()), &[Origin([0.; 3]), Parent(80)]);
+        m.update(72, life(1), &on(80));
+        m.update(73, life(1), &on(600));
+        m.update(74, life(1), &on(82));
+        m.update(82, Some(Life::default()), &[Angles([0.; 3])]);
+        assert_eq!(m.prop_seen(70), Some(Seen::Hidden));
+        assert!(near(shown(&m, 71).1, [8., 0., 0.]), "{:?}", m.prop_seen(71));
+        assert_eq!(m.prop_seen(72), Some(Seen::Hidden), "a cycle");
+        assert_eq!(m.prop_seen(73), Some(Seen::Hidden), "a parent nothing sent");
+        assert_eq!(
+            m.prop_seen(74),
+            Some(Seen::Hidden),
+            "a parent without an origin"
+        );
+    }
+
+    #[test]
+    fn a_prop_off_the_map_or_before_its_model_is_no_prop() {
+        let mut m = Movers::default();
+        m.update(70, life(1), &locker(5, 70_000.));
+        m.update(71, life(1), &locker(5, 0.));
+        assert_eq!(m.prop_seen(71), None, "slot 5 is not precached yet");
+        m.precache(5, Some(LOCKER));
+        assert_eq!(m.prop_seen(70), None, "off the map");
+        assert_eq!(shown(&m, 71).0, LOCKER);
+        m.update(50, Some(Life::default()), &[Origin([65_000., 0., 0.])]);
+        let mut far = locker(5, 1_000.);
+        far[3] = Parent(50);
+        m.update(72, life(1), &far);
+        assert_eq!(m.prop_seen(72), None, "composed past the map");
     }
 }
