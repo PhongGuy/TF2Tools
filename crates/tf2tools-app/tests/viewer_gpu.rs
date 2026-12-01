@@ -1035,15 +1035,19 @@ fn the_lightmap_darkens_and_brightens_the_texture() {
     let dim = centre_after_textures(lit_world(GREY_QUARTER), lit_opts());
     let bright = centre_after_textures(lit_world(GREY_ONE), lit_opts());
     assert!(dim.0 + 40 < bright.0, "dim {dim:?} bright {bright:?}");
-    // A lightmap of 1.0 overbrights the 128 grey texel by 2x; without the 2x it stays at 128.
-    assert!(bright.0 > 150, "no overbright: {bright:?}");
+    // Source's 2x overbright doubles a lightmap stored at half its gamma-encoded light, so in
+    // linear light a lightmap of 1.0 leaves the 128 grey texel at its own colour.
+    assert!(
+        bright.0.abs_diff(128) < 12,
+        "not the game's brightness: {bright:?}"
+    );
 }
 
 #[test]
 fn a_face_without_a_lightmap_tile_draws_at_its_own_colour() {
     let _turn = one_at_a_time();
     // The core loader fills the real atlas: the lit floor's tile and the neutral tile that the
-    // untiled brush on top samples. That brush must come out at its 128 grey texel, not 2x.
+    // untiled brush on top samples. That brush must come out at its 128 grey texel.
     let dir = tempfile::tempdir().expect("a temp dir");
     let map = dir.path().join("m.bsp");
     let opts = BspOptions {
