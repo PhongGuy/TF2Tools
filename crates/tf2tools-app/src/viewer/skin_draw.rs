@@ -10,8 +10,8 @@ use tf2tools_core::{
     TextureLimits, TfClass, load_model_textures,
 };
 
-use super::gpu_texture;
-use super::renderer::Command;
+use super::renderer::{COLOR_FORMAT, Command, DEPTH_FORMAT};
+use super::{gpu_texture, skin};
 
 /// Batch entries: nine classes, each in RED then BLU.
 pub const SKIN_ENTRIES: usize = 18;
@@ -200,20 +200,182 @@ impl SkinLoads {
 const KIND_OPAQUE: u32 = 0;
 const KIND_ALPHA_TEST: u32 = 1;
 const KIND_TRANSLUCENT: u32 = 2;
+/// An untextured group: the team or palette colour, lit two-sided.
+const KIND_FLAT: u32 = 5;
+
+// Skinned models: each vertex blends up to three bones of its palette block, whose bones already
+// hold the world transform. A textured group is half-Lambert lit; the flat kind keeps the palette
+// colour lit two-sided. The texture is sampled before branching, in uniform control flow.
+const SKIN_SHADER: &str = r"
+struct Uniforms { view_proj: mat4x4<f32>, light: vec4<f32> };
+@group(0) @binding(0) var<uniform> u: Uniforms;
+
+struct Bone { x: vec4<f32>, y: vec4<f32>, z: vec4<f32> };
+struct Palette { color: vec4<f32>, bones: array<Bone, 128> };
+@group(1) @binding(0) var<uniform> palette: Palette;
+
+struct Material { kind: u32, pad0: u32, pad1: u32, pad2: u32 };
+@group(2) @binding(0) var base: texture_2d<f32>;
+@group(2) @binding(1) var base_sampler: sampler;
+@group(2) @binding(2) var<uniform> m: Material;
+
+struct Out {
+    @builtin(position) pos: vec4<f32>,
+    @location(0) normal: vec3<f32>,
+    @location(1) uv: vec2<f32>,
+};
+
+fn apply(b: Bone, p: vec4<f32>) -> vec3<f32> {
+    return vec3<f32>(dot(b.x, p), dot(b.y, p), dot(b.z, p));
+}
+
+@vertex
+fn vs(
+    @location(0) pos: vec3<f32>,
+    @location(1) normal: vec3<f32>,
+    @location(2) bones: vec4<u32>,
+    @location(3) weights: vec3<f32>,
+    @location(4) uv: vec2<f32>,
+) -> Out {
+    let p = vec4<f32>(pos, 1.0);
+    let n = vec4<f32>(normal, 0.0);
+    var world = vec3<f32>(0.0);
+    var turned = vec3<f32>(0.0);
+    for (var i = 0u; i < 3u; i++) {
+        let bone = palette.bones[min(bones[i], 127u)];
+        world += weights[i] * apply(bone, p);
+        turned += weights[i] * apply(bone, n);
+    }
+    var out: Out;
+    out.pos = u.view_proj * vec4<f32>(world, 1.0);
+    out.normal = turned;
+    out.uv = uv;
+    return out;
+}
+
+@fragment
+fn fs(in: Out) -> @location(0) vec4<f32> {
+    let albedo = textureSample(base, base_sampler, in.uv);
+    let n = normalize(in.normal);
+    if (m.kind == 5u) {
+        return vec4<f32>(pow(palette.color.rgb, vec3<f32>(2.2)) * (0.35 + 0.65 * abs(dot(n, u.light.xyz))), 1.0);
+    }
+    let h = 0.5 * dot(n, u.light.xyz) + 0.5;
+    return vec4<f32>(albedo.rgb * (0.35 + 0.65 * h * h), 1.0);
+}
+";
+
+/// The model pipeline: 48 B skinning vertices; group 0 the frame uniforms, group 1 a palette
+/// block at a dynamic offset, group 2 a `gpu_texture::material_layout` group; the map's depth
+/// and no culling.
+pub(crate) fn skin_pipeline(
+    device: &wgpu::Device,
+    layout: &wgpu::BindGroupLayout,
+    palette_layout: &wgpu::BindGroupLayout,
+    material_layout: &wgpu::BindGroupLayout,
+) -> wgpu::RenderPipeline {
+    let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        label: Some("viewer models"),
+        source: wgpu::ShaderSource::Wgsl(SKIN_SHADER.into()),
+    });
+    let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        label: Some("viewer models"),
+        bind_group_layouts: &[Some(layout), Some(palette_layout), Some(material_layout)],
+        immediate_size: 0,
+    });
+    let attributes = wgpu::vertex_attr_array![
+        0 => Float32x3,
+        1 => Float32x3,
+        2 => Uint8x4,
+        3 => Float32x3,
+        4 => Float32x2,
+    ];
+    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some("viewer models"),
+        layout: Some(&pipeline_layout),
+        vertex: wgpu::VertexState {
+            module: &shader,
+            entry_point: Some("vs"),
+            compilation_options: Default::default(),
+            buffers: &[Some(wgpu::VertexBufferLayout {
+                array_stride: skin::SKIN_VERTEX_BYTES as u64,
+                step_mode: wgpu::VertexStepMode::Vertex,
+                attributes: &attributes,
+            })],
+        },
+        primitive: wgpu::PrimitiveState {
+            cull_mode: None,
+            ..Default::default()
+        },
+        depth_stencil: Some(wgpu::DepthStencilState {
+            format: DEPTH_FORMAT,
+            depth_write_enabled: Some(true),
+            depth_compare: Some(wgpu::CompareFunction::Less),
+            stencil: Default::default(),
+            bias: Default::default(),
+        }),
+        multisample: Default::default(),
+        fragment: Some(wgpu::FragmentState {
+            module: &shader,
+            entry_point: Some("fs"),
+            compilation_options: Default::default(),
+            targets: &[Some(wgpu::ColorTargetState {
+                format: COLOR_FORMAT,
+                blend: None,
+                write_mask: wgpu::ColorWrites::ALL,
+            })],
+        }),
+        multiview_mask: None,
+        cache: None,
+    })
+}
+
+/// The shared flat group: a 1x1 white texel with kind `FLAT`, built once per device. The
+/// texture is returned so it outlives the group.
+pub(crate) fn flat_group(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    layout: &wgpu::BindGroupLayout,
+    sampler: &wgpu::Sampler,
+) -> (wgpu::Texture, wgpu::BindGroup) {
+    let white = gpu_texture::texel(device, queue, [255; 4]);
+    let view = white.create_view(&Default::default());
+    let group = gpu_texture::material_group(device, layout, &view, sampler, KIND_FLAT);
+    (white, group)
+}
+
+/// The bind group range `r` of a model draws with: `looks[material]` when present with an
+/// in-range texture, else the flat group.
+pub(crate) fn look_group<'a>(
+    looks: Option<&'a [LookGroup]>,
+    material: usize,
+    flat: &'a wgpu::BindGroup,
+) -> &'a wgpu::BindGroup {
+    looks
+        .and_then(|row| row.get(material))
+        .and_then(|look| look.group.as_ref())
+        .unwrap_or(flat)
+}
 
 /// One material slot on the GPU: its group when its texture is present and uploaded, else
 /// `None`, which draws flat.
-#[expect(dead_code, reason = "the textured model draw reads the looks")]
 pub(crate) struct LookGroup {
     pub(crate) group: Option<wgpu::BindGroup>,
+    #[expect(
+        dead_code,
+        reason = "the cull and blend pipelines read the kind and sidedness"
+    )]
     pub(crate) kind: u32,
+    #[expect(
+        dead_code,
+        reason = "the cull and blend pipelines read the kind and sidedness"
+    )]
     pub(crate) two_sided: bool,
 }
 
 /// The player skins on the GPU: each texture uploaded once, then a group per (entry, slot).
 pub(crate) struct GpuSkins {
     _textures: Vec<Option<wgpu::Texture>>,
-    #[expect(dead_code, reason = "the textured model draw reads the looks")]
     pub(crate) looks: Vec<Vec<LookGroup>>,
     pub(crate) bytes: u64,
 }

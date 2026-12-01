@@ -25,7 +25,8 @@ use super::math::{
 };
 use super::rig::{self, ModelLoader, Rig, RigLoader, core_models, rigs_only};
 use super::skin_draw::{
-    GpuSkins, ModelSkins, PLAYER_SKIN_BUDGET, PLAYER_SKIN_SIDE, SkinLoader, SkinLoads, core_skins,
+    self, GpuSkins, ModelSkins, PLAYER_SKIN_BUDGET, PLAYER_SKIN_SIDE, SkinLoader, SkinLoads,
+    core_skins,
 };
 use super::viewmodel::{GpuArms, ViewRig, ViewmodelPass};
 use super::{
@@ -95,52 +96,6 @@ fn fs(in: Out) -> @location(0) vec4<f32> {
     let normal = normalize(cross(dpdx(in.world), dpdy(in.world)));
     let shade = 0.35 + 0.65 * abs(dot(normal, u.light.xyz));
     return vec4<f32>(pow(in.color, vec3<f32>(2.2)) * shade, 1.0);
-}
-";
-
-// Skinned class models: each vertex blends up to three bones of its player's palette block,
-// whose bones already hold the world transform; flat team colour, lit two-sided like the boxes.
-const SKIN_SHADER: &str = r"
-struct Uniforms { view_proj: mat4x4<f32>, light: vec4<f32> };
-@group(0) @binding(0) var<uniform> u: Uniforms;
-
-struct Bone { x: vec4<f32>, y: vec4<f32>, z: vec4<f32> };
-struct Palette { color: vec4<f32>, bones: array<Bone, 128> };
-@group(1) @binding(0) var<uniform> palette: Palette;
-
-struct Out { @builtin(position) pos: vec4<f32>, @location(0) normal: vec3<f32> };
-
-fn apply(b: Bone, p: vec4<f32>) -> vec3<f32> {
-    return vec3<f32>(dot(b.x, p), dot(b.y, p), dot(b.z, p));
-}
-
-@vertex
-fn vs(
-    @location(0) pos: vec3<f32>,
-    @location(1) normal: vec3<f32>,
-    @location(2) bones: vec4<u32>,
-    @location(3) weights: vec3<f32>,
-    @location(4) uv: vec2<f32>,
-) -> Out {
-    let p = vec4<f32>(pos, 1.0);
-    let n = vec4<f32>(normal, 0.0);
-    var world = vec3<f32>(0.0);
-    var turned = vec3<f32>(0.0);
-    for (var i = 0u; i < 3u; i++) {
-        let bone = palette.bones[min(bones[i], 127u)];
-        world += weights[i] * apply(bone, p);
-        turned += weights[i] * apply(bone, n);
-    }
-    var out: Out;
-    out.pos = u.view_proj * vec4<f32>(world, 1.0);
-    out.normal = turned;
-    return out;
-}
-
-@fragment
-fn fs(in: Out) -> @location(0) vec4<f32> {
-    let shade = 0.35 + 0.65 * abs(dot(normalize(in.normal), u.light.xyz));
-    return vec4<f32>(pow(palette.color.rgb, vec3<f32>(2.2)) * shade, 1.0);
 }
 ";
 
@@ -901,6 +856,9 @@ struct Gpu {
     skins: SkinLoads,
     skin_layout: wgpu::BindGroupLayout,
     skin_sampler: wgpu::Sampler,
+    // The white texel behind `flat_group`, which every untextured model range draws with.
+    flat_texel: wgpu::Texture,
+    flat_group: wgpu::BindGroup,
     player_skins: Option<GpuSkins>,
     players: Players,
     movers: Movers,
@@ -1047,13 +1005,16 @@ impl Gpu {
                 count: None,
             }],
         });
-        let skin_pipeline = Self::skin_pipeline(&device, &layout, &palette_layout);
+        let skin_layout = gpu_texture::material_layout(&device);
+        let skin_sampler = gpu_texture::base_sampler(&device);
+        let (flat_texel, flat_group) =
+            skin_draw::flat_group(&device, &queue, &skin_layout, &skin_sampler);
+        let skin_pipeline =
+            skin_draw::skin_pipeline(&device, &layout, &palette_layout, &skin_layout);
         let alignment = device.limits().min_uniform_buffer_offset_alignment;
         let viewmodel = ViewmodelPass::new(&device, &layout, &palette_layout, alignment);
         let map_layouts = MapLayouts::new(&device);
         let map_pipelines = MapPipelines::new(&device, &layout, &map_layouts);
-        let skin_layout = gpu_texture::material_layout(&device);
-        let skin_sampler = gpu_texture::base_sampler(&device);
         Ok(Self {
             instance,
             adapter,
@@ -1074,6 +1035,8 @@ impl Gpu {
             skins,
             skin_layout,
             skin_sampler,
+            flat_texel,
+            flat_group,
             player_skins: None,
             players: Players::default(),
             movers: Movers::default(),
@@ -1082,63 +1045,6 @@ impl Gpu {
             viewmodel,
             targets: None,
             next_slot: 0,
-        })
-    }
-
-    // The model pipeline: 40 B skinning vertices, the map's uniforms plus a palette block at a
-    // dynamic offset, the map's depth, and no culling since Source's strip winding is unchecked.
-    fn skin_pipeline(
-        device: &wgpu::Device,
-        layout: &wgpu::BindGroupLayout,
-        palette_layout: &wgpu::BindGroupLayout,
-    ) -> wgpu::RenderPipeline {
-        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("viewer models"),
-            source: wgpu::ShaderSource::Wgsl(SKIN_SHADER.into()),
-        });
-        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("viewer models"),
-            bind_group_layouts: &[Some(layout), Some(palette_layout)],
-            immediate_size: 0,
-        });
-        let attributes = wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Uint8x4, 3 => Float32x3, 4 => Float32x2];
-        device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("viewer models"),
-            layout: Some(&pipeline_layout),
-            vertex: wgpu::VertexState {
-                module: &shader,
-                entry_point: Some("vs"),
-                compilation_options: Default::default(),
-                buffers: &[Some(wgpu::VertexBufferLayout {
-                    array_stride: skin::SKIN_VERTEX_BYTES as u64,
-                    step_mode: wgpu::VertexStepMode::Vertex,
-                    attributes: &attributes,
-                })],
-            },
-            primitive: wgpu::PrimitiveState {
-                cull_mode: None,
-                ..Default::default()
-            },
-            depth_stencil: Some(wgpu::DepthStencilState {
-                format: DEPTH_FORMAT,
-                depth_write_enabled: Some(true),
-                depth_compare: Some(wgpu::CompareFunction::Less),
-                stencil: Default::default(),
-                bias: Default::default(),
-            }),
-            multisample: Default::default(),
-            fragment: Some(wgpu::FragmentState {
-                module: &shader,
-                entry_point: Some("fs"),
-                compilation_options: Default::default(),
-                targets: &[Some(wgpu::ColorTargetState {
-                    format: COLOR_FORMAT,
-                    blend: None,
-                    write_mask: wgpu::ColorWrites::ALL,
-                })],
-            }),
-            multiview_mask: None,
-            cache: None,
         })
     }
 
@@ -1165,6 +1071,8 @@ impl Gpu {
             mut skins,
             skin_layout,
             skin_sampler,
+            flat_texel,
+            flat_group,
             player_skins,
             players,
             movers,
@@ -1178,6 +1086,8 @@ impl Gpu {
         skins.forget();
         drop(models);
         drop(player_skins);
+        drop(flat_group);
+        drop(flat_texel);
         drop(skin_sampler);
         drop(skin_layout);
         drop(targets);
@@ -1648,26 +1558,34 @@ impl Gpu {
                 pass.set_vertex_buffer(0, vertices.slice(..bytes));
                 pass.draw(0..self.players.count, 0..1);
             }
-            // After the boxes: one bind per model at its palette block, one draw per range.
+            // After the boxes: one bind per model at its palette block, then per range its
+            // material from the player's class and team skin, or the flat group.
             if let Some(group) = &self.palettes.group {
                 pass.set_pipeline(&self.skin_pipeline);
                 pass.set_bind_group(0, &self.bind_group, &[]);
-                for (i, (slot, _)) in self.posed.modelled.iter().enumerate() {
+                for (i, (slot, input)) in self.posed.modelled.iter().enumerate() {
                     let RigSlot::Ready(model) = &models.slots[*slot] else {
                         continue;
                     };
-                    let ranges = model.rig.mesh().ranges();
-                    if ranges.is_empty() {
+                    let mesh = model.rig.mesh();
+                    if mesh.ranges().is_empty() {
                         continue;
                     }
+                    let looks = (self.player_skins.as_ref())
+                        .zip(skin_draw::skin_entry(input.class(), input.team()))
+                        .and_then(|(skins, entry)| skins.looks.get(entry))
+                        .map(Vec::as_slice);
                     pass.set_bind_group(1, group, &[skin::palette_offset(i, self.alignment)]);
                     pass.set_vertex_buffer(0, model.vertices.slice(..));
                     pass.set_index_buffer(model.indices.slice(..), wgpu::IndexFormat::Uint16);
-                    for range in ranges {
+                    for (range, material) in mesh.ranges().iter().zip(mesh.range_materials()) {
+                        let look = skin_draw::look_group(looks, *material, &self.flat_group);
+                        pass.set_bind_group(2, look, &[]);
                         pass.draw_indexed(range.clone(), 0, 0..1);
                     }
                 }
-                // Then each held weapon at its own grey block, with the same pipeline.
+                // Then each held weapon at its own grey block, flat, with the same pipeline.
+                pass.set_bind_group(2, &self.flat_group, &[]);
                 for (path, block) in &self.posed.weapons {
                     let Some(weapon) = models.weapons.peek(path) else {
                         continue;
@@ -1694,7 +1612,8 @@ impl Gpu {
         if let Some(ArmsSlot::Ready(arms)) = arms.map(|i| &models.arms[i]) {
             let views = (&targets.color_view, &targets.depth_view);
             let weapon = (self.viewmodel.weapon_path()).and_then(|p| models.weapons.peek(p));
-            (self.viewmodel).encode(&mut encoder, views, &self.skin_pipeline, (arms, weapon));
+            let skinned = (&self.skin_pipeline, &self.flat_group);
+            (self.viewmodel).encode(&mut encoder, views, skinned, (arms, weapon));
         }
         let slot = self.next_slot;
         self.next_slot = 1 - slot;

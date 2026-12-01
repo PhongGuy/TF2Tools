@@ -146,7 +146,7 @@ pub(crate) struct ViewmodelPass {
 }
 
 impl ViewmodelPass {
-    /// `uniform_layout` and `palette_layout` are the skin pipeline's two bind-group layouts.
+    /// `uniform_layout` and `palette_layout` are the skin pipeline's first two bind-group layouts.
     pub(crate) fn new(
         device: &wgpu::Device,
         uniform_layout: &wgpu::BindGroupLayout,
@@ -275,12 +275,12 @@ impl ViewmodelPass {
 
     /// Draws `arms`, then `weapon` at the second block, over the finished world: the colour is
     /// kept, but depth starts cleared, since the world's depth is discarded and its scale is not
-    /// the viewmodel's.
+    /// the viewmodel's. Both draw flat through `flat`, the skin pipeline's untextured group.
     pub(crate) fn encode(
         &self,
         encoder: &mut wgpu::CommandEncoder,
         (color, depth): (&wgpu::TextureView, &wgpu::TextureView),
-        pipeline: &wgpu::RenderPipeline,
+        (pipeline, flat): (&wgpu::RenderPipeline, &wgpu::BindGroup),
         (arms, weapon): (&GpuArms, Option<&GpuHeld>),
     ) {
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -309,6 +309,7 @@ impl ViewmodelPass {
         pass.set_pipeline(pipeline);
         pass.set_bind_group(0, &self.uniform_group, &[]);
         pass.set_bind_group(1, &self.palette_group, &[0]);
+        pass.set_bind_group(2, flat, &[]);
         pass.set_vertex_buffer(0, arms.vertices.slice(..));
         pass.set_index_buffer(arms.indices.slice(..), wgpu::IndexFormat::Uint16);
         for range in arms.arms.mesh().ranges() {

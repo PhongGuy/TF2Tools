@@ -2191,3 +2191,73 @@ fn a_skin_result_for_an_older_folder_is_dropped_and_its_load_cancelled() {
     drop(renderer);
     wait_closed(&events);
 }
+
+// Whether the skins loaded, and the centre pixel under a RED, then a BLU, modelled Scout.
+fn scout_centres(rig: fn() -> FakeRig, skins: SkinLoader) -> (bool, (u8, u8, u8), (u8, u8, u8)) {
+    let (renderer, events, loaded) = ready_with_skins(rig, skins);
+    let scout = |team| -> Arc<[PlayerDraw]> { Arc::from([posed(team, [50., 32., 100.])]) };
+    let mut rigs = Vec::new();
+    frame_of(&renderer, &events, scout(Team::Red), 1, &mut rigs);
+    assert_eq!(
+        next_rig(&events, &mut rigs),
+        (TfClass::Scout, true),
+        "the Scout rig loads"
+    );
+    let red = frame_of(&renderer, &events, scout(Team::Red), 2, &mut rigs).0;
+    let blu = frame_of(&renderer, &events, scout(Team::Blue), 3, &mut rigs).0;
+    drop(renderer);
+    wait_closed(&events);
+    (loaded, red, blu)
+}
+
+fn green(alpha: u8, surface: Surface, two_sided: bool) -> SkinLoader {
+    skin_loader(move |_| {
+        Ok(every_skin(
+            vec![solid_texture([0, 255, 0, alpha])],
+            look(Some(0), surface, two_sided),
+        ))
+    })
+}
+
+fn is_green((r, g, b): (u8, u8, u8)) -> bool {
+    g > r.saturating_add(40) && g > b.saturating_add(40)
+}
+
+fn is_blue((r, _, b): (u8, u8, u8)) -> bool {
+    b > r
+}
+
+#[test]
+fn a_textured_model_shows_its_texture_in_both_teams() {
+    let _turn = one_at_a_time();
+    let (loaded, red, blu) = scout_centres(up_plate, green(255, Surface::Opaque, false));
+    assert!(loaded);
+    assert!(is_green(red) && is_green(blu), "red {red:?} blu {blu:?}");
+}
+
+#[test]
+fn a_material_without_a_texture_keeps_its_team_colour() {
+    let _turn = one_at_a_time();
+    let untextured = skin_loader(|_| Ok(every_skin(vec![], look(None, Surface::Opaque, false))));
+    let out_of_range =
+        skin_loader(|_| Ok(every_skin(vec![], look(Some(7), Surface::Opaque, false))));
+    let no_slots = skin_loader(|_| {
+        Ok(ModelSkins {
+            textures: vec![],
+            looks: vec![vec![]; 18],
+        })
+    });
+    for skins in [untextured, out_of_range, no_slots] {
+        let (loaded, red, blu) = scout_centres(up_plate, skins);
+        assert!(loaded);
+        assert!(is_red(red) && is_blue(blu), "red {red:?} blu {blu:?}");
+    }
+}
+
+#[test]
+fn failing_skins_leave_the_team_colours() {
+    let _turn = one_at_a_time();
+    let (loaded, red, blu) = scout_centres(up_plate, skin_loader(|_| Err("no skins".into())));
+    assert!(!loaded);
+    assert!(is_red(red) && is_blue(blu), "red {red:?} blu {blu:?}");
+}
