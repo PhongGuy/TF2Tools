@@ -635,6 +635,8 @@ struct Movers {
     capacity: u64,
     count: u32,
     written: Option<Arc<[MoverPose]>>,
+    // The posed vertices as bytes, kept so a moving door costs no byte allocation per frame.
+    bytes: Vec<u8>,
 }
 
 struct Gpu {
@@ -981,11 +983,9 @@ impl Gpu {
         }
         let vertices = (self.movers.scene.as_deref())
             .map_or_else(Vec::new, |mesh| mover_vertices(mesh, poses));
-        let bytes: Vec<u8> = vertices
-            .iter()
-            .flatten()
-            .flat_map(|v| v.to_ne_bytes())
-            .collect();
+        let bytes = &mut self.movers.bytes;
+        bytes.clear();
+        bytes.extend(vertices.iter().flatten().flat_map(|v| v.to_ne_bytes()));
         let needed = bytes.len() as u64;
         if needed > self.movers.capacity {
             let capacity = needed.next_power_of_two();
@@ -998,7 +998,7 @@ impl Gpu {
             self.movers.capacity = capacity;
         }
         if let Some(buffer) = self.movers.buffer.as_ref().filter(|_| needed > 0) {
-            self.queue.write_buffer(buffer, 0, &bytes);
+            self.queue.write_buffer(buffer, 0, &self.movers.bytes);
         }
         self.movers.count = u32::try_from(needed / VERTEX_STRIDE).unwrap_or(0);
         self.movers.written = Some(Arc::clone(poses));
