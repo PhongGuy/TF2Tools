@@ -3,9 +3,9 @@
 use std::sync::atomic::AtomicBool;
 
 use tf2tools_core::{
-    DemoSnapshot, DemoSnapshotError, DemoTracks, DemoTracksError, MAX_DEMO_BYTES,
-    MAX_TRACK_SAMPLES, PlaybackEvent, SnapshotPlayer, Team, TfClass, TrackCut, read_demo_playback,
-    read_demo_tracks,
+    DemoSnapshot, DemoSnapshotError, DemoTracks, DemoTracksError, MAX_DEMO_BYTES, MAX_PROP_SAMPLES,
+    MAX_TRACK_SAMPLES, PlaybackEvent, PropView, SnapshotPlayer, Team, TfClass, TrackCut,
+    read_demo_playback, read_demo_tracks,
 };
 
 #[test]
@@ -190,4 +190,66 @@ fn entity_frames_keep_ids_names_and_a_death() {
         other => panic!("{other:?}"),
     }
     assert!(DemoTracks::from_entity_frames(1. / 66., &[], &[]).is_none());
+}
+
+#[test]
+fn test_props_build_through_the_real_builder() {
+    let at = |tick| {
+        let scout = SnapshotPlayer::new(
+            Team::Blue,
+            TfClass::Scout,
+            [0., 0., 64.],
+            0.,
+            0.,
+            65.,
+            false,
+        );
+        DemoSnapshot::new(tick, vec![scout])
+    };
+    let door = |tick, x| (tick, 70, "models/a.mdl", [x, 0., 0.], [0., 90., 0.], 1);
+    let tracks = DemoTracks::from_keyframes(1. / 66., &[at(1000), at(1200)], vec![], None)
+        .unwrap()
+        .with_test_props(&[door(1000, 0.), door(1200, 100.)]);
+    let props: Vec<PropView<'_>> = tracks.props_at(1100.).collect();
+    assert_eq!(props.len(), 1);
+    assert_eq!(
+        (props[0].model(), props[0].skin(), props[0].origin()),
+        ("models/a.mdl", 1, [50., 0., 0.])
+    );
+    assert_eq!(MAX_PROP_SAMPLES, 1_000_000);
+}
+
+#[test]
+#[ignore = "needs TF2TOOLS_DEMO set to a cp_sunshine demo"]
+fn a_real_cp_sunshine_demo_stands_its_lockers_and_doors_from_the_first_tick() {
+    let dem = std::path::PathBuf::from(std::env::var("TF2TOOLS_DEMO").expect("TF2TOOLS_DEMO"));
+    let mut best = f64::MAX;
+    let mut read = None;
+    for _ in 0..3 {
+        let started = std::time::Instant::now();
+        read = Some(read_demo_tracks(&dem, &AtomicBool::new(false)).expect("tracks"));
+        best = best.min(started.elapsed().as_secs_f64());
+    }
+    println!("read_demo_tracks best of 3: {best:.3} s");
+    let tracks = read.expect("three reads");
+    let props: Vec<PropView<'_>> = tracks.props_at(f64::from(tracks.first_tick())).collect();
+    println!(
+        "{} props at the first tick, {} samples",
+        props.len(),
+        tracks.prop_sample_count()
+    );
+    for model in tracks.prop_models() {
+        println!("  {model}");
+    }
+    assert!(
+        props
+            .iter()
+            .any(|p| p.model().ends_with("resupply_locker.mdl"))
+    );
+    assert!(props.iter().any(|p| p.model().contains("door_slide_large")));
+    assert!(
+        props
+            .iter()
+            .all(|p| p.origin().iter().chain(&p.angles()).all(|c| c.is_finite()))
+    );
 }
