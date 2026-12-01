@@ -617,6 +617,8 @@ fn map_header(bytes: &[u8]) -> Result<vtf::header::VTFHeader, VtfError> {
         Some("cubemaps are not drawn")
     } else if header.frames == 0 || header.mipmap_count == 0 {
         Some("no frames or mips")
+    } else if u32::from(header.mipmap_count) > most_mips(header.width.max(header.height)) {
+        Some("more mips than the sides allow")
     } else {
         None
     };
@@ -626,6 +628,11 @@ fn map_header(bytes: &[u8]) -> Result<vtf::header::VTFHeader, VtfError> {
         }),
         None => Ok(header),
     }
+}
+
+/// A full chain halves the longer side down to 1, so it holds floor(log2(side)) + 1 levels.
+fn most_mips(longer_side: u16) -> u32 {
+    32 - u32::from(longer_side).leading_zeros()
 }
 
 /// The GPU format of a block-compressed VTF format, and the vtf format that decodes it.
@@ -802,6 +809,9 @@ mod map_texture_tests {
         let mut huge = dxt1_vtf(16, 16, &[RED_565]);
         huge[16..18].copy_from_slice(&8192u16.to_le_bytes());
         assert!(vtf_mips(&huge, 1024, true).is_err());
+        let too_many_mips = dxt1_vtf(16, 16, &[RED_565; 6]);
+        assert!(vtf_mips(&too_many_mips, 1024, true).is_err());
+        assert!(vtf_info(&too_many_mips).is_err());
         let info = vtf_info(&dxt1_vtf(16, 8, &[RED_565])).unwrap();
         assert_eq!(
             info,
