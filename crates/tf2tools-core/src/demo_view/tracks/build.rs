@@ -8,8 +8,8 @@ use super::projectiles::{ProjectileBuilder, sample_of};
 use super::props::PropBuilder;
 use super::{
     DemoKill, DemoTracks, JUMPING, MAX_KILLS, MAX_MOVER_SAMPLES, MAX_PROJECTILE_SAMPLES,
-    MAX_TRACK_SAMPLES, ON_GROUND, PlayerId, PlayerTrack, TAUNTING, TrackCut, TrackRun, TrackSample,
-    TrackedPlayer, WeaponChange, clean_name, pack_sample,
+    MAX_PROP_SAMPLES, MAX_TRACK_SAMPLES, ON_GROUND, PlayerId, PlayerTrack, TAUNTING, TrackCut,
+    TrackRun, TrackSample, TrackedPlayer, WeaponChange, clean_name, pack_sample,
 };
 use crate::demo_view::snapshot::{SENTINEL_TICK, Step, TickFrame, TickRow, drawable, eye_height};
 use crate::weapons::TfClass;
@@ -39,6 +39,7 @@ pub(crate) struct Caps {
     pub projectile_samples: usize,
     pub kills: usize,
     pub mover_samples: usize,
+    pub prop_samples: usize,
 }
 
 impl Default for Caps {
@@ -48,6 +49,7 @@ impl Default for Caps {
             projectile_samples: MAX_PROJECTILE_SAMPLES,
             kills: MAX_KILLS,
             mover_samples: MAX_MOVER_SAMPLES,
+            prop_samples: MAX_PROP_SAMPLES,
         }
     }
 }
@@ -121,14 +123,17 @@ impl TrackBuilder {
             if frame.tick < last && self.frames == 1 {
                 // Rows are sent only on change, so the lone frame's poses seed the restart.
                 let carried = self.movers.carry();
+                let props = self.props.carry();
                 *self = Self::with_caps(self.caps);
                 self.movers.defer(&carried);
+                self.props.defer(&props);
             } else if self.kills.len() + frame.kills.len() > self.caps.kills {
                 self.capped = Some(last);
                 return Step::Done;
             } else {
                 self.kills.extend(frame.kills.iter().map(DemoKill::from));
                 self.movers.defer(&frame.movers);
+                self.props.defer(&frame.props);
                 return Step::Continue;
             }
         }
@@ -143,6 +148,8 @@ impl TrackBuilder {
             || self.kills.len() + frame.kills.len() > self.caps.kills
             || self.movers.sample_count() + self.movers.added_by(self.last_tick, &frame.movers)
                 > self.caps.mover_samples
+            || self.props.sample_count() + self.props.added_by(self.last_tick, &frame.props)
+                > self.caps.prop_samples
         {
             self.capped = Some(self.last_tick.unwrap_or(frame.tick));
             return Step::Done;

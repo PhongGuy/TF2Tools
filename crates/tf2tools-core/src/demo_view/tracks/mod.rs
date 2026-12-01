@@ -18,7 +18,7 @@ mod props;
 mod smooth;
 mod view;
 
-use crate::demo_view::snapshot::{KillRow, MoverRow, PartyRow, ProjectileRow};
+use crate::demo_view::snapshot::{KillRow, MoverRow, PartyRow, ProjectileRow, PropRow, PropState};
 pub(crate) use actions::ActionKind;
 pub(crate) use actions::MAX_ACTIONS;
 pub(crate) use actions::WeaponAction;
@@ -28,8 +28,8 @@ pub use movers::MoverPose;
 use movers::{MoverBuilder, MoverSample, MoverTrack};
 use projectiles::{ProjectileBuilder, ProjectileSample, ProjectileTrack};
 pub use projectiles::{ProjectileKind, ProjectileView};
-use props::PropLife;
 pub use props::PropView;
+use props::{PropBuilder, PropLife, PropSample};
 
 /// The most of a demo read for its tracks; a longer demo plays up to where this prefix ends.
 pub const MAX_DEMO_BYTES: u64 = 512 * 1024 * 1024;
@@ -39,6 +39,8 @@ pub const MAX_TRACK_SAMPLES: usize = 8_000_000;
 pub const MAX_PROJECTILE_SAMPLES: usize = 4_000_000;
 /// The most brush-model pose samples one demo's tracks hold (28 MB at 28 B).
 pub const MAX_MOVER_SAMPLES: usize = 1_000_000;
+/// The most prop pose samples one demo's tracks hold (36 MB at 36 B).
+pub const MAX_PROP_SAMPLES: usize = 1_000_000;
 /// The most kills one demo's tracks hold.
 pub const MAX_KILLS: usize = 20_000;
 
@@ -48,6 +50,9 @@ pub type DemoTestShot = (u32, u32, ProjectileKind, Team, bool, [f32; 3]);
 /// `(tick, model, origin, angles)`, for tests outside the crate.
 #[doc(hidden)]
 pub type DemoTestMover = (u32, u32, [f32; 3], [f32; 3]);
+/// `(tick, entity, model, origin, angles, skin)`, for tests outside the crate.
+#[doc(hidden)]
+pub type DemoTestProp<'a> = (u32, u32, &'a str, [f32; 3], [f32; 3], u8);
 /// `(entity, raw name, team, class)`, for tests outside the crate.
 #[doc(hidden)]
 pub type DemoTestParty<'a> = (u32, &'a str, Team, TfClass);
@@ -448,8 +453,17 @@ impl DemoTracks {
                 .iter()
                 .map(|t| t.samples.capacity() * size_of::<MoverSample>())
                 .sum::<usize>();
+        let props = self.props.capacity() * size_of::<PropLife>()
+            + self
+                .props
+                .iter()
+                .map(|l| l.samples.capacity() * size_of::<PropSample>())
+                .sum::<usize>()
+            + self.prop_models.capacity() * size_of::<String>()
+            + self.prop_models.iter().map(String::capacity).sum::<usize>();
         players
             + movers
+            + props
             + runs
             + samples
             + names
@@ -637,6 +651,35 @@ impl DemoTracks {
             prev = Some(frame[0].0);
         }
         self.movers = builder.finish();
+        self
+    }
+
+    /// These tracks with their props replaced by `rows` as shown rows of serial 0, built by the
+    /// real builder, one kept frame per distinct tick.
+    #[doc(hidden)]
+    pub fn with_test_props(mut self, rows: &[DemoTestProp<'_>]) -> Self {
+        let mut rows = rows.to_vec();
+        rows.sort_by_key(|r| r.0);
+        let mut builder = PropBuilder::default();
+        let mut prev = None;
+        for frame in rows.chunk_by(|a, b| a.0 == b.0) {
+            let shown: Vec<PropRow> = frame
+                .iter()
+                .map(|&(_, entity, model, origin, angles, skin)| PropRow {
+                    entity,
+                    serial: 0,
+                    state: PropState::Shown {
+                        model: model.to_owned(),
+                        origin,
+                        angles,
+                        skin,
+                    },
+                })
+                .collect();
+            builder.push(frame[0].0, prev, &shown);
+            prev = Some(frame[0].0);
+        }
+        (self.prop_models, self.props) = builder.finish();
         self
     }
 

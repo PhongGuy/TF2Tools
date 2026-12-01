@@ -130,21 +130,81 @@ pub(crate) struct PropBuilder {
     by_key: HashMap<(u32, u32), usize>,
     entities: HashSet<u32>,
     samples: usize,
+    // Rows waiting for the next kept frame, newest per life.
+    pending: BTreeMap<(u32, u32), PropRow>,
 }
 
 impl PropBuilder {
     /// One kept frame's rows at `tick`, `prev` being the kept frame before it. A life that held
-    /// still since before `prev` gets its look again at `prev`, so a change starts there.
+    /// still since before `prev` gets its look again at `prev`, so a change starts there. Lives
+    /// first seen in the same frame are ordered by (entity, serial).
     pub fn push(&mut self, tick: u32, prev: Option<u32>, rows: &[PropRow]) {
-        let merged: BTreeMap<(u32, u32), &PropRow> =
-            rows.iter().map(|r| ((r.entity, r.serial), r)).collect();
-        for (key, row) in merged {
+        for (key, row) in self.merged(rows) {
             self.add(tick, prev, key, &row.state);
+        }
+        self.pending.clear();
+    }
+
+    /// The most samples `push` could add for these rows, waiting rows included.
+    pub fn added_by(&self, prev: Option<u32>, rows: &[PropRow]) -> usize {
+        let held = |key: &(u32, u32)| {
+            let life = self.by_key.get(key).map(|&i| &self.lives[i]);
+            let stale = life.and_then(|l| l.samples.last());
+            usize::from(stale.zip(prev).is_some_and(|(s, p)| s.tick < p))
+        };
+        self.merged(rows)
+            .iter()
+            .filter(|(_, row)| row.state != PropState::Gone)
+            .map(|(key, _)| 1 + held(key))
+            .sum()
+    }
+
+    // One row per life: waiting rows first, then the frame's, the last for a life winning.
+    fn merged(&self, rows: &[PropRow]) -> BTreeMap<(u32, u32), PropRow> {
+        let mut by_key = self.pending.clone();
+        by_key.extend(rows.iter().map(|r| ((r.entity, r.serial), r.clone())));
+        by_key
+    }
+
+    /// Keeps `rows` for the next kept frame, as rows of a frame that was not kept.
+    pub fn defer(&mut self, rows: &[PropRow]) {
+        for row in rows {
+            self.pending.insert((row.entity, row.serial), row.clone());
         }
     }
 
+    /// The last state of every life not gone, waiting rows winning, to seed a restarted builder.
+    pub fn carry(&self) -> Vec<PropRow> {
+        let mut last: BTreeMap<(u32, u32), PropRow> = self
+            .by_key
+            .iter()
+            .filter_map(|(&key, &i)| {
+                let life = &self.lives[i];
+                let s = life.samples.last().filter(|_| life.gone.is_none())?;
+                let state = match self.models.get(s.model as usize) {
+                    Some(model) if s.shown => PropState::Shown {
+                        model: model.clone(),
+                        origin: s.origin,
+                        angles: s.angles,
+                        skin: s.skin,
+                    },
+                    _ => PropState::Hidden,
+                };
+                Some((
+                    key,
+                    PropRow {
+                        entity: key.0,
+                        serial: key.1,
+                        state,
+                    },
+                ))
+            })
+            .collect();
+        last.extend(self.pending.iter().map(|(k, v)| (*k, v.clone())));
+        last.into_values().collect()
+    }
+
     /// How many samples the builder holds.
-    #[expect(dead_code, reason = "read by Task 6's prop cap")]
     pub fn sample_count(&self) -> usize {
         self.samples
     }
@@ -196,6 +256,8 @@ impl PropBuilder {
                 skin: *skin,
                 shown: true,
             },
+            // A hidden life with no look yet gets a placeholder whose model is never read,
+            // since only a shown sample is drawn or blended.
             PropState::Hidden | PropState::Gone => PropSample {
                 tick,
                 shown: false,
@@ -255,9 +317,11 @@ fn push_pruned(s: &mut Vec<PropSample>, next: PropSample) -> usize {
 mod tests {
     use super::*;
     use crate::demo_view::mesh::angle_matrix;
+    use crate::demo_view::snapshot::Step;
     use crate::demo_view::snapshot::{PropRow, PropState, TickFrame};
     use crate::demo_view::test_support::{SPT, row};
     use crate::demo_view::tracks::DemoTracks;
+    use crate::demo_view::tracks::TrackCut;
     use crate::demo_view::tracks::build::{Caps, TrackBuilder};
 
     const A: &str = "models/a.mdl";
@@ -421,6 +485,7 @@ mod tests {
             _ => vec![],
         }));
         let fresh: Vec<PropView<'_>> = tracks.props_at(7.5).collect();
+        assert_eq!(fresh.len(), 2);
         for tick in [50., 0., 13., 6.5] {
             assert!(tracks.props_at(tick).count() <= 2);
         }
@@ -461,5 +526,89 @@ mod tests {
             assert_eq!(p.matrix()[i][..3], *rot);
             assert_eq!(p.matrix()[i][3], p.origin()[i]);
         }
+    }
+
+    #[test]
+    fn a_turn_across_the_wrap_blends_the_short_way() {
+        let turned = |yaw: f32| PropRow {
+            entity: 70,
+            serial: 1,
+            state: PropState::Shown {
+                model: A.into(),
+                origin: [0.; 3],
+                angles: [0., yaw, 0.],
+                skin: 0,
+            },
+        };
+        let tracks = build(&run(0..2, |t| {
+            vec![turned(if t == 0 { 170. } else { -170. })]
+        }));
+        let yaw = tracks.props_at(0.5).next().unwrap().angles()[1];
+        assert!((yaw.abs() - 180.).abs() < 1e-3, "{yaw}");
+    }
+
+    #[test]
+    fn the_prop_cap_refuses_the_whole_frame() {
+        let caps = Caps {
+            prop_samples: 3,
+            ..Caps::default()
+        };
+        let mut builder = TrackBuilder::with_caps(caps);
+        let steps: Vec<Step> = (10..13)
+            .map(|t| {
+                let f = frame(
+                    t,
+                    vec![
+                        shown(70, 1, (t * t) as f32, 0),
+                        shown(71, 1, t as f32 * 7., 0),
+                    ],
+                );
+                builder.push(&f, SPT)
+            })
+            .collect();
+        assert_eq!(steps, [Step::Continue, Step::Done, Step::Done]);
+        let tracks = builder.finish(SPT, 0, false).expect("tracks");
+        assert_eq!(tracks.cut(), Some(TrackCut::SampleCap { at_tick: 10 }));
+        assert_eq!(tracks.prop_sample_count(), 2);
+    }
+
+    #[test]
+    fn a_lone_opening_frame_hands_its_props_to_the_restarted_recording() {
+        let mut frames = vec![frame(5000, vec![shown(70, 1, 0., 0)])];
+        frames.extend(run(0..10, |t| {
+            if t == 6 {
+                vec![shown(70, 1, 30., 0)]
+            } else {
+                vec![]
+            }
+        }));
+        let tracks = build(&frames);
+        assert_eq!(xs(&tracks, 0.), [0.]);
+        assert_eq!(xs(&tracks, 5.), [0.]);
+        assert_eq!(xs(&tracks, 9.), [30.]);
+    }
+
+    #[test]
+    fn rows_on_a_frame_that_steps_back_land_on_the_next_frame() {
+        let mut frames = run(0..3, |t| {
+            if t == 0 {
+                vec![shown(70, 1, 0., 0)]
+            } else {
+                vec![]
+            }
+        });
+        frames.push(frame(2, vec![gone(70, 1)]));
+        frames.extend(run(3..6, |_| vec![]));
+        let tracks = build(&frames);
+        assert_eq!(xs(&tracks, 2.), [0.]);
+        assert!(xs(&tracks, 3.).is_empty());
+    }
+
+    #[test]
+    fn heap_bytes_counts_the_prop_samples_and_model_names() {
+        let still = build(&run(0..10, |_| vec![]));
+        let moving = build(&run(0..10, |t| vec![shown(70, 1, (t * t) as f32, 0)]));
+        assert_eq!(moving.prop_sample_count(), 10);
+        assert!(moving.heap_bytes() >= still.heap_bytes() + 10 * size_of::<PropSample>() + A.len());
     }
 }
