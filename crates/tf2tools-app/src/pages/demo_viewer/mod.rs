@@ -79,7 +79,7 @@ pub enum ReadState {
 
 /// What the load thread sends the page: the map first, then the reader's events.
 enum Load {
-    Map(Result<DemoScene, LoadError>),
+    Map(Box<Result<DemoScene, LoadError>>),
     Playback(PlaybackEvent),
 }
 
@@ -428,7 +428,7 @@ impl DemoViewerPage {
         self._cancel = Some(CancelGuard(cancel));
         self.reading = Some(cx.spawn_in(window, async move |page, cx| {
             let map = match rx.recv().await {
-                Ok(Load::Map(map)) => map,
+                Ok(Load::Map(map)) => *map,
                 Ok(Load::Playback(_)) | Err(_) => Err(LoadError::MapUnreadable),
             };
             let scene = match map {
@@ -1180,7 +1180,7 @@ fn read_demo(
         Err(LoadError::MapUnreadable)
     });
     let loaded = map.is_ok();
-    if tx.try_send(Load::Map(map)).is_err() || !loaded {
+    if tx.try_send(Load::Map(Box::new(map))).is_err() || !loaded {
         return;
     }
     let mut emit = |event| match tx.try_send(Load::Playback(event)) {
