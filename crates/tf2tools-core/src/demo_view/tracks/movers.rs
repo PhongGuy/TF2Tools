@@ -52,11 +52,6 @@ impl MoverPose {
     }
 }
 
-/// `next` moved by whole turns to lie within 180 degrees of `prev`.
-pub(crate) fn unwrap_angle(prev: f32, next: f32) -> f32 {
-    prev + wrap(next - prev)
-}
-
 // An angle difference folded into -180..180.
 fn wrap(delta: f32) -> f32 {
     (delta + 180.).rem_euclid(360.) - 180.
@@ -140,19 +135,26 @@ impl MoverBuilder {
     /// One kept frame's rows at `tick`, `prev` being the kept frame before it. A model that
     /// held still since before `prev` gets its pose again at `prev`, so motion starts there.
     pub fn push(&mut self, tick: u32, prev: Option<u32>, rows: &[MoverRow]) {
-        let pending = std::mem::take(&mut self.pending);
-        for row in pending.values().chain(rows) {
-            self.add(tick, prev, row);
+        for row in self.merged(rows).into_values() {
+            self.add(tick, prev, &row);
         }
+        self.pending.clear();
     }
 
     /// The most samples `push` could add for these rows, waiting rows included.
     pub fn added_by(&self, prev: Option<u32>, rows: &[MoverRow]) -> usize {
-        let held = |row: &MoverRow| {
-            let stale = self.tracks.get(&row.model).and_then(|s| s.last());
+        let held = |model: &u32| {
+            let stale = self.tracks.get(model).and_then(|s| s.last());
             usize::from(stale.zip(prev).is_some_and(|(s, p)| s.tick < p))
         };
-        self.pending.values().chain(rows).map(|r| 1 + held(r)).sum()
+        self.merged(rows).keys().map(|m| 1 + held(m)).sum()
+    }
+
+    // One row per model: waiting rows first, then the frame's, the last for a model winning.
+    fn merged(&self, rows: &[MoverRow]) -> BTreeMap<u32, MoverRow> {
+        let mut by_model = self.pending.clone();
+        by_model.extend(rows.iter().map(|r| (r.model, *r)));
+        by_model
     }
 
     /// Keeps `rows` for the next kept frame, as rows of a frame that was not kept.
@@ -200,27 +202,22 @@ impl MoverBuilder {
             .collect()
     }
 
-    // Appends one row as a sample: unwrapped against the last, a hold first when it went still
-    // before `prev`, and the previous sample dropped when it sits on the line to the new one.
+    // Appends one row as a sample, angles folded into half a turn since blends take the short
+    // way: a hold first when it went still before `prev`, and the previous sample dropped
+    // when it sits on the line to the new one.
     fn add(&mut self, tick: u32, prev: Option<u32>, row: &MoverRow) {
         let s = self.tracks.entry(row.model).or_default();
-        let mut next = MoverSample {
+        let next = MoverSample {
             tick,
             origin: row.origin,
-            angles: row.angles,
+            angles: row.angles.map(wrap),
         };
-        if s.last().is_some_and(|l| l.tick == tick) {
-            s.pop();
-            self.samples -= 1;
-        }
-        if let Some(&last) = s.last() {
-            next.angles = [0, 1, 2].map(|i| unwrap_angle(last.angles[i], next.angles[i]));
-            if let Some(p) = prev
-                && last.tick < p
-                && p < tick
-            {
-                self.samples += push_pruned(s, row.model, MoverSample { tick: p, ..last });
-            }
+        if let Some(&last) = s.last()
+            && let Some(p) = prev
+            && last.tick < p
+            && p < tick
+        {
+            self.samples += push_pruned(s, row.model, MoverSample { tick: p, ..last });
         }
         self.samples += push_pruned(s, row.model, next);
     }
@@ -380,6 +377,26 @@ mod tests {
     }
 
     #[test]
+    fn a_held_row_and_a_frame_row_for_one_model_keep_the_pruned_corner() {
+        let mut frames = run(0..3, |t| vec![door(3, t as f32, 0.)]);
+        frames.push(frame(2, vec![door(3, 3., 0.)]));
+        frames.push(frame(3, vec![door(3, 30., 0.)]));
+        let tracks = build(&frames);
+        assert_eq!(z_at(&tracks, 2.), Some(2.));
+        assert_eq!(z_at(&tracks, 3.), Some(30.));
+        assert_eq!(tracks.mover_sample_count(), 3);
+    }
+
+    #[test]
+    fn a_spinning_model_keeps_its_angles_within_half_a_turn() {
+        let tracks = build(&run(0..400, |t| vec![door(3, 0., (t * 90 % 360) as f32)]));
+        let samples = &tracks.movers[0].samples;
+        assert!(samples.iter().all(|s| s.angles[1].abs() <= 180.));
+        let yaw = tracks.movers_at(1.5)[0].angles()[1];
+        assert!((yaw - 135.).abs() < 1e-3, "{yaw}");
+    }
+
+    #[test]
     fn the_mover_cap_refuses_the_whole_frame() {
         let caps = Caps {
             mover_samples: 3,
@@ -422,14 +439,6 @@ mod tests {
             assert_eq!(m[row][..3], r[row]);
             assert_eq!(m[row][3], p.origin()[row]);
         }
-    }
-
-    #[test]
-    fn an_unwrapped_angle_stays_within_half_a_turn() {
-        assert_eq!(unwrap_angle(359., 1.), 361.);
-        assert_eq!(unwrap_angle(1., 359.), -1.);
-        assert_eq!(unwrap_angle(720., 10.), 730.);
-        assert_eq!(unwrap_angle(0., 90.), 90.);
     }
 
     #[test]

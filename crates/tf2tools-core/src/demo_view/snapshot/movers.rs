@@ -1,6 +1,6 @@
 //! Brush entities that move (doors, gates, lifts): their brush model and pose as sent.
 
-use std::cell::RefCell;
+use std::cell::Cell;
 use std::collections::{BTreeMap, HashMap};
 
 use tf_demo_parser::ParserState;
@@ -81,18 +81,20 @@ struct Entity {
 }
 
 /// Every entity's brush model and pose, turning changes into rows the next frame takes.
-#[derive(Debug, Default)]
+#[derive(Default)]
 pub(crate) struct Movers {
     precache: Vec<Option<u32>>,
     entities: HashMap<u32, Entity>,
     dirty: Vec<u32>,
+    // Set when a precache slot changes, since any entity may name it.
+    all_dirty: bool,
     // Rows wait here by entity until a real frame takes them, so signon packets lose none.
-    pending: RefCell<BTreeMap<u32, MoverRow>>,
+    pending: Cell<BTreeMap<u32, MoverRow>>,
 }
 
 impl Movers {
-    /// A `modelprecache` entry at `index`; every known entity is looked at again, since one
-    /// may name the slot.
+    /// A `modelprecache` entry at `index`; when the slot's model changes, every known entity
+    /// is looked at again at the next flush, since one may name the slot.
     pub(crate) fn precache(&mut self, index: usize, text: Option<&str>) {
         if index >= MAX_PRECACHE {
             return;
@@ -100,8 +102,11 @@ impl Movers {
         if self.precache.len() <= index {
             self.precache.resize(index + 1, None);
         }
-        self.precache[index] = text.and_then(brush_model);
-        self.dirty.extend(self.entities.keys());
+        let model = text.and_then(brush_model);
+        if self.precache[index] != model {
+            self.precache[index] = model;
+            self.all_dirty = true;
+        }
     }
 
     /// One entity update: `enter` starts a new life, then the props apply in order.
@@ -132,6 +137,10 @@ impl Movers {
     /// Turns every entity touched since the last flush into a row when its pose changed.
     pub(crate) fn flush(&mut self) {
         let pending = self.pending.get_mut();
+        if std::mem::take(&mut self.all_dirty) {
+            self.dirty.clear();
+            self.dirty.extend(self.entities.keys());
+        }
         for entity in self.dirty.drain(..) {
             let Some(state) = self.entities.get_mut(&entity) else {
                 continue;
@@ -148,9 +157,7 @@ impl Movers {
 
     /// The rows waiting since the last take, by entity.
     pub(crate) fn take_rows(&self) -> Vec<MoverRow> {
-        std::mem::take(&mut *self.pending.borrow_mut())
-            .into_values()
-            .collect()
+        self.pending.take().into_values().collect()
     }
 }
 
