@@ -7,6 +7,7 @@ use crate::demo_view::anim_slots::{AnimSlots, Prefabs, read_items_game};
 use crate::error::WeaponModelsError;
 use crate::fonts::Platform;
 use crate::fonts::keyvalues::{self, KvPair, block, block_named, text};
+use crate::hud_maker::Team;
 use crate::weapon_icons::{PREFAB_DEPTH, inherited, prefab_map};
 use crate::weapons::TfClass;
 
@@ -26,6 +27,8 @@ pub(crate) fn clean_model_path(raw: &str) -> Option<String> {
 #[non_exhaustive]
 pub struct WeaponModels {
     models: HashMap<u32, [Option<String>; 9]>,
+    /// Style 0's (RED, BLU) skins, kept only for weapons that name at least one.
+    skins: HashMap<u32, (Option<u8>, Option<u8>)>,
 }
 
 impl WeaponModels {
@@ -41,6 +44,7 @@ impl WeaponModels {
         // The first definition of a defindex wins even when it is no weapon, as in the game.
         let mut seen = HashSet::new();
         let mut models = HashMap::new();
+        let mut skins = HashMap::new();
         for pair in root.iter().filter(|p| p.key.eq_ignore_ascii_case("items")) {
             for item in block(pair).unwrap_or_default() {
                 let (Ok(defindex), Some(body)) = (item.key.parse::<u32>(), block(item)) else {
@@ -52,10 +56,17 @@ impl WeaponModels {
                 let row = TfClass::ALL.map(|class| class_model(body, prefabs, class));
                 if row.iter().any(Option::is_some) {
                     models.insert(defindex, row);
+                    let style = (
+                        style_skin(body, prefabs, "skin_red", 0),
+                        style_skin(body, prefabs, "skin_blu", 0),
+                    );
+                    if style != (None, None) {
+                        skins.insert(defindex, style);
+                    }
                 }
             }
         }
-        WeaponModels { models }
+        WeaponModels { models, skins }
     }
 
     /// Reads `<tf_dir>/scripts/items/items_game.txt`, at most 64 MiB.
@@ -67,6 +78,16 @@ impl WeaponModels {
     pub fn model(&self, defindex: u32, class: TfClass) -> Option<&str> {
         let index = TfClass::ALL.iter().position(|c| *c == class)?;
         self.models.get(&defindex)?[index].as_deref()
+    }
+
+    /// Style "0"'s `skin_red`/`skin_blu` through prefabs, else 0 for RED and 1 for BLU. A value
+    /// that is not a u8 counts as absent. The same for every class; the model clamps it.
+    pub fn skin(&self, defindex: u32, _class: TfClass, team: Team) -> u8 {
+        let (red, blu) = self.skins.get(&defindex).copied().unwrap_or_default();
+        match team {
+            Team::Red => red.unwrap_or(0),
+            Team::Blue => blu.unwrap_or(1),
+        }
     }
 
     /// Every (defindex, class, path) with a model, in no set order.
@@ -124,6 +145,23 @@ fn per_class_entry<'a>(
         .split_whitespace()
         .filter_map(|name| prefabs.get(&name.to_ascii_lowercase()).copied())
         .find_map(|prefab| per_class_entry(prefab, prefabs, class, depth + 1))
+}
+
+/// One team's skin from `visuals/styles/"0"`, in the pairs and then depth-first through
+/// prefabs, none past the depth cap. A value that is not a u8 is passed over.
+fn style_skin(pairs: &[KvPair], prefabs: &Prefabs<'_>, key: &str, depth: usize) -> Option<u8> {
+    let own = block_named(pairs, "visuals")
+        .and_then(|visuals| block_named(visuals, "styles"))
+        .and_then(|styles| block_named(styles, "0"))
+        .and_then(|style| text(style, key))
+        .and_then(|value| value.trim().parse::<u8>().ok());
+    if own.is_some() || depth >= PREFAB_DEPTH {
+        return own;
+    }
+    text(pairs, "prefab")?
+        .split_whitespace()
+        .filter_map(|name| prefabs.get(&name.to_ascii_lowercase()).copied())
+        .find_map(|prefab| style_skin(prefab, prefabs, key, depth + 1))
 }
 
 /// Both item tables from one parse of items_game.txt.
@@ -315,5 +353,55 @@ mod tests {
         send_sync::<crate::BoneMerge>();
         send_sync::<WeaponModels>();
         send_sync::<ItemTables>();
+    }
+
+    const STYLED: &str = r#""items_game" {
+    "prefabs" {
+        "medigun_look" { "visuals" { "styles" { "0" { "skin_red" "0" "skin_blu" "1" } } } }
+        "blue_only" { "visuals" { "styles" { "0" { "skin_blu" "4" } } } }
+    }
+    "items" {
+        "29" { "item_class" "tf_weapon_medigun" "prefab" "medigun_look"
+               "model_player" "models/weapons/c_models/c_medigun/c_medigun.mdl" }
+        "211" { "item_class" "tf_weapon_medigun" "prefab" "medigun_look"
+                "model_player" "models/weapons/c_models/c_medigun/c_medigun.mdl"
+                "visuals" { "styles" { "0" { "skin_red" "2" "skin_blu" "3" }
+                                       "1" { "skin_red" "6" "skin_blu" "7" } } } }
+        "13" { "item_class" "tf_weapon_scattergun" "model_player" "models/weapons/c_models/c_scattergun.mdl" }
+        "500" { "item_class" "tf_weapon_bat" "model_player" "models/weapons/c_models/c_bat.mdl"
+                "visuals" { "styles" { "0" { "skin_red" "x" "skin_blu" "300" } } } }
+        "501" { "item_class" "tf_weapon_bat" "prefab" "blue_only" "model_player" "models/weapons/c_models/c_bat.mdl" }
+    }
+}"#;
+
+    #[test]
+    fn weapon_skins_come_from_style_zero_through_prefabs() {
+        let table = WeaponModels::from_items_game(STYLED);
+        let both = |d| {
+            (
+                table.skin(d, TfClass::Medic, Team::Red),
+                table.skin(d, TfClass::Medic, Team::Blue),
+            )
+        };
+        assert_eq!(both(29), (0, 1), "through a prefab");
+        assert_eq!(
+            both(211),
+            (2, 3),
+            "the item's own style 0 wins over its prefab and style 1"
+        );
+        assert_eq!(both(13), (0, 1), "no style");
+        assert_eq!(both(500), (0, 1), "values that are not a skin");
+        assert_eq!(both(501), (0, 4), "one team named");
+        assert_eq!(both(99_999), (0, 1), "an unknown item");
+        assert_eq!(
+            table.skin(211, TfClass::Scout, Team::Blue),
+            3,
+            "styles are not per class"
+        );
+        assert_eq!(
+            ItemTables::from_items_game(STYLED).models(),
+            &table,
+            "one parse fills the same skins"
+        );
     }
 }
