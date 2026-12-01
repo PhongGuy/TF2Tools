@@ -9,6 +9,8 @@ mod kills;
 mod movers;
 mod parse;
 mod pick;
+#[cfg_attr(not(test), expect(dead_code))]
+mod props;
 #[cfg(test)]
 mod props_probe;
 mod shots;
