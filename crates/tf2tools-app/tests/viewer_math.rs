@@ -8,8 +8,8 @@ use tf2tools_app::viewer::math::{
     MIN_SHOT_PX, PROJECTILE_HIDE_NEAR, SHOT_ROUND, ShotSight, projectile_shots, projectile_vertices,
 };
 use tf2tools_core::{
-    AnimSlots, DemoSnapshot, DemoTestShot, DemoTracks, ProjectileKind, SnapshotPlayer, Team,
-    TfClass, load_map_mesh,
+    AnimSlots, DemoSnapshot, DemoTestShot, DemoTracks, MoverPose, ProjectileKind, SnapshotPlayer,
+    Team, TfClass, load_map_mesh,
 };
 
 // `p` through `m`, divided by w: [x, y, depth].
@@ -704,4 +704,60 @@ fn player_draws_pair_each_box_with_its_pose_input_and_leave_out_the_hidden_one()
     let hidden = math::player_draws(&tracks, 1005., Some(red), &slots);
     assert_eq!(hidden.len(), 1);
     assert_eq!(hidden[0].body.team, Team::Blue);
+}
+
+// The fixture's model `*1` as a door resting at x 100, so it is a moving part in local coords.
+fn door_mesh() -> tf2tools_core::MapMesh {
+    load_map_mesh(&bsp(&BspOptions {
+        brush: ("100 0 0", "0 0 0"),
+        brush_class: "func_door",
+        ..BspOptions::default()
+    }))
+    .unwrap()
+}
+
+#[test]
+fn a_door_without_a_pose_draws_where_the_map_rests_it() {
+    let mesh = door_mesh();
+    let part = mesh.mover(1).expect("the door is a moving part");
+    let vertices = math::mover_vertices(&mesh, &[]);
+    assert_eq!(vertices.len(), part.positions().len());
+    for (v, local) in vertices.iter().zip(part.positions()) {
+        let want = [local[0] + 100., local[1], local[2]];
+        assert!((0..3).all(|i| (v[i] - want[i]).abs() < 1e-3), "{v:?}");
+    }
+}
+
+#[test]
+fn a_posed_door_moves_its_vertices_and_turns_its_normals_only() {
+    let mesh = door_mesh();
+    let part = mesh.mover(1).unwrap();
+    // A quarter roll sends local (x, y, z) to (x, -z, y), then the origin adds on.
+    let pose = MoverPose::new(1, [10., 20., 30.], [0., 0., 90.]);
+    let vertices = math::mover_vertices(&mesh, &[pose]);
+    assert_eq!(vertices.len(), part.positions().len());
+    for ((v, p), n) in vertices.iter().zip(part.positions()).zip(part.normals()) {
+        let want = [p[0] + 10., -p[2] + 20., p[1] + 30., n[0], -n[2], n[1]];
+        assert!(
+            (0..6).all(|i| (v[i] - want[i]).abs() < 1e-3),
+            "{v:?} want {want:?}"
+        );
+    }
+}
+
+#[test]
+fn a_pose_for_a_model_with_no_part_changes_nothing() {
+    let mesh = door_mesh();
+    let stray = MoverPose::new(7, [500., 0., 0.], [0., 45., 0.]);
+    assert_eq!(
+        math::mover_vertices(&mesh, &[stray]),
+        math::mover_vertices(&mesh, &[])
+    );
+}
+
+#[test]
+fn a_map_without_moving_parts_has_no_mover_vertices() {
+    let mesh = load_map_mesh(&bsp(&BspOptions::default())).unwrap();
+    let pose = MoverPose::new(1, [0., 0., 50.], [0., 0., 0.]);
+    assert!(math::mover_vertices(&mesh, &[pose]).is_empty());
 }

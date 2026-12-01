@@ -8,7 +8,7 @@ use std::sync::atomic::AtomicBool;
 use std::time::Duration;
 
 use gpui_kit::RenderImage;
-use tf2tools_core::{MapMesh, PlaybackEvent, Team, TfClass};
+use tf2tools_core::{MapMesh, MoverPose, PlaybackEvent, Team, TfClass};
 
 pub mod load;
 pub mod math;
@@ -22,7 +22,7 @@ pub mod viewport;
 pub use renderer::{Renderer, join_render_workers, wgpu_renderers};
 
 /// One frame to draw: its pixel size, the camera, a sequence number the frame echoes back,
-/// and the players and projectiles to draw in it.
+/// the players and projectiles to draw in it, and the poses of the map's moving parts.
 #[derive(Debug, Clone, PartialEq)]
 pub struct DrawRequest {
     pub width: u32,
@@ -31,6 +31,8 @@ pub struct DrawRequest {
     pub seq: u64,
     pub players: Arc<[PlayerDraw]>,
     pub projectiles: Arc<[ProjectileShot]>,
+    /// Moving parts not listed here draw at rest.
+    pub movers: Arc<[MoverPose]>,
 }
 
 /// Where one frame's time went on the worker.

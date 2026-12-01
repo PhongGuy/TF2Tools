@@ -92,6 +92,7 @@ fn bench_size(mesh: &Arc<MapMesh>, width: u32, height: u32, frames: u64) -> Resu
             seq,
             players: Arc::from([]),
             projectiles: Arc::from([]),
+            movers: Arc::from([]),
         });
     };
     let mut sent = 0;

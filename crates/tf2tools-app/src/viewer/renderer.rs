@@ -10,10 +10,12 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use gpui_kit::RenderImage;
-use tf2tools_core::{AnimInput, MapMesh, TfClass};
+use tf2tools_core::{AnimInput, MapMesh, MoverPose, TfClass};
 use wgpu::util::DeviceExt as _;
 
-use super::math::{padded_row_bytes, player_box_vertices, projectile_vertices, unpad_rows};
+use super::math::{
+    mover_vertices, padded_row_bytes, player_box_vertices, projectile_vertices, unpad_rows,
+};
 use super::rig::{self, Rig, RigLoader, core_rigs};
 use super::{
     DrawRequest, FrameStats, PlayerBox, PlayerDraw, ProjectileShot, RenderEvent, RendererError,
@@ -640,6 +642,19 @@ struct Players {
     written: Option<WrittenScene>,
 }
 
+// The moving parts of the loaded map, posed into one vertex buffer in the map's format. It is
+// rewritten only when a draw brings a different poses `Arc` or the map changes.
+#[derive(Default)]
+struct Movers {
+    scene: Option<Arc<MapMesh>>,
+    buffer: Option<wgpu::Buffer>,
+    capacity: u64,
+    count: u32,
+    written: Option<Arc<[MoverPose]>>,
+    // The posed vertices as bytes, kept so a moving door costs no byte allocation per frame.
+    bytes: Vec<u8>,
+}
+
 struct Gpu {
     instance: wgpu::Instance,
     adapter: wgpu::Adapter,
@@ -655,6 +670,7 @@ struct Gpu {
     alignment: u32,
     vertices: Option<(wgpu::Buffer, u32)>,
     players: Players,
+    movers: Movers,
     posed: Posed,
     palettes: Palettes,
     targets: Option<Targets>,
@@ -802,6 +818,7 @@ impl Gpu {
             alignment,
             vertices: None,
             players: Players::default(),
+            movers: Movers::default(),
             posed: Posed::default(),
             palettes: Palettes::default(),
             targets: None,
@@ -884,6 +901,7 @@ impl Gpu {
             alignment: _,
             vertices,
             players,
+            movers,
             posed,
             palettes,
             targets,
@@ -894,6 +912,7 @@ impl Gpu {
         drop(posed);
         drop(palettes);
         drop(players);
+        drop(movers);
         drop(vertices);
         drop(bind_group);
         drop(palette_layout);
@@ -907,8 +926,11 @@ impl Gpu {
         drop(instance);
     }
 
-    // Uploads the mesh interleaved; an empty mesh leaves nothing to draw.
-    fn load_scene(&mut self, mesh: &MapMesh) {
+    // Uploads the mesh interleaved; an empty mesh leaves nothing to draw. Its moving parts are
+    // posed on the next draw.
+    fn load_scene(&mut self, mesh: &Arc<MapMesh>) {
+        self.movers.scene = Some(Arc::clone(mesh));
+        self.movers.written = None;
         let mut bytes = Vec::with_capacity(mesh.positions().len() * VERTEX_STRIDE as usize);
         for (position, normal) in mesh.positions().iter().zip(mesh.normals()) {
             for value in position.iter().chain(normal) {
@@ -967,6 +989,35 @@ impl Gpu {
         // Counted from the bytes written, so a draw never reads past them.
         self.players.count = u32::try_from(needed / VERTEX_STRIDE).unwrap_or(0);
         self.players.written = Some((Arc::clone(boxes), Arc::clone(shots)));
+    }
+
+    // Poses the map's moving parts into their buffer, growing it to the next power of two only
+    // when too small. The same poses on the same map as last time write nothing.
+    fn set_movers(&mut self, poses: &Arc<[MoverPose]>) {
+        if (self.movers.written.as_ref()).is_some_and(|last| Arc::ptr_eq(last, poses)) {
+            return;
+        }
+        let vertices = (self.movers.scene.as_deref())
+            .map_or_else(Vec::new, |mesh| mover_vertices(mesh, poses));
+        let bytes = &mut self.movers.bytes;
+        bytes.clear();
+        bytes.extend(vertices.iter().flatten().flat_map(|v| v.to_ne_bytes()));
+        let needed = bytes.len() as u64;
+        if needed > self.movers.capacity {
+            let capacity = needed.next_power_of_two();
+            self.movers.buffer = Some(self.device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("viewer movers"),
+                size: capacity,
+                usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            }));
+            self.movers.capacity = capacity;
+        }
+        if let Some(buffer) = self.movers.buffer.as_ref().filter(|_| needed > 0) {
+            self.queue.write_buffer(buffer, 0, &self.movers.bytes);
+        }
+        self.movers.count = u32::try_from(needed / VERTEX_STRIDE).unwrap_or(0);
+        self.movers.written = Some(Arc::clone(poses));
     }
 
     // Splits the players into boxes and models whose rig is ready, asking for missing rigs, and
@@ -1125,6 +1176,7 @@ impl Gpu {
         let pose = self.pose_players(&request.players, models);
         let boxes = Arc::clone(&self.posed.boxes);
         self.set_players(&boxes, &request.projectiles);
+        self.set_movers(&request.movers);
         let Some(targets) = self.targets.as_ref() else {
             return Err(Some(RendererError::Device("no render target".into())));
         };
@@ -1169,6 +1221,15 @@ impl Gpu {
                 pass.set_bind_group(0, &self.bind_group, &[]);
                 pass.set_vertex_buffer(0, vertices.slice(..));
                 pass.draw(0..*count, 0..1);
+            }
+            // Doors and lifts draw like the map, from their own posed buffer.
+            if let Some(vertices) = (self.movers.buffer.as_ref()).filter(|_| self.movers.count > 0)
+            {
+                let bytes = u64::from(self.movers.count) * VERTEX_STRIDE;
+                pass.set_pipeline(&self.pipeline);
+                pass.set_bind_group(0, &self.bind_group, &[]);
+                pass.set_vertex_buffer(0, vertices.slice(..bytes));
+                pass.draw(0..self.movers.count, 0..1);
             }
             // The boxes share the map's depth, so walls hide the players behind them.
             if let Some(vertices) = self

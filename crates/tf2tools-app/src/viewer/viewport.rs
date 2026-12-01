@@ -16,7 +16,7 @@ use gpui_kit::{
 };
 use tf2tools_core::{
     AnimSlots, CameraMode, CameraView, DemoSnapshot, DemoTracks, FlyInput, FreeFly, MapMesh,
-    PlaybackClock, PlayerId, SpectatorCamera, TargetLife,
+    MoverPose, PlaybackClock, PlayerId, SpectatorCamera, TargetLife,
 };
 
 use super::pointer::PointerLock;
@@ -135,6 +135,10 @@ pub struct DemoViewport {
     shots: Arc<[ProjectileShot]>,
     /// The tick and hidden player the boxes were built for, once tracks drive them.
     boxes_for: Option<(f64, Option<PlayerId>)>,
+    /// The moving parts' poses at the shown tick; kept while unchanged so the worker writes once.
+    movers: Arc<[MoverPose]>,
+    /// The tick the movers were built for.
+    movers_for: Option<f64>,
     /// The weapon slots that pick each player's pose; the class fallbacks until they are read.
     slots: Arc<AnimSlots>,
     /// The tick, hidden player, eye and logical viewport height the shots were built for.
@@ -237,6 +241,8 @@ impl DemoViewport {
             boxes: draws(&math::player_boxes(snapshot)),
             shots: Arc::from([]),
             boxes_for: None,
+            movers: Arc::from([]),
+            movers_for: None,
             slots: Arc::default(),
             shots_for: None,
             snapshot_tick: snapshot.map(DemoSnapshot::tick),
@@ -356,6 +362,7 @@ impl DemoViewport {
         // New tracks may share a tick with the old ones, so the boxes always rebuild.
         self.boxes_for = None;
         self.shots_for = None;
+        self.movers_for = None;
         self.camera.snap();
         self.moved_while_paused(cx);
     }
@@ -555,6 +562,22 @@ impl DemoViewport {
         self.shots_for = Some(key);
     }
 
+    /// Rebuilds the movers when the tick moved, keeping the old list when the poses match it.
+    fn refresh_movers(&mut self) {
+        let Some(p) = self.playback.as_ref() else {
+            return;
+        };
+        let tick = p.clock.tick();
+        if self.movers_for == Some(tick) {
+            return;
+        }
+        let poses = p.tracks.movers_at(tick);
+        if poses[..] != self.movers[..] {
+            self.movers = Arc::from(poses);
+        }
+        self.movers_for = Some(tick);
+    }
+
     /// Asks for a frame of the current camera at the measured size; nothing before a measure.
     fn draw(&mut self) {
         let (width, height) = self.device_size.get();
@@ -568,6 +591,7 @@ impl DemoViewport {
             .get()
             .map_or(0, |b| b.size.height.as_f32().round() as u32);
         self.refresh_shots(logical);
+        self.refresh_movers();
         let aspect = width as f32 / height as f32;
         let view_proj = math::view_proj(
             self.view.origin(),
@@ -582,6 +606,7 @@ impl DemoViewport {
             seq: self.last_seq,
             players: Arc::clone(&self.boxes),
             projectiles: Arc::clone(&self.shots),
+            movers: Arc::clone(&self.movers),
         });
         self.drawn_size = Some((width, height));
     }
