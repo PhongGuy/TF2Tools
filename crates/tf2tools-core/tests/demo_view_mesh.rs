@@ -392,6 +392,65 @@ fn real_displacement_triangles_match_vbsps() {
 }
 
 #[test]
+#[ignore = "needs TF2TOOLS_TF2_GAME"]
+fn real_displacements_sample_their_own_lightmap() {
+    let tf =
+        std::path::PathBuf::from(std::env::var("TF2TOOLS_TF2_GAME").expect("TF2TOOLS_TF2_GAME"))
+            .join("tf");
+    for map in ["koth_product_final", "cp_sunshine"] {
+        displacements_sample_their_own_lightmap(&tf.join(format!("maps/{map}.bsp")));
+    }
+}
+
+// Every vertex of a lit world displacement must sample inside its own tile's luxels; one
+// sampling past them draws a neighbour's light, or the atlas border, on the ground.
+fn displacements_sample_their_own_lightmap(path: &std::path::Path) {
+    let mesh = load_map_file(path).unwrap();
+    let layout = mesh.lightmap_layout().unwrap();
+    let side = layout.side() as f32;
+    let key = |p: [f32; 3]| p.map(|v| (v * 8.).round() as i64);
+    let mut uvs: std::collections::HashMap<[i64; 3], Vec<[f32; 2]>> = Default::default();
+    for (p, uv) in mesh.positions().iter().zip(mesh.lightmap_uvs()) {
+        uvs.entry(key(*p))
+            .or_default()
+            .push([uv[0] * side, uv[1] * side]);
+    }
+    let bytes = std::fs::read(path).unwrap();
+    let bsp = vbsp::Bsp::read(&bytes).unwrap();
+    let (mut checked, mut stray) = (0, Vec::new());
+    for (index, face) in bsp.models().next().unwrap().faces().enumerate() {
+        let Some(tile) = (face.displacement().is_some())
+            .then(|| layout.tiles().iter().find(|t| t.face() as usize == index))
+            .flatten()
+        else {
+            continue;
+        };
+        let (x0, y0) = (tile.x() as f32 + 0.49, tile.y() as f32 + 0.49);
+        let (x1, y1) = (
+            x0 + tile.width() as f32 - 0.98,
+            y0 + tile.height() as f32 - 0.98,
+        );
+        let inside = |uv: &[f32; 2]| (x0..=x1).contains(&uv[0]) && (y0..=y1).contains(&uv[1]);
+        for v in face.vertex_positions() {
+            checked += 1;
+            let at = uvs.get(&key([v.x, v.y, v.z])).map(Vec::as_slice);
+            if !at.unwrap_or_default().iter().any(inside) {
+                stray.push(index);
+            }
+        }
+    }
+    stray.dedup();
+    assert!(checked > 0, "{}: no lit displacement", path.display());
+    assert!(
+        stray.is_empty(),
+        "{}: {} lit displacements sample outside their tile, first {:?}",
+        path.display(),
+        stray.len(),
+        &stray[..stray.len().min(5)]
+    );
+}
+
+#[test]
 fn an_unlit_map_has_no_layout_and_every_vertex_samples_white() {
     let mesh = mesh(BspOptions::default());
     assert!(mesh.lightmap_layout().is_none());
