@@ -58,6 +58,88 @@ impl MaterialRange {
     }
 }
 
+/// One lit face's rectangle in the lightmap atlas, inside a one-texel border.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct LightTile {
+    x: u32,
+    y: u32,
+    width: u32,
+    height: u32,
+    face: u32,
+    offset: u32,
+    styles: u8,
+    bumped: bool,
+}
+
+impl LightTile {
+    /// Left edge of the tile's luxels in atlas texels.
+    pub fn x(&self) -> u32 {
+        self.x
+    }
+
+    /// Top edge of the tile's luxels in atlas texels.
+    pub fn y(&self) -> u32 {
+        self.y
+    }
+
+    /// Luxels across: the face's lightmap width plus one.
+    pub fn width(&self) -> u32 {
+        self.width
+    }
+
+    /// Luxels down: the face's lightmap height plus one.
+    pub fn height(&self) -> u32 {
+        self.height
+    }
+
+    /// The face's index in the faces lump; `u32::MAX` for the white tile.
+    pub fn face(&self) -> u32 {
+        self.face
+    }
+
+    /// Byte offset of the face's samples in the LDR lighting lump.
+    pub fn offset(&self) -> u32 {
+        self.offset
+    }
+
+    /// Number of light style slots in use (not 255).
+    pub fn styles(&self) -> u8 {
+        self.styles
+    }
+
+    /// Whether the face carries bumped lightmaps (texinfo flag 0x800).
+    pub fn bumped(&self) -> bool {
+        self.bumped
+    }
+}
+
+/// Where every lit face's lightmap sits in one square atlas, plus a reserved white tile.
+#[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
+pub struct LightmapLayout {
+    side: u32,
+    white: LightTile,
+    tiles: Vec<LightTile>,
+}
+
+impl LightmapLayout {
+    /// The atlas side in texels: 512, 1024 or 2048.
+    pub fn side(&self) -> u32 {
+        self.side
+    }
+
+    /// A 2x2 tile the caller fills white, sampled by every unlit face.
+    pub fn white(&self) -> &LightTile {
+        &self.white
+    }
+
+    /// One tile per lit drawn face, in face order.
+    pub fn tiles(&self) -> &[LightTile] {
+        &self.tiles
+    }
+}
+
 /// A map as a triangle list with one flat normal and one texture UV per vertex, ordered by
 /// material so each material's triangles form one range.
 #[derive(Debug, Clone, PartialEq)]
@@ -66,6 +148,8 @@ pub struct MapMesh {
     positions: Vec<[f32; 3]>,
     normals: Vec<[f32; 3]>,
     uvs: Vec<[f32; 2]>,
+    lightmap_uvs: Vec<[f32; 2]>,
+    lightmap: Option<LightmapLayout>,
     materials: Vec<MapMaterial>,
     ranges: Vec<MaterialRange>,
     start: Option<([f32; 3], f32)>,
@@ -86,6 +170,16 @@ impl MapMesh {
     /// One base-texture UV per vertex, in texture repeats (1.0 is one full texture width).
     pub fn uvs(&self) -> &[[f32; 2]] {
         &self.uvs
+    }
+
+    /// One lightmap UV per vertex, normalised into the atlas; all zero with no layout.
+    pub fn lightmap_uvs(&self) -> &[[f32; 2]] {
+        &self.lightmap_uvs
+    }
+
+    /// The lightmap atlas layout; None when no drawn face is lit or the tiles exceed 2048.
+    pub fn lightmap_layout(&self) -> Option<&LightmapLayout> {
+        self.lightmap.as_ref()
     }
 
     /// Every drawn material once, in order of the first face that uses it.
@@ -146,6 +240,8 @@ impl MapMesh {
         MapMesh {
             normals: vec![[0.0; 3]; positions.len()],
             uvs: vec![[0.0; 2]; positions.len()],
+            lightmap_uvs: vec![[0.0; 2]; positions.len()],
+            lightmap: None,
             materials: Vec::new(),
             ranges: Vec::new(),
             grid: RayGrid::build(&positions, CELL, MAX_GRID_ENTRIES),
@@ -228,6 +324,19 @@ fn project(info: &vbsp::TextureInfo, data: &vbsp::TextureData, p: [f32; 3]) -> [
     ]
 }
 
+// Lightmap luxel coordinate of a local point, measured from the face's lightmap mins.
+fn luxel(info: &vbsp::TextureInfo, mins: [i32; 2], p: [f32; 3]) -> [f32; 2] {
+    let axis = |t: [f32; 4]| t[0] * p[0] + t[1] * p[1] + t[2] * p[2] + t[3];
+    [
+        axis(info.light_map_scale) - mins[0] as f32,
+        axis(info.light_map_transform) - mins[1] as f32,
+    ]
+}
+
+fn lerp2(a: [f32; 2], b: [f32; 2], t: f32) -> [f32; 2] {
+    [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]
+}
+
 fn sub(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
     [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
 }
@@ -243,18 +352,7 @@ fn scale(a: [f32; 3], s: f32) -> [f32; 3] {
 // The undisplaced points of a displacement, x outer and y inner, with vbsp's own arithmetic so
 // the floats match its `subdivided_face`. Corners start at the one nearest `start`.
 fn displacement_grid(corners: [[f32; 3]; 4], start: [f32; 3], power: u32) -> Vec<[f32; 3]> {
-    let length_squared = |v: [f32; 3]| v[0].powf(2.0) + v[1].powf(2.0) + v[2].powf(2.0);
-    let first = (0..4)
-        .min_by(|&a, &b| {
-            let (a, b) = (sub(corners[a], start), sub(corners[b], start));
-            length_squared(a)
-                .partial_cmp(&length_squared(b))
-                .unwrap_or(std::cmp::Ordering::Equal)
-        })
-        .unwrap_or(0);
-    let mut c = corners;
-    c.rotate_left(first);
-
+    let c = corners_from(corners, start);
     let steps = 2usize.pow(power) + 1;
     let step_scale = 1.0 / (steps as f32 - 1.0);
     let edge_intervals = [
@@ -270,6 +368,37 @@ fn displacement_grid(corners: [[f32; 3]; 4], start: [f32; 3], power: u32) -> Vec
             ];
             let segment_interval = scale(sub(edge[1], edge[0]), step_scale);
             out.push(add(edge[0], scale(segment_interval, y as f32)));
+        }
+    }
+    out
+}
+
+// A displacement's corners rotated so the one nearest `start` comes first, as vbsp does.
+fn corners_from(corners: [[f32; 3]; 4], start: [f32; 3]) -> [[f32; 3]; 4] {
+    let length_squared = |v: [f32; 3]| v[0].powf(2.0) + v[1].powf(2.0) + v[2].powf(2.0);
+    let first = (0..4)
+        .min_by(|&a, &b| {
+            let (a, b) = (sub(corners[a], start), sub(corners[b], start));
+            length_squared(a)
+                .partial_cmp(&length_squared(b))
+                .unwrap_or(std::cmp::Ordering::Equal)
+        })
+        .unwrap_or(0);
+    let mut c = corners;
+    c.rotate_left(first);
+    c
+}
+
+// Luxel coordinates over a displacement grid, bilinear between the rotated corners' own
+// coordinates at `(x, y) / 2^power`, x outer like `displacement_grid`.
+fn luxel_grid(c: [[f32; 2]; 4], power: u32) -> Vec<[f32; 2]> {
+    let steps = 2usize.pow(power);
+    let mut out = Vec::with_capacity((steps + 1) * (steps + 1));
+    for x in 0..=steps {
+        let fx = x as f32 / steps as f32;
+        let edge = [lerp2(c[0], c[1], fx), lerp2(c[3], c[2], fx)];
+        for y in 0..=steps {
+            out.push(lerp2(edge[0], edge[1], y as f32 / steps as f32));
         }
     }
     out
@@ -299,18 +428,26 @@ fn triangulate_grid<T: Copy>(points: &[T], power: u32) -> Vec<T> {
 // Source caps displacement power at 4; anything larger is corrupt and would allocate wildly.
 const MAX_DISPLACEMENT_POWER: u32 = 4;
 
-// A face's triangle corners in vbsp's order, each as (local position, point its UV projects
-// from): a fan `[c, b, a]` for a plain face, the displaced grid for a displacement, whose UVs come
-// from the flat grid. None for a displacement core cannot rebuild.
-fn local_triangles(face: &vbsp::Handle<'_, vbsp::Face>) -> Option<Vec<([f32; 3], [f32; 3])>> {
+// One local triangle corner: its position, the point its texture UV projects from and its
+// lightmap luxel coordinate.
+type Local = ([f32; 3], [f32; 3], [f32; 2]);
+
+// A face's triangle corners in vbsp's order: a fan `[c, b, a]` for a plain face, the displaced
+// grid for a displacement, whose texture UVs come from the flat grid and whose luxels are
+// interpolated from its corners. None for a displacement core cannot rebuild.
+fn local_triangles(face: &vbsp::Handle<'_, vbsp::Face>) -> Option<Vec<Local>> {
     let corners: Vec<[f32; 3]> = face
         .vertices()
         .map(|v| [v.position.x, v.position.y, v.position.z])
         .collect();
+    let texture = face.texture();
+    let mins = face.light_map_texture_min;
     let Some(info) = face.displacement() else {
         let mut out = Vec::with_capacity(corners.len().saturating_sub(2) * 3);
         for i in 2..corners.len() {
-            out.extend([corners[i], corners[i - 1], corners[0]].map(|p| (p, p)));
+            out.extend(
+                [corners[i], corners[i - 1], corners[0]].map(|p| (p, p, luxel(&texture, mins, p))),
+            );
         }
         return Some(out);
     };
@@ -319,7 +456,12 @@ fn local_triangles(face: &vbsp::Handle<'_, vbsp::Face>) -> Option<Vec<([f32; 3],
         .filter(|p| *p <= MAX_DISPLACEMENT_POWER)?;
     let corners: [[f32; 3]; 4] = corners.try_into().ok()?;
     let s = info.start_position;
-    let grid = displacement_grid(corners, [s.x, s.y, s.z], power);
+    let start = [s.x, s.y, s.z];
+    let grid = displacement_grid(corners, start, power);
+    let luxels = luxel_grid(
+        corners_from(corners, start).map(|p| luxel(&texture, mins, p)),
+        power,
+    );
     let offsets: Vec<[f32; 3]> = info
         .displacement_vertices()
         .map(|d| {
@@ -330,16 +472,101 @@ fn local_triangles(face: &vbsp::Handle<'_, vbsp::Face>) -> Option<Vec<([f32; 3],
     if offsets.len() != grid.len() {
         return None;
     }
-    let points: Vec<([f32; 3], [f32; 3])> = grid
+    let points: Vec<Local> = grid
         .iter()
         .zip(&offsets)
-        .map(|(g, d)| (add(*g, *d), *g))
+        .zip(&luxels)
+        .map(|((g, d), l)| (add(*g, *d), *g, *l))
         .collect();
     Some(triangulate_grid(&points, power))
 }
 
-// One triangle corner as it enters the mesh: placed position, normal and texture UV.
-type Corner = ([f32; 3], [f32; 3], [f32; 2]);
+// Atlas sides tried in turn; a map whose tiles fit none of them gets no lightmap.
+const ATLAS_SIDES: [u32; 3] = [512, 1024, 2048];
+// Largest lightmap size a lit face may give; its tile is one luxel larger each way.
+const MAX_LIGHTMAP_SIZE: u32 = 256;
+
+// Shelf-packs luxel rectangles, each inside a one-texel border, into the smallest atlas side
+// that holds them all. The first rect goes first (the white tile), the rest tallest first with
+// ties in input order. Returns the side and each rect's luxel origin in input order.
+fn pack(sizes: &[(u32, u32)]) -> Option<(u32, Vec<(u32, u32)>)> {
+    let mut order: Vec<usize> = (0..sizes.len()).collect();
+    if let Some(rest) = order.get_mut(1..) {
+        rest.sort_by_key(|&i| std::cmp::Reverse(sizes[i].1));
+    }
+    ATLAS_SIDES.into_iter().find_map(|side| {
+        let mut at = vec![(0, 0); sizes.len()];
+        let (mut x, mut y, mut shelf) = (0u32, 0u32, 0u32);
+        for &i in &order {
+            let (w, h) = (sizes[i].0 + 2, sizes[i].1 + 2);
+            if x + w > side {
+                (x, y, shelf) = (0, y + shelf, 0);
+            }
+            if w > side || y + h > side {
+                return None;
+            }
+            at[i] = (x + 1, y + 1);
+            x += w;
+            shelf = shelf.max(h);
+        }
+        Some((side, at))
+    })
+}
+
+// A drawn face's tile before packing, or None when the face has no usable lightmap: no light
+// offset, every style slot unused, or a size outside 0..=256.
+fn light_tile(face: &vbsp::Handle<'_, vbsp::Face>, index: u32) -> Option<LightTile> {
+    let offset = u32::try_from(face.light_offset).ok()?;
+    let styles = face.styles.iter().filter(|s| **s != 255).count() as u8;
+    if styles == 0 {
+        return None;
+    }
+    let size = |v: i32| {
+        u32::try_from(v)
+            .ok()
+            .filter(|v| *v <= MAX_LIGHTMAP_SIZE)
+            .map(|v| v + 1)
+    };
+    let [width, height] = face.light_map_texture_size;
+    Some(LightTile {
+        x: 0,
+        y: 0,
+        width: size(width)?,
+        height: size(height)?,
+        face: index,
+        offset,
+        styles,
+        bumped: face.texture().flags.contains(vbsp::TextureFlags::BUMPLIGHT),
+    })
+}
+
+// Packs the white tile and every lit face's tile; None with no lit face or no side that fits.
+fn layout(mut tiles: Vec<LightTile>) -> Option<LightmapLayout> {
+    if tiles.is_empty() {
+        return None;
+    }
+    let mut sizes = vec![(2, 2)];
+    sizes.extend(tiles.iter().map(|t| (t.width, t.height)));
+    let (side, at) = pack(&sizes)?;
+    for (tile, (x, y)) in tiles.iter_mut().zip(&at[1..]) {
+        (tile.x, tile.y) = (*x, *y);
+    }
+    let white = LightTile {
+        x: at[0].0,
+        y: at[0].1,
+        width: 2,
+        height: 2,
+        face: u32::MAX,
+        offset: 0,
+        styles: 0,
+        bumped: false,
+    };
+    Some(LightmapLayout { side, white, tiles })
+}
+
+// One triangle corner as it enters the mesh: placed position, normal, texture UV and luxel
+// coordinate within its face's lightmap.
+type Corner = ([f32; 3], [f32; 3], [f32; 2], [f32; 2]);
 
 fn build(bsp: &[u8], max_triangles: usize) -> Result<MapMesh, MapMeshError> {
     let bsp = vbsp::Bsp::read(bsp).map_err(|e| MapMeshError::Unreadable(e.to_string()))?;
@@ -356,7 +583,9 @@ fn build(bsp: &[u8], max_triangles: usize) -> Result<MapMesh, MapMeshError> {
     // each material's triangles become one contiguous range.
     let mut materials: Vec<MapMaterial> = Vec::new();
     let mut by_name: HashMap<String, u32> = HashMap::new();
-    let mut faces: Vec<(u32, Vec<Corner>)> = Vec::new();
+    // Each face keeps the index of its lightmap tile, if lit, to place its luxels once packed.
+    let mut faces: Vec<(u32, Option<usize>, Vec<Corner>)> = Vec::new();
+    let mut tiles: Vec<LightTile> = Vec::new();
     let mut triangles = 0;
     for (index, model) in bsp.models().enumerate() {
         // Model 0 is the world: never skipped and never moved.
@@ -367,7 +596,7 @@ fn build(bsp: &[u8], max_triangles: usize) -> Result<MapMesh, MapMeshError> {
         let (origin, matrix) = entity.map_or(([0.0; 3], angle_matrix([0.0; 3])), |e| {
             (vec3(e.prop("origin")), angle_matrix(vec3(e.prop("angles"))))
         });
-        for face in model.faces() {
+        for (k, face) in model.faces().enumerate() {
             let texture = face.texture();
             if !face.is_visible() || is_tools(texture.name()) {
                 continue;
@@ -391,28 +620,54 @@ fn build(bsp: &[u8], max_triangles: usize) -> Result<MapMesh, MapMeshError> {
             });
             let vertices = corners
                 .into_iter()
-                .map(|(local, flat)| {
+                .map(|(local, flat, luxel)| {
                     let p = add(rotate(&matrix, local), origin);
-                    (p, normal, project(&texture, &data, flat))
+                    (p, normal, project(&texture, &data, flat), luxel)
                 })
                 .collect::<Vec<_>>();
             triangles += vertices.len() / 3;
             if triangles > max_triangles {
                 return Err(MapMeshError::TooLarge);
             }
-            faces.push((material, vertices));
+            let index = (model.first_face as u32).wrapping_add(k as u32);
+            let tile = light_tile(&face, index).map(|t| {
+                tiles.push(t);
+                tiles.len() - 1
+            });
+            faces.push((material, tile, vertices));
         }
     }
-    faces.sort_by_key(|(material, _)| *material);
+    faces.sort_by_key(|(material, _, _)| *material);
+    let lightmap = layout(tiles);
 
-    let count = faces.iter().map(|(_, v)| v.len()).sum();
-    let (mut positions, mut normals, mut uvs) = (
+    // A lit face's luxel lands at its texel centre inside its tile; an unlit face samples the
+    // white tile's centre; with no atlas the value is never read.
+    let place = |tile: Option<usize>, [s, t]: [f32; 2]| -> [f32; 2] {
+        let Some(layout) = &lightmap else {
+            return [0.0; 2];
+        };
+        let side = layout.side as f32;
+        match tile.map(|i| &layout.tiles[i]) {
+            Some(tile) => [
+                (tile.x as f32 + s + 0.5) / side,
+                (tile.y as f32 + t + 0.5) / side,
+            ],
+            None => [
+                (layout.white.x as f32 + 1.0) / side,
+                (layout.white.y as f32 + 1.0) / side,
+            ],
+        }
+    };
+
+    let count = faces.iter().map(|(_, _, v)| v.len()).sum();
+    let (mut positions, mut normals, mut uvs, mut lightmap_uvs) = (
+        Vec::with_capacity(count),
         Vec::with_capacity(count),
         Vec::with_capacity(count),
         Vec::with_capacity(count),
     );
     let mut ranges: Vec<MaterialRange> = Vec::new();
-    for (material, vertices) in faces {
+    for (material, tile, vertices) in faces {
         match ranges.last_mut() {
             Some(r) if r.material == material => r.vertex_count += vertices.len() as u32,
             _ => ranges.push(MaterialRange {
@@ -421,10 +676,11 @@ fn build(bsp: &[u8], max_triangles: usize) -> Result<MapMesh, MapMeshError> {
                 vertex_count: vertices.len() as u32,
             }),
         }
-        for (p, n, uv) in vertices {
+        for (p, n, uv, luxel) in vertices {
             positions.push(p);
             normals.push(n);
             uvs.push(uv);
+            lightmap_uvs.push(place(tile, luxel));
         }
     }
     if positions.is_empty() {
@@ -441,6 +697,8 @@ fn build(bsp: &[u8], max_triangles: usize) -> Result<MapMesh, MapMeshError> {
         positions,
         normals,
         uvs,
+        lightmap_uvs,
+        lightmap,
         materials,
         ranges,
         start,
@@ -508,6 +766,18 @@ mod tests {
     }
 
     #[test]
+    fn packing_picks_the_smallest_side_and_refuses_what_cannot_fit() {
+        assert_eq!(pack(&[(2, 2)]).map(|(side, _)| side), Some(512));
+        let big: Vec<(u32, u32)> = vec![(257, 257); 9];
+        assert_eq!(pack(&big).map(|(side, _)| side), Some(1024));
+        let huge: Vec<(u32, u32)> = vec![(257, 257); 64];
+        assert_eq!(pack(&huge), None);
+        let (_, at) = pack(&[(3, 3), (5, 5)]).unwrap();
+        assert_eq!(at.len(), 2);
+        assert_ne!(at[0], at[1]);
+    }
+
+    #[test]
     fn a_map_past_the_grid_cap_has_no_ray_test() {
         let p = vec![
             [-1000., -1000., 0.],
@@ -518,6 +788,8 @@ mod tests {
             grid: RayGrid::build(&p, CELL, 1),
             normals: vec![[0., 0., 1.]; 3],
             uvs: vec![[0.; 2]; 3],
+            lightmap_uvs: vec![[0.; 2]; 3],
+            lightmap: None,
             materials: Vec::new(),
             ranges: Vec::new(),
             positions: p,

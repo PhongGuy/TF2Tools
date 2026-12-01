@@ -384,3 +384,71 @@ fn real_displacement_triangles_match_vbsps() {
         at += 1;
     }
 }
+
+#[test]
+fn an_unlit_map_has_no_layout_and_every_vertex_samples_white() {
+    let mesh = mesh(BspOptions::default());
+    assert!(mesh.lightmap_layout().is_none());
+    assert_eq!(mesh.lightmap_uvs().len(), mesh.positions().len());
+    let first = mesh.lightmap_uvs()[0];
+    assert!(mesh.lightmap_uvs().iter().all(|uv| *uv == first));
+}
+
+#[test]
+fn a_lit_face_gets_a_tile_and_uvs_across_it() {
+    let mesh = mesh(BspOptions {
+        lit: true,
+        ..BspOptions::default()
+    });
+    let layout = mesh.lightmap_layout().expect("a layout");
+    assert_eq!(layout.side(), 512);
+    assert_eq!(layout.tiles().len(), 1);
+    let tile = layout.tiles()[0];
+    assert_eq!(
+        (tile.width(), tile.height(), tile.offset(), tile.styles()),
+        (5, 5, 0, 1)
+    );
+    assert!(!tile.bumped());
+    let side = 512.0;
+    // World floor vertex (64, 0, 0): s = 64 / 16 = 4, t = 0.
+    let i = mesh
+        .positions()
+        .iter()
+        .position(|p| near(*p, [64., 0., 0.]))
+        .unwrap();
+    let expect = [
+        (tile.x() as f32 + 4.5) / side,
+        (tile.y() as f32 + 0.5) / side,
+    ];
+    assert!(
+        near2(mesh.lightmap_uvs()[i], expect),
+        "{:?} vs {expect:?}",
+        mesh.lightmap_uvs()[i]
+    );
+}
+
+#[test]
+fn the_unlit_brush_samples_the_white_tile_and_no_tiles_overlap() {
+    let mesh = mesh(BspOptions {
+        lit: true,
+        ..BspOptions::default()
+    });
+    let layout = mesh.lightmap_layout().unwrap();
+    let white = layout.white();
+    let centre = [
+        (white.x() as f32 + 1.) / 512.,
+        (white.y() as f32 + 1.) / 512.,
+    ];
+    let i = mesh
+        .positions()
+        .iter()
+        .position(|p| near(*p, [100., 0., 0.]))
+        .unwrap();
+    assert!(near2(mesh.lightmap_uvs()[i], centre));
+    let tile = layout.tiles()[0];
+    let apart = tile.x() + tile.width() < white.x()
+        || white.x() + white.width() < tile.x()
+        || tile.y() + tile.height() < white.y()
+        || white.y() + white.height() < tile.y();
+    assert!(apart, "{tile:?} overlaps {white:?}");
+}

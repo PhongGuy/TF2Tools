@@ -22,6 +22,10 @@ pub struct BspOptions {
     pub grey_name: &'static str,
     /// Brush model `*1` uses texture 3, DEV/BLUE, instead of texture 0.
     pub brush_blue: bool,
+    /// The world floor is lit: style 0 only, light offset 0, lightmap mins `[0, 0]`, size `[4, 4]`.
+    pub lit: bool,
+    /// Bytes placed as the lighting lump (8).
+    pub lighting: Option<Vec<u8>>,
 }
 
 impl Default for BspOptions {
@@ -35,6 +39,8 @@ impl Default for BspOptions {
             only_tools: false,
             grey_name: "DEV/GREY",
             brush_blue: false,
+            lit: false,
+            lighting: None,
         }
     }
 }
@@ -117,10 +123,18 @@ pub fn bsp(opts: &BspOptions) -> Vec<u8> {
         faces.extend_from_slice(&[0, 0]);
         i32s(&mut faces, &[first]);
         i16s(&mut faces, &[4, texture, -1, -1]);
-        faces.extend_from_slice(&[0; 4]);
-        i32s(&mut faces, &[-1]);
-        f32s(&mut faces, &[0.0]);
-        i32s(&mut faces, &[0, 0, 0, 0, -1]);
+        // Styles, light offset, area, lightmap mins and size, original face.
+        if opts.lit && n == 0 {
+            faces.extend_from_slice(&[0, 255, 255, 255]);
+            i32s(&mut faces, &[0]);
+            f32s(&mut faces, &[0.0]);
+            i32s(&mut faces, &[0, 0, 4, 4, -1]);
+        } else {
+            faces.extend_from_slice(&[0; 4]);
+            i32s(&mut faces, &[-1]);
+            f32s(&mut faces, &[0.0]);
+            i32s(&mut faces, &[0, 0, 0, 0, -1]);
+        }
         faces.extend_from_slice(&[0; 8]);
     }
     let mut planes = Vec::new();
@@ -160,7 +174,7 @@ pub fn bsp(opts: &BspOptions) -> Vec<u8> {
     ents.push(0);
     let mut empty_zip = b"PK\x05\x06".to_vec();
     empty_zip.extend_from_slice(&[0; 18]);
-    let lumps: Vec<(usize, Vec<u8>)> = vec![
+    let mut lumps: Vec<(usize, Vec<u8>)> = vec![
         (0, ents),
         (1, planes),
         (2, texdata),
@@ -176,6 +190,9 @@ pub fn bsp(opts: &BspOptions) -> Vec<u8> {
         (43, strdata),
         (44, table),
     ];
+    if let Some(lighting) = &opts.lighting {
+        lumps.insert(7, (8, lighting.clone()));
+    }
     // Lumps follow the header in index order, each padded to 4 bytes, then the game lump, whose
     // `sprp` entry points at its own absolute offset.
     let header_len = 8 + 64 * 16 + 4;
