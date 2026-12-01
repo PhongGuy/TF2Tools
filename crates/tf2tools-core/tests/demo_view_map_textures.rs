@@ -2,8 +2,9 @@
 //! TF2TOOLS_TF2_GAME set to the game folder).
 
 use std::io::Write as _;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
+use std::time::Instant;
 
 use crate::common::demo_view::{BspOptions, bsp};
 use crate::common::map_textures::{BLUE_565, GREEN_565, RED_565, dxt1_vtf, valve_lzma};
@@ -264,4 +265,73 @@ fn an_hdr_only_compile_lights_the_floor_from_the_hdr_lump() {
     .unwrap();
     let red = first_luxel(&mesh, got.lightmap().expect("the HDR lightmap").texels())[0];
     assert!((red - 128. / 255.).abs() < 0.01, "{red}");
+}
+
+fn real_tf() -> PathBuf {
+    PathBuf::from(std::env::var("TF2TOOLS_TF2_GAME").expect("TF2TOOLS_TF2_GAME is not set"))
+        .join("tf")
+}
+
+// Loads `map` on the real install and checks the spec's gates: every material resolves,
+// textures within budget, lightmap present, inside `seconds`.
+fn gate(map: &Path, compressed: bool, seconds: f64) {
+    let tf = real_tf();
+    let mesh = load_map_file(map).expect("mesh");
+    let start = Instant::now();
+    let got = load_map_textures(
+        &tf,
+        map,
+        &mesh,
+        TextureLimits::new(compressed),
+        &AtomicBool::new(false),
+    )
+    .expect("textures");
+    let took = start.elapsed().as_secs_f64();
+    println!(
+        "{}: {} textures, {} bytes, {} misses, lightmap {:?}, {took:.3} s",
+        map.display(),
+        got.textures().len(),
+        got.texture_bytes(),
+        got.misses(),
+        got.lightmap().map(|l| l.side())
+    );
+    assert_eq!(got.misses(), 0, "{}: materials missed", map.display());
+    assert!(
+        got.texture_bytes() <= 64 * 1024 * 1024,
+        "{}: textures over the 64 MiB budget",
+        map.display()
+    );
+    assert!(got.lightmap().is_some(), "{}: no lightmap", map.display());
+    assert!(took <= seconds, "{took:.3} s over {seconds} s");
+}
+
+const VALVE: [&str; 4] = [
+    "koth_product_final",
+    "cp_process_final",
+    "pl_upward",
+    "koth_ashville_final2",
+];
+
+#[test]
+#[ignore = "needs TF2TOOLS_TF2_GAME and a release build"]
+fn valve_maps_load_within_a_second_with_bc() {
+    for name in VALVE {
+        gate(&real_tf().join(format!("maps/{name}.bsp")), true, 1.0);
+    }
+}
+
+#[test]
+#[ignore = "needs TF2TOOLS_TF2_GAME and a release build"]
+fn valve_maps_load_within_a_second_and_a_half_without_bc() {
+    for name in VALVE {
+        gate(&real_tf().join(format!("maps/{name}.bsp")), false, 1.5);
+    }
+}
+
+#[test]
+#[ignore = "needs TF2TOOLS_TF2_GAME, a release build and jump_academy2_rc9a in tf/download"]
+fn a_large_community_map_loads_within_two_and_a_half_seconds() {
+    let map = real_tf().join("download/maps/jump_academy2_rc9a.bsp");
+    assert!(map.is_file(), "{} is not installed", map.display());
+    gate(&map, true, 2.5);
 }
