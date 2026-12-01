@@ -155,6 +155,9 @@ pub struct DemoViewport {
     look_scale: f32,
     keys: HeldKeys,
     shown: Option<(Arc<RenderImage>, u64)>,
+    /// Replaced frames the last presented scene may still paint; they leave the atlas when the
+    /// next render starts the draw that presents their replacement.
+    retired: Vec<Arc<RenderImage>>,
     last_seq: u64,
     /// The element's size in device pixels, as the last prepaint measured it.
     device_size: Rc<Cell<(u32, u32)>>,
@@ -257,6 +260,7 @@ impl DemoViewport {
             look_scale: sane_scale(look_scale),
             keys: HeldKeys::default(),
             shown: None,
+            retired: Vec::new(),
             last_seq: 0,
             device_size: Rc::new(Cell::new((0, 0))),
             bounds: Rc::new(Cell::new(None)),
@@ -540,7 +544,7 @@ impl DemoViewport {
                     self.taken.set(Some((Instant::now(), seq)));
                 }
                 if let Some((old, _)) = self.shown.replace((image, seq)) {
-                    cx.drop_image(old, None);
+                    self.retired.push(old);
                 }
                 cx.notify();
             }
@@ -746,6 +750,11 @@ impl DemoViewport {
 
 impl Render for DemoViewport {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // This draw paints only the shown frame, so the ones it replaces can go. The window is
+        // leased while it renders, so it is named for the drop to reach its atlas.
+        for old in self.retired.drain(..) {
+            cx.drop_image(old, Some(window));
+        }
         let now = (self.clock)();
         if !self.focus.is_focused(window) {
             self.keys = HeldKeys::default();
