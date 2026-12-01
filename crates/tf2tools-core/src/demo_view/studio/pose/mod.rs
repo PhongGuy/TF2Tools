@@ -3,10 +3,15 @@
 mod activity;
 mod blend;
 mod input;
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "the first-person arms rig is its first caller")
+)]
+mod view;
 mod view_input;
 #[cfg_attr(
     not(test),
-    expect(dead_code, reason = "the viewmodel poser is its first caller")
+    expect(dead_code, reason = "the first-person arms rig is its first caller")
 )]
 pub(crate) mod view_table;
 
@@ -280,8 +285,14 @@ fn param_values(model: &Model<'_>, input: &AnimInput, main: usize) -> Vec<f32> {
         set(poser.move_x, x / edge * scale);
         set(poser.move_y, y / edge * scale);
     }
-    // A hostile file's bounds can be NaN, which clamp refuses; such a parameter stays at 0.
-    for (v, p) in values.iter_mut().zip(model.params) {
+    clamp_values(model.params, &mut values);
+    values
+}
+
+/// Clamps each value into its parameter's range; a hostile file's bounds can be NaN, which
+/// clamp refuses, so such a parameter stays at 0.
+fn clamp_values(params: &[PoseParam], values: &mut [f32]) {
+    for (v, p) in values.iter_mut().zip(params) {
         let clamped = if p.start.is_finite() && p.end.is_finite() {
             v.clamp(p.start.min(p.end), p.start.max(p.end))
         } else {
@@ -289,7 +300,6 @@ fn param_values(model: &Model<'_>, input: &AnimInput, main: usize) -> Vec<f32> {
         };
         *v = if clamped.is_finite() { clamped } else { 0. };
     }
-    values
 }
 
 /// An angle in degrees brought into -180..180.

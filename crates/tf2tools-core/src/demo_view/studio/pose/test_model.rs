@@ -139,6 +139,7 @@ pub(crate) fn near(a: &[f32], b: &[f32], eps: f32) -> bool {
     a.len() == b.len() && a.iter().zip(b).all(|(x, y)| (x - y).abs() <= eps)
 }
 
+use super::view_table::ViewTable;
 use super::{BoneMatrix, Model, Poser, pose};
 
 /// The three-bone rig with TF2's four pose parameters, posing through the real evaluator.
@@ -168,15 +169,29 @@ impl TestRig {
         }
     }
 
-    pub(crate) fn pose_into(&self, input: &super::AnimInput, out: &mut [BoneMatrix]) {
-        let model = Model {
+    fn model(&self) -> Model<'_> {
+        Model {
             bones: &self.bones,
             params: &self.params,
             sequences: &self.seqs,
             clips: &self.clips,
             poser: &self.poser,
-        };
-        pose(&model, input, out);
+        }
+    }
+
+    pub(crate) fn pose_into(&self, input: &super::AnimInput, out: &mut [BoneMatrix]) {
+        pose(&self.model(), input, out);
+    }
+
+    /// `pose_view` into three matrices pre-filled with 7.0.
+    pub(crate) fn pose_view(
+        &self,
+        table: &ViewTable,
+        input: &super::ViewInput,
+    ) -> (bool, Vec<BoneMatrix>) {
+        let mut out = vec![[[7.; 4]; 3]; 3];
+        let drawn = super::view::pose_view(&self.model(), table, input, &mut out);
+        (drawn, out)
     }
 
     pub(crate) fn pose(&self, input: &super::AnimInput) -> Vec<BoneMatrix> {

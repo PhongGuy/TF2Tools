@@ -65,10 +65,6 @@ pub(crate) const ALT_FIRE: [VmName; 5] = [
     VmName::Idle,
 ];
 /// What a reload plays.
-#[cfg_attr(
-    test,
-    expect(dead_code, reason = "the viewmodel poser is its first caller")
-)]
 pub(crate) const RELOAD: [VmName; 2] = [VmName::Reload, VmName::Idle];
 /// What a weapon switch plays.
 pub(crate) const DRAW: [VmName; 2] = [VmName::Draw, VmName::Idle];

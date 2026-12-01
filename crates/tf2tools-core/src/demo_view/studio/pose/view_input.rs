@@ -144,7 +144,6 @@ impl ViewInput {
 
     /// Red, eye at the origin, time 3.0, no defindex, not hidden; the first four `events`.
     #[cfg(test)]
-    #[expect(dead_code, reason = "the viewmodel poser's tests are its first caller")]
     pub(crate) fn test(
         class: TfClass,
         slot: Option<AnimSlot>,
