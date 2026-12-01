@@ -174,6 +174,7 @@ mod hud_store;
 mod hud_store_gamebanana;
 mod hud_visit_page;
 mod huds;
+mod huds_drop;
 mod huds_images;
 mod icons;
 mod id_scope;
