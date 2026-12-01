@@ -874,3 +874,50 @@ fn every_draw_carries_the_movers_at_the_shown_tick_and_shares_an_unchanged_list(
         "an unchanged mover list was rebuilt"
     );
 }
+
+#[gpui_kit::test]
+fn a_draw_carries_a_moved_door_pose_and_a_later_tick_moves_it(cx: &mut TestAppContext) {
+    // Door *3 rises from z 0 at tick 1000 to z 100 at tick 1200.
+    let door = |tick, z| (tick, 3, [10., 20., z], [0., 90., 0.]);
+    let tracks = (*walking_tracks()).clone();
+    let tracks = Arc::new(tracks.with_test_movers(&[door(1000, 0.), door(1200, 100.)]));
+    let (win, viewport, stub) = viewport_window(cx, StubAnswer::Frames);
+    on(cx, &viewport, |v, cx| {
+        v.set_tracks(tracks, cx);
+        v.seek(1100., cx);
+    });
+    support::settle(cx, win);
+    let halfway = stub.draws().last().expect("a draw").movers[0];
+    assert_eq!(halfway.model(), 3);
+    assert_eq!(halfway.origin(), [10., 20., 50.]);
+    on(cx, &viewport, |v, cx| v.seek(1200., cx));
+    support::settle(cx, win);
+    let top = stub.draws().last().expect("a draw").movers[0];
+    assert_eq!(top.model(), 3);
+    assert_eq!(top.origin(), [10., 20., 100.]);
+}
+
+#[gpui_kit::test]
+fn a_door_holding_still_between_two_ticks_keeps_the_same_mover_list(cx: &mut TestAppContext) {
+    // Door *3 rests at z 0 through ticks 1000..=1100, then rises to z 100 by 1200.
+    let door = |tick, z| (tick, 3, [10., 20., z], [0., 90., 0.]);
+    let tracks = (*walking_tracks()).clone();
+    let stops = [door(1000, 0.), door(1100, 0.), door(1200, 100.)];
+    let tracks = Arc::new(tracks.with_test_movers(&stops));
+    let (win, viewport, stub) = viewport_window(cx, StubAnswer::Frames);
+    on(cx, &viewport, |v, cx| {
+        v.set_tracks(tracks, cx);
+        v.seek(1040., cx);
+    });
+    support::settle(cx, win);
+    let first = Arc::clone(&stub.draws().last().expect("a draw").movers);
+    assert_eq!(first.len(), 1);
+    assert_eq!(first[0].origin(), [10., 20., 0.]);
+    on(cx, &viewport, |v, cx| v.seek(1060., cx));
+    support::settle(cx, win);
+    let again = Arc::clone(&stub.draws().last().expect("a draw").movers);
+    assert!(
+        Arc::ptr_eq(&first, &again),
+        "a still door's list was rebuilt"
+    );
+}

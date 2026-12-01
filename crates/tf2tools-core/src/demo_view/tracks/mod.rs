@@ -15,11 +15,11 @@ mod movers;
 mod projectiles;
 mod smooth;
 
-use crate::demo_view::snapshot::{KillRow, PartyRow, ProjectileRow};
+use crate::demo_view::snapshot::{KillRow, MoverRow, PartyRow, ProjectileRow};
 pub(crate) use build::TrackBuilder;
 pub use kills::{DemoKill, KillParty};
 pub use movers::MoverPose;
-use movers::{MoverSample, MoverTrack};
+use movers::{MoverBuilder, MoverSample, MoverTrack};
 use projectiles::{ProjectileBuilder, ProjectileSample, ProjectileTrack};
 pub use projectiles::{ProjectileKind, ProjectileView};
 
@@ -37,6 +37,9 @@ pub const MAX_KILLS: usize = 20_000;
 /// `(tick, serial, kind, team, critical, origin)`, for tests outside the crate.
 #[doc(hidden)]
 pub type DemoTestShot = (u32, u32, ProjectileKind, Team, bool, [f32; 3]);
+/// `(tick, model, origin, angles)`, for tests outside the crate.
+#[doc(hidden)]
+pub type DemoTestMover = (u32, u32, [f32; 3], [f32; 3]);
 /// `(entity, raw name, team, class)`, for tests outside the crate.
 #[doc(hidden)]
 pub type DemoTestParty<'a> = (u32, &'a str, Team, TfClass);
@@ -572,6 +575,30 @@ impl DemoTracks {
             builder.push(frame[0].0, &shots);
         }
         (self.projectiles, self.projectile_samples) = builder.finish();
+        self
+    }
+
+    /// These tracks with their movers replaced by `rows`, built by the real builder, one kept
+    /// frame per distinct tick.
+    #[doc(hidden)]
+    pub fn with_test_movers(mut self, rows: &[DemoTestMover]) -> Self {
+        let mut rows = rows.to_vec();
+        rows.sort_by_key(|r| r.0);
+        let mut builder = MoverBuilder::default();
+        let mut prev = None;
+        for frame in rows.chunk_by(|a, b| a.0 == b.0) {
+            let moved: Vec<MoverRow> = frame
+                .iter()
+                .map(|&(_, model, origin, angles)| MoverRow {
+                    model,
+                    origin,
+                    angles,
+                })
+                .collect();
+            builder.push(frame[0].0, prev, &moved);
+            prev = Some(frame[0].0);
+        }
+        self.movers = builder.finish();
         self
     }
 

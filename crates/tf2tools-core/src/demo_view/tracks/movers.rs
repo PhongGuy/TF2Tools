@@ -81,7 +81,7 @@ pub(crate) fn collinear(a: (u32, &MoverPose), b: (u32, &MoverPose), c: (u32, &Mo
         && (0..3).all(|i| wrap(line.angles[i] - b.1.angles[i]).abs() <= PRUNE_DEGREES)
 }
 
-/// One brush model's pose at one tick, angles unwrapped along its track.
+/// One brush model's pose at one tick, angles folded into half a turn either way.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct MoverSample {
     pub tick: u32,
@@ -171,7 +171,7 @@ impl MoverBuilder {
             .iter()
             .filter_map(|(&model, s)| {
                 let s = s.last()?;
-                let (origin, angles) = (s.origin, s.angles.map(wrap));
+                let (origin, angles) = (s.origin, s.angles);
                 Some((
                     model,
                     MoverRow {

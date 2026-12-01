@@ -33,8 +33,8 @@ pub use studio::{
     MoveState, Movement, PoseParam, RigBone, RigMesh, Sequence, Skeleton,
 };
 pub use tracks::{
-    DemoKill, DemoTestKill, DemoTestParty, DemoTestShot, DemoTracks, EyePose, FollowPose,
-    KillParty, MAX_DEMO_BYTES, MAX_KILLS, MAX_MOVER_SAMPLES, MAX_PROJECTILE_SAMPLES,
+    DemoKill, DemoTestKill, DemoTestMover, DemoTestParty, DemoTestShot, DemoTracks, EyePose,
+    FollowPose, KillParty, MAX_DEMO_BYTES, MAX_KILLS, MAX_MOVER_SAMPLES, MAX_PROJECTILE_SAMPLES,
     MAX_TRACK_SAMPLES, MoverPose, PlayerId, ProjectileKind, ProjectileView, TrackCut,
     TrackedPlayer,
 };
