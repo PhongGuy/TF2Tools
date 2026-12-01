@@ -1,14 +1,15 @@
 //! A one-bone box rig and real pose inputs for the viewer's model tests.
 
 use std::path::Path;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 
 use tf2tools_app::viewer::held::{Held, Merge};
-use tf2tools_app::viewer::rig::{Rig, RigLoader};
+use tf2tools_app::viewer::rig::{ModelLoader, ModelSource, Rig, RigLoader};
 use tf2tools_app::viewer::skin::{SkinGroup, SkinMesh, SkinParts};
 use tf2tools_core::{
     AnimInput, AnimSlots, BoneMatrix, DemoTracks, Skeleton, SnapshotPlayer, Team, TfClass,
+    WeaponModels,
 };
 
 /// A 48 x 48 x 82 box on its feet, every vertex on bone 0, which poses `offset` from the feet.
@@ -168,5 +169,78 @@ impl Held for FakeHeld {
     }
     fn gpu_bytes(&self) -> usize {
         self.mesh.gpu_bytes()
+    }
+}
+
+/// Scout's Scattergun (13) and Force-A-Nature (45), shaped as items_game names them.
+pub const ITEMS: &str = r#""items_game" { "items" {
+    "13" { "name" "TF_WEAPON_SCATTERGUN" "item_class" "tf_weapon_scattergun"
+           "model_player" "models/weapons/c_models/c_scattergun.mdl" }
+    "45" { "name" "The Force-A-Nature" "item_class" "tf_weapon_scattergun"
+           "model_player" "models/weapons/c_models/c_double_barrel.mdl" }
+} }"#;
+pub const SCATTERGUN: &str = "models/weapons/c_models/c_scattergun.mdl";
+
+/// `ITEMS` as the weapon-model table a viewport would send.
+pub fn items() -> Arc<WeaponModels> {
+    Arc::new(WeaponModels::from_items_game(ITEMS))
+}
+
+/// What fake sources were asked, across every folder.
+#[derive(Default)]
+pub struct Asked {
+    pub opens: AtomicUsize,
+    pub rigs: AtomicUsize,
+    pub weapons: Mutex<Vec<String>>,
+}
+
+/// Sources handing out `FakeRig::cube(rig)` (failing for None) and `FakeHeld::plate()` for each
+/// path in `weapons` (any other path fails). With `open_fails` every folder fails to open.
+#[derive(Clone, Default)]
+pub struct FakeModels {
+    pub rig: Option<[f32; 3]>,
+    pub weapons: Vec<&'static str>,
+    pub open_fails: bool,
+}
+
+struct FakeSource {
+    models: FakeModels,
+    asked: Arc<Asked>,
+}
+
+impl ModelSource for FakeSource {
+    fn rig(&mut self, _: TfClass) -> Result<Arc<dyn Rig>, String> {
+        self.asked.rigs.fetch_add(1, Ordering::SeqCst);
+        match self.models.rig {
+            Some(offset) => Ok(Arc::new(FakeRig::cube(offset)) as Arc<dyn Rig>),
+            None => Err("no rig in this folder".to_owned()),
+        }
+    }
+    fn weapon(&mut self, path: &str) -> Result<Arc<dyn Held>, String> {
+        self.asked.weapons.lock().unwrap().push(path.to_owned());
+        if self.models.weapons.contains(&path) {
+            Ok(Arc::new(FakeHeld::plate()) as Arc<dyn Held>)
+        } else {
+            Err("no such model".to_owned())
+        }
+    }
+}
+
+impl FakeModels {
+    pub fn loader(self) -> (ModelLoader, Arc<Asked>) {
+        let asked = Arc::new(Asked::default());
+        let counted = Arc::clone(&asked);
+        let loader: ModelLoader = Arc::new(move |_: &Path| {
+            counted.opens.fetch_add(1, Ordering::SeqCst);
+            if self.open_fails {
+                return Err("no TF2 here".to_owned());
+            }
+            let source = FakeSource {
+                models: self.clone(),
+                asked: Arc::clone(&counted),
+            };
+            Ok(Box::new(source) as Box<dyn ModelSource>)
+        });
+        (loader, asked)
     }
 }

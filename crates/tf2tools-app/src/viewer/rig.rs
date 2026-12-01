@@ -1,12 +1,12 @@
 //! The seam between the render worker and a class's model: its skinned mesh and its posing,
 //! with the real rigs read from a TF2 folder and players posed into palette blocks.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use tf2tools_core::{AnimInput, BoneMatrix, ClassRig, Skeleton, Team, TfClass};
 
-use super::held::Merge;
+use super::held::{Held, Merge};
 use super::math::{BLU, RED, WEAPON_GREY};
 use super::skin::{self, MAX_BONES, SkinGroup, SkinMesh, SkinParts};
 
@@ -25,6 +25,42 @@ pub trait Rig: Send + Sync {
 
 /// Loads one class's rig from a `tf` folder; blocking; the error is the log line.
 pub type RigLoader = Arc<dyn Fn(&Path, TfClass) -> Result<Arc<dyn Rig>, String> + Send + Sync>;
+
+/// What the loader thread reads from one `tf` folder, opened on that thread and kept for the
+/// folder's session.
+pub trait ModelSource {
+    fn rig(&mut self, class: TfClass) -> Result<Arc<dyn Rig>, String>;
+    fn weapon(&mut self, path: &str) -> Result<Arc<dyn Held>, String>;
+}
+
+/// Opens a folder's source; blocking; the error is the log line.
+pub type ModelLoader = Arc<dyn Fn(&Path) -> Result<Box<dyn ModelSource>, String> + Send + Sync>;
+
+// A folder read through a per-class rig loader alone, with no weapons.
+struct RigsOnly {
+    rigs: RigLoader,
+    tf_dir: PathBuf,
+}
+
+impl ModelSource for RigsOnly {
+    fn rig(&mut self, class: TfClass) -> Result<Arc<dyn Rig>, String> {
+        (self.rigs)(&self.tf_dir, class)
+    }
+    fn weapon(&mut self, _: &str) -> Result<Arc<dyn Held>, String> {
+        Err("this folder's source loads no weapons".to_owned())
+    }
+}
+
+/// A source per folder that loads rigs through `rigs` and fails every weapon.
+pub fn rigs_only(rigs: RigLoader) -> ModelLoader {
+    Arc::new(move |tf_dir| {
+        let source = RigsOnly {
+            rigs: Arc::clone(&rigs),
+            tf_dir: tf_dir.to_owned(),
+        };
+        Ok(Box::new(source) as Box<dyn ModelSource>)
+    })
+}
 
 // A core class rig with its mesh repacked once for the GPU.
 struct CoreRig {

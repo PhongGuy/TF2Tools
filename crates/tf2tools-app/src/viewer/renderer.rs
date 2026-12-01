@@ -19,7 +19,7 @@ use super::map_draw::{
 use super::math::{
     eye_of, mover_vertices, padded_row_bytes, player_box_vertices, projectile_vertices, unpad_rows,
 };
-use super::rig::{self, Rig, RigLoader, core_rigs};
+use super::rig::{self, ModelLoader, Rig, RigLoader, core_rigs, rigs_only};
 use super::{
     DrawRequest, FrameStats, PlayerBox, PlayerDraw, ProjectileShot, RenderEvent, RendererError,
     RendererFactory, SceneRenderer, skin,
@@ -220,19 +220,24 @@ fn class_index(class: TfClass) -> Option<usize> {
     TfClass::ALL.iter().position(|c| *c == class)
 }
 
-// Where rigs come from and what each class has. `epoch` moves whenever a class settles or the
+// What the render worker asks the loader thread for, served in order.
+enum Want {
+    Rig(TfClass),
+}
+
+// Where models come from and what each class has. `epoch` moves whenever a class settles or the
 // folder changes, and keys the players' split, so neither boxes nor palettes outlive a rig change.
 struct Models {
-    loader: RigLoader,
+    loader: ModelLoader,
     loopback: mpsc::Sender<Command>,
-    requests: Option<mpsc::Sender<TfClass>>,
+    requests: Option<mpsc::Sender<Want>>,
     generation: u64,
     slots: [RigSlot; 9],
     epoch: u64,
 }
 
 impl Models {
-    fn new(loader: RigLoader, loopback: mpsc::Sender<Command>) -> Self {
+    fn new(loader: ModelLoader, loopback: mpsc::Sender<Command>) -> Self {
         Self {
             loader,
             loopback,
@@ -245,23 +250,38 @@ impl Models {
 
     // A new folder forgets every rig. Dropping the old request sender ends the old thread after
     // its current load, and that load's result carries the old generation, so `done` drops it.
+    // The thread opens the folder's one source first; if that fails, every request gets its error.
     fn load(&mut self, tf_dir: PathBuf) {
         self.generation += 1;
         self.epoch += 1;
         self.slots = std::array::from_fn(|_| RigSlot::Unasked);
-        let (requests, wanted) = mpsc::channel::<TfClass>();
+        let (requests, wanted) = mpsc::channel::<Want>();
         let (loader, loopback) = (Arc::clone(&self.loader), self.loopback.clone());
         let generation = self.generation;
         let spawned = std::thread::Builder::new()
             .name("viewer-rigs".into())
             .spawn(move || {
-                for class in wanted {
-                    let rig = crate::crash::catching(|| loader(&tf_dir, class))
-                        .unwrap_or_else(|payload| Err(crate::crash::panic_text(payload.as_ref())));
-                    let done = Command::RigDone {
-                        generation,
-                        class,
-                        rig,
+                let mut source = crate::crash::catching(|| loader(&tf_dir))
+                    .unwrap_or_else(|payload| Err(crate::crash::panic_text(payload.as_ref())));
+                if let Err(error) = &source {
+                    tracing::warn!(%error, "the demo viewer could not open this folder's models; every class stays a box");
+                }
+                for want in wanted {
+                    let done = match want {
+                        Want::Rig(class) => {
+                            let rig = match &mut source {
+                                Ok(source) => crate::crash::catching(|| source.rig(class))
+                                .unwrap_or_else(|payload| {
+                                    Err(crate::crash::panic_text(payload.as_ref()))
+                                }),
+                                Err(error) => Err(error.clone()),
+                            };
+                            Command::RigDone {
+                                generation,
+                                class,
+                                rig,
+                            }
+                        }
                     };
                     if loopback.send(done).is_err() {
                         return;
@@ -288,7 +308,7 @@ impl Models {
                 if self
                     .requests
                     .as_ref()
-                    .is_some_and(|r| r.send(class).is_ok())
+                    .is_some_and(|r| r.send(Want::Rig(class)).is_ok())
                 {
                     *slot = RigSlot::Loading;
                 }
@@ -345,10 +365,16 @@ impl Renderer {
 
     /// Starts the worker with `rigs` for class models and `textures` for map textures.
     pub fn spawn_with_loaders(rigs: RigLoader, textures: TextureLoader) -> Self {
+        Self::spawn_with_models(rigs_only(rigs), textures)
+    }
+
+    /// Starts the worker reading each folder's models through one source `models` opens, and
+    /// map textures through `textures`.
+    pub fn spawn_with_models(models: ModelLoader, textures: TextureLoader) -> Self {
         let (commands, inbox) = mpsc::channel();
         // The worker holds its own sender for rig and texture results, so `Stop` stays the way
         // it ends.
-        let models = Models::new(rigs, commands.clone());
+        let models = Models::new(models, commands.clone());
         let textures = TextureLoads::new(textures, commands.clone());
         let (sender, events) = async_channel::unbounded();
         let worker_sender = sender.clone();

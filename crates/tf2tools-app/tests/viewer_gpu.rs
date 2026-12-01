@@ -8,10 +8,10 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use crate::support::demo_view_fixtures::{BspOptions, bsp};
-use crate::support::fake_rig::{fake_loader, pose_input};
-use tf2tools_app::viewer::map_draw::TextureLoader;
+use crate::support::fake_rig::{FakeModels, fake_loader, pose_input};
+use tf2tools_app::viewer::map_draw::{TextureLoader, core_textures};
 use tf2tools_app::viewer::renderer::join_render_workers;
-use tf2tools_app::viewer::rig::{RigLoader, core_rigs};
+use tf2tools_app::viewer::rig::{ModelLoader, RigLoader, core_rigs};
 use tf2tools_app::viewer::{DrawRequest, RenderEvent, Renderer, SceneRenderer, math};
 use tf2tools_app::viewer::{FrameStats, PlayerBox, PlayerDraw, ProjectileShot};
 use tf2tools_core::load_map_mesh;
@@ -1202,4 +1202,87 @@ fn an_unlit_surface_ignores_the_lightmap() {
     let unlit_px = centre_after_textures(unlit, lit_opts());
     let dim = centre_after_textures(lit_world(GREY_QUARTER), lit_opts());
     assert!(unlit_px.0 > dim.0 + 20, "unlit {unlit_px:?} dim {dim:?}");
+}
+
+// A renderer over `models` and the synthetic map with the folder "fake-tf".
+fn ready_with_models(models: ModelLoader) -> (Renderer, async_channel::Receiver<RenderEvent>) {
+    let renderer = Renderer::spawn_with_models(models, core_textures());
+    let events = renderer.events();
+    match next_event(&events, "the device") {
+        RenderEvent::Ready => {}
+        RenderEvent::Failed(error) => panic!("no usable GPU adapter: {error}"),
+        _ => panic!("expected Ready"),
+    }
+    renderer.load_scene(Arc::new(
+        load_map_mesh(&bsp(&BspOptions::default())).unwrap(),
+    ));
+    renderer.load_models(PathBuf::from("fake-tf"));
+    (renderer, events)
+}
+
+fn posed_as(team: Team, class: TfClass, feet: [f32; 3]) -> PlayerDraw {
+    let body = PlayerBox {
+        feet,
+        yaw_deg: 0.,
+        ducked: false,
+        team,
+    };
+    PlayerDraw {
+        body,
+        anim: Some(pose_input(team, class, feet)),
+    }
+}
+
+#[test]
+fn one_source_per_folder_serves_every_class() {
+    let _turn = one_at_a_time();
+    let (models, asked) = FakeModels {
+        rig: Some([500., 0., 0.]),
+        ..FakeModels::default()
+    }
+    .loader();
+    let (renderer, events) = ready_with_models(models);
+    let players: Arc<[PlayerDraw]> = Arc::from([
+        posed_as(Team::Red, TfClass::Scout, [50., 32., 100.]),
+        posed_as(Team::Red, TfClass::Soldier, [400., 32., 100.]),
+    ]);
+    let mut rigs = Vec::new();
+    frame_of(&renderer, &events, Arc::clone(&players), 1, &mut rigs);
+    let got: HashSet<(TfClass, bool)> =
+        [next_rig(&events, &mut rigs), next_rig(&events, &mut rigs)].into();
+    assert_eq!(
+        got,
+        [(TfClass::Scout, true), (TfClass::Soldier, true)].into()
+    );
+    assert_eq!(asked.opens.load(Ordering::SeqCst), 1);
+    renderer.load_models(PathBuf::from("other-tf"));
+    frame_of(&renderer, &events, players, 2, &mut rigs);
+    next_rig(&events, &mut rigs);
+    drop(renderer);
+    wait_closed(&events);
+    assert_eq!(asked.opens.load(Ordering::SeqCst), 2);
+}
+
+#[test]
+fn a_folder_that_fails_to_open_leaves_each_class_a_box_asked_once() {
+    let _turn = one_at_a_time();
+    let (models, asked) = FakeModels {
+        open_fails: true,
+        ..FakeModels::default()
+    }
+    .loader();
+    let (renderer, events) = ready_with_models(models);
+    let mut rigs = Vec::new();
+    frame_of(&renderer, &events, red_scout(), 1, &mut rigs);
+    assert_eq!(next_rig(&events, &mut rigs), (TfClass::Scout, false));
+    for seq in 2..=3 {
+        assert!(is_red(
+            frame_of(&renderer, &events, red_scout(), seq, &mut rigs).0
+        ));
+    }
+    drop(renderer);
+    wait_closed(&events);
+    assert_eq!(asked.opens.load(Ordering::SeqCst), 1);
+    assert_eq!(asked.rigs.load(Ordering::SeqCst), 0);
+    assert!(rigs.is_empty(), "a failed class was asked again");
 }
