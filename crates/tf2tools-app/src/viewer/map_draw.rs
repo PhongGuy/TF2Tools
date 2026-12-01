@@ -113,8 +113,9 @@ fn map_shader() -> String {
 }
 
 // The map's look: each texel of the base texture (water: its tint at half alpha) times either
-// the flat two-sided shade the viewer always drew or, once a lightmap arrives, twice its baked
-// light (Source's overbright; untiled faces sample a neutral 0.5). Unlit surfaces take full light.
+// the flat two-sided shade the viewer always drew or, once a lightmap arrives, its baked linear
+// light (Source's 2x overbright of a half-scale gamma lightmap, in linear terms; untiled faces
+// sample a neutral 1.0). Unlit surfaces take full light.
 const MAP_SHADER: &str = r"
 struct Uniforms { view_proj: mat4x4<f32>, light: vec4<f32> };
 @group(0) @binding(0) var<uniform> u: Uniforms;
@@ -153,7 +154,7 @@ fn vs(
 fn shade(in: Out) -> vec4<f32> {
     let sampled = textureSample(base, base_sampler, in.uv);
     let albedo = select(sampled, vec4<f32>(look.tint.rgb, 0.5), look.kind.x == KIND_WATER);
-    let baked = textureSample(lightmap, lightmap_sampler, in.lightmap_uv).rgb * 2.0;
+    let baked = textureSample(lightmap, lightmap_sampler, in.lightmap_uv).rgb;
     let plain = vec3<f32>(0.35 + 0.65 * abs(dot(normalize(in.normal), u.light.xyz)));
     var light = select(plain, baked, lit.x != 0u);
     light = select(light, vec3<f32>(1.0), look.kind.x == KIND_UNLIT);

@@ -499,6 +499,14 @@ fn luxel_grid(c: [[f32; 2]; 4], power: u32) -> Vec<[f32; 2]> {
     out
 }
 
+// Luxel coordinates over a displacement grid, x outer like `displacement_grid`. A displacement's
+// lightmap is not projected: it spans the face's `size` from the start corner, u along the
+// corner 0 -> 3 edge and v along 0 -> 1, as Valve's `CalcLuxelCoords` lays it out.
+fn displacement_luxels(size: [i32; 2], power: u32) -> Vec<[f32; 2]> {
+    let [u, v] = size.map(|s| s as f32);
+    luxel_grid([[0.0, 0.0], [0.0, v], [u, v], [u, 0.0]], power)
+}
+
 // Per-point values of a displacement grid as triangles, read with vbsp's lookup
 // `y * (steps + 1) + x` so positions and UVs land in the same order as its triangulation.
 fn triangulate_grid<T: Copy>(points: &[T], power: u32) -> Vec<T> {
@@ -560,10 +568,7 @@ fn local_triangles(face: &vbsp::Handle<'_, vbsp::Face>) -> Option<Vec<Local>> {
     info.displacement_vertex_start
         .checked_add(info.vertex_count())?;
     let grid = displacement_grid(corners, start, power);
-    let luxels = luxel_grid(
-        corners_from(corners, start).map(|p| luxel(&texture, mins, p)),
-        power,
-    );
+    let luxels = displacement_luxels(face.light_map_texture_size, power);
     let offsets: Vec<[f32; 3]> = info
         .displacement_vertices()
         .map(|d| {
@@ -929,6 +934,20 @@ mod tests {
         assert_eq!(grid[1], [0., 1., 0.]); // y steps first within one x
         assert_eq!(grid[3], [1., 0., 0.]);
         assert_eq!(grid[8], [2., 2., 0.]);
+    }
+
+    #[test]
+    fn displacement_luxels_span_the_faces_lightmap_from_the_start_corner() {
+        // A koth_product_final strip whose lightmap axes project it to 1 x 79 luxels, though it
+        // was compiled as an 80 x 2 lightmap laid out from its start corner.
+        let luxels = displacement_luxels([80, 2], 2);
+        assert_eq!(luxels.len(), 25);
+        // x outer: point 0 is the start corner, 20 its v neighbour, 4 its u neighbour.
+        assert_eq!(luxels[0], [0., 0.]);
+        assert_eq!(luxels[20], [0., 2.]);
+        assert_eq!(luxels[24], [80., 2.]);
+        assert_eq!(luxels[4], [80., 0.]);
+        assert_eq!(luxels[12], [40., 1.]);
     }
 
     #[test]
