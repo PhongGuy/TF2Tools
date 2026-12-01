@@ -4,6 +4,8 @@
     expect(dead_code, reason = "used by the map props loader, Plan 2")
 )]
 
+use super::studio::StripGroupCount;
+
 /// More records than any shipped prop has; a larger count is a corrupt file.
 pub(crate) const MAX_VHV_RECORDS: usize = 4096;
 /// Overall gain on decoded colours, kept at 1 until the real-install measurement says otherwise.
@@ -82,6 +84,17 @@ pub(crate) fn vhv_light(raw: u32) -> [f32; 3] {
     [r, g, b].map(|c| (f32::from(c) / 255.0).powf(2.2) * VHV_SCALE)
 }
 
+/// True when the records pair 1:1 with `groups`: same count, and each record's lod and colour
+/// count equal its group's lod and verts.
+pub(crate) fn pairs_with(vhv: &Vhv, groups: &[StripGroupCount]) -> bool {
+    vhv.records.len() == groups.len()
+        && vhv
+            .records
+            .iter()
+            .zip(groups)
+            .all(|(r, g)| r.lod == g.lod && r.colours.len() == g.verts as usize)
+}
+
 fn u32_at(bytes: &[u8], at: usize) -> Result<u32, VhvError> {
     bytes
         .get(at..at + 4)
@@ -92,6 +105,7 @@ fn u32_at(bytes: &[u8], at: usize) -> Result<u32, VhvError> {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+    use crate::demo_view::studio::StripGroupCount;
 
     /// A `.vhv`: 40-byte header, 28-byte records, colours from byte 512 on, 4 bytes each.
     pub(crate) fn vhv_bytes(
@@ -198,5 +212,25 @@ pub(crate) mod tests {
         assert!((r - VHV_SCALE).abs() < 1e-5);
         assert!((g - (128f32 / 255.).powf(2.2) * VHV_SCALE).abs() < 1e-5);
         assert_eq!(b, 0.);
+    }
+
+    #[test]
+    fn records_pair_with_strip_groups_by_lod_and_count() {
+        let sg = |lod, verts| StripGroupCount {
+            part: 0,
+            model: 0,
+            lod,
+            mesh: 0,
+            verts,
+        };
+        let vhv = Vhv::parse(
+            &vhv_bytes(2, 1, 4, &[(0, vec![[0; 4]; 3]), (1, vec![[0; 4]; 2])]),
+            1,
+        )
+        .unwrap();
+        assert!(pairs_with(&vhv, &[sg(0, 3), sg(1, 2)]));
+        assert!(!pairs_with(&vhv, &[sg(0, 3)]), "count");
+        assert!(!pairs_with(&vhv, &[sg(0, 3), sg(1, 3)]), "verts");
+        assert!(!pairs_with(&vhv, &[sg(0, 3), sg(0, 2)]), "lod");
     }
 }
