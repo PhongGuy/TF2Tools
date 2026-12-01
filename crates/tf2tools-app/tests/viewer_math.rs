@@ -3,7 +3,10 @@
 use crate::support::demo_view_fixtures::{BspOptions, bsp};
 use tf2tools_app::viewer::PlayerBox;
 use tf2tools_app::viewer::ProjectileShot;
-use tf2tools_app::viewer::math::{self, BLU, BoxVertex, EYE_HEIGHT, FAR, NEAR, RED};
+use tf2tools_app::viewer::math::{
+    self, BLU, BoxVertex, EYE_HEIGHT, FAR, NEAR, RED, VIEWMODEL_FAR, VIEWMODEL_NEAR,
+    VIEWMODEL_TAN_HALF_VFOV,
+};
 use tf2tools_app::viewer::math::{
     MIN_SHOT_PX, PROJECTILE_HIDE_NEAR, SHOT_ROUND, ShotSight, projectile_shots, projectile_vertices,
 };
@@ -775,5 +778,34 @@ fn the_eye_comes_back_out_of_its_view_projection() {
                 "{got:?} against {eye:?}"
             );
         }
+    }
+}
+
+#[test]
+fn the_viewmodel_projection_spans_its_own_short_depth_range() {
+    let m = math::viewmodel_proj(4. / 3.);
+    assert!(project(m, [VIEWMODEL_NEAR, 0., 0.])[2].abs() < 1e-4);
+    assert!((project(m, [VIEWMODEL_FAR, 0., 0.])[2] - 1.).abs() < 1e-4);
+    on_screen_at(m, [20., 0., 0.], [0., 0.]);
+}
+
+#[test]
+fn the_viewmodel_fov_is_54_degrees_across_at_4_3() {
+    assert!((VIEWMODEL_TAN_HALF_VFOV - 27f32.to_radians().tan() * 0.75).abs() < 1e-3);
+    // -Y is right of the eye.
+    let across = 100. * VIEWMODEL_TAN_HALF_VFOV * 4. / 3.;
+    on_screen_at(math::viewmodel_proj(4. / 3.), [100., -across, 0.], [1., 0.]);
+}
+
+#[test]
+fn the_viewmodel_keeps_its_vertical_fov_at_every_aspect() {
+    for aspect in [4. / 3., 16. / 9., 21. / 9.] {
+        let m = math::viewmodel_proj(aspect);
+        on_screen_at(m, [100., 0., 100. * VIEWMODEL_TAN_HALF_VFOV], [0., 1.]);
+        on_screen_at(
+            m,
+            [100., -100. * VIEWMODEL_TAN_HALF_VFOV * aspect, 0.],
+            [1., 0.],
+        );
     }
 }

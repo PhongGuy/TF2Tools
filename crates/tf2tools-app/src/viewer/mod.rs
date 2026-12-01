@@ -8,7 +8,7 @@ use std::sync::atomic::AtomicBool;
 use std::time::Duration;
 
 use gpui_kit::RenderImage;
-use tf2tools_core::{MapMesh, MoverPose, PlaybackEvent, Team, TfClass, WeaponModels};
+use tf2tools_core::{MapMesh, MoverPose, PlaybackEvent, Team, TfClass, ViewInput, WeaponModels};
 
 pub mod held;
 pub mod load;
@@ -19,12 +19,14 @@ pub mod renderer;
 pub mod rig;
 pub mod skin;
 pub mod stats;
+pub mod viewmodel;
 pub mod viewport;
 
 pub use renderer::{Renderer, join_render_workers, wgpu_renderers};
 
 /// One frame to draw: its pixel size, the camera, a sequence number the frame echoes back,
-/// the players and projectiles to draw in it, and the poses of the map's moving parts.
+/// the players and projectiles to draw in it, the poses of the map's moving parts, and the
+/// first-person view.
 #[derive(Debug, Clone, PartialEq)]
 pub struct DrawRequest {
     pub width: u32,
@@ -35,6 +37,8 @@ pub struct DrawRequest {
     pub projectiles: Arc<[ProjectileShot]>,
     /// Moving parts not listed here draw at rest.
     pub movers: Arc<[MoverPose]>,
+    /// The eye's player's first-person view; set only in first person on a live target.
+    pub viewmodel: Option<ViewInput>,
 }
 
 /// Where one frame's time went on the worker.
@@ -68,6 +72,8 @@ pub enum RenderEvent {
     WeaponLoaded { path: String, loaded: bool },
     /// The map's textures finished loading; `loaded` means the map now draws textured.
     TexturesLoaded { loaded: bool },
+    /// A class's first-person arms finished loading; `loaded` means first person now shows them.
+    ArmsLoaded { class: TfClass, loaded: bool },
 }
 
 /// Why a renderer stopped.

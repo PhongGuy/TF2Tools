@@ -306,6 +306,7 @@ mod viewer_math;
 mod viewer_rig;
 mod viewer_skin;
 mod viewer_stats;
+mod viewer_viewmodel;
 mod weapon_assigner;
 mod weapon_icons;
 mod weapon_names;

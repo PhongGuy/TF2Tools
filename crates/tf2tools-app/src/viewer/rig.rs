@@ -5,13 +5,14 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use tf2tools_core::{
-    AnimInput, BoneMatrix, BoneMerge, ClassRig, RigLoadError, RigMesh, Skeleton, StudioPak, Team,
-    TfClass, WeaponModel,
+    AnimInput, ArmsRig, BoneMatrix, BoneMerge, ClassRig, RigLoadError, RigMesh, Skeleton,
+    StudioPak, Team, TfClass, WeaponModel,
 };
 
 use super::held::{Held, Merge};
 use super::math::{BLU, RED, WEAPON_GREY};
 use super::skin::{self, MAX_BONES, SkinGroup, SkinMesh, SkinParts};
+use super::viewmodel::{CoreArms, ViewRig};
 
 /// A class's skinned mesh and its posing, as the render worker uses it.
 pub trait Rig: Send + Sync {
@@ -34,6 +35,10 @@ pub type RigLoader = Arc<dyn Fn(&Path, TfClass) -> Result<Arc<dyn Rig>, String> 
 pub trait ModelSource {
     fn rig(&mut self, class: TfClass) -> Result<Arc<dyn Rig>, String>;
     fn weapon(&mut self, path: &str) -> Result<Arc<dyn Held>, String>;
+    /// One class's first-person arms from this folder.
+    fn arms(&mut self, _class: TfClass) -> Result<Arc<dyn ViewRig>, String> {
+        Err("this source has no first-person arms".to_owned())
+    }
 }
 
 /// Opens a folder's source; blocking; the error is the log line.
@@ -105,7 +110,7 @@ fn core_rig(rig: ClassRig) -> Result<Arc<dyn Rig>, String> {
 }
 
 // Repacks a core mesh for the GPU; more than MAX_BONES bones is an error.
-fn pack(mesh: &RigMesh, bones: usize) -> Result<SkinMesh, String> {
+pub(crate) fn pack(mesh: &RigMesh, bones: usize) -> Result<SkinMesh, String> {
     let groups: Vec<SkinGroup> = mesh
         .groups()
         .iter()
@@ -129,7 +134,8 @@ fn pack(mesh: &RigMesh, bones: usize) -> Result<SkinMesh, String> {
 // Opens a folder's pak; a seam so a test can count the opens.
 type OpenPak = Arc<dyn Fn(&Path) -> Result<StudioPak, RigLoadError> + Send + Sync>;
 
-/// Per folder: one `StudioPak::open`, then `ClassRig::load_from` and `WeaponModel::load` from it.
+/// Per folder: one `StudioPak::open`, then `ClassRig::load_from`, `WeaponModel::load` and
+/// `ArmsRig::load` from it.
 pub fn core_models() -> ModelLoader {
     core_models_with(Arc::new(StudioPak::open))
 }
@@ -141,7 +147,7 @@ fn core_models_with(open: OpenPak) -> ModelLoader {
     })
 }
 
-// A folder's one pak, read for every rig and weapon of its session.
+// A folder's one pak, read for every rig, weapon and set of arms of its session.
 struct CoreSource {
     pak: StudioPak,
 }
@@ -154,6 +160,10 @@ impl ModelSource for CoreSource {
         let model = WeaponModel::load(&self.pak, path).map_err(|e| e.to_string())?;
         let mesh = pack(model.mesh(), model.skeleton().bones().len())?;
         Ok(Arc::new(CoreHeld { model, mesh }) as Arc<dyn Held>)
+    }
+    fn arms(&mut self, class: TfClass) -> Result<Arc<dyn ViewRig>, String> {
+        let arms = ArmsRig::load(&self.pak, class).map_err(|e| e.to_string())?;
+        Ok(Arc::new(CoreArms::new(arms)?) as Arc<dyn ViewRig>)
     }
 }
 
@@ -276,6 +286,7 @@ mod tests {
         source
             .weapon(table.model(13, TfClass::Scout).expect("the scattergun"))
             .expect("a weapon");
+        source.arms(TfClass::Scout).expect("the arms");
         assert_eq!(opens.load(Ordering::SeqCst), 1);
         loader(&tf).expect("a second folder session");
         assert_eq!(

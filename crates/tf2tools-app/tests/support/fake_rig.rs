@@ -2,14 +2,15 @@
 
 use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, mpsc};
 
 use tf2tools_app::viewer::held::{Held, Merge};
 use tf2tools_app::viewer::rig::{ModelLoader, ModelSource, Rig, RigLoader};
 use tf2tools_app::viewer::skin::{SkinGroup, SkinMesh, SkinParts};
+use tf2tools_app::viewer::viewmodel::ViewRig;
 use tf2tools_core::{
-    AnimInput, AnimSlots, BoneMatrix, DemoTracks, Skeleton, SnapshotPlayer, Team, TfClass,
-    WeaponModels,
+    AnimInput, AnimSlot, AnimSlots, BoneMatrix, DemoTracks, Skeleton, SnapshotPlayer, Team,
+    TfClass, ViewInput, WeaponModels,
 };
 
 /// A 48 x 48 x 82 box on its feet, every vertex on bone 0, which poses `offset` from the feet.
@@ -196,17 +197,22 @@ pub struct Asked {
     pub opens: AtomicUsize,
     pub rigs: AtomicUsize,
     pub weapons: Mutex<Vec<String>>,
+    pub arms: AtomicUsize,
     /// Merges built by every weapon handed out.
     pub merges: Arc<AtomicUsize>,
 }
 
 /// Sources handing out `FakeRig::cube(rig)` (failing for None) and `FakeHeld::plate` for each
 /// path in `weapons` (any other path fails). With `open_fails` every folder fails to open.
+/// `arms` hands out `FakeArms::cube(offset, shown)` (None fails); with `arms_gate` each arms
+/// load first waits for one value: `true` answers as `arms` says, `false` fails.
 #[derive(Clone, Default)]
 pub struct FakeModels {
     pub rig: Option<[f32; 3]>,
     pub weapons: Vec<&'static str>,
     pub open_fails: bool,
+    pub arms: Option<([f32; 3], bool)>,
+    pub arms_gate: Option<Arc<Mutex<mpsc::Receiver<bool>>>>,
 }
 
 struct FakeSource {
@@ -230,6 +236,18 @@ impl ModelSource for FakeSource {
             Err("no such model".to_owned())
         }
     }
+    fn arms(&mut self, _: TfClass) -> Result<Arc<dyn ViewRig>, String> {
+        // The count goes up once the gate is held, so a test that sees it knows the load waits.
+        let gate = self.models.arms_gate.as_ref().map(|g| g.lock().unwrap());
+        self.asked.arms.fetch_add(1, Ordering::SeqCst);
+        let answer = gate.is_none_or(|g| g.recv().unwrap_or(false));
+        match self.models.arms {
+            Some((offset, shown)) if answer => {
+                Ok(Arc::new(FakeArms::cube(offset, shown)) as Arc<dyn ViewRig>)
+            }
+            _ => Err("no arms in this folder".to_owned()),
+        }
+    }
 }
 
 impl FakeModels {
@@ -249,4 +267,50 @@ impl FakeModels {
         });
         (loader, asked)
     }
+}
+
+/// FakeRig's box as first-person arms; `shown` is what `pose` answers.
+pub struct FakeArms {
+    rig: FakeRig,
+    shown: bool,
+}
+
+impl FakeArms {
+    pub fn cube(offset: [f32; 3], shown: bool) -> Self {
+        Self {
+            rig: FakeRig::cube(offset),
+            shown,
+        }
+    }
+}
+
+impl ViewRig for FakeArms {
+    fn mesh(&self) -> &SkinMesh {
+        &self.rig.mesh
+    }
+    fn bones(&self) -> usize {
+        1
+    }
+    fn pose(&self, _: &ViewInput, out: &mut [BoneMatrix]) -> bool {
+        if let Some(first) = out.first_mut() {
+            *first = FakeRig::bone(self.rig.offset);
+        }
+        self.shown
+    }
+    fn skeleton(&self) -> Option<&Skeleton> {
+        None
+    }
+    fn heap_bytes(&self) -> usize {
+        self.rig.mesh.heap_bytes()
+    }
+}
+
+/// An idle first-person view with the primary out and no weapon.
+pub fn view_input(team: Team, class: TfClass, hidden: bool) -> ViewInput {
+    ViewInput::idle(class, team, AnimSlot::Primary, None, hidden)
+}
+
+/// An idle, shown first-person view holding `defindex` as its primary.
+pub fn view_input_with(team: Team, class: TfClass, defindex: u32) -> ViewInput {
+    ViewInput::idle(class, team, AnimSlot::Primary, Some(defindex), false)
 }
