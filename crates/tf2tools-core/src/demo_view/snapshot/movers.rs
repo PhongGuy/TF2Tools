@@ -121,7 +121,7 @@ struct Entity {
 
 // The prop life an entity holds: its serial, whether it sent a row, and what it last sent.
 #[derive(Debug)]
-struct PropLife {
+struct LifeSent {
     serial: u32,
     sent: bool,
     last: Option<Seen>,
@@ -145,12 +145,14 @@ pub(crate) struct Movers {
     // Rows wait here by entity until a real frame takes them, so signon packets lose none.
     pending: Cell<BTreeMap<u32, MoverRow>>,
     // Prop lives by entity, and each parent index's children, so a moved parent re-poses them.
-    lives: HashMap<u32, PropLife>,
+    lives: HashMap<u32, LifeSent>,
     children: HashMap<u32, Vec<u32>>,
     // Prop rows wait by life, so a Gone and the next life's first row both survive one flush.
+    // Re-entering with the same serial before `take_props` overwrites a waiting Gone, on
+    // purpose: the tracks then see that life go on.
     pending_props: Cell<BTreeMap<(u32, u32), PropRow>>,
     #[cfg(test)]
-    pub(super) evaluated: usize,
+    evaluated: usize,
 }
 
 impl Movers {
@@ -192,7 +194,7 @@ impl Movers {
                 self.end_life(entity);
             }
             if life.prop {
-                self.lives.entry(entity).or_insert(PropLife {
+                self.lives.entry(entity).or_insert(LifeSent {
                     serial: life.serial,
                     sent: false,
                     last: None,
@@ -269,7 +271,8 @@ impl Movers {
         }
     }
 
-    /// Turns every entity touched since the last flush into a row when its pose changed.
+    /// Turns every entity touched since the last flush into a mover row when its pose changed,
+    /// and every prop it re-poses into a prop row when what the prop shows changed.
     pub(crate) fn flush(&mut self) {
         let all = std::mem::take(&mut self.all_dirty);
         self.flush_props(all);
@@ -308,6 +311,13 @@ impl Movers {
     fn flush_props(&mut self, all: bool) {
         let mut look: Vec<u32> = if all {
             self.lives.keys().copied().collect()
+        } else if self.children.is_empty() {
+            // Nothing rides on anything, so only the dirty props themselves can change.
+            self.dirty
+                .iter()
+                .copied()
+                .filter(|e| self.lives.contains_key(e))
+                .collect()
         } else {
             let mut visited: HashSet<u32> = self.dirty.iter().copied().collect();
             let mut level: Vec<u32> = visited.iter().copied().collect();
@@ -332,7 +342,9 @@ impl Movers {
             }
             look
         };
+        // An entity updated twice since the last flush is dirty twice but looked at once.
         look.sort_unstable();
+        look.dedup();
         for entity in look {
             #[cfg(test)]
             {
@@ -1038,6 +1050,72 @@ mod tests {
         m.update(75, None, &[Origin([0., 1., 0.])]);
         assert_eq!(props_seen(&mut m).len(), 1);
         assert_eq!(m.evaluated, 1, "only the prop itself");
+    }
+
+    #[test]
+    fn a_reparented_prop_no_longer_follows_its_old_parent() {
+        let mut m = prop_movers();
+        m.update(50, Some(Life::default()), &[Origin([100., 0., 0.])]);
+        m.update(60, Some(Life::default()), &[Origin([0., 100., 0.])]);
+        let mut props = locker(5, 10.);
+        props[3] = Parent(50);
+        m.update(70, life(1), &props);
+        props_seen(&mut m);
+        m.update(70, None, &[Parent(60)]);
+        let moved = props_seen(&mut m);
+        m.evaluated = 0;
+        m.update(50, None, &[Origin([300., 0., 0.])]);
+        assert!(props_seen(&mut m).is_empty());
+        assert_eq!(m.evaluated, 0, "the old parent has no children left");
+        assert_eq!(
+            moved,
+            [row(70, 1, LOCKER, [10., 100., 0.], [0., 90., 0.], 1)]
+        );
+        assert!(near(shown(&m, 70).1, [10., 100., 0.]));
+    }
+
+    #[test]
+    fn with_no_parents_a_prop_updated_twice_is_looked_at_once() {
+        let mut m = prop_movers();
+        m.update(70, life(1), &locker(5, 0.));
+        m.update(71, life(1), &locker(5, 1.));
+        props_seen(&mut m);
+        m.evaluated = 0;
+        m.update(70, None, &[Origin([2., 0., 0.])]);
+        m.update(70, None, &[Origin([3., 0., 0.])]);
+        assert_eq!(
+            props_seen(&mut m),
+            [row(70, 1, LOCKER, [3., 0., 0.], [0., 90., 0.], 1)]
+        );
+        assert_eq!(m.evaluated, 1);
+    }
+
+    #[test]
+    fn a_non_prop_class_entering_ends_the_prop_life() {
+        let mut m = prop_movers();
+        m.update(70, life(3), &locker(5, 0.));
+        props_seen(&mut m);
+        let brush = Some(Life {
+            serial: 3,
+            prop: false,
+        });
+        m.update(70, brush, &door(2, 0.));
+        assert_eq!(props_seen(&mut m), [state(70, 3, PropState::Gone)]);
+    }
+
+    #[test]
+    fn a_parent_cycle_in_the_descendant_walk_ends_and_hides_the_prop() {
+        let mut m = prop_movers();
+        m.update(80, Some(Life::default()), &[Origin([0.; 3]), Parent(81)]);
+        m.update(81, Some(Life::default()), &[Origin([0.; 3]), Parent(80)]);
+        let mut props = locker(5, 0.);
+        props[3] = Parent(80);
+        m.update(70, life(1), &props);
+        assert_eq!(props_seen(&mut m), [state(70, 1, PropState::Hidden)]);
+        m.evaluated = 0;
+        m.update(80, None, &[Origin([1., 0., 0.])]);
+        assert!(props_seen(&mut m).is_empty(), "still hidden");
+        assert_eq!(m.evaluated, 1);
     }
 
     #[test]
