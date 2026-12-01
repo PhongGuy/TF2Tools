@@ -81,10 +81,17 @@ impl DemoTracks {
             kind: ActionKind::Fire,
         }; MAX_ACTION_WALK];
         let mut n = 0;
-        let newest_first = (oldest..=r)
+        // Only the posed run holds actions after the tick; a binary search skips them.
+        let posed = &track.runs[r].actions;
+        let upto = posed.partition_point(|a| f64::from(a.tick) <= tick);
+        let newest_first = posed[..upto]
+            .iter()
             .rev()
-            .flat_map(|q| track.runs[q].actions.iter().rev())
-            .filter(|a| f64::from(a.tick) <= tick)
+            .chain(
+                (oldest..r)
+                    .rev()
+                    .flat_map(|q| track.runs[q].actions.iter().rev()),
+            )
             .take_while(|a| a.tick >= from)
             .take(MAX_ACTION_WALK);
         for a in newest_first {
