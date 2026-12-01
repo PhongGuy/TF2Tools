@@ -1,6 +1,8 @@
 //! The demo viewport: device-pixel draws, frame swaps, drag look, WASD flight with Shift, focus,
 //! resize and renderer failures, against a stub renderer.
 
+use std::cell::Cell;
+use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::Mutex;
 
@@ -103,6 +105,77 @@ fn a_newer_frame_is_shown_and_an_older_one_is_ignored(cx: &mut TestAppContext) {
     stub.events.try_send(stale).unwrap();
     support::settle(cx, win);
     assert_eq!(cx.update(|cx| viewport.read(cx).shown_seq()), Some(newest));
+}
+
+// Each played frame replaces the last, so a replaced frame must leave the window's sprite
+// atlas; one left behind per frame fills the GPU until the view stops painting.
+#[gpui_kit::test]
+fn a_replaced_frame_leaves_the_window_atlas(cx: &mut TestAppContext) {
+    let (win, _viewport, stub) = viewport_window(cx, StubAnswer::Frames);
+    let newest = stub.draws().last().expect("a draw").seq;
+    let show = |cx: &mut TestAppContext, seq: u64| {
+        let image = one_pixel();
+        let frame = RenderEvent::Frame {
+            image: Arc::clone(&image),
+            seq,
+            stats: Default::default(),
+        };
+        stub.events.try_send(frame).unwrap();
+        support::settle(cx, win);
+        image
+    };
+    let in_atlas = |cx: &mut TestAppContext, image: &Arc<gpui_kit::RenderImage>| {
+        cx.update_window(win, |_, w, _| w.has_image_atlas_entry(image))
+            .unwrap()
+    };
+    let first = show(cx, newest + 1);
+    assert!(in_atlas(cx, &first), "the shown frame was never painted");
+    let second = show(cx, newest + 2);
+    assert!(in_atlas(cx, &second));
+    assert!(
+        !in_atlas(cx, &first),
+        "the replaced frame stayed in the atlas"
+    );
+}
+
+// The scene last presented still paints the old frame until the window draws again, and a
+// re-render of that scene (a screenshot readback, a cached replay) skips a dropped tile.
+#[gpui_kit::test]
+fn a_frame_stays_in_the_atlas_until_its_replacement_is_drawn(cx: &mut TestAppContext) {
+    let (win, viewport, stub) = viewport_window(cx, StubAnswer::Frames);
+    let newest = stub.draws().last().expect("a draw").seq;
+    let send = |seq: u64| {
+        let image = one_pixel();
+        let frame = RenderEvent::Frame {
+            image: Arc::clone(&image),
+            seq,
+            stats: Default::default(),
+        };
+        stub.events.try_send(frame).unwrap();
+        image
+    };
+    let painted = send(newest + 1);
+    support::settle(cx, win);
+    // The viewport notifies as it takes the newer frame; the check runs there, before a draw.
+    let kept = Rc::new(Cell::new(None));
+    let seen = Rc::clone(&kept);
+    let replaced = newest + 2;
+    cx.update(|cx| {
+        cx.observe(&viewport, move |v, cx| {
+            if seen.get().is_none() && v.read(cx).shown_seq() == Some(replaced) {
+                let held = cx.update_window(win, |_, w, _| w.has_image_atlas_entry(&painted));
+                seen.set(Some(held.unwrap()));
+            }
+        })
+        .detach();
+    });
+    send(replaced);
+    cx.run_until_parked();
+    let kept = kept.get().expect("the newer frame was taken");
+    assert!(
+        kept,
+        "the frame on screen left the atlas before anything replaced it"
+    );
 }
 
 #[gpui_kit::test]
