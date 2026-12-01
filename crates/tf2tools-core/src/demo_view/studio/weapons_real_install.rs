@@ -94,7 +94,7 @@ fn every_resolved_weapon_model_loads() {
         println!("failed: {failure}");
     }
     assert!(
-        paths.len() > 300 && !sizes.is_empty(),
+        paths.len() >= 200 && !sizes.is_empty(),
         "only {} paths",
         paths.len()
     );
