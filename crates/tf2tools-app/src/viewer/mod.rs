@@ -15,6 +15,7 @@ pub mod held;
 pub mod load;
 pub mod map_draw;
 pub mod math;
+pub mod model_cache;
 pub mod pointer;
 pub mod renderer;
 pub mod rig;
@@ -56,6 +57,10 @@ pub struct FrameStats {
     pub pose: Duration,
     /// GPU bytes of the uploaded player skins.
     pub skin_bytes: u64,
+    /// Mesh and texture bytes the model cache holds.
+    pub model_cache_bytes: u64,
+    /// Texture bytes the model cache holds.
+    pub model_texture_bytes: u64,
 }
 
 /// What a renderer reports back to the UI.

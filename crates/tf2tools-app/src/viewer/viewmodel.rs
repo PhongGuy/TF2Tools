@@ -3,13 +3,14 @@
 
 use std::sync::Arc;
 
-use tf2tools_core::{ArmsRig, BoneMatrix, Skeleton, TfClass, ViewInput};
+use tf2tools_core::{ArmsRig, BoneMatrix, Skeleton, StudioMaterials, TfClass, ViewInput};
 
 use super::held::{GpuHeld, Merge};
 use super::math::{WEAPON_GREY, team_color, viewmodel_proj};
-use super::renderer::{UNIFORM_BYTES, upload_mesh};
+use super::renderer::{UNIFORM_BYTES, draw_ranges, upload_mesh};
 use super::rig;
 use super::skin::{self, MAX_BONES, SkinMesh};
+use super::skin_draw::{LookGroup, SkinPipelines};
 
 /// The light in eye space, a unit vector; tuned against the game in QA.
 pub const VIEWMODEL_LIGHT: [f32; 3] = [-0.3042, 0.4056, 0.8619];
@@ -24,6 +25,10 @@ pub trait ViewRig: Send + Sync {
     /// The skeleton a held weapon bonemerges onto; fakes have none.
     fn skeleton(&self) -> Option<&Skeleton>;
     fn heap_bytes(&self) -> usize;
+    /// Their material table, when their textures can be loaded.
+    fn materials(&self) -> Option<&StudioMaterials> {
+        None
+    }
 }
 
 /// `ArmsRig` with its mesh as a `SkinMesh` (eyeballs out); `pose` is `ArmsRig::pose`.
@@ -57,6 +62,9 @@ impl ViewRig for CoreArms {
     }
     fn heap_bytes(&self) -> usize {
         self.arms.heap_bytes() + self.mesh.heap_bytes()
+    }
+    fn materials(&self) -> Option<&StudioMaterials> {
+        Some(self.arms.materials())
     }
 }
 
@@ -106,20 +114,24 @@ pub fn push_weapon(
     );
 }
 
-// A class's loaded arms with their skinned mesh uploaded once.
+// A class's loaded arms with their skinned mesh uploaded once, and their materials cloned
+// once so each texture request shares them with the loader thread.
 pub(crate) struct GpuArms {
     pub(crate) arms: Arc<dyn ViewRig>,
     vertices: wgpu::Buffer,
     indices: wgpu::Buffer,
+    pub(crate) materials: Option<Arc<StudioMaterials>>,
 }
 
 impl GpuArms {
     pub(crate) fn upload(device: &wgpu::Device, arms: Arc<dyn ViewRig>) -> Self {
         let (vertices, indices) = upload_mesh(device, arms.mesh());
+        let materials = arms.materials().cloned().map(Arc::new);
         Self {
             arms,
             vertices,
             indices,
+            materials,
         }
     }
 }
@@ -275,13 +287,15 @@ impl ViewmodelPass {
 
     /// Draws `arms`, then `weapon` at the second block, over the finished world: the colour is
     /// kept, but depth starts cleared, since the world's depth is discarded and its scale is not
-    /// the viewmodel's. Both draw flat through `flat`, the skin pipeline's untextured group.
+    /// the viewmodel's. Each range draws through its look (one team's row of the model's set),
+    /// flat where the set or look is missing; opaque ranges of both first, then translucent.
     pub(crate) fn encode(
         &self,
         encoder: &mut wgpu::CommandEncoder,
         (color, depth): (&wgpu::TextureView, &wgpu::TextureView),
-        (pipeline, flat): (&wgpu::RenderPipeline, &wgpu::BindGroup),
-        (arms, weapon): (&GpuArms, Option<&GpuHeld>),
+        flat: (&wgpu::BindGroup, &SkinPipelines),
+        (arms, arms_looks): (&GpuArms, Option<&[LookGroup]>),
+        (weapon, weapon_looks): (Option<&GpuHeld>, Option<&[LookGroup]>),
     ) {
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("viewer viewmodel"),
@@ -306,23 +320,35 @@ impl ViewmodelPass {
             occlusion_query_set: None,
             multiview_mask: None,
         });
-        pass.set_pipeline(pipeline);
         pass.set_bind_group(0, &self.uniform_group, &[]);
-        pass.set_bind_group(1, &self.palette_group, &[0]);
-        pass.set_bind_group(2, flat, &[]);
-        pass.set_vertex_buffer(0, arms.vertices.slice(..));
-        pass.set_index_buffer(arms.indices.slice(..), wgpu::IndexFormat::Uint16);
-        for range in arms.arms.mesh().ranges() {
-            pass.draw_indexed(range.clone(), 0, 0..1);
-        }
-        let Some(weapon) = weapon.filter(|_| self.weapon_drawn) else {
-            return;
-        };
-        pass.set_bind_group(1, &self.palette_group, &[self.weapon_offset]);
-        pass.set_vertex_buffer(0, weapon.vertices.slice(..));
-        pass.set_index_buffer(weapon.indices.slice(..), wgpu::IndexFormat::Uint16);
-        for range in weapon.mesh().ranges() {
-            pass.draw_indexed(range.clone(), 0, 0..1);
+        let weapon = weapon.filter(|_| self.weapon_drawn);
+        let palette = &self.palette_group;
+        for translucent in [false, true] {
+            let buffers = (&arms.vertices, &arms.indices);
+            let mesh = arms.arms.mesh();
+            draw_ranges(
+                &mut pass,
+                mesh,
+                buffers,
+                (palette, 0),
+                arms_looks,
+                flat,
+                translucent,
+            );
+            if let Some(weapon) = weapon {
+                let buffers = (&weapon.vertices, &weapon.indices);
+                let block = (palette, self.weapon_offset);
+                let mesh = weapon.mesh();
+                draw_ranges(
+                    &mut pass,
+                    mesh,
+                    buffers,
+                    block,
+                    weapon_looks,
+                    flat,
+                    translucent,
+                );
+            }
         }
     }
 }

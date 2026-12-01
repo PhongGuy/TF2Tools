@@ -7,7 +7,8 @@ use std::time::{Duration, Instant};
 
 use crate::support::fake_rig::{FakeRig, Lift, pose_input};
 use tf2tools_app::viewer::math::{self, BLU, RED, WEAPON_GREY};
-use tf2tools_app::viewer::rig::{Posing, Rig, core_rigs, pose_palettes};
+use tf2tools_app::viewer::model_cache::{MODEL_TEXTURE_POOL, texture_side};
+use tf2tools_app::viewer::rig::{Posing, Rig, core_models, core_rigs, pose_palettes};
 use tf2tools_app::viewer::skin::{self, PALETTE_BLOCK};
 use tf2tools_app::viewer::skin_draw::{
     PLAYER_SKIN_BUDGET, PLAYER_SKIN_SIDE, SKIN_ENTRIES, core_skins, skin_batch, skin_sources,
@@ -272,5 +273,55 @@ fn class_models_wind_their_front_faces_clockwise() {
             clockwise * 100 >= counted * 90,
             "{class:?}: {clockwise} of {counted}"
         );
+    }
+}
+
+#[test]
+#[ignore = "needs a TF2 install; run with --release"]
+fn the_real_source_textures_a_weapon_and_arms_within_the_pool() {
+    let tf = real_tf();
+    let mut source = core_models()(&tf).expect("a model source");
+    let cancel = AtomicBool::new(false);
+    let weapon = source
+        .weapon("models/weapons/c_models/c_scattergun.mdl")
+        .expect("the scattergun");
+    let arms = source.arms(TfClass::Scout).expect("the scout arms");
+    let sets = [
+        (
+            "weapon",
+            weapon.materials().expect("weapon materials").clone(),
+            false,
+        ),
+        (
+            "arms",
+            arms.materials().expect("arms materials").clone(),
+            true,
+        ),
+    ];
+    for (what, materials, first_person) in sets {
+        for compressed in [true, false] {
+            let side = texture_side(first_person, compressed);
+            let limits = TextureLimits::new(compressed)
+                .with_max_side(side)
+                .with_budget(MODEL_TEXTURE_POOL);
+            let started = Instant::now();
+            let skins = source
+                .textures(what, &materials, [0, 1], limits, &cancel)
+                .expect("textures");
+            println!(
+                "{what} at {side}: {} B in {:?}",
+                skins.bytes(),
+                started.elapsed()
+            );
+            assert_eq!(skins.looks.len(), 2);
+            assert!(
+                skins
+                    .looks
+                    .iter()
+                    .all(|l| l.iter().any(|x| x.texture.is_some())),
+                "{what} untextured"
+            );
+            assert!(skins.bytes() <= MODEL_TEXTURE_POOL);
+        }
     }
 }

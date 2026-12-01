@@ -3,7 +3,7 @@
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 use std::time::{Duration, Instant};
 
@@ -12,8 +12,9 @@ use crate::support::fake_rig::{
     Asked, FakeModels, FakeRig, SCATTERGUN, every_skin, fake_loader, items, look, pose_input,
     rig_loader, skin_loader, solid_texture, view_input, view_input_with,
 };
-use tf2tools_app::viewer::held::WEAPON_CACHE_BYTES;
+use tf2tools_app::viewer::held::{ModelCaps, WEAPON_CACHE_BYTES};
 use tf2tools_app::viewer::map_draw::{TextureLoader, core_textures};
+use tf2tools_app::viewer::model_cache::MODEL_TEXTURE_POOL;
 use tf2tools_app::viewer::renderer::join_render_workers;
 use tf2tools_app::viewer::rig::core_models;
 use tf2tools_app::viewer::rig::{ModelLoader, RigLoader, core_rigs};
@@ -2142,15 +2143,13 @@ fn failing_or_panicking_skins_upload_nothing() {
 #[test]
 fn a_skin_result_for_an_older_folder_is_dropped_and_its_load_cancelled() {
     let _turn = one_at_a_time();
-    let (calls, saw_cancel) = (
-        Arc::new(AtomicUsize::new(0)),
-        Arc::new(AtomicBool::new(false)),
-    );
-    let (counted, seen) = (Arc::clone(&calls), Arc::clone(&saw_cancel));
-    // The first load waits for its cancel and then answers 84 bytes; the second answers none.
+    let saw_cancel = Arc::new(AtomicBool::new(false));
+    let seen = Arc::clone(&saw_cancel);
+    // The old folder's load waits for its cancel and then answers 84 bytes; the new one answers
+    // none. Keyed on the folder, since the two skin threads may reach the loader in either order.
     let skins: SkinLoader = Arc::new(
-        move |_: &Path, limits: TextureLimits, cancel: &AtomicBool| {
-            if counted.fetch_add(1, Ordering::SeqCst) == 0 {
+        move |dir: &Path, limits: TextureLimits, cancel: &AtomicBool| {
+            if dir == Path::new("old-tf") {
                 let deadline = Instant::now() + Duration::from_secs(10);
                 while !cancel.load(Ordering::Relaxed) && Instant::now() < deadline {
                     std::thread::sleep(Duration::from_millis(5));
@@ -2311,4 +2310,545 @@ fn a_flat_model_still_draws_both_sides() {
     let _turn = one_at_a_time();
     let (_, red, _) = scout_centres(down_plate, skin_loader(|_| Err("none".into())));
     assert!(is_red(red), "{red:?}");
+}
+
+const DOUBLE_BARREL: &str = "models/weapons/c_models/c_double_barrel.mdl";
+
+fn textured_fake() -> FakeModels {
+    FakeModels {
+        rig: Some([0.; 3]),
+        weapons: vec![SCATTERGUN, DOUBLE_BARREL],
+        textures: Some([0, 255, 0, 255]),
+        ..FakeModels::default()
+    }
+}
+
+// Plan 3's armed renderer over `models` with cache caps `caps`.
+fn ready_capped(
+    models: FakeModels,
+    caps: ModelCaps,
+) -> (Renderer, async_channel::Receiver<RenderEvent>, Arc<Asked>) {
+    let (loader, asked) = models.loader();
+    let renderer = Renderer::spawn_with_caps(loader, caps);
+    let events = renderer.events();
+    assert!(
+        matches!(next_event(&events, "the device"), RenderEvent::Ready),
+        "this machine has no usable GPU adapter"
+    );
+    renderer.load_scene(Arc::new(
+        load_map_mesh(&bsp(&BspOptions::default())).unwrap(),
+    ));
+    renderer.load_models(PathBuf::from("fake-tf"));
+    renderer.load_weapons(PathBuf::from("fake-tf"), items());
+    (renderer, events, asked)
+}
+
+// One top-down frame of `players`; its centre pixel and stats.
+fn stats_frame(
+    renderer: &Renderer,
+    events: &async_channel::Receiver<RenderEvent>,
+    players: Arc<[PlayerDraw]>,
+    seq: &mut u64,
+) -> ((u8, u8, u8), FrameStats) {
+    *seq += 1;
+    let view_proj = above(64. / 48.);
+    renderer.draw(DrawRequest {
+        width: 64,
+        height: 48,
+        view_proj,
+        seq: *seq,
+        players,
+        projectiles: Arc::from([]),
+        movers: Arc::from([]),
+        viewmodel: None,
+    });
+    loop {
+        if let RenderEvent::Frame {
+            image,
+            seq: got,
+            stats,
+        } = next_event(events, "the frame")
+            && got == *seq
+        {
+            let bytes = image.as_bytes(0).expect("one frame");
+            let at = (24 * 64 + 32) * 4;
+            return ((bytes[at + 2], bytes[at + 1], bytes[at]), stats);
+        }
+    }
+}
+
+// Draws `players` until `done` holds, at most 10 s; the last centre pixel and stats.
+fn draw_until(
+    renderer: &Renderer,
+    events: &async_channel::Receiver<RenderEvent>,
+    players: impl Fn() -> Arc<[PlayerDraw]>,
+    seq: &mut u64,
+    done: impl Fn(&FrameStats) -> bool,
+) -> ((u8, u8, u8), FrameStats) {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        let (_, stats) = stats_frame(renderer, events, players(), seq);
+        if done(&stats) {
+            return stats_frame(renderer, events, players(), seq);
+        }
+        assert!(Instant::now() < deadline, "timed out at {stats:?}");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+fn holding(defindex: u32) -> Arc<[PlayerDraw]> {
+    Arc::from([armed(Team::Red, [50., 32., 100.], Some(defindex))])
+}
+
+fn asked_paths(asked: &Asked) -> Vec<String> {
+    (asked.textures.lock().unwrap())
+        .iter()
+        .map(|(path, _)| path.clone())
+        .collect()
+}
+
+#[test]
+fn a_held_weapon_asks_for_its_textures_once_and_draws_them() {
+    let _turn = one_at_a_time();
+    let (renderer, events, asked) = ready_capped(textured_fake(), ModelCaps::default());
+    let both = || -> Arc<[PlayerDraw]> {
+        Arc::from([
+            armed(Team::Red, [50., 32., 100.], Some(13)),
+            armed(Team::Blue, [400., 32., 100.], Some(13)),
+        ])
+    };
+    let mut seq = 0;
+    let (pixel, stats) = draw_until(&renderer, &events, both, &mut seq, |s| {
+        s.model_texture_bytes > 0
+    });
+    for _ in 0..5 {
+        stats_frame(&renderer, &events, both(), &mut seq);
+    }
+    assert!(is_green(pixel), "the weapon's texture: {pixel:?}");
+    assert_eq!(stats.model_texture_bytes, 84);
+    let textures = asked.textures.lock().unwrap().clone();
+    assert_eq!(textures.len(), 1, "{textures:?}");
+    assert_eq!(textures[0].0, SCATTERGUN);
+    assert!(
+        matches!(textures[0].1, 256 | 512),
+        "a third-person side: {}",
+        textures[0].1
+    );
+    drop(renderer);
+    wait_closed(&events);
+}
+
+#[test]
+fn a_texture_result_for_an_older_folder_is_dropped() {
+    let _turn = one_at_a_time();
+    let (release, gate) = mpsc::channel::<()>();
+    let fake = FakeModels {
+        texture_gate: Some(Arc::new(Mutex::new(gate))),
+        ..textured_fake()
+    };
+    let (renderer, events, asked) = ready_capped(fake, ModelCaps::default());
+    let mut seq = 0;
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while asked_paths(&asked).is_empty() {
+        assert!(
+            Instant::now() < deadline,
+            "the weapon never asked for textures"
+        );
+        stats_frame(&renderer, &events, holding(13), &mut seq);
+    }
+    // The old folder's load is waiting at the gate; a new folder caches the same weapon and
+    // asks for its own set, which queues behind the gate. Only the generation check can then
+    // keep the old set out, since the path is cached again when it lands.
+    renderer.load_models(PathBuf::from("other-tf"));
+    renderer.load_weapons(PathBuf::from("other-tf"), items());
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while asked_paths(&asked).len() < 2 {
+        assert!(
+            Instant::now() < deadline,
+            "the new folder never asked for textures"
+        );
+        stats_frame(&renderer, &events, holding(13), &mut seq);
+    }
+    release.send(()).unwrap();
+    std::thread::sleep(Duration::from_millis(200));
+    let (_, stats) = stats_frame(&renderer, &events, holding(13), &mut seq);
+    assert_eq!(stats.model_texture_bytes, 0, "a stale set landed");
+    assert!(
+        stats.model_cache_bytes > 0,
+        "the new folder's weapon is cached"
+    );
+    drop(release);
+    drop(renderer);
+    wait_closed(&events);
+}
+
+#[test]
+fn a_set_refused_for_room_is_not_asked_again() {
+    let _turn = one_at_a_time();
+    let caps = ModelCaps {
+        cache: u64::MAX,
+        textures: 100,
+    };
+    let (renderer, events, asked) = ready_capped(textured_fake(), caps);
+    let both = || -> Arc<[PlayerDraw]> {
+        Arc::from([
+            armed(Team::Red, [50., 32., 100.], Some(13)),
+            armed(Team::Blue, [400., 32., 100.], Some(45)),
+        ])
+    };
+    let mut seq = 0;
+    draw_until(&renderer, &events, both, &mut seq, |s| {
+        s.model_texture_bytes > 0
+    });
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while asked_paths(&asked).len() < 2 {
+        assert!(Instant::now() < deadline, "the second weapon never asked");
+        stats_frame(&renderer, &events, both(), &mut seq);
+    }
+    let mut last = FrameStats::default();
+    for _ in 0..20 {
+        last = stats_frame(&renderer, &events, both(), &mut seq).1;
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert_eq!(
+        asked_paths(&asked).len(),
+        2,
+        "a refused set was asked again"
+    );
+    assert_eq!(last.model_texture_bytes, 84, "both sets in a 100-byte pool");
+    drop(renderer);
+    wait_closed(&events);
+}
+
+#[test]
+fn a_set_whose_load_failed_is_not_asked_again() {
+    let _turn = one_at_a_time();
+    let fake = FakeModels {
+        texture_fails: true,
+        ..textured_fake()
+    };
+    let (renderer, events, asked) = ready_capped(fake, ModelCaps::default());
+    let mut seq = 0;
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while asked_paths(&asked).is_empty() {
+        assert!(Instant::now() < deadline, "the weapon never asked");
+        stats_frame(&renderer, &events, holding(13), &mut seq);
+    }
+    let mut last = FrameStats::default();
+    for _ in 0..20 {
+        last = stats_frame(&renderer, &events, holding(13), &mut seq).1;
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert_eq!(asked_paths(&asked).len(), 1, "a failed set was asked again");
+    assert_eq!(last.model_texture_bytes, 0);
+    assert!(last.model_cache_bytes > 0, "the weapon stays cached");
+    drop(renderer);
+    wait_closed(&events);
+}
+
+#[test]
+fn eviction_drops_a_weapons_textures_and_drawing_it_again_reloads_both() {
+    let _turn = one_at_a_time();
+    let caps = ModelCaps {
+        cache: u64::MAX,
+        textures: 100,
+    };
+    let (renderer, events, asked) = ready_capped(textured_fake(), caps);
+    let mut seq = 0;
+    let (first, _) = draw_until(
+        &renderer,
+        &events,
+        || holding(13),
+        &mut seq,
+        |s| s.model_texture_bytes > 0,
+    );
+    assert!(is_green(first), "{first:?}");
+    // Only the Force-A-Nature is drawn now; its set needs the Scattergun's room.
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !asked_paths(&asked).contains(&DOUBLE_BARREL.to_owned()) {
+        assert!(Instant::now() < deadline, "the second weapon never asked");
+        stats_frame(&renderer, &events, holding(45), &mut seq);
+    }
+    let (second, stats) = draw_until(
+        &renderer,
+        &events,
+        || holding(45),
+        &mut seq,
+        |s| s.model_texture_bytes > 0,
+    );
+    assert!(
+        is_green(second) && stats.model_texture_bytes == 84,
+        "{second:?} {stats:?}"
+    );
+    // The Scattergun left with its textures, so it is read and textured again.
+    draw_until(
+        &renderer,
+        &events,
+        || holding(13),
+        &mut seq,
+        |s| s.model_texture_bytes > 0,
+    );
+    let scatterguns = (asked.weapons.lock().unwrap())
+        .iter()
+        .filter(|p| *p == SCATTERGUN)
+        .count();
+    assert_eq!(scatterguns, 2, "the evicted model was not reloaded");
+    assert_eq!(
+        asked_paths(&asked)
+            .iter()
+            .filter(|p| *p == SCATTERGUN)
+            .count(),
+        2
+    );
+    drop(renderer);
+    wait_closed(&events);
+}
+
+#[test]
+fn first_person_arms_ask_for_their_textures_once_at_the_first_person_side() {
+    let _turn = one_at_a_time();
+    let models = FakeModels {
+        rig: Some([500., 0., 0.]),
+        arms: Some(([30., 0., -41.], true)),
+        textures: Some([0, 255, 0, 255]),
+        ..FakeModels::default()
+    };
+    let (renderer, events, asked) = ready_vm(models);
+    let scout = Some(view_input(Team::Red, TfClass::Scout, false));
+    let mut seen = Vec::new();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let mut seq = 0;
+    loop {
+        seq += 1;
+        let (_, stats) = vm_frame(&renderer, &events, floor_view(), scout, seq, &mut seen);
+        if stats.model_texture_bytes > 0 {
+            break;
+        }
+        assert!(Instant::now() < deadline, "the arms never textured");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let mut pixel = (0, 0, 0);
+    for _ in 0..5 {
+        seq += 1;
+        pixel = centre(&vm_frame(&renderer, &events, floor_view(), scout, seq, &mut seen).0);
+    }
+    assert!(
+        is_green(pixel),
+        "the arms drew without their texture: {pixel:?}"
+    );
+    let textures = asked.textures.lock().unwrap().clone();
+    assert_eq!(textures.len(), 1, "{textures:?}");
+    assert!(
+        textures[0].0.starts_with("arms/"),
+        "arms are keyed apart from weapon paths: {}",
+        textures[0].0
+    );
+    assert!(
+        matches!(textures[0].1, 512 | 1024),
+        "a first-person side: {}",
+        textures[0].1
+    );
+    drop(renderer);
+    wait_closed(&events);
+}
+
+#[test]
+fn a_first_person_weapon_asks_for_its_textures_at_the_first_person_side() {
+    let _turn = one_at_a_time();
+    let models = FakeModels {
+        rig: Some([500., 0., 0.]),
+        arms: Some(([30., 0., -41.], true)),
+        weapons: vec![SCATTERGUN],
+        textures: Some([0, 255, 0, 255]),
+        ..FakeModels::default()
+    };
+    let (renderer, events, asked) = ready_vm(models);
+    let scattergun = Some(view_input_with(Team::Red, TfClass::Scout, 13));
+    let mut seen = Vec::new();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let mut seq = 0;
+    // The arms' set and the weapon's, 84 bytes each.
+    loop {
+        seq += 1;
+        let (_, stats) = vm_frame(&renderer, &events, floor_view(), scattergun, seq, &mut seen);
+        if stats.model_texture_bytes == 168 {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "the viewmodel never textured: {stats:?}"
+        );
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    drop(renderer);
+    wait_closed(&events);
+    let textures = asked.textures.lock().unwrap().clone();
+    let weapon: Vec<_> = textures.iter().filter(|(p, _)| p == SCATTERGUN).collect();
+    assert_eq!(weapon.len(), 1, "{textures:?}");
+    assert!(
+        matches!(weapon[0].1, 512 | 1024),
+        "a first-person side: {}",
+        weapon[0].1
+    );
+}
+
+#[test]
+fn a_first_person_weapon_stays_cached_while_it_shows() {
+    let _turn = one_at_a_time();
+    // A one-byte cache keeps only what was drawn last frame, so an untouched first-person
+    // weapon would leave when the third-person one loads, and be asked for again.
+    let caps = ModelCaps {
+        cache: 1,
+        textures: 1,
+    };
+    let models = FakeModels {
+        rig: Some([500., 0., 0.]),
+        arms: Some(([30., 0., -41.], true)),
+        weapons: vec![SCATTERGUN, DOUBLE_BARREL],
+        ..FakeModels::default()
+    };
+    let (renderer, events, asked) = ready_capped(models, caps);
+    let scattergun = Some(view_input_with(Team::Red, TfClass::Scout, 13));
+    let mut seen = Vec::new();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let mut seq = 0;
+    // The first-person weapon loads first, alone; then a player holding another one appears.
+    let loaded = |seen: &[RenderEvent], want: &str| {
+        seen.iter()
+            .any(|e| matches!(e, RenderEvent::WeaponLoaded { path, loaded: true } if path == want))
+    };
+    while !loaded(&seen, SCATTERGUN) {
+        assert!(
+            Instant::now() < deadline,
+            "the first-person weapon never loaded"
+        );
+        seq += 1;
+        vm_frame(&renderer, &events, floor_view(), scattergun, seq, &mut seen);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    while !loaded(&seen, DOUBLE_BARREL) {
+        assert!(
+            Instant::now() < deadline,
+            "the third-person weapon never loaded"
+        );
+        seq += 1;
+        let view = (holding(45), floor_view().1);
+        vm_frame(&renderer, &events, view, scattergun, seq, &mut seen);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    for _ in 0..20 {
+        seq += 1;
+        let view = (holding(45), floor_view().1);
+        vm_frame(&renderer, &events, view, scattergun, seq, &mut seen);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    drop(renderer);
+    wait_closed(&events);
+    let weapons = asked.weapons.lock().unwrap().clone();
+    let scatterguns = weapons.iter().filter(|p| *p == SCATTERGUN).count();
+    assert_eq!(scatterguns, 1, "the shown weapon was evicted: {weapons:?}");
+}
+
+// One top-down frame of `players` with `viewmodel`, waiting for exactly that frame's stats.
+fn frame_stats(
+    renderer: &Renderer,
+    events: &async_channel::Receiver<RenderEvent>,
+    players: Arc<[PlayerDraw]>,
+    viewmodel: Option<ViewInput>,
+    seq: u64,
+) -> FrameStats {
+    renderer.draw(DrawRequest {
+        width: 64,
+        height: 48,
+        view_proj: above(64. / 48.),
+        seq,
+        players,
+        projectiles: Arc::from([]),
+        movers: Arc::from([]),
+        viewmodel,
+    });
+    loop {
+        if let RenderEvent::Frame {
+            seq: got, stats, ..
+        } = next_event(events, "the frame")
+            && got == seq
+        {
+            return stats;
+        }
+    }
+}
+
+#[test]
+#[ignore = "needs TF2TOOLS_TF2_GAME and TF2TOOLS_DEMO (the koth demo); run with --release"]
+fn the_koth_demo_keeps_model_textures_within_their_gates() {
+    let _turn = one_at_a_time();
+    let tf = real_tf();
+    let dem = std::env::var("TF2TOOLS_DEMO").expect("TF2TOOLS_DEMO names the koth demo");
+    let tracks = read_demo_tracks(Path::new(&dem), &AtomicBool::new(false)).expect("tracks");
+    let (slots, table) = ItemTables::read(&tf).expect("items_game").into_parts();
+    let renderer = Renderer::spawn();
+    let events = renderer.events();
+    assert!(matches!(
+        next_event(&events, "the device"),
+        RenderEvent::Ready
+    ));
+    renderer.load_scene(Arc::new(
+        load_map_mesh(&bsp(&BspOptions::default())).unwrap(),
+    ));
+    renderer.load_models(tf.clone());
+    renderer.load_weapons(tf, Arc::new(table));
+    let ids: Vec<_> = tracks.players().iter().map(|p| p.id()).collect();
+    let (first, last) = (
+        f64::from(tracks.first_tick()),
+        f64::from(tracks.last_tick()),
+    );
+    let (mut peak, mut seq) = (FrameStats::default(), 0);
+    // The first pass asks for every model and texture; the second, with them landed, is measured.
+    for pass in 0..2 {
+        for i in 0..600usize {
+            let tick = first + (last - first) * i as f64 / 600.;
+            let players = math::player_draws(&tracks, tick, None, &slots);
+            let viewmodel = tracks.view_input(ids[i % ids.len()], tick, &slots);
+            seq += 1;
+            let stats = frame_stats(&renderer, &events, players, viewmodel, seq);
+            if pass == 1 {
+                peak.skin_bytes = peak.skin_bytes.max(stats.skin_bytes);
+                peak.model_cache_bytes = peak.model_cache_bytes.max(stats.model_cache_bytes);
+                peak.model_texture_bytes = peak.model_texture_bytes.max(stats.model_texture_bytes);
+            }
+        }
+        std::thread::sleep(Duration::from_secs(3));
+    }
+    println!(
+        "skins {} B, weapon cache {} B, arms and weapon textures {} B",
+        peak.skin_bytes, peak.model_cache_bytes, peak.model_texture_bytes
+    );
+    // Arms meshes are not in the ledger; their own gate holds them within 48 MiB less the
+    // weapon cache, so this cap plus that gate is the mesh gate plus 24 MiB.
+    let cache_cap = WEAPON_CACHE_BYTES as u64 + MODEL_TEXTURE_POOL;
+    assert!(
+        peak.skin_bytes > 0 && peak.skin_bytes <= 40 << 20,
+        "skins {}",
+        peak.skin_bytes
+    );
+    assert!(
+        peak.model_texture_bytes > 0,
+        "no arms or weapon textures landed"
+    );
+    assert!(
+        peak.model_texture_bytes <= MODEL_TEXTURE_POOL,
+        "textures {}",
+        peak.model_texture_bytes
+    );
+    assert!(
+        peak.model_cache_bytes <= cache_cap,
+        "cache {}",
+        peak.model_cache_bytes
+    );
+    assert!(
+        peak.skin_bytes + peak.model_texture_bytes <= 64 << 20,
+        "model textures over 64 MiB"
+    );
+    drop(renderer);
+    wait_closed(&events);
 }
