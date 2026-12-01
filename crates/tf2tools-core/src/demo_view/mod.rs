@@ -3,6 +3,7 @@
 //! demo and the playback clock.
 
 mod anim_slots;
+mod areas;
 mod camera;
 mod chase;
 mod clock;
@@ -14,13 +15,17 @@ mod map_textures;
 mod materials;
 mod mesh;
 mod model_textures;
+mod placement;
 mod playback;
+#[cfg(test)]
+mod props_real_install;
 mod ray_grid;
 mod snapshot;
 mod studio;
 #[cfg(test)]
 pub(crate) mod test_support;
 mod tracks;
+mod vhv;
 mod weapon_models;
 
 pub use anim_slots::AnimSlots;

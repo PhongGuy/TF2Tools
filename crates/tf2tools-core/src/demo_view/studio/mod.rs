@@ -40,6 +40,7 @@ pub(crate) mod pose;
 #[cfg(test)]
 mod real_install;
 mod skins;
+mod strip_groups;
 mod types;
 mod values;
 mod weapon;
@@ -59,6 +60,11 @@ pub use files::StudioPak;
 pub use mesh::{MeshGroup, RigMesh};
 pub use pose::{AnimInput, AnimSlot, BoneMatrix, MoveState, ViewAction, ViewEvent, ViewInput};
 pub use skins::StudioMaterials;
+#[cfg_attr(
+    not(test),
+    expect(unused_imports, reason = "used by the map props loader, Plan 2")
+)]
+pub(crate) use strip_groups::{StripGroupCount, vtx_strip_groups};
 pub use types::{AutoLayer, PoseParam, RigBone, Sequence, Skeleton};
 pub use weapon::WeaponModel;
 
