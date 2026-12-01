@@ -74,7 +74,14 @@ pub(crate) enum Seen {
 /// The mover props of one entity update; an Enter reads its baseline under its own props.
 pub(crate) fn mover_props(entity: &PacketEntity, state: &ParserState) -> Vec<MoverProp> {
     if entity.update_type == UpdateType::Enter {
-        entity.props(state).filter_map(|p| mover_prop(&p)).collect()
+        // The baseline comes first so the entity's own props, applied after it, win. Reading it
+        // in place skips the copy and dedup `PacketEntity::props` makes of every prop.
+        let baseline = entity.get_baseline_props(state);
+        baseline
+            .iter()
+            .chain(&entity.props)
+            .filter_map(mover_prop)
+            .collect()
     } else {
         entity.props.iter().filter_map(mover_prop).collect()
     }
@@ -153,6 +160,8 @@ pub(crate) struct Movers {
     pending_props: Cell<BTreeMap<(u32, u32), PropRow>>,
     #[cfg(test)]
     evaluated: usize,
+    #[cfg(test)]
+    walks: usize,
 }
 
 impl Movers {
@@ -311,14 +320,18 @@ impl Movers {
     fn flush_props(&mut self, all: bool) {
         let mut look: Vec<u32> = if all {
             self.lives.keys().copied().collect()
-        } else if self.children.is_empty() {
-            // Nothing rides on anything, so only the dirty props themselves can change.
+        } else if !self.dirty.iter().any(|e| self.children.contains_key(e)) {
+            // Nothing rides on a changed entity, so only the dirty props themselves can change.
             self.dirty
                 .iter()
                 .copied()
                 .filter(|e| self.lives.contains_key(e))
                 .collect()
         } else {
+            #[cfg(test)]
+            {
+                self.walks += 1;
+            }
             let mut visited: HashSet<u32> = self.dirty.iter().copied().collect();
             let mut level: Vec<u32> = visited.iter().copied().collect();
             let mut look: Vec<u32> = level
@@ -1116,6 +1129,33 @@ mod tests {
         m.update(80, None, &[Origin([1., 0., 0.])]);
         assert!(props_seen(&mut m).is_empty(), "still hidden");
         assert_eq!(m.evaluated, 1);
+    }
+
+    #[test]
+    fn a_flush_walks_descendants_only_when_a_changed_entity_has_children() {
+        let mut m = prop_movers();
+        m.update(50, Some(Life::default()), &[Origin([0.; 3])]);
+        let mut child = locker(5, 1.);
+        child[3] = Parent(50);
+        m.update(70, life(1), &child);
+        m.update(71, life(1), &locker(5, 2.));
+        props_seen(&mut m);
+        m.walks = 0;
+        m.evaluated = 0;
+        m.update(71, None, &[Origin([3., 0., 0.])]);
+        m.update(90, None, &[Skin(1), Effects(EF_NODRAW), Attachment(2)]);
+        assert_eq!(
+            props_seen(&mut m),
+            [row(71, 1, LOCKER, [3., 0., 0.], [0., 90., 0.], 1)]
+        );
+        assert_eq!(
+            (m.walks, m.evaluated),
+            (0, 1),
+            "no changed entity has children"
+        );
+        m.update(50, None, &[Origin([1., 0., 0.])]);
+        assert_eq!(props_seen(&mut m).len(), 1);
+        assert_eq!(m.walks, 1, "the parent's child is looked at");
     }
 
     #[test]
