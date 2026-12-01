@@ -3,6 +3,7 @@
 use std::collections::HashMap;
 use std::path::Path;
 
+use super::lumps::{LUMP_FACES_HDR, LUMP_LIGHTING, MAX_LUMP_BYTES, lump_len, read_lump};
 use super::ray_grid::{CELL, MAX_GRID_ENTRIES, RayGrid};
 use crate::error::MapMeshError;
 use crate::panic_mark::catching;
@@ -103,7 +104,7 @@ impl LightTile {
         self.offset
     }
 
-    /// Number of light style slots in use (not 255).
+    /// Number of light style slots read, up to the first unused (255) slot.
     pub fn styles(&self) -> u8 {
         self.styles
     }
@@ -557,11 +558,33 @@ fn style_count(styles: [u8; 4]) -> u8 {
     styles.iter().take_while(|s| **s != 255).count() as u8
 }
 
+// Bytes of one face record, in the faces lump and in FacesHdr alike.
+const FACE_BYTES: usize = 56;
+
+// The styles and light offset of face `index` in a FacesHdr lump; None past its end.
+fn hdr_lighting(faces_hdr: &[u8], index: u32) -> Option<([u8; 4], i32)> {
+    let start = usize::try_from(index).ok()?.checked_mul(FACE_BYTES)?;
+    let record = faces_hdr.get(start..start.checked_add(FACE_BYTES)?)?;
+    let styles = record[16..20].try_into().ok()?;
+    let offset = i32::from_le_bytes(record[20..24].try_into().ok()?);
+    Some((styles, offset))
+}
+
 // A drawn face's tile before packing, or None when the face has no usable lightmap: no light
-// offset, every style slot unused, or a size outside 0..=256.
-fn light_tile(face: &vbsp::Handle<'_, vbsp::Face>, index: u32) -> Option<LightTile> {
-    let offset = u32::try_from(face.light_offset).ok()?;
-    let styles = style_count(face.styles);
+// offset, every style slot unused, or a size outside 0..=256. An LDR-unlit face of an HDR-only
+// map (`faces_hdr` given) takes its styles and offset from its HDR record; sizes match in both.
+fn light_tile(
+    face: &vbsp::Handle<'_, vbsp::Face>,
+    index: u32,
+    faces_hdr: Option<&[u8]>,
+) -> Option<LightTile> {
+    let ldr_lit = face.light_offset >= 0 && face.styles[0] != 255;
+    let (styles, offset) = match faces_hdr {
+        Some(faces_hdr) if !ldr_lit => hdr_lighting(faces_hdr, index)?,
+        _ => (face.styles, face.light_offset),
+    };
+    let offset = u32::try_from(offset).ok()?;
+    let styles = style_count(styles);
     if styles == 0 {
         return None;
     }
@@ -613,6 +636,10 @@ fn layout(mut tiles: Vec<LightTile>) -> Option<LightmapLayout> {
 type Corner = ([f32; 3], [f32; 3], [f32; 2], [f32; 2]);
 
 fn build(bsp: &[u8], max_triangles: usize) -> Result<MapMesh, MapMeshError> {
+    // An HDR-only compile leaves the LDR lighting lump empty and lights only the FacesHdr
+    // copy, so its tiles come from there; a FacesHdr that will not read leaves the map unlit.
+    let faces_hdr = (lump_len(bsp, LUMP_LIGHTING) == Some(0))
+        .then(|| read_lump(bsp, LUMP_FACES_HDR, MAX_LUMP_BYTES).unwrap_or_default());
     let bsp = vbsp::Bsp::read(bsp).map_err(|e| MapMeshError::Unreadable(e.to_string()))?;
 
     // Brush model `*i` belongs to the entity that names it, which places it; None if unnamed.
@@ -677,10 +704,12 @@ fn build(bsp: &[u8], max_triangles: usize) -> Result<MapMesh, MapMeshError> {
             let index = u32::try_from(model.first_face)
                 .ok()
                 .and_then(|first| first.checked_add(u32::try_from(k).ok()?));
-            let tile = index.and_then(|i| light_tile(&face, i)).map(|t| {
-                tiles.push(t);
-                tiles.len() - 1
-            });
+            let tile = index
+                .and_then(|i| light_tile(&face, i, faces_hdr.as_deref()))
+                .map(|t| {
+                    tiles.push(t);
+                    tiles.len() - 1
+                });
             faces.push((material, tile, vertices));
         }
     }

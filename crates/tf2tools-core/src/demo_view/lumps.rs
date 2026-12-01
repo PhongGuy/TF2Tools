@@ -52,6 +52,13 @@ pub(crate) fn read_lump(bsp: &[u8], index: usize, max_bytes: usize) -> Result<Ve
     decode_lzma(stored, max_bytes)
 }
 
+/// Lump `index`'s stored length from the header alone, without reading or decoding it; None
+/// when the index or the header is out of range.
+pub(crate) fn lump_len(bsp: &[u8], index: usize) -> Option<usize> {
+    (index < LUMP_COUNT && bsp.len() >= HEADER_BYTES)
+        .then(|| read_u32(bsp, 8 + index * 16 + 4) as usize)
+}
+
 // Valve's header carries the decoded size, so the cap is checked before any decoding, and
 // the raw stream (no size field, no end marker) is decoded to exactly that many bytes.
 fn decode_lzma(stored: &[u8], max_bytes: usize) -> Result<Vec<u8>, LumpError> {

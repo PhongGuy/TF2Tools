@@ -28,6 +28,11 @@ pub struct BspOptions {
     pub lighting: Option<Vec<u8>>,
     /// Brush model `*1`'s face keeps only its first two edges, too few for a triangle.
     pub short_brush: bool,
+    /// An HDR-only compile: the world floor is lit as `lit` describes only in the HDR faces
+    /// lump (58); its LDR record has light offset -1 and styles 255, and lump 8 is empty.
+    pub hdr_only: bool,
+    /// With `hdr_only`, the HDR faces lump is cut to 30 bytes, short of the first record.
+    pub short_faces_hdr: bool,
 }
 
 impl Default for BspOptions {
@@ -44,6 +49,8 @@ impl Default for BspOptions {
             lit: false,
             lighting: None,
             short_brush: false,
+            hdr_only: false,
+            short_faces_hdr: false,
         }
     }
 }
@@ -96,8 +103,8 @@ pub fn bsp(opts: &BspOptions) -> Vec<u8> {
         i32s(&mut texinfo, &[flags, i]);
     }
     // Four 64x64 quads: world GREY z 0, TOOLS z 8, NODRAW z 16, then model 1's GREY z 0.
-    let (mut verts, mut edges, mut surf, mut faces) =
-        (Vec::new(), Vec::new(), Vec::new(), Vec::new());
+    let (mut verts, mut edges, mut surf, mut faces, mut faces_hdr) =
+        (Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new());
     edges.extend_from_slice(&[0u8; 4]);
     let mut vert_count = 0u16;
     let mut edge_count = 1i32;
@@ -122,24 +129,38 @@ pub fn bsp(opts: &BspOptions) -> Vec<u8> {
         }
         vert_count += 4;
         let plane: u16 = if opts.bad_plane && n == 0 { 7 } else { 0 };
-        faces.extend_from_slice(&plane.to_le_bytes());
-        faces.extend_from_slice(&[0, 0]);
-        i32s(&mut faces, &[first]);
         let used = if opts.short_brush && n == 3 { 2 } else { 4 };
-        i16s(&mut faces, &[used, texture, -1, -1]);
-        // Styles, light offset, area, lightmap mins and size, original face.
-        if opts.lit && n == 0 {
-            faces.extend_from_slice(&[0, 255, 255, 255]);
-            i32s(&mut faces, &[0]);
-            f32s(&mut faces, &[0.0]);
-            i32s(&mut faces, &[0, 0, 4, 4, -1]);
-        } else {
-            faces.extend_from_slice(&[0; 4]);
-            i32s(&mut faces, &[-1]);
-            f32s(&mut faces, &[0.0]);
-            i32s(&mut faces, &[0, 0, 0, 0, -1]);
-        }
-        faces.extend_from_slice(&[0; 8]);
+        // The LDR and HDR records share geometry and differ only in the floor's lighting.
+        let record = |out: &mut Vec<u8>, lit: bool, hdr_unlit: bool| {
+            out.extend_from_slice(&plane.to_le_bytes());
+            out.extend_from_slice(&[0, 0]);
+            i32s(out, &[first]);
+            i16s(out, &[used, texture, -1, -1]);
+            // Styles, light offset, area, lightmap mins and size, original face.
+            if lit {
+                out.extend_from_slice(&[0, 255, 255, 255]);
+                i32s(out, &[0]);
+                f32s(out, &[0.0]);
+                i32s(out, &[0, 0, 4, 4, -1]);
+            } else if hdr_unlit {
+                out.extend_from_slice(&[255; 4]);
+                i32s(out, &[-1]);
+                f32s(out, &[0.0]);
+                i32s(out, &[0, 0, 4, 4, -1]);
+            } else {
+                out.extend_from_slice(&[0; 4]);
+                i32s(out, &[-1]);
+                f32s(out, &[0.0]);
+                i32s(out, &[0, 0, 0, 0, -1]);
+            }
+            out.extend_from_slice(&[0; 8]);
+        };
+        let floor = n == 0 && (opts.lit || opts.hdr_only);
+        record(&mut faces, floor && !opts.hdr_only, floor && opts.hdr_only);
+        record(&mut faces_hdr, floor, false);
+    }
+    if opts.short_faces_hdr {
+        faces_hdr.truncate(30);
     }
     let mut planes = Vec::new();
     f32s(&mut planes, &[0.0, 0.0, 1.0, 0.0]);
@@ -196,6 +217,9 @@ pub fn bsp(opts: &BspOptions) -> Vec<u8> {
     ];
     if let Some(lighting) = &opts.lighting {
         lumps.insert(7, (8, lighting.clone()));
+    }
+    if opts.hdr_only {
+        lumps.push((58, faces_hdr));
     }
     // Lumps follow the header in index order, each padded to 4 bytes, then the game lump, whose
     // `sprp` entry points at its own absolute offset.

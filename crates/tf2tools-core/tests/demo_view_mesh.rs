@@ -428,6 +428,37 @@ fn a_lit_face_gets_a_tile_and_uvs_across_it() {
 }
 
 #[test]
+fn an_hdr_only_map_takes_the_floor_tile_from_the_hdr_faces() {
+    let mesh = mesh(BspOptions {
+        hdr_only: true,
+        ..BspOptions::default()
+    });
+    let layout = mesh.lightmap_layout().expect("a layout from the HDR faces");
+    assert_eq!(layout.tiles().len(), 1);
+    let tile = layout.tiles()[0];
+    assert_eq!(
+        (
+            tile.face(),
+            tile.width(),
+            tile.height(),
+            tile.offset(),
+            tile.styles()
+        ),
+        (0, 5, 5, 0, 1)
+    );
+}
+
+#[test]
+fn a_short_hdr_faces_lump_leaves_the_map_unlit() {
+    let mesh = mesh(BspOptions {
+        hdr_only: true,
+        short_faces_hdr: true,
+        ..BspOptions::default()
+    });
+    assert!(mesh.lightmap_layout().is_none());
+}
+
+#[test]
 fn the_unlit_brush_samples_the_white_tile_and_no_tiles_overlap() {
     let mesh = mesh(BspOptions {
         lit: true,
