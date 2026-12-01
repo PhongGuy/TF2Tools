@@ -3,15 +3,17 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
 
 use tf2tools_core::{
     AnimInput, ArmsRig, BoneMatrix, BoneMerge, ClassRig, RigLoadError, RigMesh, Skeleton,
-    StudioPak, Team, TfClass, WeaponModel,
+    StudioMaterials, StudioPak, Team, TextureLimits, TfClass, WeaponModel,
 };
 
 use super::held::{Held, Merge};
 use super::math::{BLU, RED, WEAPON_GREY};
 use super::skin::{self, MAX_BONES, SkinGroup, SkinMesh, SkinParts};
+use super::skin_draw::ModelSkins;
 use super::viewmodel::{CoreArms, ViewRig};
 
 /// A class's skinned mesh and its posing, as the render worker uses it.
@@ -38,6 +40,17 @@ pub trait ModelSource {
     /// One class's first-person arms from this folder.
     fn arms(&mut self, _class: TfClass) -> Result<Arc<dyn ViewRig>, String> {
         Err("this source has no first-person arms".to_owned())
+    }
+    /// Both team skins of one model at `limits`, entry 0 RED and 1 BLU; the default fails.
+    fn textures(
+        &mut self,
+        _path: &str,
+        _materials: &StudioMaterials,
+        _skins: [u8; 2],
+        _limits: TextureLimits,
+        _cancel: &AtomicBool,
+    ) -> Result<ModelSkins, String> {
+        Err("this source has no model textures".to_owned())
     }
 }
 

@@ -12,7 +12,7 @@ use crate::support::fake_rig::{
     Asked, FakeModels, FakeRig, SCATTERGUN, every_skin, fake_loader, items, look, pose_input,
     rig_loader, skin_loader, solid_texture, view_input, view_input_with,
 };
-use tf2tools_app::viewer::held::WEAPON_CACHE_BYTES;
+use tf2tools_app::viewer::held::{ModelCaps, WEAPON_CACHE_BYTES};
 use tf2tools_app::viewer::map_draw::{TextureLoader, core_textures};
 use tf2tools_app::viewer::renderer::join_render_workers;
 use tf2tools_app::viewer::rig::core_models;
@@ -2311,4 +2311,162 @@ fn a_flat_model_still_draws_both_sides() {
     let _turn = one_at_a_time();
     let (_, red, _) = scout_centres(down_plate, skin_loader(|_| Err("none".into())));
     assert!(is_red(red), "{red:?}");
+}
+
+const DOUBLE_BARREL: &str = "models/weapons/c_models/c_double_barrel.mdl";
+
+fn textured_fake() -> FakeModels {
+    FakeModels {
+        rig: Some([0.; 3]),
+        weapons: vec![SCATTERGUN, DOUBLE_BARREL],
+        textures: Some([0, 255, 0, 255]),
+        ..FakeModels::default()
+    }
+}
+
+// Plan 3's armed renderer over `models` with cache caps `caps`.
+fn ready_capped(
+    models: FakeModels,
+    caps: ModelCaps,
+) -> (Renderer, async_channel::Receiver<RenderEvent>, Arc<Asked>) {
+    let (loader, asked) = models.loader();
+    let renderer = Renderer::spawn_with_caps(loader, caps);
+    let events = renderer.events();
+    assert!(
+        matches!(next_event(&events, "the device"), RenderEvent::Ready),
+        "this machine has no usable GPU adapter"
+    );
+    renderer.load_scene(Arc::new(
+        load_map_mesh(&bsp(&BspOptions::default())).unwrap(),
+    ));
+    renderer.load_models(PathBuf::from("fake-tf"));
+    renderer.load_weapons(PathBuf::from("fake-tf"), items());
+    (renderer, events, asked)
+}
+
+// One top-down frame of `players`; its centre pixel and stats.
+fn stats_frame(
+    renderer: &Renderer,
+    events: &async_channel::Receiver<RenderEvent>,
+    players: Arc<[PlayerDraw]>,
+    seq: &mut u64,
+) -> ((u8, u8, u8), FrameStats) {
+    *seq += 1;
+    let view_proj = above(64. / 48.);
+    renderer.draw(DrawRequest {
+        width: 64,
+        height: 48,
+        view_proj,
+        seq: *seq,
+        players,
+        projectiles: Arc::from([]),
+        movers: Arc::from([]),
+        viewmodel: None,
+    });
+    loop {
+        if let RenderEvent::Frame {
+            image,
+            seq: got,
+            stats,
+        } = next_event(events, "the frame")
+            && got == *seq
+        {
+            let bytes = image.as_bytes(0).expect("one frame");
+            let at = (24 * 64 + 32) * 4;
+            return ((bytes[at + 2], bytes[at + 1], bytes[at]), stats);
+        }
+    }
+}
+
+// Draws `players` until `done` holds, at most 10 s; the last centre pixel and stats.
+fn draw_until(
+    renderer: &Renderer,
+    events: &async_channel::Receiver<RenderEvent>,
+    players: impl Fn() -> Arc<[PlayerDraw]>,
+    seq: &mut u64,
+    done: impl Fn(&FrameStats) -> bool,
+) -> ((u8, u8, u8), FrameStats) {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        let (_, stats) = stats_frame(renderer, events, players(), seq);
+        if done(&stats) {
+            return stats_frame(renderer, events, players(), seq);
+        }
+        assert!(Instant::now() < deadline, "timed out at {stats:?}");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+fn holding(defindex: u32) -> Arc<[PlayerDraw]> {
+    Arc::from([armed(Team::Red, [50., 32., 100.], Some(defindex))])
+}
+
+fn asked_paths(asked: &Asked) -> Vec<String> {
+    (asked.textures.lock().unwrap())
+        .iter()
+        .map(|(path, _)| path.clone())
+        .collect()
+}
+
+#[test]
+fn a_held_weapon_asks_for_its_textures_once_and_draws_them() {
+    let _turn = one_at_a_time();
+    let (renderer, events, asked) = ready_capped(textured_fake(), ModelCaps::default());
+    let both = || -> Arc<[PlayerDraw]> {
+        Arc::from([
+            armed(Team::Red, [50., 32., 100.], Some(13)),
+            armed(Team::Blue, [400., 32., 100.], Some(13)),
+        ])
+    };
+    let mut seq = 0;
+    let (pixel, stats) = draw_until(&renderer, &events, both, &mut seq, |s| {
+        s.model_texture_bytes > 0
+    });
+    for _ in 0..5 {
+        stats_frame(&renderer, &events, both(), &mut seq);
+    }
+    assert!(is_green(pixel), "the weapon's texture: {pixel:?}");
+    assert_eq!(stats.model_texture_bytes, 84);
+    let textures = asked.textures.lock().unwrap().clone();
+    assert_eq!(textures.len(), 1, "{textures:?}");
+    assert_eq!(textures[0].0, SCATTERGUN);
+    assert!(
+        matches!(textures[0].1, 256 | 512),
+        "a third-person side: {}",
+        textures[0].1
+    );
+    drop(renderer);
+    wait_closed(&events);
+}
+
+#[test]
+fn a_texture_result_for_an_older_folder_is_dropped() {
+    let _turn = one_at_a_time();
+    let (release, gate) = mpsc::channel::<()>();
+    let fake = FakeModels {
+        texture_gate: Some(Arc::new(Mutex::new(gate))),
+        ..textured_fake()
+    };
+    let (renderer, events, asked) = ready_capped(fake, ModelCaps::default());
+    let mut seq = 0;
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while asked_paths(&asked).is_empty() {
+        assert!(
+            Instant::now() < deadline,
+            "the weapon never asked for textures"
+        );
+        stats_frame(&renderer, &events, holding(13), &mut seq);
+    }
+    // The old folder's load is waiting at the gate; a new folder (with no weapon table) begins.
+    renderer.load_models(PathBuf::from("other-tf"));
+    release.send(()).unwrap();
+    std::thread::sleep(Duration::from_millis(200));
+    let (_, stats) = stats_frame(&renderer, &events, Arc::from([]), &mut seq);
+    assert_eq!(
+        (stats.model_texture_bytes, stats.model_cache_bytes),
+        (0, 0),
+        "a stale set landed"
+    );
+    drop(renderer);
+    wait_closed(&events);
 }

@@ -11,7 +11,7 @@ use tf2tools_app::viewer::skin_draw::{ModelSkins, SKIN_ENTRIES, SkinLoader, Skin
 use tf2tools_app::viewer::viewmodel::ViewRig;
 use tf2tools_core::{
     AnimInput, AnimSlot, AnimSlots, BoneMatrix, DemoTracks, MapTexture, Skeleton, SnapshotPlayer,
-    Team, TexelFormat, TextureLimits, TfClass, ViewInput, WeaponModels,
+    StudioMaterials, Surface, Team, TexelFormat, TextureLimits, TfClass, ViewInput, WeaponModels,
 };
 
 /// A 48 x 48 x 82 box on its feet, every vertex on bone 0, which poses `offset` from the feet.
@@ -187,6 +187,7 @@ impl Merge for Lift {
 pub struct FakeHeld {
     mesh: SkinMesh,
     merges: Arc<AtomicUsize>,
+    materials: Option<StudioMaterials>,
 }
 
 impl FakeHeld {
@@ -194,8 +195,27 @@ impl FakeHeld {
         Self {
             mesh: box_mesh(8., 6.),
             merges,
+            materials: None,
         }
     }
+
+    /// `plate` with `fake_materials`, so the worker asks for its textures.
+    pub fn textured(merges: Arc<AtomicUsize>) -> Self {
+        Self {
+            materials: Some(fake_materials()),
+            ..Self::plate(merges)
+        }
+    }
+}
+
+/// One material in two skin families, both naming it.
+pub fn fake_materials() -> StudioMaterials {
+    StudioMaterials::new(
+        vec!["fake".to_owned()],
+        vec![String::new()],
+        vec![vec![0], vec![0]],
+        vec![true],
+    )
 }
 
 impl Held for FakeHeld {
@@ -211,6 +231,9 @@ impl Held for FakeHeld {
     }
     fn gpu_bytes(&self) -> usize {
         self.mesh.gpu_bytes()
+    }
+    fn materials(&self) -> Option<&StudioMaterials> {
+        self.materials.as_ref()
     }
 }
 
@@ -237,12 +260,16 @@ pub struct Asked {
     pub arms: AtomicUsize,
     /// Merges built by every weapon handed out.
     pub merges: Arc<AtomicUsize>,
+    /// Each texture set asked for, as (path, side cap).
+    pub textures: Mutex<Vec<(String, u32)>>,
 }
 
 /// Sources handing out `FakeRig::cube(rig)` (failing for None) and `FakeHeld::plate` for each
 /// path in `weapons` (any other path fails). With `open_fails` every folder fails to open.
 /// `arms` hands out `FakeArms::cube(offset, shown)` (None fails); with `arms_gate` each arms
-/// load first waits for one value: `true` answers as `arms` says, `false` fails.
+/// load first waits for one value: `true` answers as `arms` says, `false` fails. With
+/// `textures` each weapon is `FakeHeld::textured` and every texture set is one solid texture of
+/// that colour; with `texture_gate` each texture load first waits for one value.
 #[derive(Clone, Default)]
 pub struct FakeModels {
     pub rig: Option<[f32; 3]>,
@@ -250,6 +277,8 @@ pub struct FakeModels {
     pub open_fails: bool,
     pub arms: Option<([f32; 3], bool)>,
     pub arms_gate: Option<Arc<Mutex<mpsc::Receiver<bool>>>>,
+    pub textures: Option<[u8; 4]>,
+    pub texture_gate: Option<Arc<Mutex<mpsc::Receiver<()>>>>,
 }
 
 struct FakeSource {
@@ -267,11 +296,32 @@ impl ModelSource for FakeSource {
     }
     fn weapon(&mut self, path: &str) -> Result<Arc<dyn Held>, String> {
         self.asked.weapons.lock().unwrap().push(path.to_owned());
-        if self.models.weapons.contains(&path) {
-            Ok(Arc::new(FakeHeld::plate(Arc::clone(&self.asked.merges))) as Arc<dyn Held>)
-        } else {
-            Err("no such model".to_owned())
+        let merges = Arc::clone(&self.asked.merges);
+        match (self.models.weapons.contains(&path), self.models.textures) {
+            (true, Some(_)) => Ok(Arc::new(FakeHeld::textured(merges)) as Arc<dyn Held>),
+            (true, None) => Ok(Arc::new(FakeHeld::plate(merges)) as Arc<dyn Held>),
+            (false, _) => Err("no such model".to_owned()),
         }
+    }
+    fn textures(
+        &mut self,
+        path: &str,
+        _: &StudioMaterials,
+        _: [u8; 2],
+        limits: TextureLimits,
+        _: &AtomicBool,
+    ) -> Result<ModelSkins, String> {
+        // Recorded before the gate, so a test that sees the ask knows the load is waiting.
+        (self.asked.textures.lock().unwrap()).push((path.to_owned(), limits.max_side()));
+        if let Some(gate) = &self.models.texture_gate {
+            let _ = gate.lock().unwrap().recv();
+        }
+        let rgba = self.models.textures.ok_or("no textures here")?;
+        let both = vec![vec![look(Some(0), Surface::Opaque, true)]; 2];
+        Ok(ModelSkins {
+            textures: vec![solid_texture(rgba)],
+            looks: both,
+        })
     }
     fn arms(&mut self, _: TfClass) -> Result<Arc<dyn ViewRig>, String> {
         // The count goes up once the gate is held, so a test that sees it knows the load waits.
