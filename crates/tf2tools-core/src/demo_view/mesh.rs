@@ -112,6 +112,31 @@ impl LightTile {
     pub fn bumped(&self) -> bool {
         self.bumped
     }
+
+    /// A tile with every field given, for the atlas fill tests.
+    #[cfg(test)]
+    #[allow(clippy::too_many_arguments)] // a test constructor taking every field
+    pub(crate) fn for_test(
+        x: u32,
+        y: u32,
+        width: u32,
+        height: u32,
+        face: u32,
+        offset: u32,
+        styles: u8,
+        bumped: bool,
+    ) -> LightTile {
+        LightTile {
+            x,
+            y,
+            width,
+            height,
+            face,
+            offset,
+            styles,
+            bumped,
+        }
+    }
 }
 
 /// Where every lit face's lightmap sits in one square atlas, plus a reserved white tile.
@@ -137,6 +162,13 @@ impl LightmapLayout {
     /// One tile per lit drawn face, in face order.
     pub fn tiles(&self) -> &[LightTile] {
         &self.tiles
+    }
+
+    /// A layout of `side` holding `tiles`, with the white tile at the origin.
+    #[cfg(test)]
+    pub(crate) fn for_test(side: u32, tiles: Vec<LightTile>) -> LightmapLayout {
+        let white = LightTile::for_test(1, 1, 2, 2, u32::MAX, 0, 0, false);
+        LightmapLayout { side, white, tiles }
     }
 }
 

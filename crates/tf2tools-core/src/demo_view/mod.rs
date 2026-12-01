@@ -8,6 +8,7 @@ mod chase;
 mod clock;
 mod free_fly;
 mod header;
+mod lightmap;
 mod lumps;
 mod mesh;
 mod playback;
