@@ -37,6 +37,7 @@ mod mdl;
 mod merge;
 mod mesh;
 pub(crate) mod pose;
+mod prop;
 #[cfg(test)]
 mod real_install;
 mod skins;
@@ -59,12 +60,10 @@ pub use bone_merge::BoneMerge;
 pub use files::StudioPak;
 pub use mesh::{MeshGroup, RigMesh};
 pub use pose::{AnimInput, AnimSlot, BoneMatrix, MoveState, ViewAction, ViewEvent, ViewInput};
+#[expect(unused_imports, reason = "used by the map props loader, Plan 2 Task 3")]
+pub(crate) use prop::{StudioProp, VhvLayout, load_prop_with};
 pub use skins::StudioMaterials;
-#[cfg_attr(
-    not(test),
-    expect(unused_imports, reason = "used by the map props loader, Plan 2")
-)]
-pub(crate) use strip_groups::{StripGroupCount, vtx_strip_groups};
+pub(crate) use strip_groups::{StripGroupCount, lod0_group_vertices, vtx_strip_groups};
 pub use types::{AutoLayer, PoseParam, RigBone, Sequence, Skeleton};
 pub use weapon::WeaponModel;
 
