@@ -146,6 +146,10 @@ struct Worker {
 enum Command {
     LoadScene(Arc<MapMesh>),
     LoadModels(PathBuf),
+    LoadTextures {
+        tf_dir: PathBuf,
+        map: PathBuf,
+    },
     RigDone {
         generation: u64,
         class: TfClass,
@@ -416,6 +420,10 @@ impl SceneRenderer for Renderer {
         let _ = self.commands.send(Command::LoadModels(tf_dir));
     }
 
+    fn load_textures(&self, tf_dir: PathBuf, map: PathBuf) {
+        let _ = self.commands.send(Command::LoadTextures { tf_dir, map });
+    }
+
     fn draw(&self, request: DrawRequest) {
         let _ = self.commands.send(Command::Draw(request));
     }
@@ -541,6 +549,14 @@ fn step(
         match command {
             Command::LoadScene(mesh) => gpu.load_scene(&mesh),
             Command::LoadModels(tf_dir) => models.load(tf_dir),
+            // Map textures are not drawn yet, so the request is noted and the map stays flat.
+            Command::LoadTextures { tf_dir, map } => {
+                tracing::debug!(
+                    ?tf_dir,
+                    ?map,
+                    "the demo viewer does not draw map textures yet"
+                );
+            }
             Command::RigDone {
                 generation,
                 class,

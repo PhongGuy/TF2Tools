@@ -382,6 +382,12 @@ impl DemoViewport {
         .detach();
     }
 
+    /// Hands `tf_dir` and the map file `map` to the renderer for the map's textures; the map
+    /// redraws once they arrive.
+    pub fn set_textures(&mut self, tf_dir: PathBuf, map: PathBuf) {
+        self.renderer.load_textures(tf_dir, map);
+    }
+
     pub fn playback(&self) -> Option<PlaybackState> {
         self.playback.as_ref().map(|p| PlaybackState {
             tick: p.clock.tick(),
@@ -519,6 +525,12 @@ impl DemoViewport {
                 cx.notify();
             }
             RenderEvent::RigLoaded { loaded: false, .. } => {}
+            // Loaded textures change how the map looks; a failure keeps the flat map as drawn.
+            RenderEvent::TexturesLoaded { loaded: true } => {
+                self.draw();
+                cx.notify();
+            }
+            RenderEvent::TexturesLoaded { loaded: false } => {}
         }
     }
 

@@ -1,6 +1,7 @@
 //! The viewport's class models: pose inputs in every draw, the TF2 folder handed to the
 //! renderer, and a fresh frame when a rig arrives.
 
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use gpui_kit::TestAppContext;
@@ -87,4 +88,37 @@ fn a_rig_that_loads_asks_for_a_fresh_frame_and_one_that_fails_does_not(cx: &mut 
         .unwrap();
     support::settle(cx, win);
     assert_eq!(stub.draws().len(), after, "a failed rig asked for a frame");
+}
+
+#[gpui_kit::test]
+fn set_textures_hands_the_folder_and_map_to_the_renderer(cx: &mut TestAppContext) {
+    let (win, viewport, stub) = viewport_window(cx, StubAnswer::Frames);
+    let (tf, map) = (
+        PathBuf::from("/game/tf"),
+        PathBuf::from("/game/tf/maps/m.bsp"),
+    );
+    cx.update(|cx| viewport.update(cx, |v, _| v.set_textures(tf.clone(), map.clone())));
+    support::settle(cx, win);
+    assert_eq!(stub.textures(), [(tf, map)]);
+}
+
+#[gpui_kit::test]
+fn loaded_textures_ask_for_a_fresh_frame_and_failed_ones_do_not(cx: &mut TestAppContext) {
+    let (win, viewport, stub) = viewport_window(cx, StubAnswer::Frames);
+    cx.update(|cx| viewport.update(cx, |v, cx| v.set_tracks(walker(), cx)));
+    support::settle(cx, win);
+    let before = stub.draws().len();
+    stub.events
+        .try_send(RenderEvent::TexturesLoaded { loaded: false })
+        .unwrap();
+    support::settle(cx, win);
+    assert_eq!(stub.draws().len(), before);
+    stub.events
+        .try_send(RenderEvent::TexturesLoaded { loaded: true })
+        .unwrap();
+    support::settle(cx, win);
+    assert!(
+        stub.draws().len() > before,
+        "no frame after textures loaded"
+    );
 }

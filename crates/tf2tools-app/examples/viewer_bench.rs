@@ -73,7 +73,12 @@ fn bench_size(mesh: &Arc<MapMesh>, width: u32, height: u32, frames: u64) -> Resu
     match events.recv_blocking() {
         Ok(RenderEvent::Ready) => {}
         Ok(RenderEvent::Failed(error)) => return Err(error.to_string()),
-        Ok(RenderEvent::Frame { .. } | RenderEvent::RigLoaded { .. }) | Err(_) => {
+        Ok(
+            RenderEvent::Frame { .. }
+            | RenderEvent::RigLoaded { .. }
+            | RenderEvent::TexturesLoaded { .. },
+        )
+        | Err(_) => {
             return Err("the renderer did not start".into());
         }
     }
@@ -112,7 +117,11 @@ fn bench_size(mesh: &Arc<MapMesh>, width: u32, height: u32, frames: u64) -> Resu
                     break;
                 }
             }
-            Ok(RenderEvent::Ready | RenderEvent::RigLoaded { .. }) => {}
+            Ok(
+                RenderEvent::Ready
+                | RenderEvent::RigLoaded { .. }
+                | RenderEvent::TexturesLoaded { .. },
+            ) => {}
             Ok(RenderEvent::Failed(error)) => return Err(error.to_string()),
             Err(_) => return Err("the renderer stopped early".into()),
         }
