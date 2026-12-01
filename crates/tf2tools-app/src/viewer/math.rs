@@ -94,6 +94,26 @@ pub fn view_proj(eye: [f32; 3], yaw_deg: f32, pitch_deg: f32, aspect: f32) -> [[
     m
 }
 
+/// The camera position a `view_proj` matrix was built from.
+pub fn eye_of(m: [[f32; 4]; 4]) -> [f32; 3] {
+    // The eye is the one point whose clip x, y and w are all zero: three planes, solved by
+    // Cramer's rule. Each row is `a . p = d` with `a` from the first three columns.
+    let row = |r: usize| ([m[0][r], m[1][r], m[2][r]], -m[3][r]);
+    let [(a, x), (b, y), (c, z)] = [row(0), row(1), row(3)];
+    let det = dot(a, cross(b, c));
+    if det.abs() < f32::EPSILON {
+        return [0.0; 3];
+    }
+    let solve = |col: usize| {
+        let swap = |mut v: [f32; 3], s: f32| {
+            v[col] = s;
+            v
+        };
+        dot(swap(a, x), cross(swap(b, y), swap(c, z))) / det
+    };
+    [solve(0), solve(1), solve(2)]
+}
+
 /// The `(d_yaw, d_pitch)` in degrees for a drag: right turns right, down looks down, and
 /// `scale` multiplies the turn per pixel.
 pub fn drag_look(dx_px: f32, dy_px: f32, scale: f32) -> (f32, f32) {

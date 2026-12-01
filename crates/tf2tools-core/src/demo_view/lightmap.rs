@@ -4,6 +4,8 @@ use super::mesh::{LightTile, LightmapLayout};
 
 // Largest value an RGB9E5 word holds: a 9-bit mantissa of 511 at the top exponent.
 const RGB9E5_MAX: f32 = 65408.0;
+// The light of an untouched texel: half, since the viewer doubles the lightmap to overbright.
+const NEUTRAL: f32 = 0.5;
 // Bytes per `ColorRGBExp32` sample and per `dface_t` in the HDR faces lump.
 const SAMPLE_BYTES: usize = 4;
 const FACE_BYTES: usize = 56;
@@ -44,13 +46,14 @@ pub(crate) fn rgb9e5(rgb: [f32; 3]) -> u32 {
     r | g << 9 | b << 18 | (exp as u32) << 27
 }
 
-/// The atlas for `layout`: `side * side` words, every texel white (1.0) except each tile's
-/// luxels and 1-texel border, read from `lump` at the tile's offset (or `offsets[face]` when
-/// given, for the HDR path). A tile whose block, `width * height * styles * (4 if bumped)`
-/// samples of 4 bytes, does not fit in `lump` stays white.
+/// The atlas for `layout`: `side * side` words, every texel neutral (0.5, which the viewer's
+/// 2x overbright draws at the texture's own colour) except each tile's luxels and 1-texel
+/// border, read from `lump` at the tile's offset (or `offsets[face]` when given, for the HDR
+/// path). A tile whose block, `width * height * styles * (4 if bumped)` samples of 4 bytes,
+/// does not fit in `lump` stays neutral.
 pub(crate) fn fill(layout: &LightmapLayout, lump: &[u8], offsets: Option<&[i32]>) -> Vec<u32> {
     let side = layout.side() as usize;
-    let mut atlas = vec![rgb9e5([1.0; 3]); side * side];
+    let mut atlas = vec![rgb9e5([NEUTRAL; 3]); side * side];
     for tile in layout.tiles() {
         let Some(start) = block_start(tile, lump.len(), offsets) else {
             continue;
@@ -166,18 +169,21 @@ mod tests {
         assert!((at(5, 5) - 120. / 255.).abs() < 0.01);
         assert!((at(3, 4) - at(4, 4)).abs() < 1e-6, "left border");
         assert!((at(6, 5) - at(5, 5)).abs() < 1e-6, "right border");
-        assert!((at(0, 0) - 1.).abs() < 0.01, "untouched texels are white");
+        assert!(
+            (at(0, 0) - 0.5).abs() < 0.01,
+            "untouched texels are neutral"
+        );
     }
 
     #[test]
-    fn a_block_past_the_lump_stays_white() {
+    fn a_block_past_the_lump_stays_neutral() {
         let layout = LightmapLayout::for_test(16, vec![tile(8, false)]);
         let atlas = fill(&layout, &lump(4), None);
-        assert!((unpack(atlas[4 * 16 + 4])[0] - 1.).abs() < 0.01);
+        assert!((unpack(atlas[4 * 16 + 4])[0] - 0.5).abs() < 0.01);
         // A bumped tile needs four blocks: 64 bytes at offset 0, but the lump holds 16.
         let bumped = LightmapLayout::for_test(16, vec![tile(0, true)]);
         let atlas = fill(&bumped, &lump(4), None);
-        assert!((unpack(atlas[4 * 16 + 4])[0] - 1.).abs() < 0.01);
+        assert!((unpack(atlas[4 * 16 + 4])[0] - 0.5).abs() < 0.01);
     }
 
     #[test]

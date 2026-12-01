@@ -2,7 +2,7 @@
 //! and build the mesh, each failure mapped to the line the page shows.
 
 use std::io::Read as _;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use gpui_kit::SharedString;
 use tf2tools_core::{
@@ -43,9 +43,11 @@ impl LoadError {
 /// Seconds per tick when the header has no tick count, as an unfinished recording's does.
 const DEFAULT_SECONDS_PER_TICK: f32 = 0.015;
 
-/// A demo's map ready to show: its name and mesh, and how long one tick lasts.
+/// A demo's map ready to show: its name, the file it was meshed from, its mesh, and how long
+/// one tick lasts.
 pub struct DemoScene {
     pub map: String,
+    pub map_path: PathBuf,
     pub mesh: MapMesh,
     pub seconds_per_tick: f32,
 }
@@ -53,13 +55,14 @@ pub struct DemoScene {
 /// Reads `dem`'s header and loads the map it names from `install`. Blocking. Seconds per tick
 /// is duration over ticks, or 0.015 for 0 ticks.
 pub fn load_demo_scene(dem: &Path, install: Option<&Tf2Install>) -> Result<DemoScene, LoadError> {
-    let (header, map, mesh) = load_header_and_map(dem, install)?;
+    let (header, map, map_path, mesh) = load_header_and_map(dem, install)?;
     let seconds_per_tick = match header.ticks() {
         0 => DEFAULT_SECONDS_PER_TICK,
         ticks => header.duration_seconds() / ticks as f32,
     };
     Ok(DemoScene {
         map,
+        map_path,
         mesh,
         seconds_per_tick,
     })
@@ -80,11 +83,11 @@ pub fn timeline_time(elapsed: f64, total: f64) -> String {
     format!("{} / {}", mmss(elapsed), mmss(total))
 }
 
-// Reads the header and meshes the map it names.
+// Reads the header and meshes the map it names, keeping the file it was found at.
 fn load_header_and_map(
     dem: &Path,
     install: Option<&Tf2Install>,
-) -> Result<(DemoHeader, String, MapMesh), LoadError> {
+) -> Result<(DemoHeader, String, PathBuf, MapMesh), LoadError> {
     let mut head = Vec::new();
     std::fs::File::open(dem)
         .and_then(|file| file.take(HEADER_BYTES).read_to_end(&mut head))
@@ -103,5 +106,5 @@ fn load_header_and_map(
         tracing::warn!(%error, map = %map, "the demo viewer could not load a map");
         LoadError::MapUnreadable
     })?;
-    Ok((header, map, mesh))
+    Ok((header, map, path, mesh))
 }

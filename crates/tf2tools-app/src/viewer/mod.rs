@@ -11,6 +11,7 @@ use gpui_kit::RenderImage;
 use tf2tools_core::{MapMesh, MoverPose, PlaybackEvent, Team, TfClass};
 
 pub mod load;
+pub mod map_draw;
 pub mod math;
 pub mod pointer;
 pub mod renderer;
@@ -62,6 +63,8 @@ pub enum RenderEvent {
     Failed(RendererError),
     /// A class's rig finished loading; `loaded` means it now draws as its model.
     RigLoaded { class: TfClass, loaded: bool },
+    /// The map's textures finished loading; `loaded` means the map now draws textured.
+    TexturesLoaded { loaded: bool },
 }
 
 /// Why a renderer stopped.
@@ -114,6 +117,9 @@ pub trait SceneRenderer {
     fn load_scene(&self, mesh: Arc<MapMesh>);
     /// Lets later draws pose players as class models read from `tf_dir`; until then all are boxes.
     fn load_models(&self, tf_dir: PathBuf);
+    /// Loads `map`'s textures and lightmap from `tf_dir` for the scene loaded last; until they
+    /// arrive, and if they fail, the map draws flat.
+    fn load_textures(&self, tf_dir: PathBuf, map: PathBuf);
     /// Asks for a frame. Draws not yet started when a newer one arrives are dropped.
     fn draw(&self, request: DrawRequest);
     /// The renderer's events; closed once the renderer has stopped.

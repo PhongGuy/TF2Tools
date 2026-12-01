@@ -10,11 +10,14 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use gpui_kit::RenderImage;
-use tf2tools_core::{AnimInput, MapMesh, MoverPose, TfClass};
+use tf2tools_core::{AnimInput, MapMesh, MapTextures, MoverPose, TextureLimits, TfClass};
 use wgpu::util::DeviceExt as _;
 
+use super::map_draw::{
+    MapLayouts, MapPipelines, MapScene, TextureLoader, TextureLoads, core_textures,
+};
 use super::math::{
-    mover_vertices, padded_row_bytes, player_box_vertices, projectile_vertices, unpad_rows,
+    eye_of, mover_vertices, padded_row_bytes, player_box_vertices, projectile_vertices, unpad_rows,
 };
 use super::rig::{self, Rig, RigLoader, core_rigs};
 use super::{
@@ -22,9 +25,9 @@ use super::{
     RendererFactory, SceneRenderer, skin,
 };
 
-const COLOR_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Bgra8UnormSrgb;
-const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
-/// `[position; 3, normal or colour; 3]` as f32, for map and box vertices alike.
+pub(crate) const COLOR_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Bgra8UnormSrgb;
+pub(crate) const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
+/// `[position; 3, normal or colour; 3]` as f32, for mover and box vertices alike.
 const VERTEX_STRIDE: u64 = 24;
 /// The view-projection, then the light direction as a vec4.
 const UNIFORM_BYTES: u64 = 80;
@@ -35,7 +38,8 @@ const CLEAR: wgpu::Color = wgpu::Color {
     a: 1.0,
 };
 
-const SHADER: &str = r"
+// Doors, lifts and trains: untextured and unlit, in the flat grey the whole map once drew.
+const MOVER_SHADER: &str = r"
 struct Uniforms { view_proj: mat4x4<f32>, light: vec4<f32> };
 @group(0) @binding(0) var<uniform> u: Uniforms;
 
@@ -145,13 +149,21 @@ struct Worker {
     closing: Arc<AtomicBool>,
 }
 
-enum Command {
+pub(crate) enum Command {
     LoadScene(Arc<MapMesh>),
     LoadModels(PathBuf),
+    LoadTextures {
+        tf_dir: PathBuf,
+        map: PathBuf,
+    },
     RigDone {
         generation: u64,
         class: TfClass,
         rig: Result<Arc<dyn Rig>, String>,
+    },
+    TexturesDone {
+        generation: u64,
+        result: Result<MapTextures, String>,
     },
     Draw(DrawRequest),
     Stop,
@@ -328,9 +340,16 @@ impl Renderer {
 
     /// Starts the worker, reading class rigs through `rigs` once `load_models` names a folder.
     pub fn spawn_with(rigs: RigLoader) -> Self {
+        Self::spawn_with_loaders(rigs, core_textures())
+    }
+
+    /// Starts the worker with `rigs` for class models and `textures` for map textures.
+    pub fn spawn_with_loaders(rigs: RigLoader, textures: TextureLoader) -> Self {
         let (commands, inbox) = mpsc::channel();
-        // The worker holds its own sender for rig results, so `Stop` stays the way it ends.
+        // The worker holds its own sender for rig and texture results, so `Stop` stays the way
+        // it ends.
         let models = Models::new(rigs, commands.clone());
+        let textures = TextureLoads::new(textures, commands.clone());
         let (sender, events) = async_channel::unbounded();
         let worker_sender = sender.clone();
         let id = NEXT_WORKER.fetch_add(1, Ordering::Relaxed);
@@ -345,7 +364,8 @@ impl Renderer {
                     return;
                 }
                 // A panic (wgpu reports validation errors that way) ends the worker as a failure.
-                if let Err(payload) = crate::crash::catching(|| run(&inbox, &worker_sender, models))
+                if let Err(payload) =
+                    crate::crash::catching(|| run(&inbox, &worker_sender, models, textures))
                 {
                     let error = RendererError::Device(crate::crash::panic_text(payload.as_ref()));
                     let _ = worker_sender.try_send(RenderEvent::Failed(error));
@@ -418,6 +438,10 @@ impl SceneRenderer for Renderer {
         let _ = self.commands.send(Command::LoadModels(tf_dir));
     }
 
+    fn load_textures(&self, tf_dir: PathBuf, map: PathBuf) {
+        let _ = self.commands.send(Command::LoadTextures { tf_dir, map });
+    }
+
     fn draw(&self, request: DrawRequest) {
         let _ = self.commands.send(Command::Draw(request));
     }
@@ -472,8 +496,9 @@ fn run(
     inbox: &mpsc::Receiver<Command>,
     events: &async_channel::Sender<RenderEvent>,
     mut models: Models,
+    textures: TextureLoads,
 ) {
-    let mut gpu = match Gpu::new() {
+    let mut gpu = match Gpu::new(textures) {
         Ok(gpu) => gpu,
         Err(error) => {
             let _ = events.try_send(RenderEvent::Failed(error));
@@ -543,6 +568,10 @@ fn step(
         match command {
             Command::LoadScene(mesh) => gpu.load_scene(&mesh),
             Command::LoadModels(tf_dir) => models.load(tf_dir),
+            Command::LoadTextures { tf_dir, map } => gpu.load_textures(tf_dir, map),
+            Command::TexturesDone { generation, result } => {
+                gpu.textures_done(generation, result, events);
+            }
             Command::RigDone {
                 generation,
                 class,
@@ -644,15 +673,20 @@ struct Gpu {
     adapter: wgpu::Adapter,
     device: wgpu::Device,
     queue: wgpu::Queue,
-    pipeline: wgpu::RenderPipeline,
+    mover_pipeline: wgpu::RenderPipeline,
     box_pipeline: wgpu::RenderPipeline,
     skin_pipeline: wgpu::RenderPipeline,
+    map_layouts: MapLayouts,
+    map_pipelines: MapPipelines,
     uniforms: wgpu::Buffer,
     bind_group: wgpu::BindGroup,
     palette_layout: wgpu::BindGroupLayout,
     // The device's uniform offset alignment, which sets the palette stride.
     alignment: u32,
-    vertices: Option<(wgpu::Buffer, u32)>,
+    map: Option<MapScene>,
+    textures: TextureLoads,
+    // Whether the device took BC texture compression, which sets the texture load's limits.
+    bc: bool,
     players: Players,
     movers: Movers,
     posed: Posed,
@@ -662,7 +696,7 @@ struct Gpu {
 }
 
 impl Gpu {
-    fn new() -> Result<Self, RendererError> {
+    fn new(textures: TextureLoads) -> Result<Self, RendererError> {
         let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
         // High performance ranks discrete GPUs first and CPU renderers such as lavapipe last.
         let options = wgpu::RequestAdapterOptions {
@@ -671,12 +705,23 @@ impl Gpu {
         };
         let adapter = pollster::block_on(instance.request_adapter(&options))
             .map_err(|_| RendererError::NoAdapter)?;
-        let (device, queue) =
-            pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor::default()))
-                .map_err(|e| RendererError::Device(e.to_string()))?;
+        // Map textures stay BC-compressed on the GPU when the adapter can sample them so;
+        // otherwise core decodes them to RGBA8 under tighter limits.
+        let bc = (adapter.features()).contains(wgpu::Features::TEXTURE_COMPRESSION_BC);
+        let descriptor = wgpu::DeviceDescriptor {
+            required_features: if bc {
+                wgpu::Features::TEXTURE_COMPRESSION_BC
+            } else {
+                wgpu::Features::empty()
+            },
+            ..Default::default()
+        };
+        let (device, queue) = pollster::block_on(adapter.request_device(&descriptor))
+            .map_err(|e| RendererError::Device(e.to_string()))?;
+        tracing::info!(bc, "the demo viewer's device is up");
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("viewer"),
-            source: wgpu::ShaderSource::Wgsl(SHADER.into()),
+            label: Some("viewer movers"),
+            source: wgpu::ShaderSource::Wgsl(MOVER_SHADER.into()),
         });
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("viewer"),
@@ -755,8 +800,8 @@ impl Gpu {
             })
         };
         // No culling: vbsp's triangle winding is not consistent, and both sides draw.
-        let pipeline = build(
-            "viewer",
+        let mover_pipeline = build(
+            "viewer movers",
             &shader,
             wgpu::PrimitiveState {
                 cull_mode: None,
@@ -788,19 +833,25 @@ impl Gpu {
         });
         let skin_pipeline = Self::skin_pipeline(&device, &layout, &palette_layout);
         let alignment = device.limits().min_uniform_buffer_offset_alignment;
+        let map_layouts = MapLayouts::new(&device);
+        let map_pipelines = MapPipelines::new(&device, &layout, &map_layouts);
         Ok(Self {
             instance,
             adapter,
             device,
             queue,
-            pipeline,
+            mover_pipeline,
             box_pipeline,
             skin_pipeline,
+            map_layouts,
+            map_pipelines,
             uniforms,
             bind_group,
             palette_layout,
             alignment,
-            vertices: None,
+            map: None,
+            textures,
+            bc,
             players: Players::default(),
             movers: Movers::default(),
             posed: Posed::default(),
@@ -876,14 +927,18 @@ impl Gpu {
             adapter,
             device,
             queue,
-            pipeline,
+            mover_pipeline,
             box_pipeline,
             skin_pipeline,
+            map_layouts,
+            map_pipelines,
             uniforms,
             bind_group,
             palette_layout,
             alignment: _,
-            vertices,
+            map,
+            mut textures,
+            bc: _,
             players,
             movers,
             posed,
@@ -891,47 +946,81 @@ impl Gpu {
             targets,
             next_slot: _,
         } = self;
+        textures.forget();
         drop(models);
         drop(targets);
         drop(posed);
         drop(palettes);
         drop(players);
         drop(movers);
-        drop(vertices);
+        drop(map);
         drop(bind_group);
         drop(palette_layout);
         drop(uniforms);
+        drop(map_pipelines);
+        drop(map_layouts);
         drop(skin_pipeline);
         drop(box_pipeline);
-        drop(pipeline);
+        drop(mover_pipeline);
         drop(queue);
         drop(device);
         drop(adapter);
         drop(instance);
     }
 
-    // Uploads the mesh interleaved; an empty mesh leaves nothing to draw. Its moving parts are
-    // posed on the next draw.
+    // Uploads the mesh with flat-coloured materials; an empty mesh leaves nothing to draw. Its
+    // moving parts are posed on the next draw.
     fn load_scene(&mut self, mesh: &Arc<MapMesh>) {
+        self.textures.forget();
         self.movers.scene = Some(Arc::clone(mesh));
         self.movers.written = None;
-        let mut bytes = Vec::with_capacity(mesh.positions().len() * VERTEX_STRIDE as usize);
-        for (position, normal) in mesh.positions().iter().zip(mesh.normals()) {
-            for value in position.iter().chain(normal) {
-                bytes.extend_from_slice(&value.to_ne_bytes());
-            }
+        self.map = MapScene::new(&self.device, &self.queue, &self.map_layouts, mesh);
+    }
+
+    // Starts loading the current scene's textures; with no map to draw there is nothing to do.
+    fn load_textures(&mut self, tf_dir: PathBuf, map: PathBuf) {
+        let Some(mesh) = self.movers.scene.clone().filter(|_| self.map.is_some()) else {
+            return;
+        };
+        let limits = TextureLimits::new(self.bc);
+        self.textures.start(tf_dir, map, mesh, limits);
+    }
+
+    // Uploads the newest load's textures; a stale result is dropped unseen, and a failure keeps
+    // the flat colours with one warning.
+    fn textures_done(
+        &mut self,
+        generation: u64,
+        result: Result<MapTextures, String>,
+        events: &async_channel::Sender<RenderEvent>,
+    ) {
+        if !self.textures.is_current(generation) {
+            return;
         }
-        let count = u32::try_from(mesh.positions().len()).unwrap_or(u32::MAX);
-        self.vertices = (count > 0).then(|| {
-            let buffer = self
-                .device
-                .create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                    label: Some("viewer vertices"),
-                    contents: &bytes,
-                    usage: wgpu::BufferUsages::VERTEX,
-                });
-            (buffer, count)
-        });
+        let loaded = match (result, self.map.as_mut()) {
+            (Ok(textures), Some(map)) => {
+                // A partial load still draws; the count shows how much of the map went missing.
+                tracing::info!(
+                    misses = textures.misses(),
+                    textures = textures.textures().len(),
+                    "the demo viewer loaded the map's textures"
+                );
+                map.apply(
+                    &self.device,
+                    &self.queue,
+                    &self.map_layouts,
+                    &textures,
+                    self.bc,
+                );
+                true
+            }
+            (Ok(_), None) => false,
+            (Err(error), _) => {
+                tracing::warn!(%error, "the demo viewer draws the map without textures");
+                false
+            }
+        };
+        let _ = events.try_send(RenderEvent::TexturesLoaded { loaded });
     }
 
     // Writes 36 `[position, colour]` vertices a box, then 24 a shot, into the one player
@@ -1200,17 +1289,14 @@ impl Gpu {
                 occlusion_query_set: None,
                 multiview_mask: None,
             });
-            if let Some((vertices, count)) = &self.vertices {
-                pass.set_pipeline(&self.pipeline);
-                pass.set_bind_group(0, &self.bind_group, &[]);
-                pass.set_vertex_buffer(0, vertices.slice(..));
-                pass.draw(0..*count, 0..1);
+            if let Some(map) = &self.map {
+                map.draw_opaque(&mut pass, &self.map_pipelines, &self.bind_group);
             }
-            // Doors and lifts draw like the map, from their own posed buffer.
+            // Doors and lifts draw untextured, from their own posed buffer.
             if let Some(vertices) = (self.movers.buffer.as_ref()).filter(|_| self.movers.count > 0)
             {
                 let bytes = u64::from(self.movers.count) * VERTEX_STRIDE;
-                pass.set_pipeline(&self.pipeline);
+                pass.set_pipeline(&self.mover_pipeline);
                 pass.set_bind_group(0, &self.bind_group, &[]);
                 pass.set_vertex_buffer(0, vertices.slice(..bytes));
                 pass.draw(0..self.movers.count, 0..1);
@@ -1247,6 +1333,11 @@ impl Gpu {
                         pass.draw_indexed(range.clone(), 0, 0..1);
                     }
                 }
+            }
+            // Glass and water last, so the players behind them still show through.
+            if let Some(map) = &mut self.map {
+                let eye = eye_of(request.view_proj);
+                map.draw_blended(&mut pass, &self.map_pipelines, &self.bind_group, eye);
             }
         }
         let slot = self.next_slot;
