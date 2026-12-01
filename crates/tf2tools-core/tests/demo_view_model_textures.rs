@@ -1,13 +1,16 @@
 //! Model textures on synthetic installs, and gates on the real one (`--ignored`,
 //! TF2TOOLS_TF2_GAME set to the game folder).
 
+use std::collections::BTreeSet;
 use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
+use std::time::Instant;
 
 use crate::common::map_textures::{BLUE_565, RED_565, dxt1_vtf};
 use crate::common::{vpk_bytes, write_file};
 use tf2tools_core::{
-    GameMaterials, ModelTexturesError, StudioMaterials, Surface, TexelFormat, TextureLimits,
+    ArmsRig, ClassRig, GameMaterials, ModelTextures, ModelTexturesError, StudioMaterials,
+    StudioPak, Surface, TexelFormat, TextureLimits, TfClass, WeaponModel, WeaponModels,
     load_model_textures,
 };
 
@@ -242,4 +245,171 @@ fn a_folder_without_game_paks_is_no_install() {
         GameMaterials::open(&tmp.path().join("tf")),
         Err(ModelTexturesError::NoInstall)
     ));
+}
+
+fn real_tf() -> PathBuf {
+    PathBuf::from(std::env::var("TF2TOOLS_TF2_GAME").expect("TF2TOOLS_TF2_GAME is not set"))
+        .join("tf")
+}
+
+fn red_and_blu<'a>(sets: &[&'a StudioMaterials]) -> Vec<(&'a StudioMaterials, u8)> {
+    sets.iter().flat_map(|m| [(*m, 0u8), (*m, 1u8)]).collect()
+}
+
+// Drawn slots that ended with no texture, eyes included (a material without a base texture).
+fn print_untextured(label: &str, batch: &[(&StudioMaterials, u8)], got: &ModelTextures) {
+    for (i, (m, skin)) in batch.iter().enumerate() {
+        for slot in (0..m.slot_count()).filter(|&s| m.used(s)) {
+            if got.looks()[i][slot].texture().is_none() {
+                println!(
+                    "  {label} {} skin {skin} slot {slot}: {:?}",
+                    i / 2,
+                    m.material(*skin, slot)
+                );
+            }
+        }
+    }
+}
+
+// Drawn slots whose name climbs out of its cd dir (a `..` segment `clean` refuses), such as the
+// Medic and Spy `..\..\effects\invulnfx_*` uber overlays the spec leaves out: listed, and
+// counted so a gate can leave them out of its zero-miss check.
+fn out_of_scope(label: &str, batch: &[(&StudioMaterials, u8)]) -> usize {
+    let mut count = 0;
+    for (i, (m, skin)) in batch.iter().enumerate() {
+        for slot in (0..m.slot_count()).filter(|&s| m.used(s)) {
+            if let Some(name) = m.material(*skin, slot)
+                && name
+                    .replace('\\', "/")
+                    .split('/')
+                    .any(|segment| segment == "..")
+            {
+                println!(
+                    "  {label} {} skin {skin} slot {slot}: {name} (out of scope)",
+                    i / 2
+                );
+                count += 1;
+            }
+        }
+    }
+    count
+}
+
+fn player_rigs(pak: &StudioPak) -> Vec<ClassRig> {
+    TfClass::ALL
+        .iter()
+        .map(|c| ClassRig::load_from(pak, *c).unwrap_or_else(|e| panic!("{c:?}: {e}")))
+        .collect()
+}
+
+fn arms_rigs(pak: &StudioPak) -> Vec<ArmsRig> {
+    TfClass::ALL
+        .iter()
+        .map(|c| ArmsRig::load(pak, *c).unwrap_or_else(|e| panic!("{c:?}: {e}")))
+        .collect()
+}
+
+#[test]
+#[ignore = "needs TF2TOOLS_TF2_GAME and a release build"]
+fn every_drawn_player_material_resolves_red_and_blu_in_time() {
+    let tf = real_tf();
+    let pak = StudioPak::open(&tf).unwrap();
+    let rigs = player_rigs(&pak);
+    let sets: Vec<&StudioMaterials> = rigs.iter().map(ClassRig::materials).collect();
+    let batch = red_and_blu(&sets);
+    for (compressed, seconds) in [(true, 1.0), (false, 1.5)] {
+        let mut src = GameMaterials::open(&tf).unwrap();
+        let start = Instant::now();
+        let limits = TextureLimits::new(compressed).with_budget(40 << 20);
+        let got = load_model_textures(&mut src, &batch, limits, &go()).unwrap();
+        let took = start.elapsed().as_secs_f64();
+        println!(
+            "players bc={compressed}: {} textures, {} bytes, {} misses, {took:.3} s",
+            got.textures().len(),
+            got.texture_bytes(),
+            got.misses()
+        );
+        print_untextured("class", &batch, &got);
+        let skipped = out_of_scope("class", &batch);
+        assert_eq!(
+            got.misses(),
+            skipped,
+            "misses beyond the {skipped} out-of-scope slots"
+        );
+        assert!(got.texture_bytes() <= 40 << 20);
+        assert!(took <= seconds, "{took:.3} s over {seconds} s");
+    }
+}
+
+#[test]
+#[ignore = "needs TF2TOOLS_TF2_GAME and a release build"]
+fn every_drawn_arms_material_resolves_red_and_blu() {
+    let tf = real_tf();
+    let pak = StudioPak::open(&tf).unwrap();
+    let arms = arms_rigs(&pak);
+    let sets: Vec<&StudioMaterials> = arms.iter().map(ArmsRig::materials).collect();
+    let batch = red_and_blu(&sets);
+    let mut src = GameMaterials::open(&tf).unwrap();
+    let limits = TextureLimits::new(true).with_budget(24 << 20);
+    let got = load_model_textures(&mut src, &batch, limits, &go()).unwrap();
+    println!(
+        "arms: {} textures, {} bytes, {} misses",
+        got.textures().len(),
+        got.texture_bytes(),
+        got.misses()
+    );
+    print_untextured("arms", &batch, &got);
+    let skipped = out_of_scope("arms", &batch);
+    assert_eq!(
+        got.misses(),
+        skipped,
+        "misses beyond the {skipped} out-of-scope slots"
+    );
+}
+
+/// Every model path items_game names for any weapon and class.
+fn weapon_paths(tf: &std::path::Path) -> BTreeSet<String> {
+    WeaponModels::read(tf)
+        .unwrap()
+        .iter()
+        .map(|(_, _, path)| path.to_owned())
+        .collect()
+}
+
+#[test]
+#[ignore = "needs TF2TOOLS_TF2_GAME and a release build"]
+fn weapon_materials_resolve_and_misses_are_listed() {
+    let tf = real_tf();
+    let pak = StudioPak::open(&tf).unwrap();
+    let mut src = GameMaterials::open(&tf).unwrap();
+    let paths = weapon_paths(&tf);
+    let (mut loaded, mut lines) = (0, Vec::new());
+    for path in &paths {
+        let Ok(model) =
+            WeaponModel::load(&pak, path).map_err(|e| lines.push(format!("{path}: {e}")))
+        else {
+            continue;
+        };
+        loaded += 1;
+        let (m, limits) = (
+            model.materials(),
+            TextureLimits::new(true)
+                .with_max_side(512)
+                .with_budget(24 << 20),
+        );
+        let got = load_model_textures(&mut src, &[(m, 0), (m, 1)], limits, &go()).unwrap();
+        if got.misses() > 0 {
+            lines.push(format!("{path}: {} misses", got.misses()));
+        }
+    }
+    println!(
+        "{loaded} of {} weapon models loaded; {} lines:\n  {}",
+        paths.len(),
+        lines.len(),
+        lines.join("\n  ")
+    );
+    assert!(
+        loaded * 10 >= paths.len() * 9,
+        "under 90% of weapon models loaded"
+    );
 }
