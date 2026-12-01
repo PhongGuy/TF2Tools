@@ -88,13 +88,26 @@ fn column(slot: AnimSlot) -> usize {
         .unwrap_or_default()
 }
 
+/// The activity a slot plays a name as. PRIMARY2 borrows the primary activities, reloading
+/// with the third primary reload, as the game's viewmodel activity table does.
+fn activity(slot: AnimSlot, name: VmName) -> String {
+    match (slot, name) {
+        (AnimSlot::Primary2, VmName::Reload) => "ACT_PRIMARY_VM_RELOAD_3".to_owned(),
+        (
+            AnimSlot::Primary2,
+            VmName::Idle | VmName::Draw | VmName::PrimaryAttack | VmName::SecondaryAttack,
+        ) => format!("ACT_PRIMARY_VM_{}", name.text()),
+        _ => format!("ACT_{}_VM_{}", slot.suffix(), name.text()),
+    }
+}
+
 impl ViewTable {
     /// Every sequence whose activity is exactly `ACT_<slot.suffix()>_VM_<NAME>`, ASCII case-blind.
     pub(crate) fn new(sequences: &[Sequence]) -> ViewTable {
         let mut cells: [[Vec<u16>; NAMES]; AnimSlot::ALL.len()] = Default::default();
         for slot in AnimSlot::ALL {
             for name in VmName::ALL {
-                let act = format!("ACT_{}_VM_{}", slot.suffix(), name.text());
+                let act = activity(slot, name);
                 // Indices past u16 cannot be stored; the cap keeps the lowest ones.
                 cells[column(slot)][name.index()] = sequences
                     .iter()
@@ -173,6 +186,38 @@ mod tests {
         assert_eq!(t.first(AnimSlot::Melee, &DRAW, 7), Some(2), "no DRAW: IDLE");
         assert_eq!(t.first(AnimSlot::Melee, &[VmName::Draw], 0), None);
         assert_eq!(t.first(AnimSlot::Melee, &ALT_FIRE, 10), Some(1));
+    }
+
+    #[test]
+    fn primary2_plays_the_primary_activities() {
+        let t = table(&["ACT_PRIMARY_VM_IDLE"]);
+        assert_eq!(t.variants(AnimSlot::Primary2, VmName::Idle), &[0]);
+        assert_eq!(t.variants(AnimSlot::Primary, VmName::Idle), &[0]);
+    }
+
+    #[test]
+    fn primary2_reloads_with_the_third_primary_reload_only() {
+        let t = table(&["ACT_PRIMARY_VM_RELOAD_3"]);
+        for slot in AnimSlot::ALL {
+            for name in VmName::ALL {
+                let want: &[u16] = if (slot, name) == (AnimSlot::Primary2, VmName::Reload) {
+                    &[0]
+                } else {
+                    &[]
+                };
+                assert_eq!(t.variants(slot, name), want, "{slot:?} {name:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_primary2_activity_fills_nothing() {
+        let t = table(&["ACT_PRIMARY2_VM_IDLE"]);
+        for slot in AnimSlot::ALL {
+            for name in VmName::ALL {
+                assert!(t.variants(slot, name).is_empty(), "{slot:?} {name:?}");
+            }
+        }
     }
 
     #[test]

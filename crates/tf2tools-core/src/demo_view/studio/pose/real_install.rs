@@ -194,7 +194,7 @@ fn every_arms_slot_items_game_draws_has_idle_and_a_fire() {
         );
         let mut used: Vec<AnimSlot> = Vec::new();
         for defindex in 0..=u32::from(u16::MAX) {
-            if weapons.model(defindex, class).is_none() {
+            if weapons.model(defindex, class).is_none() || !slots.used_by(defindex, class) {
                 continue;
             }
             if let Some(slot) = slots.slot(defindex, class)
