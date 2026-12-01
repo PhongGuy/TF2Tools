@@ -413,3 +413,73 @@ fn weapon_materials_resolve_and_misses_are_listed() {
         "under 90% of weapon models loaded"
     );
 }
+
+const CAPS: [(bool, u32); 6] = [
+    (true, 1024),
+    (true, 512),
+    (true, 256),
+    (false, 1024),
+    (false, 512),
+    (false, 256),
+];
+
+// No step-down: the budget is far above any set, so the bytes are the cap's own.
+fn at_cap(compressed: bool, cap: u32) -> TextureLimits {
+    TextureLimits::new(compressed)
+        .with_max_side(cap)
+        .with_budget(1 << 40)
+}
+
+fn mib(bytes: u64) -> f64 {
+    bytes as f64 / f64::from(1 << 20)
+}
+
+#[test]
+#[ignore = "measurement; needs TF2TOOLS_TF2_GAME and a release build"]
+fn model_texture_bytes_per_cap() {
+    let tf = real_tf();
+    let pak = StudioPak::open(&tf).unwrap();
+    let rigs = player_rigs(&pak);
+    let arms = arms_rigs(&pak);
+    let weapons: Vec<WeaponModel> = weapon_paths(&tf)
+        .iter()
+        .filter_map(|p| WeaponModel::load(&pak, p).ok())
+        .collect();
+    let mut src = GameMaterials::open(&tf).unwrap();
+    println!("set | bc | cap | MiB | textures");
+    for (compressed, cap) in CAPS {
+        let limits = at_cap(compressed, cap);
+        let player_sets: Vec<&StudioMaterials> = rigs.iter().map(ClassRig::materials).collect();
+        let arm_sets: Vec<&StudioMaterials> = arms.iter().map(ArmsRig::materials).collect();
+        for (label, sets) in [
+            ("9 classes x 2 skins", player_sets),
+            ("9 arms x 2 skins", arm_sets),
+        ] {
+            let got = load_model_textures(&mut src, &red_and_blu(&sets), limits, &go()).unwrap();
+            println!(
+                "{label} | {compressed} | {cap} | {:.2} | {}",
+                mib(got.texture_bytes()),
+                got.textures().len()
+            );
+        }
+        let mut each: Vec<u64> = weapons
+            .iter()
+            .map(|w| {
+                let m = w.materials();
+                load_model_textures(&mut src, &[(m, 0), (m, 1)], limits, &go())
+                    .unwrap()
+                    .texture_bytes()
+            })
+            .collect();
+        each.sort_unstable();
+        let pick = |q: usize| each[(each.len() - 1) * q / 100];
+        println!(
+            "{} weapons (each, 2 skins) | {compressed} | {cap} | p50 {:.2} p95 {:.2} max {:.2} sum {:.2} |",
+            each.len(),
+            mib(pick(50)),
+            mib(pick(95)),
+            mib(pick(100)),
+            mib(each.iter().sum())
+        );
+    }
+}
