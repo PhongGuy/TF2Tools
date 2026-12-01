@@ -4,9 +4,12 @@ use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+use tf2tools_app::viewer::held::{Held, Merge};
 use tf2tools_app::viewer::rig::{Rig, RigLoader};
 use tf2tools_app::viewer::skin::{SkinGroup, SkinMesh, SkinParts};
-use tf2tools_core::{AnimInput, AnimSlots, BoneMatrix, DemoTracks, SnapshotPlayer, Team, TfClass};
+use tf2tools_core::{
+    AnimInput, AnimSlots, BoneMatrix, DemoTracks, Skeleton, SnapshotPlayer, Team, TfClass,
+};
 
 /// A 48 x 48 x 82 box on its feet, every vertex on bone 0, which poses `offset` from the feet.
 pub struct FakeRig {
@@ -16,48 +19,8 @@ pub struct FakeRig {
 
 impl FakeRig {
     pub fn cube(offset: [f32; 3]) -> Self {
-        let positions: Vec<[f32; 3]> = (0..8)
-            .map(|i| {
-                let x = if i & 1 == 0 { -24. } else { 24. };
-                let y = if i & 2 == 0 { -24. } else { 24. };
-                let z = if i & 4 == 0 { 0. } else { 82. };
-                [x, y, z]
-            })
-            .collect();
-        let normals: Vec<[f32; 3]> = positions
-            .iter()
-            .map(|p| {
-                let v = [p[0], p[1], p[2] - 41.];
-                let len = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
-                v.map(|c| c / len)
-            })
-            .collect();
-        const FACES: [[u16; 4]; 6] = [
-            [1, 3, 7, 5],
-            [0, 4, 6, 2],
-            [2, 6, 7, 3],
-            [0, 1, 5, 4],
-            [4, 5, 7, 6],
-            [0, 2, 3, 1],
-        ];
-        let indices: Vec<u16> = FACES
-            .iter()
-            .flat_map(|q| [q[0], q[1], q[2], q[0], q[2], q[3]])
-            .collect();
-        let parts = SkinParts {
-            positions: &positions,
-            normals: &normals,
-            bone_indices: &[[0; 3]; 8],
-            bone_weights: &[[1., 0., 0.]; 8],
-            indices: &indices,
-            groups: &[SkinGroup {
-                first: 0,
-                count: 36,
-                eyeball: false,
-            }],
-        };
         Self {
-            mesh: SkinMesh::new(&parts, 1).expect("a valid box"),
+            mesh: box_mesh(24., 82.),
             offset,
         }
     }
@@ -120,4 +83,90 @@ pub fn pose_input(team: Team, class: TfClass, feet: [f32; 3]) -> AnimInput {
     tracks
         .anim_input(id, 1005., &AnimSlots::default())
         .expect("a living player")
+}
+
+/// A box `2 * half` wide and `height` tall on its feet, every vertex on bone 0.
+pub fn box_mesh(half: f32, height: f32) -> SkinMesh {
+    let positions: Vec<[f32; 3]> = (0..8)
+        .map(|i| {
+            let x = if i & 1 == 0 { -half } else { half };
+            let y = if i & 2 == 0 { -half } else { half };
+            let z = if i & 4 == 0 { 0. } else { height };
+            [x, y, z]
+        })
+        .collect();
+    let normals: Vec<[f32; 3]> = positions
+        .iter()
+        .map(|p| {
+            let v = [p[0], p[1], p[2] - height / 2.];
+            let len = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
+            v.map(|c| c / len)
+        })
+        .collect();
+    const FACES: [[u16; 4]; 6] = [
+        [1, 3, 7, 5],
+        [0, 4, 6, 2],
+        [2, 6, 7, 3],
+        [0, 1, 5, 4],
+        [4, 5, 7, 6],
+        [0, 2, 3, 1],
+    ];
+    let indices: Vec<u16> = FACES
+        .iter()
+        .flat_map(|q| [q[0], q[1], q[2], q[0], q[2], q[3]])
+        .collect();
+    let parts = SkinParts {
+        positions: &positions,
+        normals: &normals,
+        bone_indices: &[[0; 3]; 8],
+        bone_weights: &[[1., 0., 0.]; 8],
+        indices: &indices,
+        groups: &[SkinGroup {
+            first: 0,
+            count: 36,
+            eyeball: false,
+        }],
+    };
+    SkinMesh::new(&parts, 1).expect("a valid box")
+}
+
+/// Puts its one bone `lift` above the parent's bone 0.
+pub struct Lift(pub f32);
+
+impl Merge for Lift {
+    fn bones(&self) -> usize {
+        1
+    }
+    fn apply(&self, parent: &[BoneMatrix], out: &mut [BoneMatrix]) {
+        out[0] = tf2tools_app::viewer::skin::compose(&parent[0], &FakeRig::bone([0., 0., self.0]));
+    }
+}
+
+/// A 16 x 16 x 6 plate on bone 0 that merges 85 units above its parent's bone 0, just over a
+/// FakeRig cube's 82-unit top. It merges onto any parent, skeleton or not.
+pub struct FakeHeld {
+    mesh: SkinMesh,
+}
+
+impl FakeHeld {
+    pub fn plate() -> Self {
+        Self {
+            mesh: box_mesh(8., 6.),
+        }
+    }
+}
+
+impl Held for FakeHeld {
+    fn mesh(&self) -> &SkinMesh {
+        &self.mesh
+    }
+    fn merge_onto(&self, _: Option<&Skeleton>) -> Option<Arc<dyn Merge>> {
+        Some(Arc::new(Lift(85.)))
+    }
+    fn heap_bytes(&self) -> usize {
+        self.mesh.heap_bytes()
+    }
+    fn gpu_bytes(&self) -> usize {
+        self.mesh.gpu_bytes()
+    }
 }

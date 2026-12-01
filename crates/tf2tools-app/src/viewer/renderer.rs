@@ -1120,12 +1120,16 @@ impl Gpu {
         self.posed.from = Some((Arc::clone(players), epoch));
         let started = Instant::now();
         let stride = usize::try_from(skin::palette_stride(self.alignment)).unwrap_or(usize::MAX);
-        let posing: Vec<(&dyn Rig, AnimInput)> = self
+        let posing: Vec<rig::Posing<'_>> = self
             .posed
             .modelled
             .iter()
             .filter_map(|(slot, input)| match &models.slots[*slot] {
-                RigSlot::Ready(model) => Some((model.rig.as_ref(), *input)),
+                RigSlot::Ready(model) => Some(rig::Posing {
+                    rig: model.rig.as_ref(),
+                    input: *input,
+                    held: None,
+                }),
                 RigSlot::Unasked | RigSlot::Loading | RigSlot::Failed => None,
             })
             .collect();

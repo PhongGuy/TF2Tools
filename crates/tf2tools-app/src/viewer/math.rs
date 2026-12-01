@@ -31,6 +31,8 @@ pub const BOX_DUCKED_HEIGHT: f32 = 62.0;
 pub const RED: [f32; 3] = [184.0 / 255.0, 56.0 / 255.0, 59.0 / 255.0];
 /// BLU's box colour, sRGB `#5885A2`.
 pub const BLU: [f32; 3] = [88.0 / 255.0, 133.0 / 255.0, 162.0 / 255.0];
+/// A held weapon's flat colour, neutral grey.
+pub const WEAPON_GREY: [f32; 3] = [0.5, 0.5, 0.5];
 /// A long shot's length along its heading.
 pub const SHOT_LONG: f32 = 24.0;
 /// A long shot's width across its heading.

@@ -1,11 +1,37 @@
-//! Held weapons: the byte-capped cache of loaded weapon models and the set of paths that failed.
+//! Held weapons: the seam to a loaded weapon model and its bone merge, the byte-capped cache of
+//! loaded weapon models and the set of paths that failed.
 
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
+
+use tf2tools_core::{BoneMatrix, Skeleton};
+
+use super::skin::SkinMesh;
 
 /// How many bytes of weapon models the cache keeps before it evicts.
 pub const WEAPON_CACHE_BYTES: usize = 32 << 20;
 /// How many failed weapon paths one session remembers.
 pub const MAX_FAILED_WEAPONS: usize = 1024;
+
+/// A weapon's bone map onto one parent skeleton.
+pub trait Merge: Send + Sync {
+    /// Bones `apply` writes; at most skin::MAX_BONES.
+    fn bones(&self) -> usize;
+    /// The weapon's model-space bones from the parent's posed model-space bones.
+    fn apply(&self, parent: &[BoneMatrix], out: &mut [BoneMatrix]);
+}
+
+/// A loaded weapon model as the worker uses it.
+pub trait Held: Send + Sync {
+    fn mesh(&self) -> &SkinMesh;
+    /// Its merge onto the skeleton `parent` (a body rig's, or a first-person arms rig's); None
+    /// when `parent` is None and the model cannot merge without one.
+    fn merge_onto(&self, parent: Option<&Skeleton>) -> Option<Arc<dyn Merge>>;
+    /// CPU bytes held.
+    fn heap_bytes(&self) -> usize;
+    /// GPU upload bytes of its mesh.
+    fn gpu_bytes(&self) -> usize;
+}
 
 /// One cached value with its weight, the frame it was last touched and its insertion order.
 struct Entry<V> {

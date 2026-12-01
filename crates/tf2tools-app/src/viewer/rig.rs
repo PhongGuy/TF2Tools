@@ -4,9 +4,10 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use tf2tools_core::{AnimInput, BoneMatrix, ClassRig, Team, TfClass};
+use tf2tools_core::{AnimInput, BoneMatrix, ClassRig, Skeleton, Team, TfClass};
 
-use super::math::{BLU, RED};
+use super::held::Merge;
+use super::math::{BLU, RED, WEAPON_GREY};
 use super::skin::{self, MAX_BONES, SkinGroup, SkinMesh, SkinParts};
 
 /// A class's skinned mesh and its posing, as the render worker uses it.
@@ -16,6 +17,10 @@ pub trait Rig: Send + Sync {
     fn bones(&self) -> usize;
     fn pose(&self, input: &AnimInput, out: &mut [BoneMatrix]);
     fn heap_bytes(&self) -> usize;
+    /// The skeleton a held weapon merges onto, when the rig has one.
+    fn skeleton(&self) -> Option<&Skeleton> {
+        None
+    }
 }
 
 /// Loads one class's rig from a `tf` folder; blocking; the error is the log line.
@@ -40,6 +45,9 @@ impl Rig for CoreRig {
     }
     fn heap_bytes(&self) -> usize {
         self.rig.heap_bytes() + self.mesh.heap_bytes()
+    }
+    fn skeleton(&self) -> Option<&Skeleton> {
+        Some(self.rig.skeleton())
     }
 }
 
@@ -71,13 +79,33 @@ pub fn core_rigs() -> RigLoader {
     })
 }
 
+/// One modelled player to pose: its rig, input, and the merge of the weapon it holds.
+pub struct Posing<'a> {
+    pub rig: &'a dyn Rig,
+    pub input: AnimInput,
+    pub held: Option<&'a dyn Merge>,
+}
+
 /// Poses each player and appends one palette block per player at `stride`: its team colour
-/// (math::RED or BLU) and model_to_world(feet, feet_yaw) composed with every bone.
-pub fn pose_palettes(players: &[(&dyn Rig, AnimInput)], stride: usize, out: &mut Vec<u8>) {
-    let mut scratch: Vec<BoneMatrix> = vec![[[0.; 4]; 3]; MAX_BONES];
-    for (rig, input) in players {
-        let bones = &mut scratch[..rig.bones().min(MAX_BONES)];
-        rig.pose(input, bones);
+/// (math::RED or BLU) and model_to_world(feet, feet_yaw) composed with every bone. Then appends
+/// one WEAPON_GREY block per held weapon in player order, its bones merged onto that player's
+/// posed bones under the same world; returns each player's weapon block index.
+pub fn pose_palettes(
+    players: &[Posing<'_>],
+    stride: usize,
+    out: &mut Vec<u8>,
+) -> Vec<Option<usize>> {
+    let mut body: Vec<BoneMatrix> = vec![[[0.; 4]; 3]; MAX_BONES];
+    let mut merged: Vec<BoneMatrix> = vec![[[0.; 4]; 3]; MAX_BONES];
+    // Weapon blocks are written beside the bodies while each body's bones are still in scratch,
+    // then appended once every body block is in, so they follow the bodies in player order.
+    let mut weapons = Vec::new();
+    let first_weapon = out.len() / stride.max(1) + players.len();
+    let mut indices = Vec::with_capacity(players.len());
+    for player in players {
+        let input = &player.input;
+        let bones = &mut body[..player.rig.bones().min(MAX_BONES)];
+        player.rig.pose(input, bones);
         let colour = match input.team() {
             Team::Red => RED,
             Team::Blue | _ => BLU,
@@ -86,5 +114,18 @@ pub fn pose_palettes(players: &[(&dyn Rig, AnimInput)], stride: usize, out: &mut
         let start = out.len();
         out.resize(start + stride, 0);
         skin::write_block(&mut out[start..], colour, &world, bones);
+
+        let Some(merge) = player.held else {
+            indices.push(None);
+            continue;
+        };
+        let weapon = &mut merged[..merge.bones().min(MAX_BONES)];
+        merge.apply(bones, weapon);
+        indices.push(Some(first_weapon + weapons.len() / stride));
+        let start = weapons.len();
+        weapons.resize(start + stride, 0);
+        skin::write_block(&mut weapons[start..], WEAPON_GREY, &world, weapon);
     }
+    out.extend_from_slice(&weapons);
+    indices
 }

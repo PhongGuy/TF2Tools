@@ -5,9 +5,9 @@ use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 use std::time::Instant;
 
-use crate::support::fake_rig::{FakeRig, pose_input};
-use tf2tools_app::viewer::math::{self, BLU, RED};
-use tf2tools_app::viewer::rig::{Rig, core_rigs, pose_palettes};
+use crate::support::fake_rig::{FakeRig, Lift, pose_input};
+use tf2tools_app::viewer::math::{self, BLU, RED, WEAPON_GREY};
+use tf2tools_app::viewer::rig::{Posing, Rig, core_rigs, pose_palettes};
 use tf2tools_app::viewer::skin::{self, PALETTE_BLOCK};
 use tf2tools_app::viewer::{PlayerBox, PlayerDraw};
 use tf2tools_core::{AnimSlots, Team, Tf2Install, TfClass, read_demo_tracks};
@@ -45,7 +45,23 @@ fn players_pose_into_aligned_blocks_in_their_team_colour() {
     let blu = pose_input(Team::Blue, TfClass::Scout, [300., 32., 64.]);
     let stride = skin::palette_stride(256) as usize;
     let mut out = Vec::new();
-    pose_palettes(&[(&*rig, red), (&*rig, blu)], stride, &mut out);
+    let weapons = pose_palettes(
+        &[
+            Posing {
+                rig: &*rig,
+                input: red,
+                held: None,
+            },
+            Posing {
+                rig: &*rig,
+                input: blu,
+                held: None,
+            },
+        ],
+        stride,
+        &mut out,
+    );
+    assert_eq!(weapons, [None, None]);
     assert_eq!(out.len(), 2 * stride);
     for (i, (input, colour)) in [(red, RED), (blu, BLU)].into_iter().enumerate() {
         let block = floats(&out[i * stride..i * stride + PALETTE_BLOCK]);
@@ -54,6 +70,46 @@ fn players_pose_into_aligned_blocks_in_their_team_colour() {
         let bone = skin::compose(&world, &FakeRig::bone([10., 0., 0.]));
         assert_eq!(block[4..16], bone.concat()[..]);
     }
+}
+
+#[test]
+fn weapons_pose_after_the_bodies_in_their_own_aligned_grey_blocks() {
+    let rig: Arc<dyn Rig> = Arc::new(FakeRig::cube([10., 0., 0.]));
+    let lift = Lift(85.);
+    let red = pose_input(Team::Red, TfClass::Scout, [100., 32., 64.]);
+    let blu = pose_input(Team::Blue, TfClass::Scout, [300., 32., 64.]);
+    let stride = skin::palette_stride(256) as usize;
+    let mut out = Vec::new();
+    let players = [
+        Posing {
+            rig: &*rig,
+            input: red,
+            held: Some(&lift),
+        },
+        Posing {
+            rig: &*rig,
+            input: blu,
+            held: None,
+        },
+    ];
+    let weapons = pose_palettes(&players, stride, &mut out);
+    assert_eq!(weapons, [Some(2), None]);
+    assert_eq!(out.len(), 3 * stride);
+    assert_eq!(skin::palette_offset(2, 256) % 256, 0);
+    let block = floats(&out[2 * stride..2 * stride + PALETTE_BLOCK]);
+    assert_eq!(
+        block[..4],
+        [WEAPON_GREY[0], WEAPON_GREY[1], WEAPON_GREY[2], 1.]
+    );
+    let world = skin::model_to_world(red.feet(), red.feet_yaw());
+    let merged = skin::compose(&FakeRig::bone([10., 0., 0.]), &FakeRig::bone([0., 0., 85.]));
+    assert_eq!(block[4..16], skin::compose(&world, &merged).concat()[..]);
+    assert!(
+        block[16..].iter().all(|f| *f == 0.),
+        "stale bones past the weapon's one"
+    );
+    let blu_block = floats(&out[stride..stride + PALETTE_BLOCK]);
+    assert_eq!(blu_block[..4], [BLU[0], BLU[1], BLU[2], 1.]);
 }
 
 fn real_tf() -> PathBuf {
