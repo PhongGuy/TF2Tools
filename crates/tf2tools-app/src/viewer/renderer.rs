@@ -22,7 +22,7 @@ use super::map_draw::{
 use super::math::{
     eye_of, mover_vertices, padded_row_bytes, player_box_vertices, projectile_vertices, unpad_rows,
 };
-use super::rig::{self, ModelLoader, Rig, RigLoader, core_rigs, rigs_only};
+use super::rig::{self, ModelLoader, Rig, RigLoader, core_models, rigs_only};
 use super::{
     DrawRequest, FrameStats, PlayerBox, PlayerDraw, ProjectileShot, RenderEvent, RendererError,
     RendererFactory, SceneRenderer, skin,
@@ -426,9 +426,9 @@ pub struct Renderer {
 }
 
 impl Renderer {
-    /// Starts the worker with the real rigs; its first event is `Ready` or `Failed`.
+    /// Starts the worker with the real rigs and weapons; its first event is `Ready` or `Failed`.
     pub fn spawn() -> Self {
-        Self::spawn_with(core_rigs())
+        Self::spawn_with_models(core_models(), core_textures())
     }
 
     /// Starts the worker, reading class rigs through `rigs` once `load_models` names a folder.

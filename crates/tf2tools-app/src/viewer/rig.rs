@@ -4,7 +4,10 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use tf2tools_core::{AnimInput, BoneMatrix, ClassRig, Skeleton, Team, TfClass};
+use tf2tools_core::{
+    AnimInput, BoneMatrix, BoneMerge, ClassRig, RigLoadError, RigMesh, Skeleton, StudioPak, Team,
+    TfClass, WeaponModel,
+};
 
 use super::held::{Held, Merge};
 use super::math::{BLU, RED, WEAPON_GREY};
@@ -91,28 +94,105 @@ impl Rig for CoreRig {
 pub fn core_rigs() -> RigLoader {
     Arc::new(|tf_dir, class| {
         let rig = ClassRig::load(tf_dir, class).map_err(|e| e.to_string())?;
-        let mesh = rig.mesh();
-        let groups: Vec<SkinGroup> = mesh
-            .groups()
-            .iter()
-            .map(|g| SkinGroup {
-                first: g.first(),
-                count: g.count(),
-                eyeball: g.eyeball(),
-            })
-            .collect();
-        let bones = rig.skeleton().bones().len();
-        let parts = SkinParts {
-            positions: mesh.positions(),
-            normals: mesh.normals(),
-            bone_indices: mesh.bone_indices(),
-            bone_weights: mesh.bone_weights(),
-            indices: mesh.indices(),
-            groups: &groups,
-        };
-        let mesh = SkinMesh::new(&parts, bones).map_err(|e| e.to_string())?;
-        Ok(Arc::new(CoreRig { rig, mesh, bones }) as Arc<dyn Rig>)
+        core_rig(rig)
     })
+}
+
+fn core_rig(rig: ClassRig) -> Result<Arc<dyn Rig>, String> {
+    let bones = rig.skeleton().bones().len();
+    let mesh = pack(rig.mesh(), bones)?;
+    Ok(Arc::new(CoreRig { rig, mesh, bones }) as Arc<dyn Rig>)
+}
+
+// Repacks a core mesh for the GPU; more than MAX_BONES bones is an error.
+fn pack(mesh: &RigMesh, bones: usize) -> Result<SkinMesh, String> {
+    let groups: Vec<SkinGroup> = mesh
+        .groups()
+        .iter()
+        .map(|g| SkinGroup {
+            first: g.first(),
+            count: g.count(),
+            eyeball: g.eyeball(),
+        })
+        .collect();
+    let parts = SkinParts {
+        positions: mesh.positions(),
+        normals: mesh.normals(),
+        bone_indices: mesh.bone_indices(),
+        bone_weights: mesh.bone_weights(),
+        indices: mesh.indices(),
+        groups: &groups,
+    };
+    SkinMesh::new(&parts, bones).map_err(|e| e.to_string())
+}
+
+// Opens a folder's pak; a seam so a test can count the opens.
+type OpenPak = Arc<dyn Fn(&Path) -> Result<StudioPak, RigLoadError> + Send + Sync>;
+
+/// Per folder: one `StudioPak::open`, then `ClassRig::load_from` and `WeaponModel::load` from it.
+pub fn core_models() -> ModelLoader {
+    core_models_with(Arc::new(StudioPak::open))
+}
+
+fn core_models_with(open: OpenPak) -> ModelLoader {
+    Arc::new(move |tf_dir| {
+        let pak = open(tf_dir).map_err(|e| e.to_string())?;
+        Ok(Box::new(CoreSource { pak }) as Box<dyn ModelSource>)
+    })
+}
+
+// A folder's one pak, read for every rig and weapon of its session.
+struct CoreSource {
+    pak: StudioPak,
+}
+
+impl ModelSource for CoreSource {
+    fn rig(&mut self, class: TfClass) -> Result<Arc<dyn Rig>, String> {
+        core_rig(ClassRig::load_from(&self.pak, class).map_err(|e| e.to_string())?)
+    }
+    fn weapon(&mut self, path: &str) -> Result<Arc<dyn Held>, String> {
+        let model = WeaponModel::load(&self.pak, path).map_err(|e| e.to_string())?;
+        let mesh = pack(model.mesh(), model.skeleton().bones().len())?;
+        Ok(Arc::new(CoreHeld { model, mesh }) as Arc<dyn Held>)
+    }
+}
+
+// A core weapon model with its mesh repacked once for the GPU.
+struct CoreHeld {
+    model: WeaponModel,
+    mesh: SkinMesh,
+}
+
+impl Held for CoreHeld {
+    fn mesh(&self) -> &SkinMesh {
+        &self.mesh
+    }
+    fn merge_onto(&self, parent: Option<&Skeleton>) -> Option<Arc<dyn Merge>> {
+        let merge = BoneMerge::new(parent?, &self.model);
+        let bones = self.model.skeleton().bones().len();
+        Some(Arc::new(CoreMerge { merge, bones }) as Arc<dyn Merge>)
+    }
+    fn heap_bytes(&self) -> usize {
+        self.model.heap_bytes()
+    }
+    fn gpu_bytes(&self) -> usize {
+        self.model.gpu_bytes()
+    }
+}
+
+// A weapon's bone merge onto one body skeleton.
+struct CoreMerge {
+    merge: BoneMerge,
+    bones: usize,
+}
+
+impl Merge for CoreMerge {
+    fn bones(&self) -> usize {
+        self.bones
+    }
+    fn apply(&self, parent: &[BoneMatrix], out: &mut [BoneMatrix]) {
+        self.merge.apply(parent, out);
+    }
 }
 
 /// One modelled player to pose: its rig, input, and the merge of the weapon it holds.
@@ -164,4 +244,44 @@ pub fn pose_palettes(
     }
     out.extend_from_slice(&weapons);
     indices
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    use super::*;
+
+    #[test]
+    #[ignore = "needs TF2TOOLS_TF2_GAME"]
+    fn a_folder_opens_its_pak_once_however_much_it_reads() {
+        let game =
+            std::env::var("TF2TOOLS_TF2_GAME").expect("TF2TOOLS_TF2_GAME names the TF2 folder");
+        let tf = tf2tools_core::Tf2Install::from_path(Path::new(&game))
+            .expect("a TF2 install")
+            .tf_dir();
+        let opens = Arc::new(AtomicUsize::new(0));
+        let counted = Arc::clone(&opens);
+        let loader = core_models_with(Arc::new(move |tf: &Path| {
+            counted.fetch_add(1, Ordering::SeqCst);
+            StudioPak::open(tf)
+        }));
+        let (_, table) = tf2tools_core::ItemTables::read(&tf)
+            .expect("items_game")
+            .into_parts();
+        let mut source = loader(&tf).expect("a model source");
+        for class in [TfClass::Scout, TfClass::Soldier, TfClass::Heavy] {
+            source.rig(class).expect("a rig");
+        }
+        source
+            .weapon(table.model(13, TfClass::Scout).expect("the scattergun"))
+            .expect("a weapon");
+        assert_eq!(opens.load(Ordering::SeqCst), 1);
+        loader(&tf).expect("a second folder session");
+        assert_eq!(
+            opens.load(Ordering::SeqCst),
+            2,
+            "each folder session opens its own pak"
+        );
+    }
 }
