@@ -2,10 +2,11 @@
 //! loaded weapon models, the set of paths that failed, and the worker's weapon state.
 
 use std::collections::{HashMap, HashSet};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
-use tf2tools_core::{AnimInput, BoneMatrix, Skeleton, WeaponModels};
+use tf2tools_core::{AnimInput, BoneMatrix, Skeleton, TfClass, WeaponModels};
 
+use super::rig::Rig;
 use super::skin::SkinMesh;
 
 /// How many bytes of weapon models the cache keeps before it evicts.
@@ -167,12 +168,14 @@ impl FailedPaths {
     }
 }
 
-/// A loaded weapon model with its mesh uploaded once.
-#[allow(dead_code)] // read by the weapon draw
+/// A loaded weapon model with its mesh uploaded once and its merge onto each class's body.
 pub(crate) struct GpuHeld {
     held: Arc<dyn Held>,
-    vertices: wgpu::Buffer,
-    indices: wgpu::Buffer,
+    pub(crate) vertices: wgpu::Buffer,
+    pub(crate) indices: wgpu::Buffer,
+    // Classes share weapon paths (shotguns) but not skeletons, so each class merges once, on
+    // its first pose holding this model.
+    merges: [OnceLock<Option<Arc<dyn Merge>>>; 9],
 }
 
 impl GpuHeld {
@@ -182,7 +185,22 @@ impl GpuHeld {
             held,
             vertices,
             indices,
+            merges: std::array::from_fn(|_| OnceLock::new()),
         }
+    }
+
+    pub(crate) fn mesh(&self) -> &SkinMesh {
+        self.held.mesh()
+    }
+
+    /// This model's merge onto `class`'s body `rig`, built on the class's first call and kept;
+    /// None when it cannot merge, and the weapon is then not drawn.
+    pub(crate) fn merge_for(&self, class: TfClass, rig: &dyn Rig) -> Option<Arc<dyn Merge>> {
+        let index = TfClass::ALL.iter().position(|c| *c == class)?;
+        let merge = self.merges.get(index)?;
+        merge
+            .get_or_init(|| self.held.merge_onto(rig.skeleton()))
+            .clone()
     }
 }
 
@@ -242,6 +260,19 @@ impl Weapons {
             return None;
         }
         Some(path.to_owned())
+    }
+
+    /// The cached weapon `input` holds and its path, touched at this pose.
+    pub(crate) fn held(&mut self, input: &AnimInput) -> Option<(&str, &GpuHeld)> {
+        let table = self.table.as_ref()?;
+        let path = table.model(input.weapon()?, input.class())?;
+        let gpu = self.cache.get(path, self.frame)?;
+        Some((path, gpu))
+    }
+
+    /// The cached weapon at `path`, untouched; None once it was evicted.
+    pub(crate) fn peek(&self, path: &str) -> Option<&GpuHeld> {
+        self.cache.peek(path)
     }
 
     /// Notes that `path` was asked for, so it is not asked again while it loads.

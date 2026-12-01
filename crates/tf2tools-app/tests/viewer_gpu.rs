@@ -1462,3 +1462,92 @@ fn a_table_for_another_folder_arms_nobody() {
         "a stale table armed a player"
     );
 }
+
+fn is_grey((r, g, b): (u8, u8, u8)) -> bool {
+    r > 40 && r.abs_diff(g) < 12 && g.abs_diff(b) < 12
+}
+
+#[test]
+fn a_held_weapon_draws_grey_over_its_body_once_loaded() {
+    let _turn = one_at_a_time();
+    let fake = FakeModels {
+        rig: Some([0.; 3]),
+        weapons: vec![SCATTERGUN],
+        ..FakeModels::default()
+    };
+    let (renderer, events) = ready_armed(fake.loader().0);
+    let players: Arc<[PlayerDraw]> = Arc::from([armed(Team::Red, [50., 32., 100.], Some(13))]);
+    let mut loads = Loads::default();
+    assert!(is_red(frame_loads(
+        &renderer,
+        &events,
+        Arc::clone(&players),
+        1,
+        &mut loads
+    )));
+    wait_rig(&events, &mut loads);
+    let body = frame_loads(&renderer, &events, Arc::clone(&players), 2, &mut loads);
+    assert!(is_red(body), "the body while the weapon loads: {body:?}");
+    assert_eq!(
+        wait_weapon(&events, &mut loads),
+        (SCATTERGUN.to_owned(), true)
+    );
+    // The same players `Arc`: the load alone must make the worker pose again.
+    let held = frame_loads(&renderer, &events, players, 3, &mut loads);
+    assert!(is_grey(held), "no grey weapon over the body: {held:?}");
+    drop(renderer);
+    wait_closed(&events);
+}
+
+#[test]
+fn a_failed_weapon_draws_nothing_over_its_body() {
+    let _turn = one_at_a_time();
+    let fake = FakeModels {
+        rig: Some([0.; 3]),
+        ..FakeModels::default()
+    };
+    let (renderer, events) = ready_armed(fake.loader().0);
+    let players: Arc<[PlayerDraw]> = Arc::from([armed(Team::Red, [50., 32., 100.], Some(13))]);
+    let mut loads = Loads::default();
+    frame_loads(&renderer, &events, Arc::clone(&players), 1, &mut loads);
+    wait_rig(&events, &mut loads);
+    frame_loads(&renderer, &events, Arc::clone(&players), 2, &mut loads);
+    assert_eq!(
+        wait_weapon(&events, &mut loads),
+        (SCATTERGUN.to_owned(), false)
+    );
+    let pixel = frame_loads(&renderer, &events, players, 3, &mut loads);
+    assert!(is_red(pixel), "something drew over the body: {pixel:?}");
+    drop(renderer);
+    wait_closed(&events);
+}
+
+#[test]
+fn many_armed_players_keep_their_own_palette_blocks() {
+    let _turn = one_at_a_time();
+    let fake = FakeModels {
+        rig: Some([0.; 3]),
+        weapons: vec![SCATTERGUN],
+        ..FakeModels::default()
+    };
+    let (renderer, events) = ready_armed(fake.loader().0);
+    let crowd = |centre: Option<u32>| -> Arc<[PlayerDraw]> {
+        let mut many: Vec<PlayerDraw> = (0..39)
+            .map(|i| armed(Team::Red, [1000. + 60. * i as f32, 32., 100.], Some(13)))
+            .collect();
+        many.push(armed(Team::Blue, [50., 32., 100.], centre));
+        Arc::from(many)
+    };
+    let mut loads = Loads::default();
+    frame_loads(&renderer, &events, crowd(None), 1, &mut loads);
+    wait_rig(&events, &mut loads);
+    frame_loads(&renderer, &events, crowd(None), 2, &mut loads);
+    wait_weapon(&events, &mut loads);
+    // 39 weapon blocks after 40 bodies: the unarmed BLU body under the camera keeps its colour.
+    let (r, _, b) = frame_loads(&renderer, &events, crowd(None), 3, &mut loads);
+    assert!(b > r, "the BLU body: {:?}", (r, b));
+    let held = frame_loads(&renderer, &events, crowd(Some(13)), 4, &mut loads);
+    assert!(is_grey(held), "the last weapon block: {held:?}");
+    drop(renderer);
+    wait_closed(&events);
+}

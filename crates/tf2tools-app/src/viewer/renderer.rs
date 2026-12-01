@@ -742,6 +742,8 @@ struct Posed {
     boxes: Arc<[PlayerBox]>,
     // Each modelled player's rig slot and input, in palette block order.
     modelled: Vec<(usize, AnimInput)>,
+    // Each held weapon's path and palette block; a path evicted since is skipped when drawing.
+    weapons: Vec<(String, usize)>,
     palette: Vec<u8>,
 }
 
@@ -1233,22 +1235,34 @@ impl Gpu {
         self.posed.from = Some((Arc::clone(players), epoch));
         let started = Instant::now();
         let stride = usize::try_from(skin::palette_stride(self.alignment)).unwrap_or(usize::MAX);
-        let posing: Vec<rig::Posing<'_>> = self
-            .posed
-            .modelled
+        // Each ready body with the cached weapon it holds, merged onto its class's skeleton.
+        let mut ready = Vec::with_capacity(self.posed.modelled.len());
+        for (slot, input) in &self.posed.modelled {
+            let RigSlot::Ready(model) = &models.slots[*slot] else {
+                continue;
+            };
+            let rig = model.rig.as_ref();
+            let held = models.weapons.held(input).and_then(|(path, gpu)| {
+                Some((path.to_owned(), gpu.merge_for(input.class(), rig)?))
+            });
+            ready.push((rig, *input, held));
+        }
+        let posing: Vec<rig::Posing<'_>> = ready
             .iter()
-            .filter_map(|(slot, input)| match &models.slots[*slot] {
-                RigSlot::Ready(model) => Some(rig::Posing {
-                    rig: model.rig.as_ref(),
-                    input: *input,
-                    held: None,
-                }),
-                RigSlot::Unasked | RigSlot::Loading | RigSlot::Failed => None,
+            .map(|(rig, input, held)| rig::Posing {
+                rig: *rig,
+                input: *input,
+                held: held.as_ref().map(|(_, merge)| merge.as_ref()),
             })
             .collect();
         let mut palette = std::mem::take(&mut self.posed.palette);
         palette.clear();
-        rig::pose_palettes(&posing, stride, &mut palette);
+        let blocks = rig::pose_palettes(&posing, stride, &mut palette);
+        self.posed.weapons = ready
+            .into_iter()
+            .zip(blocks)
+            .filter_map(|((_, _, held), block)| Some((held?.0, block?)))
+            .collect();
         self.upload_palette(&palette);
         self.posed.palette = palette;
         started.elapsed()
@@ -1446,6 +1460,22 @@ impl Gpu {
                     pass.set_bind_group(1, group, &[skin::palette_offset(i, self.alignment)]);
                     pass.set_vertex_buffer(0, model.vertices.slice(..));
                     pass.set_index_buffer(model.indices.slice(..), wgpu::IndexFormat::Uint16);
+                    for range in ranges {
+                        pass.draw_indexed(range.clone(), 0, 0..1);
+                    }
+                }
+                // Then each held weapon at its own grey block, with the same pipeline.
+                for (path, block) in &self.posed.weapons {
+                    let Some(weapon) = models.weapons.peek(path) else {
+                        continue;
+                    };
+                    let ranges = weapon.mesh().ranges();
+                    if ranges.is_empty() {
+                        continue;
+                    }
+                    pass.set_bind_group(1, group, &[skin::palette_offset(*block, self.alignment)]);
+                    pass.set_vertex_buffer(0, weapon.vertices.slice(..));
+                    pass.set_index_buffer(weapon.indices.slice(..), wgpu::IndexFormat::Uint16);
                     for range in ranges {
                         pass.draw_indexed(range.clone(), 0, 0..1);
                     }
