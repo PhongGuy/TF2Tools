@@ -1,10 +1,5 @@
 //! The map's baked light: `ColorRGBExp32` samples decoded into an RGB9E5 lightmap atlas.
 
-#![cfg_attr(
-    not(test),
-    expect(dead_code, reason = "the map texture loader is the first caller")
-)]
-
 use super::mesh::{LightTile, LightmapLayout};
 
 // Largest value an RGB9E5 word holds: a 9-bit mantissa of 511 at the top exponent.

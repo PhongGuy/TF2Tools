@@ -8,6 +8,7 @@ use std::path::Path;
 
 use image::{DynamicImage, ImageDecoder as _, ImageFormat, ImageReader, imageops};
 
+use crate::demo_view::{MapTexture, TexelFormat};
 use crate::error::{PngReadError, PngWriteError, VtfError};
 use crate::panic_mark::catching;
 
@@ -161,24 +162,38 @@ fn encode_bgra(image: &RgbaImage, flags: u32) -> Result<Vec<u8>, VtfError> {
 /// `Malformed` for anything that does not parse, including truncated files.
 pub fn decode_vtf(bytes: &[u8]) -> Result<RgbaImage, VtfError> {
     match catching(|| decode_unguarded(bytes)) {
-        Ok(Ok(image)) => Ok(image),
-        Ok(Err(vtf::Error::UnsupportedImageFormat(format))) => Err(VtfError::UnsupportedFormat {
-            format: format.to_string(),
-        }),
-        Ok(Err(e)) => Err(VtfError::Malformed {
-            message: e.to_string(),
-        }),
-        Err(_) => Err(VtfError::Malformed {
-            message: "the VTF parser panicked".into(),
-        }),
+        Ok(result) => result.map_err(vtf_error),
+        Err(_) => Err(parser_panicked()),
     }
 }
 
+/// A vtf error as ours: an unknown pixel format is unsupported, every other failure malformed.
+#[allow(clippy::wildcard_enum_match_arm)]
+fn vtf_error(e: vtf::Error) -> VtfError {
+    match e {
+        vtf::Error::UnsupportedImageFormat(format) => VtfError::UnsupportedFormat {
+            format: format.to_string(),
+        },
+        e => VtfError::Malformed {
+            message: e.to_string(),
+        },
+    }
+}
+
+fn parser_panicked() -> VtfError {
+    VtfError::Malformed {
+        message: "the VTF parser panicked".into(),
+    }
+}
+
+fn decode_unguarded(bytes: &[u8]) -> Result<RgbaImage, vtf::Error> {
+    decode_image(&vtf::from_bytes(bytes)?.highres_image)
+}
+
+/// Frame 0 of one image of a VTF as RGBA pixels.
 // vtf has dozens of image formats; every one but these four goes to its own decoder.
 #[allow(clippy::wildcard_enum_match_arm)]
-fn decode_unguarded(bytes: &[u8]) -> Result<RgbaImage, vtf::Error> {
-    let file = vtf::from_bytes(bytes)?;
-    let image = &file.highres_image;
+fn decode_image(image: &vtf::image::VTFImage<'_>) -> Result<RgbaImage, vtf::Error> {
     let (width, height) = (u32::from(image.width), u32::from(image.height));
     // The vtf crate sizes ABGR8888, I8, IA88 and A8 frames but does not decode them, so
     // expand the raw frame here: luminance becomes grey, a bare alpha channel is black.
@@ -535,5 +550,270 @@ pub(crate) fn stretch(source: &image::RgbaImage, w: u32, h: u32) -> RgbaImage {
         width: w,
         height: h,
         pixels: resized.into_raw(),
+    }
+}
+
+/// The largest side a map texture may declare.
+const MAP_TEXTURE_MAX_SIDE: u32 = 4096;
+
+/// The VTF flag of an environment map, which stores six cube faces per frame.
+const VTF_ENVMAP: u32 = 0x4000;
+
+/// The VTF's header facts the budget needs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct VtfInfo {
+    pub(crate) width: u32,
+    pub(crate) height: u32,
+    /// The BC format the texture's blocks are in, `None` for formats that decode to RGBA8.
+    pub(crate) block: Option<TexelFormat>,
+    /// How many mip levels the file stores, largest first; at least 1.
+    pub(crate) mips: u32,
+}
+
+/// The size and storage of a map texture, read from its header alone. Fails with `Malformed`
+/// for the headers `vtf_mips` refuses.
+pub(crate) fn vtf_info(bytes: &[u8]) -> Result<VtfInfo, VtfError> {
+    let header = catching(|| map_header(bytes)).map_err(|_| parser_panicked())??;
+    Ok(VtfInfo {
+        width: u32::from(header.width),
+        height: u32::from(header.height),
+        block: block_format(header.highres_image_format).map(|(format, _)| format),
+        mips: u32::from(header.mipmap_count),
+    })
+}
+
+/// Frame 0 from the first mip whose longer side is at most `max_side`, down to the smallest
+/// stored level; when no stored level fits the cap, the smallest stored level alone.
+/// BC1 (DXT1, DXT1_ONEBITALPHA), BC2 (DXT3), BC3 (DXT5) stay compressed when `compressed`
+/// and the chosen mip's sides are multiples of 4; everything else decodes to RGBA8.
+/// Fails with `Malformed` for a cubemap, a volume, sides above 4096, a mip count above what
+/// the sides allow or mip data past the end of the file, and with `UnsupportedFormat` for
+/// pixel formats the decoder lacks.
+pub(crate) fn vtf_mips(
+    bytes: &[u8],
+    max_side: u32,
+    compressed: bool,
+) -> Result<MapTexture, VtfError> {
+    catching(|| mips_unguarded(bytes, max_side, compressed)).map_err(|_| parser_panicked())?
+}
+
+/// The header of a texture a map may draw: one face, one slice, at least one frame and mip,
+/// and sides no larger than the budget can ever keep.
+fn map_header(bytes: &[u8]) -> Result<vtf::header::VTFHeader, VtfError> {
+    let header = vtf::header::VTFHeader::read(&mut Cursor::new(bytes)).map_err(vtf_error)?;
+    let side_ok = |side: u16| (1..=MAP_TEXTURE_MAX_SIDE).contains(&u32::from(side));
+    let refusal = if !side_ok(header.width) || !side_ok(header.height) {
+        Some("sides must be 1 to 4096")
+    } else if header.depth > 1 {
+        Some("volume textures are not drawn")
+    } else if header.flags & VTF_ENVMAP != 0 {
+        Some("cubemaps are not drawn")
+    } else if header.frames == 0 || header.mipmap_count == 0 {
+        Some("no frames or mips")
+    } else if u32::from(header.mipmap_count) > most_mips(header.width.max(header.height)) {
+        Some("more mips than the sides allow")
+    } else {
+        None
+    };
+    match refusal {
+        Some(message) => Err(VtfError::Malformed {
+            message: message.into(),
+        }),
+        None => Ok(header),
+    }
+}
+
+/// A full chain halves the longer side down to 1, so it holds floor(log2(side)) + 1 levels.
+fn most_mips(longer_side: u16) -> u32 {
+    32 - u32::from(longer_side).leading_zeros()
+}
+
+/// The GPU format of a block-compressed VTF format, and the vtf format that decodes it.
+#[allow(clippy::wildcard_enum_match_arm)]
+fn block_format(format: vtf::ImageFormat) -> Option<(TexelFormat, vtf::ImageFormat)> {
+    use vtf::ImageFormat as F;
+    match format {
+        F::Dxt1 | F::Dxt1Onebitalpha => Some((TexelFormat::Bc1, F::Dxt1)),
+        F::Dxt3 => Some((TexelFormat::Bc2, F::Dxt3)),
+        F::Dxt5 => Some((TexelFormat::Bc3, F::Dxt5)),
+        _ => None,
+    }
+}
+
+/// The bytes one frame of a `width` x `height` image takes; vtf cannot size DXT1_ONEBITALPHA,
+/// so block formats are sized here.
+fn level_size(format: vtf::ImageFormat, width: u32, height: u32) -> Result<u64, VtfError> {
+    let blocks = u64::from(width.div_ceil(4)) * u64::from(height.div_ceil(4));
+    match block_format(format) {
+        Some((TexelFormat::Bc1, _)) => Ok(blocks * 8),
+        Some(_) => Ok(blocks * 16),
+        None => format
+            .frame_size(width, height)
+            .map(u64::from)
+            .map_err(vtf_error),
+    }
+}
+
+/// Where the high-res mip chain starts: its resource entry on 7.3 files, else after the header
+/// and the low-res thumbnail, as the vtf crate reads it.
+fn chain_start(header: &vtf::header::VTFHeader) -> Result<u64, VtfError> {
+    use vtf::resources::ResourceType as R;
+    if let Some(image) = header.resources.get_by_type(R::VTF_LEGACY_RSRC_IMAGE) {
+        return Ok(u64::from(image.data));
+    }
+    let low_res = header
+        .resources
+        .get_by_type(R::VTF_LEGACY_RSRC_LOW_RES_IMAGE)
+        .map_or(header.header_size, |r| r.data);
+    let low_res_size = level_size(
+        header.lowres_image_format,
+        u32::from(header.lowres_image_width),
+        u32::from(header.lowres_image_height),
+    )?;
+    Ok(u64::from(low_res) + low_res_size)
+}
+
+fn mips_unguarded(bytes: &[u8], max_side: u32, compressed: bool) -> Result<MapTexture, VtfError> {
+    let header = map_header(bytes)?;
+    let format = header.highres_image_format;
+    let levels = usize::from(header.mipmap_count);
+    let side = |level: usize| {
+        let shrink = |s: u16| (u32::from(s) >> level).max(1);
+        (shrink(header.width), shrink(header.height))
+    };
+
+    // Levels are stored smallest first and each holds every frame, so frame 0 of a level
+    // starts after all frames of the smaller ones. The whole chain must lie inside the file.
+    let mut ranges = vec![0..0; levels];
+    let mut at = chain_start(&header)?;
+    for level in (0..levels).rev() {
+        let (w, h) = side(level);
+        let size = level_size(format, w, h)?;
+        ranges[level] = at..at + size;
+        at += size * u64::from(header.frames);
+    }
+    if at > bytes.len() as u64 {
+        return Err(VtfError::Malformed {
+            message: "the mip chain runs past the end of the file".into(),
+        });
+    }
+    let level_bytes = |level: usize| {
+        let range = &ranges[level];
+        &bytes[range.start as usize..range.end as usize]
+    };
+
+    // A cap below the smallest stored mip still draws that mip.
+    let first = (0..levels)
+        .find(|&level| {
+            let (w, h) = side(level);
+            w.max(h) <= max_side
+        })
+        .unwrap_or(levels - 1);
+    let (width, height) = side(first);
+
+    if let Some((texel, _)) = block_format(format)
+        && compressed
+        && width.is_multiple_of(4)
+        && height.is_multiple_of(4)
+    {
+        let mips = (first..levels).map(|l| level_bytes(l).to_vec()).collect();
+        return Ok(MapTexture::new(width, height, texel, mips));
+    }
+
+    // Each level decodes on its own as a one-mip, one-frame VTF of that level's size.
+    let decode_as = block_format(format).map_or(format, |(_, decode_as)| decode_as);
+    let mips = (first..levels)
+        .map(|level| {
+            let (w, h) = side(level);
+            let mut one = header.clone();
+            (one.width, one.height) = (w as u16, h as u16);
+            (one.mipmap_count, one.frames, one.depth) = (1, 1, 1);
+            one.highres_image_format = decode_as;
+            let image = vtf::image::VTFImage::new(
+                one,
+                decode_as,
+                w as u16,
+                h as u16,
+                level_bytes(level),
+                0,
+            );
+            decode_image(&image)
+                .map(RgbaImage::into_pixels)
+                .map_err(vtf_error)
+        })
+        .collect::<Result<_, _>>()?;
+    Ok(MapTexture::new(width, height, TexelFormat::Rgba8Srgb, mips))
+}
+
+#[cfg(test)]
+mod map_texture_tests {
+    use super::*;
+    use crate::TexelFormat;
+    use crate::demo_view::test_support::{GREEN_565, RED_565, dxt1_vtf};
+
+    #[test]
+    fn the_cap_picks_the_first_mip_that_fits() {
+        let vtf = dxt1_vtf(16, 8, &[RED_565, GREEN_565, RED_565, GREEN_565, RED_565]);
+        let full = vtf_mips(&vtf, 1024, true).unwrap();
+        assert_eq!(
+            (full.width(), full.height(), full.format()),
+            (16, 8, TexelFormat::Bc1)
+        );
+        assert_eq!(full.mips().len(), 5);
+        assert_eq!(full.mips()[0].len(), 4 * 2 * 8);
+        let capped = vtf_mips(&vtf, 8, true).unwrap();
+        assert_eq!((capped.width(), capped.height()), (8, 4));
+        assert_eq!(capped.mips().len(), 4);
+        assert_eq!(
+            capped.mips()[0],
+            vec![0xE0, 0x07, 0, 0, 0, 0, 0, 0, 0xE0, 0x07, 0, 0, 0, 0, 0, 0]
+        );
+        assert_eq!(
+            capped.bytes(),
+            capped.mips().iter().map(|m| m.len() as u64).sum::<u64>()
+        );
+    }
+
+    #[test]
+    fn without_bc_the_chosen_mip_decodes_to_rgba() {
+        let vtf = dxt1_vtf(8, 8, &[RED_565, GREEN_565, RED_565, GREEN_565]);
+        let tex = vtf_mips(&vtf, 4, false).unwrap();
+        assert_eq!(
+            (tex.width(), tex.height(), tex.format()),
+            (4, 4, TexelFormat::Rgba8Srgb)
+        );
+        assert_eq!(tex.mips()[0].len(), 4 * 4 * 4);
+        assert_eq!(&tex.mips()[0][..4], &[0, 255, 0, 255]);
+    }
+
+    #[test]
+    fn a_bc_mip_that_is_not_a_multiple_of_four_decodes_instead() {
+        let vtf = dxt1_vtf(6, 6, &[RED_565, GREEN_565, RED_565]);
+        let tex = vtf_mips(&vtf, 1024, true).unwrap();
+        assert_eq!(tex.format(), TexelFormat::Rgba8Srgb);
+        assert_eq!(&tex.mips()[0][..4], &[255, 0, 0, 255]);
+    }
+
+    #[test]
+    fn lying_headers_are_refused() {
+        let mut truncated = dxt1_vtf(16, 16, &[RED_565, GREEN_565]);
+        truncated.truncate(100);
+        assert!(vtf_mips(&truncated, 1024, true).is_err());
+        let mut huge = dxt1_vtf(16, 16, &[RED_565]);
+        huge[16..18].copy_from_slice(&8192u16.to_le_bytes());
+        assert!(vtf_mips(&huge, 1024, true).is_err());
+        let too_many_mips = dxt1_vtf(16, 16, &[RED_565; 6]);
+        assert!(vtf_mips(&too_many_mips, 1024, true).is_err());
+        assert!(vtf_info(&too_many_mips).is_err());
+        let info = vtf_info(&dxt1_vtf(16, 8, &[RED_565])).unwrap();
+        assert_eq!(
+            info,
+            VtfInfo {
+                width: 16,
+                height: 8,
+                block: Some(TexelFormat::Bc1),
+                mips: 1,
+            }
+        );
     }
 }
