@@ -2480,3 +2480,125 @@ fn a_texture_result_for_an_older_folder_is_dropped() {
     drop(renderer);
     wait_closed(&events);
 }
+
+#[test]
+fn a_set_refused_for_room_is_not_asked_again() {
+    let _turn = one_at_a_time();
+    let caps = ModelCaps {
+        cache: u64::MAX,
+        textures: 100,
+    };
+    let (renderer, events, asked) = ready_capped(textured_fake(), caps);
+    let both = || -> Arc<[PlayerDraw]> {
+        Arc::from([
+            armed(Team::Red, [50., 32., 100.], Some(13)),
+            armed(Team::Blue, [400., 32., 100.], Some(45)),
+        ])
+    };
+    let mut seq = 0;
+    draw_until(&renderer, &events, both, &mut seq, |s| {
+        s.model_texture_bytes > 0
+    });
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while asked_paths(&asked).len() < 2 {
+        assert!(Instant::now() < deadline, "the second weapon never asked");
+        stats_frame(&renderer, &events, both(), &mut seq);
+    }
+    let mut last = FrameStats::default();
+    for _ in 0..20 {
+        last = stats_frame(&renderer, &events, both(), &mut seq).1;
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert_eq!(
+        asked_paths(&asked).len(),
+        2,
+        "a refused set was asked again"
+    );
+    assert_eq!(last.model_texture_bytes, 84, "both sets in a 100-byte pool");
+    drop(renderer);
+    wait_closed(&events);
+}
+
+#[test]
+fn a_set_whose_load_failed_is_not_asked_again() {
+    let _turn = one_at_a_time();
+    let fake = FakeModels {
+        texture_fails: true,
+        ..textured_fake()
+    };
+    let (renderer, events, asked) = ready_capped(fake, ModelCaps::default());
+    let mut seq = 0;
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while asked_paths(&asked).is_empty() {
+        assert!(Instant::now() < deadline, "the weapon never asked");
+        stats_frame(&renderer, &events, holding(13), &mut seq);
+    }
+    let mut last = FrameStats::default();
+    for _ in 0..20 {
+        last = stats_frame(&renderer, &events, holding(13), &mut seq).1;
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert_eq!(asked_paths(&asked).len(), 1, "a failed set was asked again");
+    assert_eq!(last.model_texture_bytes, 0);
+    assert!(last.model_cache_bytes > 0, "the weapon stays cached");
+    drop(renderer);
+    wait_closed(&events);
+}
+
+#[test]
+fn eviction_drops_a_weapons_textures_and_drawing_it_again_reloads_both() {
+    let _turn = one_at_a_time();
+    let caps = ModelCaps {
+        cache: u64::MAX,
+        textures: 100,
+    };
+    let (renderer, events, asked) = ready_capped(textured_fake(), caps);
+    let mut seq = 0;
+    let (first, _) = draw_until(
+        &renderer,
+        &events,
+        || holding(13),
+        &mut seq,
+        |s| s.model_texture_bytes > 0,
+    );
+    assert!(is_green(first), "{first:?}");
+    // Only the Force-A-Nature is drawn now; its set needs the Scattergun's room.
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !asked_paths(&asked).contains(&DOUBLE_BARREL.to_owned()) {
+        assert!(Instant::now() < deadline, "the second weapon never asked");
+        stats_frame(&renderer, &events, holding(45), &mut seq);
+    }
+    let (second, stats) = draw_until(
+        &renderer,
+        &events,
+        || holding(45),
+        &mut seq,
+        |s| s.model_texture_bytes > 0,
+    );
+    assert!(
+        is_green(second) && stats.model_texture_bytes == 84,
+        "{second:?} {stats:?}"
+    );
+    // The Scattergun left with its textures, so it is read and textured again.
+    draw_until(
+        &renderer,
+        &events,
+        || holding(13),
+        &mut seq,
+        |s| s.model_texture_bytes > 0,
+    );
+    let scatterguns = (asked.weapons.lock().unwrap())
+        .iter()
+        .filter(|p| *p == SCATTERGUN)
+        .count();
+    assert_eq!(scatterguns, 2, "the evicted model was not reloaded");
+    assert_eq!(
+        asked_paths(&asked)
+            .iter()
+            .filter(|p| *p == SCATTERGUN)
+            .count(),
+        2
+    );
+    drop(renderer);
+    wait_closed(&events);
+}

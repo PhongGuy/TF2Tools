@@ -94,3 +94,24 @@ fn a_new_frame_releases_last_frames_models() {
     assert_eq!(ledger.total(), 60);
     assert!(!ledger.has_textures("a", 512));
 }
+
+#[test]
+fn a_refused_set_is_forgotten_only_when_its_model_leaves() {
+    let mut ledger = CacheLedger::new(100, 100);
+    ledger.insert_mesh("a", 60);
+    ledger.refuse("a", 512);
+    ledger.refuse("missing", 512);
+    assert!(ledger.refused("a", 512) && !ledger.refused("a", 256));
+    assert!(
+        !ledger.refused("missing", 512),
+        "an absent model kept a refusal"
+    );
+    assert_eq!(ledger.total(), 60);
+    ledger.begin_frame();
+    assert_eq!(ledger.insert_mesh("b", 60), vec!["a".to_owned()]);
+    ledger.insert_mesh("a", 30);
+    assert!(
+        !ledger.refused("a", 512),
+        "a reloaded model kept its refusal"
+    );
+}

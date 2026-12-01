@@ -269,7 +269,8 @@ pub struct Asked {
 /// `arms` hands out `FakeArms::cube(offset, shown)` (None fails); with `arms_gate` each arms
 /// load first waits for one value: `true` answers as `arms` says, `false` fails. With
 /// `textures` each weapon is `FakeHeld::textured` and every texture set is one solid texture of
-/// that colour; with `texture_gate` each texture load first waits for one value.
+/// that colour; with `texture_gate` each texture load first waits for one value; with
+/// `texture_fails` every texture load fails.
 #[derive(Clone, Default)]
 pub struct FakeModels {
     pub rig: Option<[f32; 3]>,
@@ -279,6 +280,7 @@ pub struct FakeModels {
     pub arms_gate: Option<Arc<Mutex<mpsc::Receiver<bool>>>>,
     pub textures: Option<[u8; 4]>,
     pub texture_gate: Option<Arc<Mutex<mpsc::Receiver<()>>>>,
+    pub texture_fails: bool,
 }
 
 struct FakeSource {
@@ -315,6 +317,9 @@ impl ModelSource for FakeSource {
         (self.asked.textures.lock().unwrap()).push((path.to_owned(), limits.max_side()));
         if let Some(gate) = &self.models.texture_gate {
             let _ = gate.lock().unwrap().recv();
+        }
+        if self.models.texture_fails {
+            return Err("the textures are broken".to_owned());
         }
         let rgba = self.models.textures.ok_or("no textures here")?;
         let both = vec![vec![look(Some(0), Surface::Opaque, true)]; 2];

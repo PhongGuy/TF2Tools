@@ -22,7 +22,7 @@ struct Entry {
     mesh: u64,
     /// Loaded texture sets as (side, bytes).
     textures: Vec<(u32, u64)>,
-    /// Sides refused for room; cleared only when the model leaves the ledger.
+    /// Sides refused for room or a failed load; cleared only when the model leaves the ledger.
     refused: Vec<u32>,
     /// Use counter value at the last insert or touch; lower is older.
     used: u64,
@@ -141,11 +141,7 @@ impl CacheLedger {
             victims.push(victim);
         }
         if total > self.cap || textures > self.texture_cap {
-            if let Some(entry) = self.entry_mut(key)
-                && !entry.refused.contains(&side)
-            {
-                entry.refused.push(side);
-            }
+            self.refuse(key, side);
             return Err(Full);
         }
         for victim in &victims {
@@ -157,6 +153,15 @@ impl CacheLedger {
             entry.refused.retain(|&s| s != side);
         }
         Ok(victims)
+    }
+
+    /// Marks `key`'s set at `side` refused, as a failed load does; nothing when `key` is absent.
+    pub fn refuse(&mut self, key: &str, side: u32) {
+        if let Some(entry) = self.entry_mut(key)
+            && !entry.refused.contains(&side)
+        {
+            entry.refused.push(side);
+        }
     }
 
     pub fn has_textures(&self, key: &str, side: u32) -> bool {

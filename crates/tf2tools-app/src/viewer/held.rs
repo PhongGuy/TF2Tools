@@ -250,8 +250,6 @@ pub(crate) struct Weapons {
     sets: HashMap<String, Vec<(u32, GpuSkins)>>,
     /// Texture sets asked for and not yet back.
     pending: HashMap<String, Vec<u32>>,
-    /// Texture sets whose load failed, never asked again while their model stays cached.
-    sets_failed: HashMap<String, Vec<u32>>,
     /// Paths whose texture failure was logged, so each is logged once.
     sets_logged: FailedPaths,
     loading: HashSet<String>,
@@ -277,7 +275,6 @@ impl Weapons {
             ledger: CacheLedger::new(caps.cache, caps.textures),
             sets: HashMap::new(),
             pending: HashMap::new(),
-            sets_failed: HashMap::new(),
             sets_logged: FailedPaths::new(MAX_FAILED_WEAPONS),
             loading: HashSet::new(),
             failed: FailedPaths::new(MAX_FAILED_WEAPONS),
@@ -385,7 +382,7 @@ impl Weapons {
     }
 
     /// The materials to ask `path`'s set at `side` with: a cached model with materials whose
-    /// set is neither loaded, pending, refused nor failed.
+    /// set is neither loaded, pending nor refused (for room or a failed load).
     pub(crate) fn wants_textures(&self, path: &str, side: u32) -> Option<Arc<StudioMaterials>> {
         // Runs for every drawn weapon each frame, so it looks things up by `&str` and allocates
         // nothing.
@@ -393,7 +390,6 @@ impl Weapons {
         if self.ledger.has_textures(path, side)
             || self.ledger.refused(path, side)
             || has_side(&self.pending, path, side)
-            || has_side(&self.sets_failed, path, side)
         {
             return None;
         }
@@ -406,7 +402,8 @@ impl Weapons {
     }
 
     /// Settles `path`'s set at `side`: a loaded set the ledger makes room for is uploaded by
-    /// `upload`, evicting older models; a failure is remembered and logged once per path.
+    /// `upload`, evicting older models; a failure is refused in the ledger, so it is not asked
+    /// again while its model stays cached, and logged once per path.
     /// Returns whether it was uploaded.
     pub(crate) fn textures_done(
         &mut self,
@@ -419,9 +416,7 @@ impl Weapons {
         let skins = match result {
             Ok(skins) => skins,
             Err(error) => {
-                if self.cache.peek(path).is_some() {
-                    add_side(&mut self.sets_failed, path, side);
-                }
+                self.ledger.refuse(path, side);
                 if !self.sets_logged.contains(path) && self.sets_logged.insert(path) {
                     tracing::warn!(path, %error, "the demo viewer draws this weapon untextured");
                 }
@@ -455,13 +450,12 @@ impl Weapons {
         self.ledger.texture_total()
     }
 
-    // Drops what the ledger evicted: each model's buffers, its texture sets and its failed
-    // sets, so drawing it again loads it afresh. GPU objects drop here, on the device's worker.
+    // Drops what the ledger evicted: each model's buffers and its texture sets, so drawing it
+    // again loads it afresh. GPU objects drop here, on the device's worker.
     fn evict(&mut self, keys: &[String]) {
         for key in keys {
             self.cache.remove(key);
             self.sets.remove(key);
-            self.sets_failed.remove(key);
         }
     }
 }
