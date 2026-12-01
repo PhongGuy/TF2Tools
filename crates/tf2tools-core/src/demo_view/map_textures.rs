@@ -105,6 +105,15 @@ impl TextureLimits {
         }
     }
 
+    /// The same limits with another side cap; values below 1 become 1. A cap below 128 is
+    /// also the floor the budget steps down to.
+    pub fn with_max_side(self, max_side: u32) -> Self {
+        Self {
+            max_side: max_side.max(1),
+            ..self
+        }
+    }
+
     /// The side cap. A texture whose smallest stored level is larger keeps that level.
     pub fn max_side(&self) -> u32 {
         self.max_side
@@ -128,12 +137,27 @@ impl TextureLimits {
 pub struct MaterialLook {
     texture: Option<u32>,
     surface: Surface,
+    two_sided: bool,
 }
 
 impl MaterialLook {
-    /// For the app's tests and fakes.
+    /// For the app's tests and fakes; the look is one-sided.
     pub fn new(texture: Option<u32>, surface: Surface) -> Self {
-        Self { texture, surface }
+        Self {
+            texture,
+            surface,
+            two_sided: false,
+        }
+    }
+
+    /// The same look, drawn on both faces when `two_sided`.
+    pub fn with_two_sided(self, two_sided: bool) -> Self {
+        Self { two_sided, ..self }
+    }
+
+    /// Whether both faces are drawn (a model material's `$nocull`); map looks are one-sided.
+    pub fn two_sided(&self) -> bool {
+        self.two_sided
     }
 
     /// The texture's index in `MapTextures::textures`, or `None` when it was missed or dropped.
@@ -394,8 +418,9 @@ fn lightmap(bsp: &[u8], mesh: &MapMesh) -> Option<Lightmap> {
     Some(Lightmap::new(layout.side(), texels))
 }
 
-/// The side cap per texture that fits the budget, `None` for a texture dropped past the floor.
-fn caps(infos: &[VtfInfo], limits: TextureLimits) -> Vec<Option<u32>> {
+/// The side cap per texture that fits the budget, `None` for a texture dropped past the floor
+/// (128, or the side cap when that is lower).
+pub(crate) fn caps(infos: &[VtfInfo], limits: TextureLimits) -> Vec<Option<u32>> {
     // Try one shared cap from the top down to the floor and keep the first that fits.
     let floor = CAP_FLOOR.min(limits.max_side).max(1);
     let mut cap = limits.max_side.max(1);
@@ -530,5 +555,21 @@ mod tests {
             caps(&[info(64), info(1024), info(1024)], limits),
             [Some(128), None, None]
         );
+    }
+
+    #[test]
+    fn a_max_side_below_the_floor_is_its_own_floor() {
+        let limits = TextureLimits::new(true).with_max_side(8);
+        assert_eq!(limits.max_side(), 8);
+        assert_eq!(caps(&[info(16)], limits), [Some(8)]);
+        assert_eq!(caps(&[info(16)], limits.with_budget(1)), [None]);
+        assert_eq!(TextureLimits::new(true).with_max_side(0).max_side(), 1);
+    }
+
+    #[test]
+    fn looks_are_one_sided_unless_set() {
+        let look = MaterialLook::new(Some(0), Surface::Opaque);
+        assert!(!look.two_sided());
+        assert!(look.with_two_sided(true).two_sided());
     }
 }
