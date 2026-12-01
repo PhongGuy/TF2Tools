@@ -42,6 +42,8 @@ mod real_install;
 mod types;
 mod values;
 mod weapon;
+#[cfg(test)]
+mod weapons_real_install;
 
 use std::path::Path;
 
