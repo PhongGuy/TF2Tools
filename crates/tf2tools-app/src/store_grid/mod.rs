@@ -144,6 +144,9 @@ const SKELETON_CARDS: usize = 8;
 /// How long typing must pause before the search runs.
 pub const SEARCH_DEBOUNCE: Duration = Duration::from_millis(400);
 
+/// The longest steady typing may hold a search back, so results follow the box mid-word.
+pub const SEARCH_MAX_WAIT: Duration = Duration::from_millis(600);
+
 /// The sort Select's values, in menu order; `sort_label` names each.
 const SORTS: [(&str, StoreSort); 3] = [
     ("Most Liked", StoreSort::MostLiked),
@@ -252,6 +255,8 @@ pub struct StoreGrid {
     /// Whether the hub runs this kind's sync, as of its last change.
     syncing: bool,
     debounce: Option<Task<()>>,
+    /// When the keys the pending search waits on began, on the executor's clock.
+    typing_since: Option<Instant>,
     /// Wall-clock start of the current query, so timing measures the query and not the debounce.
     query_started: Instant,
     /// Set while the grid's page is away; it then holds its re-queries and image wants.
@@ -366,6 +371,7 @@ impl StoreGrid {
             sync_fetched: 0,
             syncing: sync_hub(cx).is_some_and(|hub| hub.read(cx).is_running(config.kind)),
             debounce: None,
+            typing_since: None,
             query_started: Instant::now(),
             hidden: false,
             stale: false,
@@ -431,13 +437,19 @@ impl StoreGrid {
         self.query_started
     }
 
-    /// Runs the search for `text` once typing pauses for `SEARCH_DEBOUNCE`; a newer keystroke
-    /// replaces the pending one.
+    /// Runs the search for `text` once typing pauses for `SEARCH_DEBOUNCE`, or once it has
+    /// gone on for `SEARCH_MAX_WAIT`; a newer keystroke replaces the pending one.
     pub fn search_typed(&mut self, text: String, cx: &mut Context<Self>) {
-        let timer = cx.background_executor().timer(SEARCH_DEBOUNCE);
+        // Each key restarts the pause, but never past the deadline the burst's first key set,
+        // so steady typing still refreshes the cards and count while the keys fall.
+        let now = cx.background_executor().now();
+        let since = *self.typing_since.get_or_insert(now);
+        let delay = SEARCH_DEBOUNCE.min((since + SEARCH_MAX_WAIT).saturating_duration_since(now));
+        let timer = cx.background_executor().timer(delay);
         self.debounce = Some(cx.spawn(async move |grid, cx| {
             timer.await;
             let _ = grid.update(cx, |grid, cx| {
+                grid.typing_since = None;
                 // Typing that ends on the current query keeps the feed and its scroll.
                 if same_search(&grid.search, &text) {
                     return;

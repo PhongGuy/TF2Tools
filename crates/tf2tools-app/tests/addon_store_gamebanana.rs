@@ -1297,6 +1297,68 @@ fn a_tag_narrows_the_tab_from_its_cached_pages_and_its_chip_clears_it(cx: &mut T
     assert!(!support::present(cx, w.win, chip));
 }
 
+// Search, Favorites and the tag chip share one row and the Selects the next, so at the page
+// width of a 1280 px window a long tag never moves the category or the grid. At the app's
+// 800 px minimum the chip may wrap under search but stays above the Selects, all inside the page.
+#[gpui_kit::test]
+fn a_tag_never_moves_the_toolbar_s_selects(cx: &mut TestAppContext) {
+    let (env, server) = (support::env(), support::StoreServer::start());
+    let long = "A very long tag name that runs past the chip's width cap";
+    let records = vec![tagged(1, 1644, &[long])];
+    server.mount_gb_index(1644, MD, 1, support::gb_listing(records, true));
+    let w = window(cx, &env, &server);
+    let tab = open_tab(cx, &w, "guis");
+    settled(cx, &tab, "the first step");
+    let padding = tf2tools_app::shell::CONTENT_PADDING;
+    let chip_id = ids::store_tag_filter(StoreKind::Addons);
+    for page in [1024., 544.] {
+        let width = gpui_kit::px(page);
+        cx.simulate_window_resize(w.win, gpui_kit::size(width, gpui_kit::px(800.)));
+        set_tag(cx, &tab, None);
+        support::settle(cx, w.win);
+        let untagged = support::bounds_of(cx, w.win, ids::ADDON_CATEGORY).unwrap();
+        set_tag(cx, &tab, Some(long));
+        support::wait_real(cx, "the chip", |cx| {
+            support::present(cx, w.win, chip_id.clone())
+        });
+        let category = support::bounds_of(cx, w.win, ids::ADDON_CATEGORY).unwrap();
+        let search = support::bounds_of(cx, w.win, ids::ADDON_SEARCH).unwrap();
+        let sort = support::bounds_of(cx, w.win, ids::ADDON_SORT).unwrap();
+        let chip = support::bounds_of(cx, w.win, chip_id.clone()).unwrap();
+        assert!(chip.size.width <= gpui_kit::px(240.), "{chip:?} at {page}");
+        assert!(
+            chip.bottom() <= sort.top(),
+            "chip {chip:?} under sort {sort:?} at {page}"
+        );
+        assert!(
+            sort.top() >= search.bottom(),
+            "sort {sort:?} beside search at {page}"
+        );
+        if page == 1024. {
+            assert_eq!(category.top(), untagged.top(), "the tag moved the category");
+            assert!(
+                (chip.center().y - search.center().y).abs() <= gpui_kit::px(1.),
+                "chip {chip:?} off search's row {search:?}"
+            );
+            assert_eq!(sort.top(), category.top(), "the Selects split");
+        }
+        let controls: [gpui_kit::ElementId; 5] = [
+            ids::ADDON_SEARCH.into(),
+            ids::addon_favorites_filter("guis"),
+            ids::ADDON_SORT.into(),
+            ids::ADDON_CATEGORY.into(),
+            chip_id.clone(),
+        ];
+        for id in controls {
+            let b = support::bounds_of(cx, w.win, id.clone()).unwrap();
+            assert!(
+                b.left() >= padding && b.right() <= width - padding,
+                "{id:?} spans {b:?} at {page}"
+            );
+        }
+    }
+}
+
 #[gpui_kit::test]
 fn a_tag_nothing_has_says_so_and_offers_clear_tag(cx: &mut TestAppContext) {
     let (env, server) = (support::env(), support::StoreServer::start());

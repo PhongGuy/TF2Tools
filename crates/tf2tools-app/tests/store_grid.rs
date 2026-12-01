@@ -10,7 +10,7 @@ use gpui_kit::{AnyWindowHandle, AppContext as _, Entity, Subscription, TestAppCo
 use tf2tools_app::ids;
 use tf2tools_app::remote_images::queue::MAX_FETCHES;
 use tf2tools_app::remote_images::{FetchFailure, ImageFetch, ImageKey, RemoteImage, RemoteImages};
-use tf2tools_app::store_grid::{SEARCH_DEBOUNCE, StoreGrid, StoreGridConfig};
+use tf2tools_app::store_grid::{SEARCH_DEBOUNCE, SEARCH_MAX_WAIT, StoreGrid, StoreGridConfig};
 use tf2tools_app::sync::SyncSummary;
 use tf2tools_core::{GbId, StoreItemId, StoreKind, StoreSort};
 
@@ -964,4 +964,37 @@ fn the_empty_state_clear_drops_only_the_tag(cx: &mut TestAppContext) {
     support::click_id(cx, win, ids::STORE_EMPTY_CLEAR);
     wait_shown(cx, &grid, 4);
     assert_eq!(cx.update(|cx| grid.read(cx).tag().map(str::to_owned)), None);
+}
+
+// Steady typing with gaps under the debounce still searches within `SEARCH_MAX_WAIT` of a
+// burst's first key, and again as the keys keep falling.
+#[gpui_kit::test]
+fn steady_typing_searches_before_the_last_key(cx: &mut TestAppContext) {
+    let env = support::env();
+    let (win, grid) = sound_grid(cx, &env);
+    loaded(cx, win, &grid);
+    let typed = "super hitsound pack";
+    let gap = Duration::from_millis(150);
+    assert!(gap < SEARCH_DEBOUNCE);
+    let mut commits: Vec<(usize, String)> = Vec::new();
+    for n in 1..=typed.len() {
+        let text = typed[..n].to_owned();
+        cx.update(|cx| grid.update(cx, |g, cx| g.search_typed(text, cx)));
+        cx.executor().advance_clock(gap);
+        cx.run_until_parked();
+        let search = cx.update(|cx| grid.read(cx).search().to_owned());
+        if !search.is_empty() && commits.last().is_none_or(|(_, last)| *last != search) {
+            commits.push((n, search));
+        }
+    }
+    // Each key is one gap of clock, so the first commit says how long the box led.
+    let (keys, _) = commits.first().expect("no search ran while typing");
+    assert!(
+        gap * *keys as u32 <= SEARCH_MAX_WAIT + gap,
+        "the search waited {keys} keys of {gap:?}"
+    );
+    assert!(
+        commits.len() >= 2,
+        "one search for the whole burst: {commits:?}"
+    );
 }
