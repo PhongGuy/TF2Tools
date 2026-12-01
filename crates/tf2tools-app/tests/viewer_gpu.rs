@@ -684,3 +684,79 @@ fn a_door_draws_at_rest_and_moves_away_with_its_pose() {
         "the door at rest {rest:?} against the opened view {empty:?}"
     );
 }
+
+// A renderer showing `opts`'s map, with the camera above (50, 32) looking down.
+fn ready_with_map(opts: BspOptions) -> (Renderer, async_channel::Receiver<RenderEvent>) {
+    let renderer = Renderer::spawn();
+    let events = renderer.events();
+    assert!(
+        matches!(next_event(&events, "the device"), RenderEvent::Ready),
+        "this machine has no usable GPU adapter"
+    );
+    renderer.load_scene(Arc::new(load_map_mesh(&bsp(&opts)).unwrap()));
+    (renderer, events)
+}
+
+// The centre pixel of one 64x48 frame looking straight down, as (r, g, b).
+fn centre_pixel(
+    renderer: &Renderer,
+    events: &async_channel::Receiver<RenderEvent>,
+    seq: u64,
+) -> (u8, u8, u8) {
+    renderer.draw(DrawRequest {
+        width: 64,
+        height: 48,
+        view_proj: above(64. / 48.),
+        seq,
+        players: Arc::from([]),
+        projectiles: Arc::from([]),
+        movers: Arc::from([]),
+    });
+    loop {
+        if let RenderEvent::Frame {
+            image, seq: got, ..
+        } = next_event(events, "the frame")
+            && got == seq
+        {
+            let bytes = image.as_bytes(0).expect("one frame");
+            let at = (24 * 64 + 32) * 4;
+            return (bytes[at + 2], bytes[at + 1], bytes[at]);
+        }
+    }
+}
+
+// The blue brush lifted 1 unit over the world floor, under the camera.
+fn blue_on_top() -> BspOptions {
+    BspOptions {
+        brush: ("0 0 1", "0 0 0"),
+        brush_blue: true,
+        ..BspOptions::default()
+    }
+}
+
+#[test]
+fn before_textures_each_material_draws_in_its_reflectivity_colour() {
+    let _turn = one_at_a_time();
+    let (renderer, events) = ready_with_map(blue_on_top());
+    let (r, g, b) = centre_pixel(&renderer, &events, 1);
+    assert!(b > r && b > g, "the blue material drew {:?}", (r, g, b));
+    drop(renderer);
+    wait_closed(&events);
+}
+
+#[test]
+fn the_grey_world_still_draws_grey() {
+    let _turn = one_at_a_time();
+    let (renderer, events) = ready_with_map(BspOptions {
+        brush: ("200 0 0", "0 0 0"),
+        ..BspOptions::default()
+    });
+    let (r, g, b) = centre_pixel(&renderer, &events, 1);
+    assert!(
+        r > 40 && r.abs_diff(g) < 8 && g.abs_diff(b) < 8,
+        "{:?}",
+        (r, g, b)
+    );
+    drop(renderer);
+    wait_closed(&events);
+}

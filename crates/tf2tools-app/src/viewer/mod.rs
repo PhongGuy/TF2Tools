@@ -11,6 +11,7 @@ use gpui_kit::RenderImage;
 use tf2tools_core::{MapMesh, MoverPose, PlaybackEvent, Team, TfClass};
 
 pub mod load;
+pub mod map_draw;
 pub mod math;
 pub mod pointer;
 pub mod renderer;

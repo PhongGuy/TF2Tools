@@ -13,8 +13,9 @@ use gpui_kit::RenderImage;
 use tf2tools_core::{AnimInput, MapMesh, MoverPose, TfClass};
 use wgpu::util::DeviceExt as _;
 
+use super::map_draw::{MapLayouts, MapPipelines, MapScene};
 use super::math::{
-    mover_vertices, padded_row_bytes, player_box_vertices, projectile_vertices, unpad_rows,
+    eye_of, mover_vertices, padded_row_bytes, player_box_vertices, projectile_vertices, unpad_rows,
 };
 use super::rig::{self, Rig, RigLoader, core_rigs};
 use super::{
@@ -22,9 +23,9 @@ use super::{
     RendererFactory, SceneRenderer, skin,
 };
 
-const COLOR_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Bgra8UnormSrgb;
-const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
-/// `[position; 3, normal or colour; 3]` as f32, for map and box vertices alike.
+pub(crate) const COLOR_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Bgra8UnormSrgb;
+pub(crate) const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
+/// `[position; 3, normal or colour; 3]` as f32, for mover and box vertices alike.
 const VERTEX_STRIDE: u64 = 24;
 /// The view-projection, then the light direction as a vec4.
 const UNIFORM_BYTES: u64 = 80;
@@ -35,7 +36,8 @@ const CLEAR: wgpu::Color = wgpu::Color {
     a: 1.0,
 };
 
-const SHADER: &str = r"
+// Doors, lifts and trains: untextured and unlit, in the flat grey the whole map once drew.
+const MOVER_SHADER: &str = r"
 struct Uniforms { view_proj: mat4x4<f32>, light: vec4<f32> };
 @group(0) @binding(0) var<uniform> u: Uniforms;
 
@@ -660,15 +662,17 @@ struct Gpu {
     adapter: wgpu::Adapter,
     device: wgpu::Device,
     queue: wgpu::Queue,
-    pipeline: wgpu::RenderPipeline,
+    mover_pipeline: wgpu::RenderPipeline,
     box_pipeline: wgpu::RenderPipeline,
     skin_pipeline: wgpu::RenderPipeline,
+    map_layouts: MapLayouts,
+    map_pipelines: MapPipelines,
     uniforms: wgpu::Buffer,
     bind_group: wgpu::BindGroup,
     palette_layout: wgpu::BindGroupLayout,
     // The device's uniform offset alignment, which sets the palette stride.
     alignment: u32,
-    vertices: Option<(wgpu::Buffer, u32)>,
+    map: Option<MapScene>,
     players: Players,
     movers: Movers,
     posed: Posed,
@@ -691,8 +695,8 @@ impl Gpu {
             pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor::default()))
                 .map_err(|e| RendererError::Device(e.to_string()))?;
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("viewer"),
-            source: wgpu::ShaderSource::Wgsl(SHADER.into()),
+            label: Some("viewer movers"),
+            source: wgpu::ShaderSource::Wgsl(MOVER_SHADER.into()),
         });
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("viewer"),
@@ -771,8 +775,8 @@ impl Gpu {
             })
         };
         // No culling: vbsp's triangle winding is not consistent, and both sides draw.
-        let pipeline = build(
-            "viewer",
+        let mover_pipeline = build(
+            "viewer movers",
             &shader,
             wgpu::PrimitiveState {
                 cull_mode: None,
@@ -804,19 +808,23 @@ impl Gpu {
         });
         let skin_pipeline = Self::skin_pipeline(&device, &layout, &palette_layout);
         let alignment = device.limits().min_uniform_buffer_offset_alignment;
+        let map_layouts = MapLayouts::new(&device);
+        let map_pipelines = MapPipelines::new(&device, &layout, &map_layouts);
         Ok(Self {
             instance,
             adapter,
             device,
             queue,
-            pipeline,
+            mover_pipeline,
             box_pipeline,
             skin_pipeline,
+            map_layouts,
+            map_pipelines,
             uniforms,
             bind_group,
             palette_layout,
             alignment,
-            vertices: None,
+            map: None,
             players: Players::default(),
             movers: Movers::default(),
             posed: Posed::default(),
@@ -892,14 +900,16 @@ impl Gpu {
             adapter,
             device,
             queue,
-            pipeline,
+            mover_pipeline,
             box_pipeline,
             skin_pipeline,
+            map_layouts,
+            map_pipelines,
             uniforms,
             bind_group,
             palette_layout,
             alignment: _,
-            vertices,
+            map,
             players,
             movers,
             posed,
@@ -913,41 +923,27 @@ impl Gpu {
         drop(palettes);
         drop(players);
         drop(movers);
-        drop(vertices);
+        drop(map);
         drop(bind_group);
         drop(palette_layout);
         drop(uniforms);
+        drop(map_pipelines);
+        drop(map_layouts);
         drop(skin_pipeline);
         drop(box_pipeline);
-        drop(pipeline);
+        drop(mover_pipeline);
         drop(queue);
         drop(device);
         drop(adapter);
         drop(instance);
     }
 
-    // Uploads the mesh interleaved; an empty mesh leaves nothing to draw. Its moving parts are
-    // posed on the next draw.
+    // Uploads the mesh with flat-coloured materials; an empty mesh leaves nothing to draw. Its
+    // moving parts are posed on the next draw.
     fn load_scene(&mut self, mesh: &Arc<MapMesh>) {
         self.movers.scene = Some(Arc::clone(mesh));
         self.movers.written = None;
-        let mut bytes = Vec::with_capacity(mesh.positions().len() * VERTEX_STRIDE as usize);
-        for (position, normal) in mesh.positions().iter().zip(mesh.normals()) {
-            for value in position.iter().chain(normal) {
-                bytes.extend_from_slice(&value.to_ne_bytes());
-            }
-        }
-        let count = u32::try_from(mesh.positions().len()).unwrap_or(u32::MAX);
-        self.vertices = (count > 0).then(|| {
-            let buffer = self
-                .device
-                .create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                    label: Some("viewer vertices"),
-                    contents: &bytes,
-                    usage: wgpu::BufferUsages::VERTEX,
-                });
-            (buffer, count)
-        });
+        self.map = MapScene::new(&self.device, &self.queue, &self.map_layouts, mesh);
     }
 
     // Writes 36 `[position, colour]` vertices a box, then 24 a shot, into the one player
@@ -1216,17 +1212,14 @@ impl Gpu {
                 occlusion_query_set: None,
                 multiview_mask: None,
             });
-            if let Some((vertices, count)) = &self.vertices {
-                pass.set_pipeline(&self.pipeline);
-                pass.set_bind_group(0, &self.bind_group, &[]);
-                pass.set_vertex_buffer(0, vertices.slice(..));
-                pass.draw(0..*count, 0..1);
+            if let Some(map) = &self.map {
+                map.draw_opaque(&mut pass, &self.map_pipelines, &self.bind_group);
             }
-            // Doors and lifts draw like the map, from their own posed buffer.
+            // Doors and lifts draw untextured, from their own posed buffer.
             if let Some(vertices) = (self.movers.buffer.as_ref()).filter(|_| self.movers.count > 0)
             {
                 let bytes = u64::from(self.movers.count) * VERTEX_STRIDE;
-                pass.set_pipeline(&self.pipeline);
+                pass.set_pipeline(&self.mover_pipeline);
                 pass.set_bind_group(0, &self.bind_group, &[]);
                 pass.set_vertex_buffer(0, vertices.slice(..bytes));
                 pass.draw(0..self.movers.count, 0..1);
@@ -1263,6 +1256,11 @@ impl Gpu {
                         pass.draw_indexed(range.clone(), 0, 0..1);
                     }
                 }
+            }
+            // Glass and water last, so the players behind them still show through.
+            if let Some(map) = &self.map {
+                let eye = eye_of(request.view_proj);
+                map.draw_blended(&mut pass, &self.map_pipelines, &self.bind_group, eye);
             }
         }
         let slot = self.next_slot;

@@ -761,3 +761,19 @@ fn a_map_without_moving_parts_has_no_mover_vertices() {
     let pose = MoverPose::new(1, [0., 0., 50.], [0., 0., 0.]);
     assert!(math::mover_vertices(&mesh, &[pose]).is_empty());
 }
+
+#[test]
+fn the_eye_comes_back_out_of_its_view_projection() {
+    for (eye, yaw, pitch) in [
+        ([50., 32., 200.], 0., 89.),
+        ([-1200., 340., 64.], 135., -20.),
+    ] {
+        let got = math::eye_of(math::view_proj(eye, yaw, pitch, 16. / 9.));
+        for axis in 0..3 {
+            assert!(
+                (got[axis] - eye[axis]).abs() < 0.5,
+                "{got:?} against {eye:?}"
+            );
+        }
+    }
+}
