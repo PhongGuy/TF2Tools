@@ -76,15 +76,16 @@ pub(crate) fn mover_props(entity: &PacketEntity, state: &ParserState) -> Vec<Mov
     if entity.update_type == UpdateType::Enter {
         // The baseline comes first so the entity's own props, applied after it, win. Reading it
         // in place skips the copy and dedup `PacketEntity::props` makes of every prop.
-        let baseline = entity.get_baseline_props(state);
-        baseline
-            .iter()
-            .chain(&entity.props)
-            .filter_map(mover_prop)
-            .collect()
+        enter_props(&entity.get_baseline_props(state), &entity.props)
     } else {
         entity.props.iter().filter_map(mover_prop).collect()
     }
+}
+
+// An Enter's baseline then its own props, in that order, so applying them in turn lets the
+// entity's own values win.
+fn enter_props(baseline: &[SendProp], own: &[SendProp]) -> Vec<MoverProp> {
+    baseline.iter().chain(own).filter_map(mover_prop).collect()
 }
 
 // One prop as a mover prop, or None for any prop movers do not read.
@@ -707,6 +708,32 @@ mod tests {
             }) => (model.to_string(), origin, angles, skin),
             other => panic!("{entity}: {other:?}"),
         }
+    }
+
+    #[test]
+    fn an_enters_own_props_win_over_its_baseline() {
+        use tf_demo_parser::demo::sendprop::SendPropValue;
+        let prop = |identifier, value| SendProp {
+            index: 0,
+            identifier,
+            value,
+        };
+        let baseline = [
+            prop(SKIN, SendPropValue::Integer(1)),
+            prop(EFFECTS, SendPropValue::Integer(0x10)),
+        ];
+        let own = [prop(SKIN, SendPropValue::Integer(2))];
+        let props = enter_props(&baseline, &own);
+        let mut m = prop_movers();
+        let mut locker = locker(5, 0.);
+        locker.retain(|p| !matches!(p, Skin(_) | Effects(_)));
+        locker.extend(props);
+        m.update(70, life(1), &locker);
+        assert_eq!(
+            shown(&m, 70).3,
+            2,
+            "the entity's own skin, not the baseline's"
+        );
     }
 
     #[test]
