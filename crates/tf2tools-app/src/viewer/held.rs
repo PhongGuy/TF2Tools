@@ -249,9 +249,9 @@ pub(crate) struct Weapons {
     /// Uploaded texture sets per path, one per side.
     sets: HashMap<String, Vec<(u32, GpuSkins)>>,
     /// Texture sets asked for and not yet back.
-    pending: HashSet<(String, u32)>,
+    pending: HashMap<String, Vec<u32>>,
     /// Texture sets whose load failed, never asked again while their model stays cached.
-    sets_failed: HashSet<(String, u32)>,
+    sets_failed: HashMap<String, Vec<u32>>,
     /// Paths whose texture failure was logged, so each is logged once.
     sets_logged: FailedPaths,
     loading: HashSet<String>,
@@ -276,8 +276,8 @@ impl Weapons {
             cache: ByteLru::new(usize::MAX),
             ledger: CacheLedger::new(caps.cache, caps.textures),
             sets: HashMap::new(),
-            pending: HashSet::new(),
-            sets_failed: HashSet::new(),
+            pending: HashMap::new(),
+            sets_failed: HashMap::new(),
             sets_logged: FailedPaths::new(MAX_FAILED_WEAPONS),
             loading: HashSet::new(),
             failed: FailedPaths::new(MAX_FAILED_WEAPONS),
@@ -387,20 +387,22 @@ impl Weapons {
     /// The materials to ask `path`'s set at `side` with: a cached model with materials whose
     /// set is neither loaded, pending, refused nor failed.
     pub(crate) fn wants_textures(&self, path: &str, side: u32) -> Option<Arc<StudioMaterials>> {
-        let key = (path.to_owned(), side);
+        // Runs for every drawn weapon each frame, so it looks things up by `&str` and allocates
+        // nothing.
+        let held = self.cache.peek(path)?;
         if self.ledger.has_textures(path, side)
             || self.ledger.refused(path, side)
-            || self.pending.contains(&key)
-            || self.sets_failed.contains(&key)
+            || has_side(&self.pending, path, side)
+            || has_side(&self.sets_failed, path, side)
         {
             return None;
         }
-        self.cache.peek(path)?.materials.clone()
+        held.materials.clone()
     }
 
     /// Notes that `path`'s set at `side` was asked for.
     pub(crate) fn asked_textures(&mut self, path: &str, side: u32) {
-        self.pending.insert((path.to_owned(), side));
+        add_side(&mut self.pending, path, side);
     }
 
     /// Settles `path`'s set at `side`: a loaded set the ledger makes room for is uploaded by
@@ -413,12 +415,12 @@ impl Weapons {
         result: Result<ModelSkins, String>,
         upload: impl FnOnce(&ModelSkins) -> GpuSkins,
     ) -> bool {
-        self.pending.remove(&(path.to_owned(), side));
+        remove_side(&mut self.pending, path, side);
         let skins = match result {
             Ok(skins) => skins,
             Err(error) => {
                 if self.cache.peek(path).is_some() {
-                    self.sets_failed.insert((path.to_owned(), side));
+                    add_side(&mut self.sets_failed, path, side);
                 }
                 if !self.sets_logged.contains(path) && self.sets_logged.insert(path) {
                     tracing::warn!(path, %error, "the demo viewer draws this weapon untextured");
@@ -459,7 +461,31 @@ impl Weapons {
         for key in keys {
             self.cache.remove(key);
             self.sets.remove(key);
-            self.sets_failed.retain(|(path, _)| path != key);
+            self.sets_failed.remove(key);
+        }
+    }
+}
+
+// Texture sides noted per weapon path, looked up by `&str` so a frame's checks allocate nothing.
+fn has_side(sides: &HashMap<String, Vec<u32>>, path: &str, side: u32) -> bool {
+    sides.get(path).is_some_and(|s| s.contains(&side))
+}
+
+fn add_side(sides: &mut HashMap<String, Vec<u32>>, path: &str, side: u32) {
+    match sides.get_mut(path) {
+        Some(s) if s.contains(&side) => {}
+        Some(s) => s.push(side),
+        None => {
+            sides.insert(path.to_owned(), vec![side]);
+        }
+    }
+}
+
+fn remove_side(sides: &mut HashMap<String, Vec<u32>>, path: &str, side: u32) {
+    if let Some(s) = sides.get_mut(path) {
+        s.retain(|&x| x != side);
+        if s.is_empty() {
+            sides.remove(path);
         }
     }
 }
