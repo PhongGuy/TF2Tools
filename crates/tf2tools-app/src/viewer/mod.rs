@@ -15,6 +15,7 @@ pub mod held;
 pub mod load;
 pub mod map_draw;
 pub mod math;
+pub mod model_cache;
 pub mod pointer;
 pub mod renderer;
 pub mod rig;
