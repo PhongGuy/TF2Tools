@@ -27,6 +27,7 @@ pub(crate) const MAX_SECTIONS: usize = 4_096;
 pub(crate) const MAX_MOVEMENTS: usize = 700;
 
 mod anim;
+mod bone_merge;
 mod bytes;
 mod files;
 #[cfg(test)]
@@ -47,6 +48,7 @@ use merge::merge;
 use mesh::read_mesh;
 
 pub use anim::{Animation, BonePose, Movement};
+pub use bone_merge::BoneMerge;
 pub use files::StudioPak;
 pub use mesh::{MeshGroup, RigMesh};
 pub use pose::{AnimInput, AnimSlot, BoneMatrix, MoveState};
