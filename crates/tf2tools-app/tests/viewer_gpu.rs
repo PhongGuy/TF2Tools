@@ -14,6 +14,7 @@ use crate::support::fake_rig::{
 };
 use tf2tools_app::viewer::held::{ModelCaps, WEAPON_CACHE_BYTES};
 use tf2tools_app::viewer::map_draw::{TextureLoader, core_textures};
+use tf2tools_app::viewer::model_cache::MODEL_TEXTURE_POOL;
 use tf2tools_app::viewer::renderer::join_render_workers;
 use tf2tools_app::viewer::rig::core_models;
 use tf2tools_app::viewer::rig::{ModelLoader, RigLoader, core_rigs};
@@ -2746,4 +2747,108 @@ fn a_first_person_weapon_stays_cached_while_it_shows() {
     let weapons = asked.weapons.lock().unwrap().clone();
     let scatterguns = weapons.iter().filter(|p| *p == SCATTERGUN).count();
     assert_eq!(scatterguns, 1, "the shown weapon was evicted: {weapons:?}");
+}
+
+// One top-down frame of `players` with `viewmodel`, waiting for exactly that frame's stats.
+fn frame_stats(
+    renderer: &Renderer,
+    events: &async_channel::Receiver<RenderEvent>,
+    players: Arc<[PlayerDraw]>,
+    viewmodel: Option<ViewInput>,
+    seq: u64,
+) -> FrameStats {
+    renderer.draw(DrawRequest {
+        width: 64,
+        height: 48,
+        view_proj: above(64. / 48.),
+        seq,
+        players,
+        projectiles: Arc::from([]),
+        movers: Arc::from([]),
+        viewmodel,
+    });
+    loop {
+        if let RenderEvent::Frame {
+            seq: got, stats, ..
+        } = next_event(events, "the frame")
+            && got == seq
+        {
+            return stats;
+        }
+    }
+}
+
+#[test]
+#[ignore = "needs TF2TOOLS_TF2_GAME and TF2TOOLS_DEMO (the koth demo); run with --release"]
+fn the_koth_demo_keeps_model_textures_within_their_gates() {
+    let _turn = one_at_a_time();
+    let tf = real_tf();
+    let dem = std::env::var("TF2TOOLS_DEMO").expect("TF2TOOLS_DEMO names the koth demo");
+    let tracks = read_demo_tracks(Path::new(&dem), &AtomicBool::new(false)).expect("tracks");
+    let (slots, table) = ItemTables::read(&tf).expect("items_game").into_parts();
+    let renderer = Renderer::spawn();
+    let events = renderer.events();
+    assert!(matches!(
+        next_event(&events, "the device"),
+        RenderEvent::Ready
+    ));
+    renderer.load_scene(Arc::new(
+        load_map_mesh(&bsp(&BspOptions::default())).unwrap(),
+    ));
+    renderer.load_models(tf.clone());
+    renderer.load_weapons(tf, Arc::new(table));
+    let ids: Vec<_> = tracks.players().iter().map(|p| p.id()).collect();
+    let (first, last) = (
+        f64::from(tracks.first_tick()),
+        f64::from(tracks.last_tick()),
+    );
+    let (mut peak, mut seq) = (FrameStats::default(), 0);
+    // The first pass asks for every model and texture; the second, with them landed, is measured.
+    for pass in 0..2 {
+        for i in 0..600usize {
+            let tick = first + (last - first) * i as f64 / 600.;
+            let players = math::player_draws(&tracks, tick, None, &slots);
+            let viewmodel = tracks.view_input(ids[i % ids.len()], tick, &slots);
+            seq += 1;
+            let stats = frame_stats(&renderer, &events, players, viewmodel, seq);
+            if pass == 1 {
+                peak.skin_bytes = peak.skin_bytes.max(stats.skin_bytes);
+                peak.model_cache_bytes = peak.model_cache_bytes.max(stats.model_cache_bytes);
+                peak.model_texture_bytes = peak.model_texture_bytes.max(stats.model_texture_bytes);
+            }
+        }
+        std::thread::sleep(Duration::from_secs(3));
+    }
+    println!(
+        "skins {} B, weapon cache {} B, arms and weapon textures {} B",
+        peak.skin_bytes, peak.model_cache_bytes, peak.model_texture_bytes
+    );
+    // Arms meshes are not in the ledger; their own gate holds them within 48 MiB less the
+    // weapon cache, so this cap plus that gate is the mesh gate plus 24 MiB.
+    let cache_cap = WEAPON_CACHE_BYTES as u64 + MODEL_TEXTURE_POOL;
+    assert!(
+        peak.skin_bytes > 0 && peak.skin_bytes <= 40 << 20,
+        "skins {}",
+        peak.skin_bytes
+    );
+    assert!(
+        peak.model_texture_bytes > 0,
+        "no arms or weapon textures landed"
+    );
+    assert!(
+        peak.model_texture_bytes <= MODEL_TEXTURE_POOL,
+        "textures {}",
+        peak.model_texture_bytes
+    );
+    assert!(
+        peak.model_cache_bytes <= cache_cap,
+        "cache {}",
+        peak.model_cache_bytes
+    );
+    assert!(
+        peak.skin_bytes + peak.model_texture_bytes <= 64 << 20,
+        "model textures over 64 MiB"
+    );
+    drop(renderer);
+    wait_closed(&events);
 }
