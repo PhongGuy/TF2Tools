@@ -3,8 +3,8 @@
 
 use crate::common::demo_view::{BspOptions, bsp};
 use tf2tools_core::{
-    MAX_MAP_BYTES, MAX_MAP_TRIANGLES, MapMesh, MapMeshError, load_map_file, load_map_file_capped,
-    load_map_mesh, panic_mark,
+    MAX_MAP_BYTES, MAX_MAP_TRIANGLES, MapMesh, MapMeshError, MoverPose, load_map_file,
+    load_map_file_capped, load_map_mesh, panic_mark,
 };
 
 fn near(a: [f32; 3], b: [f32; 3]) -> bool {
@@ -248,7 +248,13 @@ fn a_brush_with_rendermode_10_is_not_drawn() {
 fn other_brushes_are_still_drawn() {
     assert_eq!(drawn_with("func_brush", None), 4);
     assert_eq!(drawn_with("func_illusionary", Some("0")), 4);
-    assert_eq!(drawn_with("func_door", None), 4);
+    // A door is still drawn, as a mover rather than in the static mesh.
+    let door = mesh(BspOptions {
+        brush_class: "func_door",
+        ..BspOptions::default()
+    });
+    assert_eq!(door.triangle_count(), 2);
+    assert_eq!(door.mover(1).map(|p| p.positions().len()), Some(6));
 }
 
 fn near2(a: [f32; 2], b: [f32; 2]) -> bool {
@@ -494,4 +500,149 @@ fn a_face_with_two_vertices_draws_nothing_and_lists_no_material() {
     assert_eq!(mesh.triangle_count(), 2, "only the world floor");
     assert!(mesh.materials().iter().all(|m| m.name() != "dev/blue"));
     assert!(mesh.ranges().iter().all(|r| r.vertex_count() > 0));
+}
+
+#[test]
+fn a_door_is_a_mover_part_in_local_coordinates_with_its_rest_pose() {
+    let mesh = mesh(BspOptions {
+        brush_class: "func_door",
+        ..BspOptions::default()
+    });
+    // Only the world floor stays baked; the door's floor (x 36..100) left the static mesh.
+    assert_eq!(mesh.triangle_count(), 2);
+    assert!(near(mesh.bounds().1, [64., 64., 0.]), "{:?}", mesh.bounds());
+    assert_eq!(mesh.ray_hit([90., 32., 50.], [0., 0., -1.], 96.), None);
+
+    assert_eq!(mesh.movers().len(), 1);
+    let part = &mesh.movers()[0];
+    assert_eq!(part.model(), 1);
+    assert_eq!(part.positions().len(), 6);
+    assert_eq!(part.normals().len(), 6);
+    assert!(part.positions().iter().all(|p| {
+        (0. ..=64.).contains(&p[0]) && (0. ..=64.).contains(&p[1]) && p[2].abs() < 1e-3
+    }));
+    for corner in [[0., 0., 0.], [64., 0., 0.], [64., 64., 0.], [0., 64., 0.]] {
+        assert!(
+            part.positions().iter().any(|p| near(*p, corner)),
+            "{corner:?}"
+        );
+    }
+    assert!(part.normals().iter().all(|n| near(*n, [0., 0., 1.])));
+    assert_eq!(
+        part.rest(),
+        MoverPose::new(1, [100., 0., 0.], [0., 90., 0.])
+    );
+    assert_eq!(mesh.mover(1), Some(part));
+    assert_eq!(mesh.mover(0), None);
+    assert_eq!(mesh.mover(2), None);
+}
+
+#[test]
+fn every_moving_class_is_split_out() {
+    for class in [
+        "func_door",
+        "func_door_rotating",
+        "func_movelinear",
+        "func_tracktrain",
+        "func_train",
+        "func_rotating",
+        "func_plat",
+        "func_platrot",
+        "func_water_analog",
+        "func_button",
+        "func_rot_button",
+        "momentary_rot_button",
+    ] {
+        let mesh = mesh(BspOptions {
+            brush_class: class,
+            ..BspOptions::default()
+        });
+        assert_eq!(mesh.movers().len(), 1, "{class}");
+        assert_eq!(mesh.triangle_count(), 2, "{class}");
+    }
+}
+
+#[test]
+fn a_moving_class_is_matched_in_any_case() {
+    for class in ["Func_Door", "FUNC_DOOR_ROTATING"] {
+        let mesh = mesh(BspOptions {
+            brush_class: class,
+            ..BspOptions::default()
+        });
+        assert_eq!(mesh.movers().len(), 1, "{class}");
+        assert_eq!(mesh.triangle_count(), 2, "{class}");
+    }
+}
+
+#[test]
+fn a_func_brush_stays_baked() {
+    let mesh = mesh(BspOptions::default());
+    assert!(mesh.movers().is_empty());
+    assert_eq!(mesh.mover(1), None);
+    assert_eq!(mesh.triangle_count(), 4);
+}
+
+#[test]
+fn a_door_at_its_rest_pose_lands_where_the_bake_puts_a_brush() {
+    let door = mesh(BspOptions {
+        brush_class: "func_door",
+        ..BspOptions::default()
+    });
+    let baked = mesh(BspOptions::default());
+    let part = door.mover(1).expect("a door part");
+    let m = part.rest().matrix();
+    // The bake writes the world floor first, then *1's floor in the same face order.
+    let brush = &baked.positions()[door.positions().len()..];
+    assert_eq!(brush.len(), part.positions().len());
+    for (local, want) in part.positions().iter().zip(brush) {
+        let placed = m.map(|r| r[0] * local[0] + r[1] * local[1] + r[2] * local[2] + r[3]);
+        assert!(near(placed, *want), "{placed:?} != {want:?}");
+    }
+}
+
+#[test]
+fn mover_triangles_count_toward_the_cap() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("cp_synthetic.bsp");
+    let door = BspOptions {
+        brush_class: "func_door",
+        ..BspOptions::default()
+    };
+    std::fs::write(&path, bsp(&door)).unwrap();
+    // Two static and two door triangles: a cap of 3 holds the static mesh but not both.
+    assert!(matches!(
+        load_map_file_capped(&path, MAX_MAP_BYTES, 3),
+        Err(MapMeshError::TooLarge)
+    ));
+    let mesh = load_map_file_capped(&path, MAX_MAP_BYTES, 4).unwrap();
+    assert_eq!(mesh.triangle_count(), 2);
+    assert_eq!(mesh.movers().len(), 1);
+}
+
+#[test]
+fn a_door_stays_out_of_the_materials_ranges_and_atlas() {
+    let mesh = mesh(BspOptions {
+        brush_class: "func_door",
+        brush_blue: true,
+        lit: true,
+        ..BspOptions::default()
+    });
+    assert!(mesh.materials().iter().all(|m| m.name() != "dev/blue"));
+    let covered: u32 = mesh.ranges().iter().map(|r| r.vertex_count()).sum();
+    assert_eq!(covered as usize, mesh.positions().len());
+    assert_eq!(mesh.uvs().len(), mesh.positions().len());
+    assert_eq!(mesh.lightmap_uvs().len(), mesh.positions().len());
+    let tiles = mesh.lightmap_layout().map_or(0, |l| l.tiles().len());
+    assert_eq!(tiles, 1, "only the world floor is lit");
+}
+
+#[test]
+fn a_door_with_rendermode_10_is_not_a_mover() {
+    let mesh = mesh(BspOptions {
+        brush_class: "func_door",
+        brush_rendermode: Some("10"),
+        ..BspOptions::default()
+    });
+    assert!(mesh.movers().is_empty());
+    assert_eq!(mesh.triangle_count(), 2);
 }

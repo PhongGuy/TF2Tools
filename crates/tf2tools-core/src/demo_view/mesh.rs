@@ -5,6 +5,7 @@ use std::path::Path;
 
 use super::lumps::{LUMP_FACES_HDR, LUMP_LIGHTING, MAX_LUMP_BYTES, lump_len, read_lump};
 use super::ray_grid::{CELL, MAX_GRID_ENTRIES, RayGrid};
+use super::tracks::MoverPose;
 use crate::error::MapMeshError;
 use crate::panic_mark::catching;
 
@@ -12,6 +13,54 @@ use crate::panic_mark::catching;
 pub const MAX_MAP_TRIANGLES: usize = 1_000_000;
 /// Largest `.bsp` file read.
 pub const MAX_MAP_BYTES: u64 = 512 * 1024 * 1024;
+
+/// Brush entity classes that move in play; their models are drawn per pose, not baked.
+const MOVING_CLASSES: [&str; 12] = [
+    "func_door",
+    "func_door_rotating",
+    "func_movelinear",
+    "func_tracktrain",
+    "func_train",
+    "func_rotating",
+    "func_plat",
+    "func_platrot",
+    "func_water_analog",
+    "func_button",
+    "func_rot_button",
+    "momentary_rot_button",
+];
+
+/// A moving brush model `*N` kept out of the static mesh, in the model's own coordinates.
+#[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
+pub struct MoverPart {
+    model: u32,
+    positions: Vec<[f32; 3]>,
+    normals: Vec<[f32; 3]>,
+    rest: MoverPose,
+}
+
+impl MoverPart {
+    /// The brush model number N of the map's `*N`.
+    pub fn model(&self) -> u32 {
+        self.model
+    }
+
+    /// Model-local vertex positions, three per triangle.
+    pub fn positions(&self) -> &[[f32; 3]] {
+        &self.positions
+    }
+
+    /// One model-local normal per vertex: its face's plane normal.
+    pub fn normals(&self) -> &[[f32; 3]] {
+        &self.normals
+    }
+
+    /// Where the map places the model before anything moves it.
+    pub fn rest(&self) -> MoverPose {
+        self.rest
+    }
+}
 
 /// A texture the map draws: its normalized name and its texdata reflectivity.
 #[derive(Debug, Clone, PartialEq)]
@@ -187,6 +236,7 @@ pub struct MapMesh {
     ranges: Vec<MaterialRange>,
     start: Option<([f32; 3], f32)>,
     grid: Option<RayGrid>,
+    movers: Vec<MoverPart>,
 }
 
 impl MapMesh {
@@ -223,6 +273,17 @@ impl MapMesh {
     /// Contiguous vertex ranges sorted by material, together covering every vertex.
     pub fn ranges(&self) -> &[MaterialRange] {
         &self.ranges
+    }
+
+    /// The moving brush models, by ascending model number; none of them is in [`Self::positions`].
+    pub fn movers(&self) -> &[MoverPart] {
+        &self.movers
+    }
+
+    /// The moving part drawn for brush model `*model`, if it is one.
+    pub fn mover(&self, model: u32) -> Option<&MoverPart> {
+        let at = self.movers.binary_search_by_key(&model, |p| p.model).ok()?;
+        self.movers.get(at)
     }
 
     /// Number of triangles.
@@ -280,6 +341,7 @@ impl MapMesh {
             grid: RayGrid::build(&positions, CELL, MAX_GRID_ENTRIES),
             positions,
             start: None,
+            movers: Vec::new(),
         }
     }
 }
@@ -294,7 +356,7 @@ fn vec3(text: Option<&str>) -> [f32; 3] {
 }
 
 // Source's AngleMatrix: pitch, yaw, roll in degrees, as three rows.
-fn angle_matrix(angles: [f32; 3]) -> [[f32; 3]; 3] {
+pub(crate) fn angle_matrix(angles: [f32; 3]) -> [[f32; 3]; 3] {
     let [sp, sy, sr] = angles.map(|a| a.to_radians().sin());
     let [cp, cy, cr] = angles.map(|a| a.to_radians().cos());
     [
@@ -635,6 +697,20 @@ fn layout(mut tiles: Vec<LightTile>) -> Option<LightmapLayout> {
 // coordinate within its face's lightmap.
 type Corner = ([f32; 3], [f32; 3], [f32; 2], [f32; 2]);
 
+// The rest pose of brush model `*index` when its owning entity has a moving class.
+fn mover_rest(index: usize, entity: &vbsp::RawEntity) -> Option<MoverPose> {
+    let class = entity.prop("classname")?;
+    let model = u32::try_from(index).ok()?;
+    let moving = MOVING_CLASSES.iter().any(|c| class.eq_ignore_ascii_case(c));
+    moving.then(|| {
+        MoverPose::new(
+            model,
+            vec3(entity.prop("origin")),
+            vec3(entity.prop("angles")),
+        )
+    })
+}
+
 fn build(bsp: &[u8], max_triangles: usize) -> Result<MapMesh, MapMeshError> {
     // An HDR-only compile leaves the LDR lighting lump empty and lights only the FacesHdr
     // copy, so its tiles come from there; a FacesHdr that will not read leaves the map unlit.
@@ -651,12 +727,13 @@ fn build(bsp: &[u8], max_triangles: usize) -> Result<MapMesh, MapMeshError> {
     };
 
     // Faces are gathered in map order with their material, then stably sorted by material so
-    // each material's triangles become one contiguous range.
+    // each material's triangles become one contiguous range. Moving brushes go to `movers`.
     let mut materials: Vec<MapMaterial> = Vec::new();
     let mut by_name: HashMap<String, u32> = HashMap::new();
     // Each face keeps the index of its lightmap tile, if lit, to place its luxels once packed.
     let mut faces: Vec<(u32, Option<usize>, Vec<Corner>)> = Vec::new();
     let mut tiles: Vec<LightTile> = Vec::new();
+    let mut movers: Vec<MoverPart> = Vec::new();
     let mut triangles = 0;
     for (index, model) in bsp.models().enumerate() {
         // Model 0 is the world: never skipped and never moved.
@@ -664,9 +741,22 @@ fn build(bsp: &[u8], max_triangles: usize) -> Result<MapMesh, MapMeshError> {
         if entity.as_ref().is_some_and(never_drawn) {
             continue;
         }
-        let (origin, matrix) = entity.map_or(([0.0; 3], angle_matrix([0.0; 3])), |e| {
-            (vec3(e.prop("origin")), angle_matrix(vec3(e.prop("angles"))))
-        });
+        // A moving brush keeps its own coordinates; the entity's placement is its rest pose.
+        let mut part = entity
+            .as_ref()
+            .and_then(|e| mover_rest(index, e))
+            .map(|rest| MoverPart {
+                model: rest.model(),
+                positions: Vec::new(),
+                normals: Vec::new(),
+                rest,
+            });
+        let (origin, matrix) = match entity.as_ref() {
+            Some(e) if part.is_none() => {
+                (vec3(e.prop("origin")), angle_matrix(vec3(e.prop("angles"))))
+            }
+            _ => ([0.0; 3], angle_matrix([0.0; 3])),
+        };
         for (k, face) in model.faces().enumerate() {
             let texture = face.texture();
             if !face.is_visible() || is_tools(texture.name()) {
@@ -675,6 +765,22 @@ fn build(bsp: &[u8], max_triangles: usize) -> Result<MapMesh, MapMeshError> {
             let Some(corners) = local_triangles(&face) else {
                 continue;
             };
+            let normal = rotate(&matrix, {
+                let n = face.normal();
+                [n.x, n.y, n.z]
+            });
+            triangles += corners.len() / 3;
+            if triangles > max_triangles {
+                return Err(MapMeshError::TooLarge);
+            }
+            // A mover's faces stay untextured and unlit, out of the materials and the atlas.
+            if let Some(part) = part.as_mut() {
+                for (local, _, _) in corners {
+                    part.positions.push(local);
+                    part.normals.push(normal);
+                }
+                continue;
+            }
             let data = texture.texture_data();
             let name = material_name(texture.name());
             let material = *by_name.entry(name.clone()).or_insert_with(|| {
@@ -685,10 +791,6 @@ fn build(bsp: &[u8], max_triangles: usize) -> Result<MapMesh, MapMeshError> {
                 });
                 materials.len() as u32 - 1
             });
-            let normal = rotate(&matrix, {
-                let n = face.normal();
-                [n.x, n.y, n.z]
-            });
             let vertices = corners
                 .into_iter()
                 .map(|(local, flat, luxel)| {
@@ -696,10 +798,6 @@ fn build(bsp: &[u8], max_triangles: usize) -> Result<MapMesh, MapMeshError> {
                     (p, normal, project(&texture, &data, flat), luxel)
                 })
                 .collect::<Vec<_>>();
-            triangles += vertices.len() / 3;
-            if triangles > max_triangles {
-                return Err(MapMeshError::TooLarge);
-            }
             // A face index that does not fit stays unlit rather than naming a bogus face.
             let index = u32::try_from(model.first_face)
                 .ok()
@@ -712,6 +810,7 @@ fn build(bsp: &[u8], max_triangles: usize) -> Result<MapMesh, MapMeshError> {
                 });
             faces.push((material, tile, vertices));
         }
+        movers.extend(part.filter(|p| !p.positions.is_empty()));
     }
     faces.sort_by_key(|(material, _, _)| *material);
     let lightmap = layout(tiles);
@@ -779,6 +878,7 @@ fn build(bsp: &[u8], max_triangles: usize) -> Result<MapMesh, MapMeshError> {
         ranges,
         start,
         grid,
+        movers,
     })
 }
 
@@ -877,6 +977,7 @@ mod tests {
             ranges: Vec::new(),
             positions: p,
             start: None,
+            movers: Vec::new(),
         };
         assert_eq!(mesh.grid_bytes(), 0);
         assert_eq!(mesh.ray_hit([500., -500., 50.], [0., 0., -1.], 96.), None);

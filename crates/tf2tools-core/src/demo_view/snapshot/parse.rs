@@ -23,6 +23,7 @@ use tf_demo_parser::demo::vector::Vector;
 use tf_demo_parser::{Demo, DemoParser, MessageType, ParserState};
 
 use super::kills::{Death, KillRow, PartyRow, kill_row};
+use super::movers::{Movers, mover_props};
 use super::pick::{SENTINEL_TICK, SnapshotPicker, Step, TickFrame, TickRow, into_snapshot};
 use super::shots::{ShotProp, Shots, is_projectile};
 use super::weapons::{NULL_HANDLE, WeaponEntities, is_item_class};
@@ -129,6 +130,7 @@ struct Tracker {
     weapons: WeaponEntities,
     // Whether each class id is an item, filled the first time the class is seen.
     item_classes: Vec<Option<bool>>,
+    movers: Movers,
 }
 
 impl MessageHandler for Tracker {
@@ -177,6 +179,13 @@ impl MessageHandler for Tracker {
             // Item props are decoded only until the entity names its defindex, so a weapon's
             // later deltas and every other class cost a map lookup here.
             let index = u32::from(entity.entity_index);
+            if entity.update_type == UpdateType::Delete {
+                self.movers.remove(index);
+            } else {
+                let enter = entity.update_type == UpdateType::Enter;
+                self.movers
+                    .update(index, enter, &mover_props(entity, state));
+            }
             if self.is_item(entity.server_class, state) {
                 let wanted =
                     entity.update_type == UpdateType::Enter || self.weapons.wants_props(index);
@@ -240,11 +249,13 @@ impl MessageHandler for Tracker {
             }
         }
         for id in &packet.removed_entities {
+            self.movers.remove(u32::from(*id));
             self.removed(u32::from(*id));
             if let Some(extra) = self.extra.get_mut(&u32::from(*id)) {
                 extra.deleted = true;
             }
         }
+        self.movers.flush();
     }
 
     // A cleared userinfo entry is a disconnect; the analyser keeps the old info, so track it.
@@ -256,6 +267,9 @@ impl MessageHandler for Tracker {
         state: &ParserState,
     ) {
         self.game.handle_string_entry(table, index, entry, state);
+        if table == "modelprecache" {
+            self.movers.precache(index, entry.text.as_deref());
+        }
         if table == "userinfo" {
             let parsed = UserInfo::parse_from_string_table(
                 u16::try_from(index).unwrap_or(u16::MAX),
@@ -494,6 +508,7 @@ impl Tracker {
             rows,
             projectiles: self.shots.rows(),
             kills: Vec::new(),
+            movers: Vec::new(),
         }
     }
 }
@@ -565,6 +580,7 @@ pub(crate) fn drive(
                 }
                 let mut frame = tick.state.frame(at);
                 frame.kills = kills_since(&tick.state.kills, &mut kills_seen);
+                frame.movers = tick.state.movers.take_rows();
                 if on_frame(frame, &clocking).is_break() {
                     break;
                 }
@@ -788,5 +804,28 @@ mod tests {
         t.weapon_seen(61, UpdateType::Enter, 2, Some(18));
         t.removed(61);
         assert_eq!(t.weapons.resolve(handle(61, 2)), None);
+    }
+
+    #[test]
+    fn a_precache_update_without_text_keeps_the_slot_and_its_doors_moving() {
+        use super::super::movers::MoverProp::{Model, Origin, Parent};
+        let state = ParserState::new(24, Tracker::does_handle, false);
+        let entry = |text: Option<&'static str>| StringTableEntry {
+            text: text.map(Into::into),
+            extra_data: None,
+        };
+        let mut t = Tracker::default();
+        t.handle_string_entry("modelprecache", 2, &entry(Some("*3")), &state);
+        let door = |z| [Model(2), Origin([1., 2., z]), Parent(NULL_HANDLE)];
+        t.movers.update(40, true, &door(0.));
+        t.movers.flush();
+        assert_eq!(t.movers.take_rows().len(), 1);
+        // A userdata-only change sends the entry with no text.
+        t.handle_string_entry("modelprecache", 2, &entry(None), &state);
+        t.movers.update(40, false, &[Origin([1., 2., 8.])]);
+        t.movers.flush();
+        let rows = t.movers.take_rows();
+        assert_eq!(rows.len(), 1, "the door still moves");
+        assert_eq!((rows[0].model, rows[0].origin[2]), (3, 8.));
     }
 }

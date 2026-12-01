@@ -27,7 +27,7 @@ pub use free_fly::{FlyInput, FreeFly};
 pub use header::{DemoHeader, read_demo_header};
 pub use mesh::{
     LightTile, LightmapLayout, MAX_MAP_BYTES, MAX_MAP_TRIANGLES, MapMaterial, MapMesh,
-    MaterialRange, load_map_file, load_map_file_capped, load_map_mesh,
+    MaterialRange, MoverPart, load_map_file, load_map_file_capped, load_map_mesh,
 };
 pub use playback::{PlaybackEvent, read_demo_playback, read_demo_tracks};
 pub use snapshot::{DemoSnapshot, MAX_SNAPSHOT_BYTES, SnapshotPlayer, read_demo_snapshot};
@@ -37,8 +37,9 @@ pub use studio::{
     WeaponModel,
 };
 pub use tracks::{
-    DemoKill, DemoTestKill, DemoTestParty, DemoTestShot, DemoTracks, EyePose, FollowPose,
-    KillParty, MAX_DEMO_BYTES, MAX_KILLS, MAX_PROJECTILE_SAMPLES, MAX_TRACK_SAMPLES, PlayerId,
-    ProjectileKind, ProjectileView, TrackCut, TrackedPlayer,
+    DemoKill, DemoTestKill, DemoTestMover, DemoTestParty, DemoTestShot, DemoTracks, EyePose,
+    FollowPose, KillParty, MAX_DEMO_BYTES, MAX_KILLS, MAX_MOVER_SAMPLES, MAX_PROJECTILE_SAMPLES,
+    MAX_TRACK_SAMPLES, MoverPose, PlayerId, ProjectileKind, ProjectileView, TrackCut,
+    TrackedPlayer,
 };
 pub use weapon_models::{ItemTables, WeaponModels};
