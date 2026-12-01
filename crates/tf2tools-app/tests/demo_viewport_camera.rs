@@ -687,3 +687,39 @@ fn escape_mid_press_never_clicks(cx: &mut TestAppContext) {
         (CameraMode::FreeFly, None, false)
     );
 }
+
+fn viewmodel(stub: &StubHandle) -> Option<tf2tools_core::ViewInput> {
+    stub.draws().last().expect("a draw").viewmodel
+}
+
+#[gpui_kit::test]
+fn only_first_person_on_a_live_target_sends_a_viewmodel(cx: &mut TestAppContext) {
+    let (win, viewport, stub) = with_tracks(cx);
+    assert!(viewmodel(&stub).is_none(), "free-fly sent a viewmodel");
+    on(cx, &viewport, |v, cx| v.cycle_camera(cx));
+    support::settle(cx, win);
+    assert_eq!(
+        followed(state(cx, &viewport)),
+        (CameraMode::FirstPerson, Some(1), false)
+    );
+    let vm = viewmodel(&stub).expect("first person on Alice");
+    assert_eq!((vm.class(), vm.team()), (TfClass::Scout, Team::Blue));
+    on(cx, &viewport, |v, cx| v.cycle_camera(cx));
+    support::settle(cx, win);
+    assert_eq!(state(cx, &viewport).mode, CameraMode::Chase);
+    assert!(viewmodel(&stub).is_none(), "chase sent a viewmodel");
+}
+
+#[gpui_kit::test]
+fn a_dead_target_sends_no_viewmodel_until_respawn(cx: &mut TestAppContext) {
+    let (win, viewport, stub) = with_tracks(cx);
+    let bob = cx.update(|cx| viewport.read(cx).tracks().unwrap().players()[1].id());
+    on(cx, &viewport, move |v, cx| v.follow(bob, cx));
+    on(cx, &viewport, |v, cx| v.seek(1100., cx));
+    support::settle(cx, win);
+    assert!(viewmodel(&stub).is_none(), "a dead target's viewmodel");
+    on(cx, &viewport, |v, cx| v.seek(1150., cx));
+    support::settle(cx, win);
+    let vm = viewmodel(&stub).expect("Bob respawned");
+    assert_eq!((vm.class(), vm.team()), (TfClass::Medic, Team::Red));
+}
