@@ -3,6 +3,7 @@
 //! demo and the playback clock.
 
 mod anim_slots;
+mod areas;
 mod camera;
 mod chase;
 mod clock;
