@@ -34,6 +34,9 @@ impl DemoTracks {
 
         let state = state_of(&s[i]);
         let (slot, slot_change) = slot_at(run, tick, slots, &inside);
+        // The last change at or before the tick names the weapon, however long ago it came.
+        let held = run.weapons.partition_point(|w| f64::from(w.tick) <= tick);
+        let weapon = held.checked_sub(1).map(|k| run.weapons[k].defindex);
         // The latest sample inside the lookback whose state differs from the one before it.
         let state_change = (1..=i)
             .rev()
@@ -84,6 +87,7 @@ impl DemoTracks {
             on_ground: s[i].flags & ON_GROUND != 0,
             jump,
             slot,
+            weapon,
             stride: stride(run, i, frac),
             time: tick * spt,
             state,
@@ -212,6 +216,25 @@ mod tests {
         assert!(t.anim_input(PlayerId(1), 10., &slots()).is_none());
         assert!(t.anim_input(PlayerId(2), 5., &slots()).is_none());
         assert!(t.anim_input(PlayerId(1), f64::NAN, &slots()).is_none());
+    }
+
+    #[test]
+    fn the_input_names_the_active_defindex_even_without_a_slot() {
+        let t = runner(100, |t| match t {
+            0..20 => None,
+            20..40 => Some(13),
+            _ => Some(999),
+        });
+        let at = |k: f64| {
+            t.anim_input(PlayerId(1), k, &slots())
+                .expect("alive")
+                .weapon()
+        };
+        assert_eq!(at(10.), None, "not named yet");
+        assert_eq!(at(39.5), Some(13));
+        assert_eq!(at(40.), Some(999), "a defindex with no slot is still named");
+        assert_eq!(at(99.), Some(999), "no lookback limit");
+        assert_eq!(AnimInput::still(TfClass::Scout, Team::Red).weapon(), None);
     }
 
     #[test]

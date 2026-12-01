@@ -6,6 +6,7 @@ use crate::demo_view::snapshot::{DemoSnapshot, SnapshotPlayer, TickFrame, TickRo
 use crate::hud_maker::Team;
 use crate::weapons::TfClass;
 
+mod actions;
 mod anim;
 mod build;
 mod hermite;
@@ -16,6 +17,9 @@ mod projectiles;
 mod smooth;
 
 use crate::demo_view::snapshot::{KillRow, MoverRow, PartyRow, ProjectileRow};
+pub(crate) use actions::ActionKind;
+pub(crate) use actions::MAX_ACTIONS;
+pub(crate) use actions::WeaponAction;
 pub(crate) use build::TrackBuilder;
 pub use kills::{DemoKill, KillParty};
 pub use movers::MoverPose;
@@ -91,6 +95,11 @@ pub(crate) struct TrackRun {
     pub samples: Vec<TrackSample>,
     /// The run's active-weapon defindex each time it changes, in tick order.
     pub weapons: Vec<WeaponChange>,
+    /// The run's weapon actions, sorted by tick; no two share both tick and kind.
+    pub actions: Vec<WeaponAction>,
+    /// Ticks where the player scoped in (true) or out (false), in tick order; a run that never
+    /// zooms holds none.
+    pub zoomed: Vec<(u32, bool)>,
     /// Horizontal distance walked from the run's start to sample `i * STRIDE_EVERY`, summed
     /// sample to sample.
     pub strides: Vec<f64>,
@@ -382,6 +391,8 @@ impl DemoTracks {
             .map(|r| {
                 r.samples.capacity() * size_of::<TrackSample>()
                     + r.weapons.capacity() * size_of::<WeaponChange>()
+                    + r.actions.capacity() * size_of::<WeaponAction>()
+                    + r.zoomed.capacity() * size_of::<(u32, bool)>()
                     + r.strides.capacity() * size_of::<f64>()
             })
             .sum();
@@ -625,6 +636,8 @@ impl DemoTracks {
                         class: p.class(),
                         samples: Vec::new(),
                         weapons: Vec::new(),
+                        actions: Vec::new(),
+                        zoomed: Vec::new(),
                         strides: Vec::new(),
                     });
                 }
@@ -715,6 +728,7 @@ fn entity_row(entity: u32, p: &SnapshotPlayer) -> TickRow {
         on_ground: true,
         jumping: false,
         taunting: false,
+        zoomed: false,
         weapon: None,
     }
 }
@@ -905,6 +919,7 @@ mod tests {
             on_ground: true,
             jumping: false,
             taunting: false,
+            zoomed: false,
             weapon: None,
         }
     }

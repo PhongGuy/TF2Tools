@@ -156,6 +156,7 @@ pub struct AnimInput {
     pub(crate) on_ground: bool,
     pub(crate) jump: Option<f32>,
     pub(crate) slot: Option<AnimSlot>,
+    pub(crate) weapon: Option<u32>,
     pub(crate) stride: f64,
     pub(crate) time: f64,
     pub(crate) state: MoveState,
@@ -181,6 +182,7 @@ impl AnimInput {
             on_ground: true,
             jump: None,
             slot: None,
+            weapon: None,
             stride: 0.,
             time: 0.,
             state: MoveState::Stand,
@@ -244,6 +246,11 @@ impl AnimInput {
     /// The held weapon's animation slot, if known.
     pub fn slot(&self) -> Option<AnimSlot> {
         self.slot
+    }
+
+    /// The active weapon's item definition index at the tick, once the demo has named it.
+    pub fn weapon(&self) -> Option<u32> {
+        self.weapon
     }
 
     /// Horizontal units walked in the current run.
