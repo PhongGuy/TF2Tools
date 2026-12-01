@@ -264,3 +264,40 @@ fn a_func_brush_stays_baked() {
     assert_eq!(mesh.mover(1), None);
     assert_eq!(mesh.triangle_count(), 4);
 }
+
+#[test]
+fn a_door_at_its_rest_pose_lands_where_the_bake_puts_a_brush() {
+    let door = mesh(BspOptions {
+        brush_class: "func_door",
+        ..BspOptions::default()
+    });
+    let baked = mesh(BspOptions::default());
+    let part = door.mover(1).expect("a door part");
+    let m = part.rest().matrix();
+    // The bake writes the world floor first, then *1's floor in the same face order.
+    let brush = &baked.positions()[door.positions().len()..];
+    assert_eq!(brush.len(), part.positions().len());
+    for (local, want) in part.positions().iter().zip(brush) {
+        let placed = m.map(|r| r[0] * local[0] + r[1] * local[1] + r[2] * local[2] + r[3]);
+        assert!(near(placed, *want), "{placed:?} != {want:?}");
+    }
+}
+
+#[test]
+fn mover_triangles_count_toward_the_cap() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("cp_synthetic.bsp");
+    let door = BspOptions {
+        brush_class: "func_door",
+        ..BspOptions::default()
+    };
+    std::fs::write(&path, bsp(&door)).unwrap();
+    // Two static and two door triangles: a cap of 3 holds the static mesh but not both.
+    assert!(matches!(
+        load_map_file_capped(&path, MAX_MAP_BYTES, 3),
+        Err(MapMeshError::TooLarge)
+    ));
+    let mesh = load_map_file_capped(&path, MAX_MAP_BYTES, 4).unwrap();
+    assert_eq!(mesh.triangle_count(), 2);
+    assert_eq!(mesh.movers().len(), 1);
+}
