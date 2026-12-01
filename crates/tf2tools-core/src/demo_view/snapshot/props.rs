@@ -33,7 +33,12 @@ pub(crate) fn precached(text: &str) -> Option<Precached> {
     if let Some(index) = brush_model(text) {
         return Some(Precached::Brush(index));
     }
-    let path = clean(text)?;
+    // Refuse before cleaning: `clean` would copy an oversized string and strip a `.vmt` ending.
+    let trimmed = text.trim();
+    if trimmed.len() > MAX_MODEL_PATH || !trimmed.to_ascii_lowercase().ends_with(".mdl") {
+        return None;
+    }
+    let path = clean(trimmed)?;
     let stem = path.strip_suffix(".mdl")?;
     let named = !stem.is_empty() && !stem.ends_with('/');
     (named && path.len() <= MAX_MODEL_PATH).then_some(Precached::Studio(path))
@@ -99,6 +104,11 @@ mod tests {
             precached(" Models\\Props\\Door.MDL "),
             Some(Precached::Studio("models/props/door.mdl".into()))
         );
+        let longest = format!("models/{}.mdl", "a".repeat(260 - 11));
+        assert_eq!(
+            precached(&longest),
+            Some(Precached::Studio(longest.clone()))
+        );
         let long = format!("models/{}.mdl", "a".repeat(260));
         for bad in [
             "*0",
@@ -111,6 +121,8 @@ mod tests {
             ".mdl",
             "models/.mdl",
             long.as_str(),
+            "models/x.mdl.vmt",
+            "models/x.mdl.vtf",
         ] {
             assert_eq!(precached(bad), None, "{bad}");
         }
@@ -170,6 +182,18 @@ mod tests {
         assert!(
             near_matrix(angle_matrix(turned), angle_matrix([0., 180., 0.])),
             "{turned:?}"
+        );
+        // Rotations that don't commute: a child turned to face its parent's left must face along
+        // the rolled parent's left axis, which a swapped product would leave on the world's +y.
+        let rolled = ([0.; 3], [0., 0., 90.]);
+        let (_, facing) = compose(rolled, ([0.; 3], [0., 90., 0.]));
+        let column = |m: [[f32; 3]; 3], c: usize| [m[0][c], m[1][c], m[2][c]];
+        assert!(
+            near(
+                column(angle_matrix(facing), 0),
+                column(angle_matrix(rolled.1), 1)
+            ),
+            "{facing:?}"
         );
         let (o, a) = compose(([0.; 3], [0.; 3]), ([1., 2., 3.], [10., 20., 30.]));
         assert!(near(o, [1., 2., 3.]));
