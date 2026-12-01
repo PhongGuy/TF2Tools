@@ -26,7 +26,9 @@ pub use camera::{CameraMode, CameraView, SpectatorCamera, TargetLife};
 pub use clock::PlaybackClock;
 pub use free_fly::{FlyInput, FreeFly};
 pub use header::{DemoHeader, read_demo_header};
-pub use map_textures::{MapTexture, TexelFormat};
+pub use map_textures::{
+    Lightmap, MapTexture, MapTextures, MaterialLook, TexelFormat, TextureLimits,
+};
 pub use materials::Surface;
 pub use mesh::{
     LightTile, LightmapLayout, MAX_MAP_BYTES, MAX_MAP_TRIANGLES, MapMaterial, MapMesh,

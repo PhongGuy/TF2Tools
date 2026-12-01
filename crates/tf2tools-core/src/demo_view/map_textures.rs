@@ -1,6 +1,9 @@
 //! The map's textures as the demo viewer uploads them: a capped mip chain per material, kept
 //! block compressed where the GPU can sample it directly.
 
+use super::materials::Surface;
+use crate::texture::VtfInfo;
+
 /// How a texture's texels are stored.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
@@ -59,5 +62,253 @@ impl MapTexture {
     /// The summed length of every level.
     pub fn bytes(&self) -> u64 {
         self.mips.iter().map(|m| m.len() as u64).sum()
+    }
+}
+
+/// The limits a texture load works within: the largest side kept, the byte budget for every
+/// texture together, and whether BC blocks may stay compressed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct TextureLimits {
+    max_side: u32,
+    budget_bytes: u64,
+    compressed: bool,
+}
+
+impl TextureLimits {
+    /// A 1024 side cap and a 64 MiB budget; `compressed` says the GPU samples BC blocks.
+    pub fn new(compressed: bool) -> Self {
+        Self {
+            max_side: 1024,
+            budget_bytes: 64 * 1024 * 1024,
+            compressed,
+        }
+    }
+
+    /// The same limits with another byte budget.
+    pub fn with_budget(self, budget_bytes: u64) -> Self {
+        Self {
+            budget_bytes,
+            ..self
+        }
+    }
+
+    /// The largest side a texture keeps.
+    pub fn max_side(&self) -> u32 {
+        self.max_side
+    }
+
+    /// The byte budget for every texture together.
+    pub fn budget_bytes(&self) -> u64 {
+        self.budget_bytes
+    }
+
+    /// Whether BC blocks stay compressed.
+    pub fn compressed(&self) -> bool {
+        self.compressed
+    }
+}
+
+/// How one map material is drawn: its texture's index in `MapTextures::textures`, if any,
+/// and its surface kind.
+#[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
+pub struct MaterialLook {
+    texture: Option<u32>,
+    surface: Surface,
+}
+
+impl MaterialLook {
+    /// For the app's tests and fakes.
+    pub fn new(texture: Option<u32>, surface: Surface) -> Self {
+        Self { texture, surface }
+    }
+
+    /// The texture's index in `MapTextures::textures`, or `None` when it was missed or dropped.
+    pub fn texture(&self) -> Option<u32> {
+        self.texture
+    }
+
+    /// How the surface is drawn.
+    pub fn surface(&self) -> Surface {
+        self.surface
+    }
+}
+
+/// The filled lightmap atlas: `side` x `side` texels, row by row, each packed RGB9E5
+/// (9-bit red, green, blue from the low bits, a 5-bit shared exponent on top).
+#[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
+pub struct Lightmap {
+    side: u32,
+    texels: Vec<u32>,
+}
+
+impl Lightmap {
+    /// For the app's tests and fakes.
+    pub fn new(side: u32, texels: Vec<u32>) -> Self {
+        Self { side, texels }
+    }
+
+    /// The atlas side in texels.
+    pub fn side(&self) -> u32 {
+        self.side
+    }
+
+    /// The packed texels, row by row.
+    pub fn texels(&self) -> &[u32] {
+        &self.texels
+    }
+}
+
+/// A map's loaded textures, one look per mesh material and the filled lightmap.
+#[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
+pub struct MapTextures {
+    textures: Vec<MapTexture>,
+    looks: Vec<MaterialLook>,
+    lightmap: Option<Lightmap>,
+    misses: usize,
+}
+
+impl MapTextures {
+    /// For the app's tests and fakes.
+    pub fn new(
+        textures: Vec<MapTexture>,
+        looks: Vec<MaterialLook>,
+        lightmap: Option<Lightmap>,
+        misses: usize,
+    ) -> Self {
+        Self {
+            textures,
+            looks,
+            lightmap,
+            misses,
+        }
+    }
+
+    /// The loaded textures, which `MaterialLook::texture` indexes.
+    pub fn textures(&self) -> &[MapTexture] {
+        &self.textures
+    }
+
+    /// One look per material, indexed like `MapMesh::materials`.
+    pub fn looks(&self) -> &[MaterialLook] {
+        &self.looks
+    }
+
+    /// The filled lightmap, or `None` when the map has no lighting.
+    pub fn lightmap(&self) -> Option<&Lightmap> {
+        self.lightmap.as_ref()
+    }
+
+    /// How many materials or textures could not be found or read.
+    pub fn misses(&self) -> usize {
+        self.misses
+    }
+
+    /// The summed bytes of every texture.
+    pub fn texture_bytes(&self) -> u64 {
+        self.textures.iter().map(MapTexture::bytes).sum()
+    }
+}
+
+/// The side cap per texture that fits the budget, `None` for a texture dropped past the floor.
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "the map texture loader is the first caller")
+)]
+fn caps(infos: &[VtfInfo], limits: TextureLimits) -> Vec<Option<u32>> {
+    // Try one shared cap from the top down to the floor and keep the first that fits.
+    let floor = CAP_FLOOR.min(limits.max_side).max(1);
+    let mut cap = limits.max_side.max(1);
+    loop {
+        let sizes: Vec<u64> = infos.iter().map(|i| chain_bytes(i, cap, limits)).collect();
+        if sizes.iter().sum::<u64>() <= limits.budget_bytes {
+            return vec![Some(cap); infos.len()];
+        }
+        if cap <= floor {
+            return drop_largest(&sizes, cap, limits.budget_bytes);
+        }
+        cap = (cap / 2).max(floor);
+    }
+}
+
+// The lowest shared cap; past it whole textures are dropped instead.
+const CAP_FLOOR: u32 = 128;
+
+// At the floor, drop the largest chains first (ties by first use) until the rest fit.
+fn drop_largest(sizes: &[u64], cap: u32, budget: u64) -> Vec<Option<u32>> {
+    let mut order: Vec<usize> = (0..sizes.len()).collect();
+    order.sort_by(|&a, &b| sizes[b].cmp(&sizes[a]).then(a.cmp(&b)));
+    let mut kept = vec![Some(cap); sizes.len()];
+    let mut total: u64 = sizes.iter().sum();
+    for i in order {
+        if total <= budget {
+            break;
+        }
+        kept[i] = None;
+        total -= sizes[i];
+    }
+    kept
+}
+
+// A texture's estimated bytes under `cap`: the first level whose longer side fits, as BC blocks
+// when it stays compressed or 4 bytes a texel, times 4/3 for the smaller levels.
+fn chain_bytes(info: &VtfInfo, cap: u32, limits: TextureLimits) -> u64 {
+    let (mut w, mut h) = (info.width.max(1), info.height.max(1));
+    while w.max(h) > cap {
+        w = (w / 2).max(1);
+        h = (h / 2).max(1);
+    }
+    let (w, h) = (u64::from(w), u64::from(h));
+    let block_bytes = match info.block {
+        Some(TexelFormat::Bc1) => Some(8),
+        Some(TexelFormat::Bc2 | TexelFormat::Bc3) => Some(16),
+        _ => None,
+    };
+    let top = match block_bytes {
+        Some(bytes) if limits.compressed && w % 4 == 0 && h % 4 == 0 => (w / 4) * (h / 4) * bytes,
+        _ => w * h * 4,
+    };
+    top * 4 / 3
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn info(side: u32) -> VtfInfo {
+        VtfInfo {
+            width: side,
+            height: side,
+            block: Some(TexelFormat::Bc3),
+        }
+    }
+
+    #[test]
+    fn everything_keeps_the_top_cap_when_it_fits() {
+        let caps = caps(&[info(1024), info(512)], TextureLimits::new(true));
+        assert_eq!(caps, [Some(1024), Some(1024)]);
+    }
+
+    #[test]
+    fn the_cap_halves_until_the_total_fits() {
+        // RGBA8: a 1024 chain is about 5.3 MiB, a 512 chain 1.3 MiB.
+        let limits = TextureLimits::new(false).with_budget(3 * 1024 * 1024);
+        assert_eq!(
+            caps(&[info(1024), info(1024)], limits),
+            [Some(512), Some(512)]
+        );
+    }
+
+    #[test]
+    fn past_the_floor_the_largest_textures_drop_first() {
+        // At 128 each RGBA8 chain is about 87 KiB; a 100 KiB budget keeps one.
+        let limits = TextureLimits::new(false).with_budget(100 * 1024);
+        assert_eq!(
+            caps(&[info(64), info(1024), info(1024)], limits),
+            [Some(128), None, None]
+        );
     }
 }

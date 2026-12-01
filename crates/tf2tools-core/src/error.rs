@@ -2903,6 +2903,18 @@ pub enum MapMeshError {
     TooLarge,
 }
 
+/// Why a map's textures could not be loaded.
+#[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
+pub enum MapTexturesError {
+    /// The map file could not be read, or is not a BSP the reader accepts.
+    #[error("the map cannot be read: {0}")]
+    MapUnreadable(String),
+    /// The caller cancelled the load before it finished.
+    #[error("the texture load was cancelled")]
+    Cancelled,
+}
+
 /// Why a demo's header could not be read.
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
