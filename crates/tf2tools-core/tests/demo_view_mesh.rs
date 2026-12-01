@@ -3,8 +3,8 @@
 
 use crate::common::demo_view::{BspOptions, bsp};
 use tf2tools_core::{
-    MAX_MAP_BYTES, MAX_MAP_TRIANGLES, MapMesh, MapMeshError, load_map_file, load_map_file_capped,
-    load_map_mesh, panic_mark,
+    MAX_MAP_BYTES, MAX_MAP_TRIANGLES, MapMesh, MapMeshError, MoverPose, load_map_file,
+    load_map_file_capped, load_map_mesh, panic_mark,
 };
 
 fn near(a: [f32; 3], b: [f32; 3]) -> bool {
@@ -195,4 +195,72 @@ fn a_bad_ray_never_hits() {
     assert_eq!(mesh.ray_hit([f32::NAN, 32., 50.], [0., 0., -1.], 96.), None);
     assert_eq!(mesh.ray_hit([32., 32., 50.], [0., 0., -1.], f32::NAN), None);
     assert_eq!(mesh.ray_hit([32., 32., 50.], [0., 0., -1.], -5.), None);
+}
+
+#[test]
+fn a_door_is_a_mover_part_in_local_coordinates_with_its_rest_pose() {
+    let mesh = mesh(BspOptions {
+        brush_class: "func_door",
+        ..BspOptions::default()
+    });
+    // Only the world floor stays baked; the door's floor (x 36..100) left the static mesh.
+    assert_eq!(mesh.triangle_count(), 2);
+    assert!(near(mesh.bounds().1, [64., 64., 0.]), "{:?}", mesh.bounds());
+    assert_eq!(mesh.ray_hit([90., 32., 50.], [0., 0., -1.], 96.), None);
+
+    assert_eq!(mesh.movers().len(), 1);
+    let part = &mesh.movers()[0];
+    assert_eq!(part.model(), 1);
+    assert_eq!(part.positions().len(), 6);
+    assert_eq!(part.normals().len(), 6);
+    assert!(part.positions().iter().all(|p| {
+        (0. ..=64.).contains(&p[0]) && (0. ..=64.).contains(&p[1]) && p[2].abs() < 1e-3
+    }));
+    for corner in [[0., 0., 0.], [64., 0., 0.], [64., 64., 0.], [0., 64., 0.]] {
+        assert!(
+            part.positions().iter().any(|p| near(*p, corner)),
+            "{corner:?}"
+        );
+    }
+    assert!(part.normals().iter().all(|n| near(*n, [0., 0., 1.])));
+    assert_eq!(
+        part.rest(),
+        MoverPose::new(1, [100., 0., 0.], [0., 90., 0.])
+    );
+    assert_eq!(mesh.mover(1), Some(part));
+    assert_eq!(mesh.mover(0), None);
+    assert_eq!(mesh.mover(2), None);
+}
+
+#[test]
+fn every_moving_class_is_split_out() {
+    for class in [
+        "func_door",
+        "func_door_rotating",
+        "func_movelinear",
+        "func_tracktrain",
+        "func_train",
+        "func_rotating",
+        "func_plat",
+        "func_platrot",
+        "func_water_analog",
+        "func_button",
+        "func_rot_button",
+        "momentary_rot_button",
+    ] {
+        let mesh = mesh(BspOptions {
+            brush_class: class,
+            ..BspOptions::default()
+        });
+        assert_eq!(mesh.movers().len(), 1, "{class}");
+        assert_eq!(mesh.triangle_count(), 2, "{class}");
+    }
+}
+
+#[test]
+fn a_func_brush_stays_baked() {
+    let mesh = mesh(BspOptions::default());
+    assert!(mesh.movers().is_empty());
+    assert_eq!(mesh.mover(1), None);
+    assert_eq!(mesh.triangle_count(), 4);
 }

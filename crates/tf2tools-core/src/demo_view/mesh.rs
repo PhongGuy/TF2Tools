@@ -3,6 +3,7 @@
 use std::path::Path;
 
 use super::ray_grid::{CELL, MAX_GRID_ENTRIES, RayGrid};
+use super::tracks::MoverPose;
 use crate::error::MapMeshError;
 use crate::panic_mark::catching;
 
@@ -10,6 +11,54 @@ use crate::panic_mark::catching;
 pub const MAX_MAP_TRIANGLES: usize = 1_000_000;
 /// Largest `.bsp` file read.
 pub const MAX_MAP_BYTES: u64 = 512 * 1024 * 1024;
+
+/// Brush entity classes that move in play; their models are drawn per pose, not baked.
+const MOVING_CLASSES: [&str; 12] = [
+    "func_door",
+    "func_door_rotating",
+    "func_movelinear",
+    "func_tracktrain",
+    "func_train",
+    "func_rotating",
+    "func_plat",
+    "func_platrot",
+    "func_water_analog",
+    "func_button",
+    "func_rot_button",
+    "momentary_rot_button",
+];
+
+/// A moving brush model `*N` kept out of the static mesh, in the model's own coordinates.
+#[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
+pub struct MoverPart {
+    model: u32,
+    positions: Vec<[f32; 3]>,
+    normals: Vec<[f32; 3]>,
+    rest: MoverPose,
+}
+
+impl MoverPart {
+    /// The brush model number N of the map's `*N`.
+    pub fn model(&self) -> u32 {
+        self.model
+    }
+
+    /// Model-local vertex positions, three per triangle.
+    pub fn positions(&self) -> &[[f32; 3]] {
+        &self.positions
+    }
+
+    /// One model-local normal per vertex: its face's plane normal.
+    pub fn normals(&self) -> &[[f32; 3]] {
+        &self.normals
+    }
+
+    /// Where the map places the model before anything moves it.
+    pub fn rest(&self) -> MoverPose {
+        self.rest
+    }
+}
 
 /// A map as a triangle list with one flat normal per vertex.
 #[derive(Debug, Clone, PartialEq)]
@@ -19,6 +68,7 @@ pub struct MapMesh {
     normals: Vec<[f32; 3]>,
     start: Option<([f32; 3], f32)>,
     grid: Option<RayGrid>,
+    movers: Vec<MoverPart>,
 }
 
 impl MapMesh {
@@ -30,6 +80,17 @@ impl MapMesh {
     /// One normal per vertex: its face's plane normal.
     pub fn normals(&self) -> &[[f32; 3]] {
         &self.normals
+    }
+
+    /// The moving brush models, by ascending model number; none of them is in [`Self::positions`].
+    pub fn movers(&self) -> &[MoverPart] {
+        &self.movers
+    }
+
+    /// The moving part drawn for brush model `*model`, if it is one.
+    pub fn mover(&self, model: u32) -> Option<&MoverPart> {
+        let at = self.movers.binary_search_by_key(&model, |p| p.model).ok()?;
+        self.movers.get(at)
     }
 
     /// Number of triangles.
@@ -82,6 +143,7 @@ impl MapMesh {
             grid: RayGrid::build(&positions, CELL, MAX_GRID_ENTRIES),
             positions,
             start: None,
+            movers: Vec::new(),
         }
     }
 }
@@ -129,10 +191,35 @@ fn build(bsp: &[u8], max_triangles: usize) -> Result<MapMesh, MapMeshError> {
             })
     };
 
-    let (mut positions, mut normals) = (Vec::new(), Vec::new());
+    // Brush model `*i` moves when the entity naming it has a moving class; it rests where that
+    // entity's origin and angles put it.
+    let mover_rest = |index: usize| -> Option<MoverPose> {
+        let wanted = format!("*{index}");
+        let e = bsp
+            .entities
+            .iter()
+            .find(|e| e.prop("model") == Some(wanted.as_str()))?;
+        let class = e.prop("classname")?;
+        let model = u32::try_from(index).ok()?;
+        MOVING_CLASSES
+            .contains(&class)
+            .then(|| MoverPose::new(model, vec3(e.prop("origin")), vec3(e.prop("angles"))))
+    };
+
+    let (mut positions, mut normals, mut movers) = (Vec::new(), Vec::new(), Vec::new());
+    let mut drawn = 0usize;
     for (index, model) in bsp.models().enumerate() {
-        // Model 0 is the world and stays where it is.
-        let (origin, matrix) = if index == 0 {
+        // Model 0 is the world and stays where it is; a mover keeps its own coordinates.
+        let mut part = (index > 0)
+            .then(|| mover_rest(index))
+            .flatten()
+            .map(|rest| MoverPart {
+                model: rest.model(),
+                positions: Vec::new(),
+                normals: Vec::new(),
+                rest,
+            });
+        let (origin, matrix) = if index == 0 || part.is_some() {
             ([0.0; 3], angle_matrix([0.0; 3]))
         } else {
             placement(index)
@@ -145,15 +232,21 @@ fn build(bsp: &[u8], max_triangles: usize) -> Result<MapMesh, MapMeshError> {
                 let n = face.normal();
                 [n.x, n.y, n.z]
             });
+            let (out_positions, out_normals) = match part.as_mut() {
+                Some(part) => (&mut part.positions, &mut part.normals),
+                None => (&mut positions, &mut normals),
+            };
             for v in face.vertex_positions() {
                 let p = rotate(&matrix, [v.x, v.y, v.z]);
-                positions.push([p[0] + origin[0], p[1] + origin[1], p[2] + origin[2]]);
-                normals.push(normal);
+                out_positions.push([p[0] + origin[0], p[1] + origin[1], p[2] + origin[2]]);
+                out_normals.push(normal);
+                drawn += 1;
             }
-            if positions.len() / 3 > max_triangles {
+            if drawn / 3 > max_triangles {
                 return Err(MapMeshError::TooLarge);
             }
         }
+        movers.extend(part.filter(|p| !p.positions.is_empty()));
     }
     if positions.is_empty() {
         return Err(MapMeshError::Empty);
@@ -170,6 +263,7 @@ fn build(bsp: &[u8], max_triangles: usize) -> Result<MapMesh, MapMeshError> {
         normals,
         start,
         grid,
+        movers,
     })
 }
 
@@ -222,6 +316,7 @@ mod tests {
             normals: vec![[0., 0., 1.]; 3],
             positions: p,
             start: None,
+            movers: Vec::new(),
         };
         assert_eq!(mesh.grid_bytes(), 0);
         assert_eq!(mesh.ray_hit([500., -500., 50.], [0., 0., -1.], 96.), None);

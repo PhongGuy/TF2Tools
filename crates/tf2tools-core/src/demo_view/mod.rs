@@ -23,7 +23,8 @@ pub use clock::PlaybackClock;
 pub use free_fly::{FlyInput, FreeFly};
 pub use header::{DemoHeader, read_demo_header};
 pub use mesh::{
-    MAX_MAP_BYTES, MAX_MAP_TRIANGLES, MapMesh, load_map_file, load_map_file_capped, load_map_mesh,
+    MAX_MAP_BYTES, MAX_MAP_TRIANGLES, MapMesh, MoverPart, load_map_file, load_map_file_capped,
+    load_map_mesh,
 };
 pub use playback::{PlaybackEvent, read_demo_playback, read_demo_tracks};
 pub use snapshot::{DemoSnapshot, MAX_SNAPSHOT_BYTES, SnapshotPlayer, read_demo_snapshot};

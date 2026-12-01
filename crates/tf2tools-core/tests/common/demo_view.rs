@@ -5,8 +5,10 @@
 /// TOOLS/TOOLSCLIP face (z 8), a NODRAW face (z 16) and brush model `*1`, a 64x64 floor.
 #[derive(Clone, Debug)]
 pub struct BspOptions {
-    /// The `"origin"` and `"angles"` of the `func_brush` whose model is `*1`.
+    /// The `"origin"` and `"angles"` of the entity whose model is `*1`.
     pub brush: (&'static str, &'static str),
+    /// The `"classname"` of the entity whose model is `*1`.
+    pub brush_class: &'static str,
     /// Each `info_player_teamspawn`'s `"origin"` and `"angles"`, in entity-lump order.
     pub spawns: Vec<(&'static str, &'static str)>,
     /// Gives the first face a plane index past the plane lump, which vbsp's `Face::normal` unwraps.
@@ -19,6 +21,7 @@ impl Default for BspOptions {
     fn default() -> Self {
         Self {
             brush: ("100 0 0", "0 90 0"),
+            brush_class: "func_brush",
             spawns: vec![("10 20 30", "0 45 0"), ("500 500 500", "0 180 0")],
             bad_plane: false,
             only_tools: false,
@@ -115,8 +118,8 @@ pub fn bsp(opts: &BspOptions) -> Vec<u8> {
     i16s(&mut nodes, &[0, 0]);
     let mut ents = String::from("{\n\"classname\" \"worldspawn\"\n}\n");
     ents += &format!(
-        "{{\n\"classname\" \"func_brush\"\n\"model\" \"*1\"\n\"origin\" \"{}\"\n\"angles\" \"{}\"\n}}\n",
-        opts.brush.0, opts.brush.1
+        "{{\n\"classname\" \"{}\"\n\"model\" \"*1\"\n\"origin\" \"{}\"\n\"angles\" \"{}\"\n}}\n",
+        opts.brush_class, opts.brush.0, opts.brush.1
     );
     for (origin, angles) in &opts.spawns {
         ents += &format!(
