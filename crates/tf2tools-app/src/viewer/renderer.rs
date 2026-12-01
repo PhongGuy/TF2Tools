@@ -116,6 +116,7 @@ fn vs(
     @location(1) normal: vec3<f32>,
     @location(2) bones: vec4<u32>,
     @location(3) weights: vec3<f32>,
+    @location(4) uv: vec2<f32>,
 ) -> Out {
     let p = vec4<f32>(pos, 1.0);
     let n = vec4<f32>(normal, 0.0);
@@ -1064,8 +1065,7 @@ impl Gpu {
             bind_group_layouts: &[Some(layout), Some(palette_layout)],
             immediate_size: 0,
         });
-        let attributes =
-            wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Uint8x4, 3 => Float32x3];
+        let attributes = wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Uint8x4, 3 => Float32x3, 4 => Float32x2];
         device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("viewer models"),
             layout: Some(&pipeline_layout),

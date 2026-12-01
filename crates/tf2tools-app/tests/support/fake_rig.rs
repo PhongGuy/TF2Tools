@@ -127,7 +127,9 @@ pub fn box_mesh(half: f32, height: f32) -> SkinMesh {
             first: 0,
             count: 36,
             eyeball: false,
+            material: 0,
         }],
+        uvs: &[[0.5, 0.5]; 8],
     };
     SkinMesh::new(&parts, 1).expect("a valid box")
 }
