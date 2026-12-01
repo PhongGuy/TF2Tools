@@ -1,10 +1,10 @@
 //! Picks the snapshot tick from a stream of per-tick player rows.
 
 use super::ActionRow;
-use super::MoverRow;
 use super::kills::KillRow;
 use super::shots::ProjectileRow;
 use super::{DemoSnapshot, SnapshotPlayer, eye_height};
+use super::{MoverRow, PropRow};
 use crate::demo_view::tracks::PlayerId;
 use crate::hud_maker::Team;
 use crate::weapons::TfClass;
@@ -57,6 +57,8 @@ pub(crate) struct TickFrame {
     pub actions: Vec<ActionRow>,
     /// Brush models whose pose changed since the last frame.
     pub movers: Vec<MoverRow>,
+    /// Prop lives whose state changed since the last frame.
+    pub props: Vec<PropRow>,
 }
 
 /// Whether the picker wants more frames.

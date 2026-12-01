@@ -2,7 +2,7 @@
 //! entities are read from the same tracker, composed onto their parents.
 
 use std::cell::Cell;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
 use tf_demo_parser::ParserState;
@@ -10,7 +10,9 @@ use tf_demo_parser::demo::message::packetentities::{PacketEntity, UpdateType};
 use tf_demo_parser::demo::sendprop::{SendProp, SendPropIdentifier};
 use tf_demo_parser::demo::vector::Vector;
 
-use super::props::{EF_NODRAW, MAX_PARENT_DEPTH, Pose, Precached, compose, precached};
+use super::props::{
+    EF_NODRAW, MAX_PARENT_DEPTH, Pose, Precached, PropRow, PropState, compose, precached,
+};
 use super::weapons::NULL_HANDLE;
 
 const ORIGIN: SendPropIdentifier = SendPropIdentifier::new("DT_BaseEntity", "m_vecOrigin");
@@ -58,7 +60,6 @@ pub(crate) struct Life {
 
 /// What a prop entity shows now. The model is the precache slot's shared text, so comparing two
 /// `Seen`s never clones a string.
-#[cfg_attr(not(test), expect(dead_code, reason = "read by Task 4's flush"))]
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum Seen {
     Shown {
@@ -118,6 +119,14 @@ struct Entity {
     emitted: Option<MoverRow>,
 }
 
+// The prop life an entity holds: its serial, whether it sent a row, and what it last sent.
+#[derive(Debug)]
+struct PropLife {
+    serial: u32,
+    sent: bool,
+    last: Option<Seen>,
+}
+
 // What a model precache slot names, kept in the form its reader wants.
 #[derive(Debug, Clone, PartialEq)]
 enum Slot {
@@ -135,6 +144,13 @@ pub(crate) struct Movers {
     all_dirty: bool,
     // Rows wait here by entity until a real frame takes them, so signon packets lose none.
     pending: Cell<BTreeMap<u32, MoverRow>>,
+    // Prop lives by entity, and each parent index's children, so a moved parent re-poses them.
+    lives: HashMap<u32, PropLife>,
+    children: HashMap<u32, Vec<u32>>,
+    // Prop rows wait by life, so a Gone and the next life's first row both survive one flush.
+    pending_props: Cell<BTreeMap<(u32, u32), PropRow>>,
+    #[cfg(test)]
+    pub(super) evaluated: usize,
 }
 
 impl Movers {
@@ -166,7 +182,25 @@ impl Movers {
         if entity >= MAX_ENTITIES || (life.is_none() && props.is_empty()) {
             return;
         }
+        // A new serial or a class that is no longer a prop ends the life the entity held.
+        if let Some(life) = life {
+            let ended = self
+                .lives
+                .get(&entity)
+                .is_some_and(|old| !life.prop || old.serial != life.serial);
+            if ended {
+                self.end_life(entity);
+            }
+            if life.prop {
+                self.lives.entry(entity).or_insert(PropLife {
+                    serial: life.serial,
+                    sent: false,
+                    last: None,
+                });
+            }
+        }
         let state = self.entities.entry(entity).or_default();
+        let parent_before = state.parent;
         if let Some(life) = life {
             *state = Entity {
                 prop: life.prop,
@@ -187,18 +221,60 @@ impl Movers {
                 MoverProp::Attachment(a) => state.attachment = a,
             }
         }
+        let parent_after = state.parent;
+        if parent_before != parent_after {
+            self.unlink(entity, parent_before);
+            if let Some(parent) = parent_after {
+                self.children.entry(parent).or_default().push(entity);
+            }
+        }
         self.dirty.push(entity);
     }
 
-    /// Forgets a deleted entity; its last pose stays with whoever already took it.
+    /// Forgets a deleted entity; its last pose stays with whoever already took it. A prop life
+    /// that sent a row sends Gone, and the entity's children are looked at again.
     pub(crate) fn remove(&mut self, entity: u32) {
-        self.entities.remove(&entity);
+        self.end_life(entity);
+        // Its own child list stays: the children still name this index.
+        if let Some(state) = self.entities.remove(&entity) {
+            self.unlink(entity, state.parent);
+            self.dirty.push(entity);
+        }
+    }
+
+    // Drops the entity's prop life, sending Gone for it when it ever sent a row.
+    fn end_life(&mut self, entity: u32) {
+        if let Some(old) = self.lives.remove(&entity).filter(|old| old.sent) {
+            let row = PropRow {
+                entity,
+                serial: old.serial,
+                state: PropState::Gone,
+            };
+            self.pending_props
+                .get_mut()
+                .insert((entity, old.serial), row);
+        }
+    }
+
+    // Takes `entity` off its old parent's child list.
+    fn unlink(&mut self, entity: u32, parent: Option<u32>) {
+        let Some(parent) = parent else {
+            return;
+        };
+        if let Some(list) = self.children.get_mut(&parent) {
+            list.retain(|&c| c != entity);
+            if list.is_empty() {
+                self.children.remove(&parent);
+            }
+        }
     }
 
     /// Turns every entity touched since the last flush into a row when its pose changed.
     pub(crate) fn flush(&mut self) {
+        let all = std::mem::take(&mut self.all_dirty);
+        self.flush_props(all);
         let pending = self.pending.get_mut();
-        if std::mem::take(&mut self.all_dirty) {
+        if all {
             self.dirty.clear();
             self.dirty.extend(self.entities.keys());
         }
@@ -221,10 +297,88 @@ impl Movers {
         self.pending.take().into_values().collect()
     }
 
+    /// The prop rows waiting since the last take, by entity then serial.
+    pub(crate) fn take_props(&self) -> Vec<PropRow> {
+        self.pending_props.take().into_values().collect()
+    }
+
+    // Looks again at each prop that changed and each prop riding on a changed entity, found
+    // breadth-first through the children index, or at every prop when `all` is set. Only a
+    // change from what the life last sent becomes a row.
+    fn flush_props(&mut self, all: bool) {
+        let mut look: Vec<u32> = if all {
+            self.lives.keys().copied().collect()
+        } else {
+            let mut visited: HashSet<u32> = self.dirty.iter().copied().collect();
+            let mut level: Vec<u32> = visited.iter().copied().collect();
+            let mut look: Vec<u32> = level
+                .iter()
+                .copied()
+                .filter(|e| self.lives.contains_key(e))
+                .collect();
+            for _ in 0..MAX_PARENT_DEPTH {
+                let next: Vec<u32> = level
+                    .iter()
+                    .filter_map(|p| self.children.get(p))
+                    .flatten()
+                    .copied()
+                    .filter(|&c| visited.insert(c))
+                    .collect();
+                look.extend(next.iter().copied().filter(|e| self.lives.contains_key(e)));
+                if next.is_empty() {
+                    break;
+                }
+                level = next;
+            }
+            look
+        };
+        look.sort_unstable();
+        for entity in look {
+            #[cfg(test)]
+            {
+                self.evaluated += 1;
+            }
+            // None keeps the last state: the prop is not drawable yet, or left the map.
+            let Some(seen) = self.prop_seen(entity) else {
+                continue;
+            };
+            let Some(life) = self.lives.get_mut(&entity) else {
+                continue;
+            };
+            if life.last.as_ref() == Some(&seen) {
+                continue;
+            }
+            let state = match &seen {
+                Seen::Shown {
+                    model,
+                    origin,
+                    angles,
+                    skin,
+                } => PropState::Shown {
+                    model: model.to_string(),
+                    origin: *origin,
+                    angles: *angles,
+                    skin: *skin,
+                },
+                Seen::Hidden => PropState::Hidden,
+            };
+            life.last = Some(seen);
+            life.sent = true;
+            let key = (entity, life.serial);
+            self.pending_props.get_mut().insert(
+                key,
+                PropRow {
+                    entity,
+                    serial: life.serial,
+                    state,
+                },
+            );
+        }
+    }
+
     /// None unless `entity`'s life is a prop class naming a studio model slot with a pose on the
     /// map; Hidden for `EF_NODRAW`, a non-zero attachment anywhere up the chain, or a chain that is broken
     /// (a parent nothing sent or without an origin), longer than `MAX_PARENT_DEPTH` or a cycle.
-    #[cfg_attr(not(test), expect(dead_code, reason = "read by Task 4's flush"))]
     pub(crate) fn prop_seen(&self, entity: u32) -> Option<Seen> {
         let state = self.entities.get(&entity).filter(|s| s.prop)?;
         let slot = usize::try_from(state.model?).ok()?;
@@ -733,5 +887,169 @@ mod tests {
         far[3] = Parent(50);
         m.update(72, life(1), &far);
         assert_eq!(m.prop_seen(72), None, "composed past the map");
+    }
+
+    use super::super::props::{PropRow, PropState};
+
+    fn row(
+        entity: u32,
+        serial: u32,
+        model: &str,
+        origin: [f32; 3],
+        angles: [f32; 3],
+        skin: u8,
+    ) -> PropRow {
+        PropRow {
+            entity,
+            serial,
+            state: PropState::Shown {
+                model: model.into(),
+                origin,
+                angles,
+                skin,
+            },
+        }
+    }
+
+    fn state(entity: u32, serial: u32, state: PropState) -> PropRow {
+        PropRow {
+            entity,
+            serial,
+            state,
+        }
+    }
+
+    fn props_seen(m: &mut Movers) -> Vec<PropRow> {
+        m.flush();
+        m.take_props()
+    }
+
+    #[test]
+    fn a_prop_life_sends_its_pose_once_and_again_when_it_changes() {
+        let mut m = prop_movers();
+        m.update(70, life(9), &locker(5, 10.));
+        m.update(71, life(4), &locker(6, 20.));
+        assert_eq!(
+            props_seen(&mut m),
+            [
+                row(70, 9, LOCKER, [10., 0., 0.], [0., 90., 0.], 1),
+                row(
+                    71,
+                    4,
+                    "models/props/door.mdl",
+                    [20., 0., 0.],
+                    [0., 90., 0.],
+                    1
+                ),
+            ]
+        );
+        m.update(70, None, &[Origin([10., 0., 0.])]);
+        assert!(props_seen(&mut m).is_empty(), "same pose");
+        m.update(70, None, &[Origin([12., 0., 0.])]);
+        assert_eq!(
+            props_seen(&mut m),
+            [row(70, 9, LOCKER, [12., 0., 0.], [0., 90., 0.], 1)]
+        );
+    }
+
+    #[test]
+    fn nodraw_sends_hidden_then_shown() {
+        let mut m = prop_movers();
+        m.update(70, life(1), &locker(5, 0.));
+        props_seen(&mut m);
+        m.update(70, None, &[Effects(EF_NODRAW)]);
+        assert_eq!(props_seen(&mut m), [state(70, 1, PropState::Hidden)]);
+        m.update(70, None, &[Effects(0)]);
+        assert_eq!(
+            props_seen(&mut m),
+            [row(70, 1, LOCKER, [0.; 3], [0., 90., 0.], 1)]
+        );
+    }
+
+    #[test]
+    fn a_deleted_prop_is_gone_once_and_a_leave_keeps_it() {
+        let mut m = prop_movers();
+        m.update(70, life(1), &locker(5, 0.));
+        props_seen(&mut m);
+        m.update(70, None, &[]);
+        assert!(props_seen(&mut m).is_empty(), "a leave sends nothing");
+        m.remove(70);
+        m.remove(70);
+        assert_eq!(props_seen(&mut m), [state(70, 1, PropState::Gone)]);
+        m.update(71, life(1), &[Model(5)]);
+        m.remove(71);
+        assert!(props_seen(&mut m).is_empty(), "never shown, never gone");
+    }
+
+    #[test]
+    fn a_new_serial_ends_the_old_life_and_the_same_serial_continues_it() {
+        let mut m = prop_movers();
+        m.update(70, life(1), &locker(5, 0.));
+        props_seen(&mut m);
+        m.update(70, life(1), &locker(5, 4.));
+        assert_eq!(
+            props_seen(&mut m),
+            [row(70, 1, LOCKER, [4., 0., 0.], [0., 90., 0.], 1)]
+        );
+        m.update(70, life(2), &locker(5, 8.));
+        assert_eq!(
+            props_seen(&mut m),
+            [
+                state(70, 1, PropState::Gone),
+                row(70, 2, LOCKER, [8., 0., 0.], [0., 90., 0.], 1)
+            ]
+        );
+    }
+
+    #[test]
+    fn a_child_moves_with_its_parent_and_hides_when_the_parent_is_deleted() {
+        let mut m = prop_movers();
+        m.update(50, Some(Life::default()), &[Origin([100., 0., 0.])]);
+        let mut props = locker(5, 10.);
+        props[3] = Parent(50);
+        m.update(70, life(1), &props);
+        props_seen(&mut m);
+        m.update(50, None, &[Origin([200., 0., 0.])]);
+        assert_eq!(
+            props_seen(&mut m),
+            [row(70, 1, LOCKER, [210., 0., 0.], [0., 90., 0.], 1)]
+        );
+        m.remove(50);
+        assert_eq!(props_seen(&mut m), [state(70, 1, PropState::Hidden)]);
+    }
+
+    #[test]
+    fn only_a_changed_prop_and_the_descendants_of_a_changed_entity_are_looked_at_again() {
+        let mut m = prop_movers();
+        m.update(50, Some(Life::default()), &[Origin([0.; 3])]);
+        m.update(60, Some(Life::default()), &[Origin([0.; 3]), Parent(50)]);
+        let mut grandchild = locker(5, 1.);
+        grandchild[3] = Parent(60);
+        m.update(70, life(1), &grandchild);
+        for e in 71..=79 {
+            m.update(e, life(1), &locker(5, e as f32));
+        }
+        assert_eq!(props_seen(&mut m).len(), 10);
+        m.evaluated = 0;
+        m.update(50, None, &[Origin([5., 0., 0.])]);
+        assert_eq!(props_seen(&mut m).len(), 1);
+        assert_eq!(m.evaluated, 1, "only the grandchild");
+        m.evaluated = 0;
+        m.update(75, None, &[Origin([0., 1., 0.])]);
+        assert_eq!(props_seen(&mut m).len(), 1);
+        assert_eq!(m.evaluated, 1, "only the prop itself");
+    }
+
+    #[test]
+    fn a_late_model_sends_every_prop_that_names_it() {
+        let mut m = Movers::default();
+        m.update(70, life(1), &locker(5, 70_000.));
+        m.update(71, life(1), &locker(5, 0.));
+        assert!(props_seen(&mut m).is_empty(), "slot 5 is not precached yet");
+        m.precache(5, Some(LOCKER));
+        assert_eq!(
+            props_seen(&mut m),
+            [row(71, 1, LOCKER, [0.; 3], [0., 90., 0.], 1)]
+        );
     }
 }

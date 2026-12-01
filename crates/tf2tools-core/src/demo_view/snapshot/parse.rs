@@ -619,6 +619,7 @@ impl Tracker {
             kills: Vec::new(),
             actions: Vec::new(),
             movers: Vec::new(),
+            props: Vec::new(),
         }
     }
 }
@@ -705,6 +706,7 @@ fn drive_with<H: BorrowMessageHandler<Output = Tracker> + Default>(
                 frame.kills = rows_since(&tick.state.kills, &mut kills_seen);
                 frame.actions = rows_since(&tick.state.actions, &mut actions_seen);
                 frame.movers = tick.state.movers.take_rows();
+                frame.props = tick.state.movers.take_props();
                 if on_frame(frame, &clocking).is_break() {
                     break;
                 }

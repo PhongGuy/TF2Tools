@@ -21,6 +21,27 @@ pub(crate) type Pose = ([f32; 3], [f32; 3]);
 /// The longest studio model path read, in bytes; Source's MAX_PATH.
 const MAX_MODEL_PATH: usize = 260;
 
+/// What one prop life shows from this frame on.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum PropState {
+    Shown {
+        model: String,
+        origin: [f32; 3],
+        angles: [f32; 3],
+        skin: u8,
+    },
+    Hidden,
+    Gone,
+}
+
+/// A change in what one prop life, keyed by entity and serial, shows.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct PropRow {
+    pub entity: u32,
+    pub serial: u32,
+    pub state: PropState,
+}
+
 /// What a model precache slot names.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum Precached {
