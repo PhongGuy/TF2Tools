@@ -9,6 +9,9 @@ mod kills;
 mod movers;
 mod parse;
 mod pick;
+mod props;
+#[cfg(test)]
+mod props_probe;
 mod shots;
 mod weapons;
 
@@ -20,6 +23,8 @@ pub(crate) use parse::{Clocking, TempEntities, drive, read_prefix};
 pub(crate) use pick::{
     SENTINEL_TICK, SnapshotPicker, Step, TickFrame, TickRow, drawable, into_snapshot,
 };
+pub(crate) use props::PropRow;
+pub(crate) use props::PropState;
 pub(crate) use shots::ProjectileRow;
 
 /// The most of a demo read when looking for players; the early-match tick sits well inside it.

@@ -14,10 +14,11 @@ mod kills;
 mod motion;
 mod movers;
 mod projectiles;
+mod props;
 mod smooth;
 mod view;
 
-use crate::demo_view::snapshot::{KillRow, MoverRow, PartyRow, ProjectileRow};
+use crate::demo_view::snapshot::{KillRow, MoverRow, PartyRow, ProjectileRow, PropRow, PropState};
 pub(crate) use actions::ActionKind;
 pub(crate) use actions::MAX_ACTIONS;
 pub(crate) use actions::WeaponAction;
@@ -27,6 +28,8 @@ pub use movers::MoverPose;
 use movers::{MoverBuilder, MoverSample, MoverTrack};
 use projectiles::{ProjectileBuilder, ProjectileSample, ProjectileTrack};
 pub use projectiles::{ProjectileKind, ProjectileView};
+pub use props::PropView;
+use props::{PropBuilder, PropLife, PropSample};
 
 /// The most of a demo read for its tracks; a longer demo plays up to where this prefix ends.
 pub const MAX_DEMO_BYTES: u64 = 512 * 1024 * 1024;
@@ -36,6 +39,8 @@ pub const MAX_TRACK_SAMPLES: usize = 8_000_000;
 pub const MAX_PROJECTILE_SAMPLES: usize = 4_000_000;
 /// The most brush-model pose samples one demo's tracks hold (28 MB at 28 B).
 pub const MAX_MOVER_SAMPLES: usize = 1_000_000;
+/// The most prop pose samples one demo's tracks hold (36 MB at 36 B).
+pub const MAX_PROP_SAMPLES: usize = 1_000_000;
 /// The most kills one demo's tracks hold.
 pub const MAX_KILLS: usize = 20_000;
 
@@ -45,6 +50,9 @@ pub type DemoTestShot = (u32, u32, ProjectileKind, Team, bool, [f32; 3]);
 /// `(tick, model, origin, angles)`, for tests outside the crate.
 #[doc(hidden)]
 pub type DemoTestMover = (u32, u32, [f32; 3], [f32; 3]);
+/// `(tick, entity, model, origin, angles, skin)`, for tests outside the crate.
+#[doc(hidden)]
+pub type DemoTestProp<'a> = (u32, u32, &'a str, [f32; 3], [f32; 3], u8);
 /// `(entity, raw name, team, class)`, for tests outside the crate.
 #[doc(hidden)]
 pub type DemoTestParty<'a> = (u32, &'a str, Team, TfClass);
@@ -297,6 +305,8 @@ pub struct DemoTracks {
     pub(crate) projectile_samples: Vec<ProjectileSample>,
     pub(crate) kills: Vec<DemoKill>,
     pub(crate) movers: Vec<MoverTrack>,
+    pub(crate) props: Vec<PropLife>,
+    pub(crate) prop_models: Vec<String>,
 }
 
 impl DemoTracks {
@@ -369,6 +379,36 @@ impl DemoTracks {
         self.movers.iter().map(|t| t.samples.len()).sum()
     }
 
+    /// Every prop drawn at the fractional `tick`, in the order the tracks first saw each life.
+    pub fn props_at(&self, tick: f64) -> impl Iterator<Item = PropView<'_>> + '_ {
+        self.props
+            .iter()
+            .filter_map(move |life| props::view_at(life, &self.prop_models, tick))
+    }
+
+    /// Every prop model path the tracks name, distinct, in first-seen order.
+    pub fn prop_models(&self) -> &[String] {
+        &self.prop_models
+    }
+
+    /// Every distinct (model index, skin) a shown sample draws, lives in order then samples in
+    /// order, so each look is loaded once.
+    pub fn prop_looks(&self) -> Vec<(u32, u8)> {
+        let mut seen = std::collections::HashSet::new();
+        self.props
+            .iter()
+            .flat_map(|life| &life.samples)
+            .filter(|s| s.shown)
+            .map(|s| (s.model, s.skin))
+            .filter(|look| seen.insert(*look))
+            .collect()
+    }
+
+    /// How many prop samples the tracks hold.
+    pub fn prop_sample_count(&self) -> usize {
+        self.props.iter().map(|l| l.samples.len()).sum()
+    }
+
     /// Every kill in the read part of the demo, by tick, same-tick kills in event order.
     pub fn kills(&self) -> &[DemoKill] {
         &self.kills
@@ -413,8 +453,17 @@ impl DemoTracks {
                 .iter()
                 .map(|t| t.samples.capacity() * size_of::<MoverSample>())
                 .sum::<usize>();
+        let props = self.props.capacity() * size_of::<PropLife>()
+            + self
+                .props
+                .iter()
+                .map(|l| l.samples.capacity() * size_of::<PropSample>())
+                .sum::<usize>()
+            + self.prop_models.capacity() * size_of::<String>()
+            + self.prop_models.iter().map(String::capacity).sum::<usize>();
         players
             + movers
+            + props
             + runs
             + samples
             + names
@@ -605,6 +654,35 @@ impl DemoTracks {
         self
     }
 
+    /// These tracks with their props replaced by `rows` as shown rows of serial 0, built by the
+    /// real builder, one kept frame per distinct tick.
+    #[doc(hidden)]
+    pub fn with_test_props(mut self, rows: &[DemoTestProp<'_>]) -> Self {
+        let mut rows = rows.to_vec();
+        rows.sort_by_key(|r| r.0);
+        let mut builder = PropBuilder::default();
+        let mut prev = None;
+        for frame in rows.chunk_by(|a, b| a.0 == b.0) {
+            let shown: Vec<PropRow> = frame
+                .iter()
+                .map(|&(_, entity, model, origin, angles, skin)| PropRow {
+                    entity,
+                    serial: 0,
+                    state: PropState::Shown {
+                        model: model.to_owned(),
+                        origin,
+                        angles,
+                        skin,
+                    },
+                })
+                .collect();
+            builder.push(frame[0].0, prev, &shown);
+            prev = Some(frame[0].0);
+        }
+        (self.prop_models, self.props) = builder.finish();
+        self
+    }
+
     /// Tracks through `frames`, for tests outside the crate: player `i` of each frame is one
     /// player with one run. `None` when no frame holds a player.
     #[doc(hidden)]
@@ -667,6 +745,8 @@ impl DemoTracks {
             projectile_samples: Vec::new(),
             kills: Vec::new(),
             movers: Vec::new(),
+            props: Vec::new(),
+            prop_models: Vec::new(),
         })
     }
 

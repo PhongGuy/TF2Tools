@@ -51,9 +51,9 @@ pub use studio::{
     StudioMaterials, StudioPak, ViewAction, ViewEvent, ViewInput, WeaponModel,
 };
 pub use tracks::{
-    DemoKill, DemoTestKill, DemoTestMover, DemoTestParty, DemoTestShot, DemoTracks, EyePose,
-    FollowPose, KillParty, MAX_DEMO_BYTES, MAX_KILLS, MAX_MOVER_SAMPLES, MAX_PROJECTILE_SAMPLES,
-    MAX_TRACK_SAMPLES, MoverPose, PlayerId, ProjectileKind, ProjectileView, TrackCut,
-    TrackedPlayer,
+    DemoKill, DemoTestKill, DemoTestMover, DemoTestParty, DemoTestProp, DemoTestShot, DemoTracks,
+    EyePose, FollowPose, KillParty, MAX_DEMO_BYTES, MAX_KILLS, MAX_MOVER_SAMPLES,
+    MAX_PROJECTILE_SAMPLES, MAX_PROP_SAMPLES, MAX_TRACK_SAMPLES, MoverPose, PlayerId,
+    ProjectileKind, ProjectileView, PropView, TrackCut, TrackedPlayer,
 };
 pub use weapon_models::{ItemTables, WeaponModels};
