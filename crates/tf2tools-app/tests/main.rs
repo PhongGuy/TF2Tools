@@ -49,6 +49,7 @@ mod crosshair_store_download;
 mod crosshairs;
 mod crosshairs_autosave;
 mod crosshairs_board;
+mod crosshairs_drop;
 mod crosshairs_perf;
 mod curated_model;
 mod demo_viewer;
