@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 use super::actions::note_action;
 use super::movers::MoverBuilder;
 use super::projectiles::{ProjectileBuilder, sample_of};
+use super::props::PropBuilder;
 use super::{
     DemoKill, DemoTracks, JUMPING, MAX_KILLS, MAX_MOVER_SAMPLES, MAX_PROJECTILE_SAMPLES,
     MAX_TRACK_SAMPLES, ON_GROUND, PlayerId, PlayerTrack, TAUNTING, TrackCut, TrackRun, TrackSample,
@@ -57,6 +58,7 @@ pub(crate) struct TrackBuilder {
     players: BTreeMap<u32, Building>,
     shots: ProjectileBuilder,
     movers: MoverBuilder,
+    props: PropBuilder,
     kills: Vec<DemoKill>,
     samples: usize,
     frames: u64,
@@ -84,6 +86,7 @@ impl TrackBuilder {
             players: BTreeMap::new(),
             shots: ProjectileBuilder::default(),
             movers: MoverBuilder::default(),
+            props: PropBuilder::default(),
             kills: Vec::new(),
             samples: 0,
             frames: 0,
@@ -147,6 +150,7 @@ impl TrackBuilder {
 
         self.frames += 1;
         self.movers.push(frame.tick, self.last_tick, &frame.movers);
+        self.props.push(frame.tick, self.last_tick, &frame.props);
         self.first_tick.get_or_insert(frame.tick);
         self.last_tick = Some(frame.tick);
         if self.last_state == Some(PREROUND) && frame.round_state == RUNNING {
@@ -265,6 +269,7 @@ impl TrackBuilder {
         let mut kills = self.kills;
         kills.sort_by_key(DemoKill::tick);
         kills.shrink_to_fit();
+        let (prop_models, props) = self.props.finish();
         Some(DemoTracks {
             players,
             names,
@@ -277,6 +282,8 @@ impl TrackBuilder {
             projectile_samples,
             kills,
             movers: self.movers.finish(),
+            props,
+            prop_models,
         })
     }
 }

@@ -24,7 +24,6 @@ pub(crate) use pick::{
     SENTINEL_TICK, SnapshotPicker, Step, TickFrame, TickRow, drawable, into_snapshot,
 };
 pub(crate) use props::PropRow;
-#[expect(unused_imports, reason = "read by Task 5's builder")]
 pub(crate) use props::PropState;
 pub(crate) use shots::ProjectileRow;
 

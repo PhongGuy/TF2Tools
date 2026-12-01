@@ -14,6 +14,7 @@ mod kills;
 mod motion;
 mod movers;
 mod projectiles;
+mod props;
 mod smooth;
 mod view;
 
@@ -27,6 +28,8 @@ pub use movers::MoverPose;
 use movers::{MoverBuilder, MoverSample, MoverTrack};
 use projectiles::{ProjectileBuilder, ProjectileSample, ProjectileTrack};
 pub use projectiles::{ProjectileKind, ProjectileView};
+use props::PropLife;
+pub use props::PropView;
 
 /// The most of a demo read for its tracks; a longer demo plays up to where this prefix ends.
 pub const MAX_DEMO_BYTES: u64 = 512 * 1024 * 1024;
@@ -297,6 +300,8 @@ pub struct DemoTracks {
     pub(crate) projectile_samples: Vec<ProjectileSample>,
     pub(crate) kills: Vec<DemoKill>,
     pub(crate) movers: Vec<MoverTrack>,
+    pub(crate) props: Vec<PropLife>,
+    pub(crate) prop_models: Vec<String>,
 }
 
 impl DemoTracks {
@@ -367,6 +372,36 @@ impl DemoTracks {
     /// How many brush-model pose samples the tracks hold.
     pub fn mover_sample_count(&self) -> usize {
         self.movers.iter().map(|t| t.samples.len()).sum()
+    }
+
+    /// Every prop drawn at the fractional `tick`, in the order the tracks first saw each life.
+    pub fn props_at(&self, tick: f64) -> impl Iterator<Item = PropView<'_>> + '_ {
+        self.props
+            .iter()
+            .filter_map(move |life| props::view_at(life, &self.prop_models, tick))
+    }
+
+    /// Every prop model path the tracks name, distinct, in first-seen order.
+    pub fn prop_models(&self) -> &[String] {
+        &self.prop_models
+    }
+
+    /// Every distinct (model index, skin) a shown sample draws, lives in order then samples in
+    /// order, so each look is loaded once.
+    pub fn prop_looks(&self) -> Vec<(u32, u8)> {
+        let mut seen = std::collections::HashSet::new();
+        self.props
+            .iter()
+            .flat_map(|life| &life.samples)
+            .filter(|s| s.shown)
+            .map(|s| (s.model, s.skin))
+            .filter(|look| seen.insert(*look))
+            .collect()
+    }
+
+    /// How many prop samples the tracks hold.
+    pub fn prop_sample_count(&self) -> usize {
+        self.props.iter().map(|l| l.samples.len()).sum()
     }
 
     /// Every kill in the read part of the demo, by tick, same-tick kills in event order.
@@ -667,6 +702,8 @@ impl DemoTracks {
             projectile_samples: Vec::new(),
             kills: Vec::new(),
             movers: Vec::new(),
+            props: Vec::new(),
+            prop_models: Vec::new(),
         })
     }
 
