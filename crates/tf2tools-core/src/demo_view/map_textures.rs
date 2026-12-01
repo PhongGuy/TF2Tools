@@ -253,21 +253,21 @@ impl MapTextures {
 const MAX_MATERIALS: usize = 4096;
 // The most source texture bytes held between the budget pass and extraction; past it a
 // texture is read again, so hostile pakfiles cannot grow the load without bound.
-const MAX_RETAINED_SOURCE_BYTES: u64 = 256 * 1024 * 1024;
+pub(crate) const MAX_RETAINED_SOURCE_BYTES: u64 = 256 * 1024 * 1024;
 
 // Source bytes kept from the first pass, at most `cap` in total.
-struct Retained {
+pub(crate) struct Retained {
     held: u64,
     cap: u64,
 }
 
 impl Retained {
-    fn new(cap: u64) -> Self {
+    pub(crate) fn new(cap: u64) -> Self {
         Self { held: 0, cap }
     }
 
     // `bytes` back when they fit under the cap, else None so the caller reads them again.
-    fn keep(&mut self, bytes: Vec<u8>) -> Option<Vec<u8>> {
+    pub(crate) fn keep(&mut self, bytes: Vec<u8>) -> Option<Vec<u8>> {
         let held = self.held.checked_add(bytes.len() as u64)?;
         (held <= self.cap).then(|| {
             self.held = held;

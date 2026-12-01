@@ -13,6 +13,7 @@ mod lumps;
 mod map_textures;
 mod materials;
 mod mesh;
+mod model_textures;
 mod playback;
 mod ray_grid;
 mod snapshot;
@@ -36,6 +37,7 @@ pub use mesh::{
     LightTile, LightmapLayout, MAX_MAP_BYTES, MAX_MAP_TRIANGLES, MapMaterial, MapMesh,
     MaterialRange, MoverPart, load_map_file, load_map_file_capped, load_map_mesh,
 };
+pub use model_textures::{GameMaterials, ModelTextures, load_model_textures};
 pub use playback::{PlaybackEvent, read_demo_playback, read_demo_tracks};
 pub use snapshot::{DemoSnapshot, MAX_SNAPSHOT_BYTES, SnapshotPlayer, read_demo_snapshot};
 pub use studio::{

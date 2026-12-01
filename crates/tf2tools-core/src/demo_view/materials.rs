@@ -98,10 +98,6 @@ impl MaterialFs {
     }
 
     /// The game's four VPKs alone, each that opens; no pakfile and no loose files.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "the model texture loader calls it")
-    )]
     pub(crate) fn game(tf_dir: &Path) -> MaterialFs {
         MaterialFs {
             pak: None,
@@ -111,10 +107,6 @@ impl MaterialFs {
     }
 
     /// Whether nothing opened, so every read misses.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "the model texture loader calls it")
-    )]
     pub(crate) fn is_empty(&self) -> bool {
         self.pak.is_none() && self.loose.is_none() && self.vpks.is_empty()
     }
@@ -258,10 +250,6 @@ pub(crate) fn resolve(fs: &mut MaterialFs, name: &str) -> Option<Resolved> {
 /// A model's material `name` looked up as `materials/<cd><name>.vmt` in each cd dir in order,
 /// the first that resolves winning; no dirs reads as one empty dir. The joined name is
 /// cleaned, so one that climbs out of its dir with `..` is refused.
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "the model texture loader calls it")
-)]
 pub(crate) fn resolve_model(
     fs: &mut MaterialFs,
     cd_dirs: &[String],

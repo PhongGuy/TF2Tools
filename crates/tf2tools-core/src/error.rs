@@ -2927,6 +2927,18 @@ pub enum MapTexturesError {
     Cancelled,
 }
 
+/// Why a batch of model textures could not be loaded.
+#[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
+pub enum ModelTexturesError {
+    /// None of the game's texture or misc VPKs opened.
+    #[error("no TF2 game files were found")]
+    NoInstall,
+    /// The caller cancelled the load before it finished.
+    #[error("the texture load was cancelled")]
+    Cancelled,
+}
+
 /// Why a demo's header could not be read.
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
