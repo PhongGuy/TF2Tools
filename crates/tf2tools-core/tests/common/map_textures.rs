@@ -41,3 +41,18 @@ pub fn dxt1_vtf(width: u16, height: u16, colours: &[u16]) -> Vec<u8> {
 pub const RED_565: u16 = 0xF800;
 pub const GREEN_565: u16 = 0x07E0;
 pub const BLUE_565: u16 = 0x001F;
+
+/// `data` as a Valve LZMA lump: `LZMA`, the decoded and compressed sizes, then the raw stream
+/// with its 5 property bytes.
+pub fn valve_lzma(data: &[u8]) -> Vec<u8> {
+    let mut raw = Vec::new();
+    let options = lzma_rs::compress::Options {
+        unpacked_size: lzma_rs::compress::UnpackedSize::SkipWritingToHeader,
+    };
+    lzma_rs::lzma_compress_with_options(&mut &data[..], &mut raw, &options).unwrap();
+    let mut out = b"LZMA".to_vec();
+    out.extend_from_slice(&(data.len() as u32).to_le_bytes());
+    out.extend_from_slice(&((raw.len() - 5) as u32).to_le_bytes());
+    out.extend_from_slice(&raw);
+    out
+}

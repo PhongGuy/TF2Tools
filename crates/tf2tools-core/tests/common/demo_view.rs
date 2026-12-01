@@ -33,6 +33,10 @@ pub struct BspOptions {
     pub hdr_only: bool,
     /// With `hdr_only`, the HDR faces lump is cut to 30 bytes, short of the first record.
     pub short_faces_hdr: bool,
+    /// Bytes placed as the pakfile lump (40) instead of an empty zip.
+    pub pakfile: Option<Vec<u8>>,
+    /// Bytes placed as the HDR lighting lump (53); the HDR faces lump (58) is written too.
+    pub hdr_lighting: Option<Vec<u8>>,
 }
 
 impl Default for BspOptions {
@@ -51,6 +55,8 @@ impl Default for BspOptions {
             short_brush: false,
             hdr_only: false,
             short_faces_hdr: false,
+            pakfile: None,
+            hdr_lighting: None,
         }
     }
 }
@@ -211,14 +217,17 @@ pub fn bsp(opts: &BspOptions) -> Vec<u8> {
         (12, edges),
         (13, surf),
         (14, models),
-        (40, empty_zip),
+        (40, opts.pakfile.clone().unwrap_or(empty_zip)),
         (43, strdata),
         (44, table),
     ];
     if let Some(lighting) = &opts.lighting {
         lumps.insert(7, (8, lighting.clone()));
     }
-    if opts.hdr_only {
+    if let Some(hdr_lighting) = &opts.hdr_lighting {
+        lumps.push((53, hdr_lighting.clone()));
+    }
+    if opts.hdr_only || opts.hdr_lighting.is_some() {
         lumps.push((58, faces_hdr));
     }
     // Lumps follow the header in index order, each padded to 4 bytes, then the game lump, whose

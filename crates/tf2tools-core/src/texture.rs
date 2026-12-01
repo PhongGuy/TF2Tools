@@ -561,10 +561,6 @@ const VTF_ENVMAP: u32 = 0x4000;
 
 /// The VTF's header facts the budget needs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "the map texture loader is the first caller")
-)]
 pub(crate) struct VtfInfo {
     pub(crate) width: u32,
     pub(crate) height: u32,
@@ -576,10 +572,6 @@ pub(crate) struct VtfInfo {
 
 /// The size and storage of a map texture, read from its header alone. Fails with `Malformed`
 /// for the headers `vtf_mips` refuses.
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "the map texture loader is the first caller")
-)]
 pub(crate) fn vtf_info(bytes: &[u8]) -> Result<VtfInfo, VtfError> {
     let header = catching(|| map_header(bytes)).map_err(|_| parser_panicked())??;
     Ok(VtfInfo {
@@ -595,10 +587,6 @@ pub(crate) fn vtf_info(bytes: &[u8]) -> Result<VtfInfo, VtfError> {
 /// and the chosen mip's sides are multiples of 4; everything else decodes to RGBA8.
 /// Fails with `Malformed` for a cubemap, a volume, sides above 4096 or mip data past the end
 /// of the file, and with `UnsupportedFormat` for pixel formats the decoder lacks.
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "the map texture loader is the first caller")
-)]
 pub(crate) fn vtf_mips(
     bytes: &[u8],
     max_side: u32,

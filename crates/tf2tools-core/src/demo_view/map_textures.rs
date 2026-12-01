@@ -1,8 +1,19 @@
 //! The map's textures as the demo viewer uploads them: a capped mip chain per material, kept
 //! block compressed where the GPU can sample it directly.
 
-use super::materials::Surface;
-use crate::texture::VtfInfo;
+use std::collections::HashMap;
+use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use super::lightmap::{fill, hdr_offsets};
+use super::lumps::{
+    LUMP_FACES_HDR, LUMP_LIGHTING, LUMP_LIGHTING_HDR, LUMP_PAKFILE, MAX_LUMP_BYTES, lump_len,
+    read_lump,
+};
+use super::materials::{MaterialFs, Surface, resolve};
+use super::mesh::{MAX_MAP_BYTES, MapMesh};
+use crate::error::MapTexturesError;
+use crate::texture::{VtfInfo, vtf_info, vtf_mips};
 
 /// How a texture's texels are stored.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -213,11 +224,132 @@ impl MapTextures {
     }
 }
 
+// The most materials one map may resolve; the rest draw untextured and count as misses.
+const MAX_MATERIALS: usize = 4096;
+
+/// Loads every material of `mesh` from `map`'s pakfile and the install under `tf_dir`, fits
+/// their textures to `limits` and fills the lightmap. Blocking. A missing or broken material,
+/// texture or lighting lump degrades only that piece; fails with `MapUnreadable` when `map`
+/// cannot be read or is no BSP, and with `Cancelled` when `cancel` is set between materials.
+pub fn load_map_textures(
+    tf_dir: &Path,
+    map: &Path,
+    mesh: &MapMesh,
+    limits: TextureLimits,
+    cancel: &AtomicBool,
+) -> Result<MapTextures, MapTexturesError> {
+    let bsp = read_map(map)?;
+    let pakfile = read_lump(&bsp, LUMP_PAKFILE, MAX_LUMP_BYTES).unwrap_or_default();
+    let mut fs = MaterialFs::open(tf_dir, map, pakfile);
+    let cancelled = || cancel.load(Ordering::Relaxed);
+
+    // Each material points at a distinct source texture, read once by path in first-use order
+    // so the budget's ties fall to the texture used first.
+    let mut sources: Vec<(Vec<u8>, VtfInfo)> = Vec::new();
+    let mut by_path: HashMap<String, Option<usize>> = HashMap::new();
+    let mut picks: Vec<(Option<usize>, Surface)> = Vec::new();
+    let mut misses = 0;
+    for (i, material) in mesh.materials().iter().enumerate() {
+        if cancelled() {
+            return Err(MapTexturesError::Cancelled);
+        }
+        let resolved = (i < MAX_MATERIALS)
+            .then(|| resolve(&mut fs, material.name()))
+            .flatten();
+        let Some(resolved) = resolved else {
+            misses += 1;
+            picks.push((None, Surface::Opaque));
+            continue;
+        };
+        let source = resolved.base_texture.map(|path| {
+            *by_path.entry(path).or_insert_with_key(|path| {
+                let bytes = fs.read(path)?;
+                let info = vtf_info(&bytes).ok()?;
+                sources.push((bytes, info));
+                Some(sources.len() - 1)
+            })
+        });
+        if source == Some(None) {
+            misses += 1;
+        }
+        picks.push((source.flatten(), resolved.surface));
+    }
+
+    // Extract each kept source under its cap; a failed extraction misses every material using it.
+    let infos: Vec<VtfInfo> = sources.iter().map(|(_, info)| *info).collect();
+    let mut textures = Vec::new();
+    let mut slots: Vec<Result<Option<u32>, ()>> = Vec::with_capacity(sources.len());
+    for ((bytes, _), cap) in sources.into_iter().zip(caps(&infos, limits)) {
+        if cancelled() {
+            return Err(MapTexturesError::Cancelled);
+        }
+        slots.push(match cap {
+            None => Ok(None),
+            Some(cap) => match vtf_mips(&bytes, cap, limits.compressed) {
+                Ok(texture) => {
+                    textures.push(texture);
+                    Ok(Some(textures.len() as u32 - 1))
+                }
+                Err(_) => Err(()),
+            },
+        });
+    }
+    let looks = picks
+        .into_iter()
+        .map(|(source, surface)| {
+            let texture = match source.map(|s| slots[s]) {
+                Some(Err(())) => {
+                    misses += 1;
+                    None
+                }
+                Some(Ok(slot)) => slot,
+                None => None,
+            };
+            MaterialLook::new(texture, surface)
+        })
+        .collect();
+    Ok(MapTextures::new(
+        textures,
+        looks,
+        lightmap(&bsp, mesh),
+        misses,
+    ))
+}
+
+// The whole map file, refused past the mesh's cap or when it is not a BSP.
+fn read_map(map: &Path) -> Result<Vec<u8>, MapTexturesError> {
+    let unreadable = |e: std::io::Error| MapTexturesError::MapUnreadable(e.to_string());
+    if std::fs::metadata(map).map_err(unreadable)?.len() > MAX_MAP_BYTES {
+        return Err(MapTexturesError::MapUnreadable(
+            "the map is too large".into(),
+        ));
+    }
+    let bsp = std::fs::read(map).map_err(unreadable)?;
+    if !bsp.starts_with(b"VBSP") {
+        return Err(MapTexturesError::MapUnreadable("not a BSP".into()));
+    }
+    Ok(bsp)
+}
+
+// The atlas from the LDR lighting lump, or for an HDR-only compile (an empty LDR lump) from
+// the HDR one at the HDR faces' offsets. None without a layout or a readable lump.
+fn lightmap(bsp: &[u8], mesh: &MapMesh) -> Option<Lightmap> {
+    let layout = mesh.lightmap_layout()?;
+    let texels = if lump_len(bsp, LUMP_LIGHTING)? > 0 {
+        let lump = read_lump(bsp, LUMP_LIGHTING, MAX_LUMP_BYTES).ok()?;
+        fill(layout, &lump, None)
+    } else {
+        let lump = read_lump(bsp, LUMP_LIGHTING_HDR, MAX_LUMP_BYTES).ok()?;
+        let faces = read_lump(bsp, LUMP_FACES_HDR, MAX_LUMP_BYTES).ok()?;
+        if lump.is_empty() {
+            return None;
+        }
+        fill(layout, &lump, Some(&hdr_offsets(&faces)))
+    };
+    Some(Lightmap::new(layout.side(), texels))
+}
+
 /// The side cap per texture that fits the budget, `None` for a texture dropped past the floor.
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "the map texture loader is the first caller")
-)]
 fn caps(infos: &[VtfInfo], limits: TextureLimits) -> Vec<Option<u32>> {
     // Try one shared cap from the top down to the floor and keep the first that fits.
     let floor = CAP_FLOOR.min(limits.max_side).max(1);

@@ -1,11 +1,6 @@
 //! Map materials: a search path over the map's pakfile, its own content folder and the game's
 //! VPKs, and a VMT resolver that follows `patch` includes to a base texture and a surface kind.
 
-#![cfg_attr(
-    not(test),
-    expect(dead_code, reason = "the map texture loader is the first caller")
-)]
-
 use std::collections::HashMap;
 use std::io::{Cursor, Read as _};
 use std::path::{Path, PathBuf};

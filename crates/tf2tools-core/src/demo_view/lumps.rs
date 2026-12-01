@@ -1,7 +1,5 @@
 //! Raw lump reads from a map BSP, decoding Valve's LZMA-compressed lumps.
 
-#![expect(dead_code, reason = "the map texture loader is the first caller")]
-
 pub(crate) const LUMP_LIGHTING: usize = 8;
 pub(crate) const LUMP_PAKFILE: usize = 40;
 pub(crate) const LUMP_LIGHTING_HDR: usize = 53;
