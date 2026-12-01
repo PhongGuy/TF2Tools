@@ -290,7 +290,7 @@ fn normalize(a: [f32; 3]) -> [f32; 3] {
     a.map(|c| c / len)
 }
 
-fn team_color(team: Team) -> [f32; 3] {
+pub(crate) fn team_color(team: Team) -> [f32; 3] {
     match team {
         Team::Red => RED,
         Team::Blue | _ => BLU,

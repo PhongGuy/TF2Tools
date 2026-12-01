@@ -3,10 +3,10 @@
 
 use std::sync::Arc;
 
-use tf2tools_core::{ArmsRig, BoneMatrix, Skeleton, Team, TfClass, ViewInput};
+use tf2tools_core::{ArmsRig, BoneMatrix, Skeleton, TfClass, ViewInput};
 
 use super::held::{GpuHeld, Merge};
-use super::math::{BLU, RED, WEAPON_GREY, viewmodel_proj};
+use super::math::{WEAPON_GREY, team_color, viewmodel_proj};
 use super::renderer::{UNIFORM_BYTES, upload_mesh};
 use super::rig;
 use super::skin::{self, MAX_BONES, SkinMesh};
@@ -73,10 +73,7 @@ pub fn push_arms(
     if !arms.pose(input, bones) {
         return false;
     }
-    let colour = match input.team() {
-        Team::Red => RED,
-        Team::Blue | _ => BLU,
-    };
+    let colour = team_color(input.team());
     let start = out.len();
     out.resize(start + stride, 0);
     skin::write_block(
