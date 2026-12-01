@@ -1,14 +1,12 @@
 //! Dropping image files onto the Crosshair Maker.
 
 use crate::support;
+use crate::support::file_drop;
 
 use std::path::{Path, PathBuf};
 
 use gpui_kit::test::TestWindowExt as _;
-use gpui_kit::{
-    AppContext as _, Entity, ExternalPaths, FileDropEvent, InputEvent as _, Pixels, Point,
-    TestAppContext, point,
-};
+use gpui_kit::{AppContext as _, Entity, TestAppContext, point};
 use tf2tools_app::ids;
 use tf2tools_app::pages::crosshair_maker::CrosshairMakerPage;
 use tf2tools_app::pages::crosshair_maker::model::CLEAR;
@@ -60,26 +58,9 @@ fn paint_cell(
     support::settle(cx, s.win);
 }
 
-fn over_grid(cx: &mut TestAppContext, s: &support::ShellWindow) -> Point<Pixels> {
-    support::bounds_of(cx, s.win, ids::CROSSHAIR_MAKER_VIEW)
-        .expect("the grid view")
-        .center()
-}
-
-fn send(cx: &mut TestAppContext, s: &support::ShellWindow, event: FileDropEvent) {
-    cx.update_window(s.win, |_, w, cx| {
-        w.dispatch_event(event.to_platform_input(), cx);
-    })
-    .unwrap();
-    support::settle(cx, s.win);
-}
-
 /// Drags `paths` in from the desktop over the grid, as the platform reports it.
 fn drag_in(cx: &mut TestAppContext, s: &support::ShellWindow, paths: &[&Path]) {
-    let position = over_grid(cx, s);
-    let paths = ExternalPaths(paths.iter().map(|p| p.to_path_buf()).collect());
-    send(cx, s, FileDropEvent::Entered { position, paths });
-    send(cx, s, FileDropEvent::Pending { position });
+    file_drop::drag_in(cx, s, ids::CROSSHAIR_MAKER_VIEW, paths);
 }
 
 /// Drags `paths` over the grid and lets go, then waits for the page to finish loading.
@@ -90,9 +71,7 @@ fn drop_files(
     paths: &[&Path],
 ) {
     drag_in(cx, s, paths);
-    let position = over_grid(cx, s);
-    send(cx, s, FileDropEvent::Submit { position });
-    send(cx, s, FileDropEvent::Ended);
+    file_drop::release(cx, s, ids::CROSSHAIR_MAKER_VIEW);
     support::wait_real(cx, "the drop", |cx| {
         cx.update(|cx| page.read(cx).is_loaded())
     });
@@ -120,7 +99,7 @@ fn dragging_a_file_over_the_maker_shows_where_to_drop_it(cx: &mut TestAppContext
         support::label_of(cx, s.win, ids::CROSSHAIR_MAKER_DROP_TARGET).as_deref(),
         Some("Drop a PNG to open it")
     );
-    send(cx, &s, FileDropEvent::Exited);
+    file_drop::leave(cx, &s);
     assert!(!support::present(
         cx,
         s.win,
