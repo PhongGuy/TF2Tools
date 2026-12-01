@@ -50,7 +50,7 @@ pub use cleanup::{CleanupRoots, Freed, sweep_game_leftovers, sweep_leftovers};
 pub use crosshair_catalog::{BuiltinCrosshair, BuiltinCrosshairs};
 pub use db::Database;
 pub use demo_view::{
-    AnimInput, AnimSlot, AnimSlots, Animation, AutoLayer, BoneMatrix, BoneMerge, BonePose,
+    AnimInput, AnimSlot, AnimSlots, Animation, ArmsRig, AutoLayer, BoneMatrix, BoneMerge, BonePose,
     CameraMode, CameraView, ClassRig, DemoHeader, DemoKill, DemoSnapshot, DemoTestKill,
     DemoTestParty, DemoTestShot, DemoTracks, EyePose, FlyInput, FollowPose, FreeFly, KillParty,
     MAX_DEMO_BYTES, MAX_KILLS, MAX_MAP_BYTES, MAX_MAP_TRIANGLES, MAX_PROJECTILE_SAMPLES,
