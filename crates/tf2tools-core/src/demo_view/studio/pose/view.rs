@@ -55,7 +55,11 @@ pub(crate) fn pose_view(
             Some(ViewAction::AltFire) => (&ALT_FIRE, tick),
             Some(ViewAction::Reload | ViewAction::ReloadLoop) => (&RELOAD, tick),
         };
-        let seq = table.first(slot, names, pick).unwrap_or(idle);
+        // A fallback to IDLE plays its first variant, as idle itself does, never one by tick.
+        let seq = table
+            .first(slot, names, pick)
+            .filter(|&s| !is_idle(table, slot, s))
+            .unwrap_or(idle);
         let is_idle = is_idle(table, slot, seq);
         Candidate {
             action,
@@ -78,17 +82,28 @@ pub(crate) fn pose_view(
         *cell = Some(c);
     }
 
-    // A reload loop that arrives while its reload still plays never restarts it.
-    let mut at = 0;
-    while let (Some(cur), Some(older)) = (cands[at], cands.get(at + 1).copied().flatten())
-        && cur.action == Some(ViewAction::ReloadLoop)
-        && matches!(
-            older.action,
-            Some(ViewAction::Reload | ViewAction::ReloadLoop)
-        )
-        && older.since - cur.since < older.duration
+    // A reload loop that arrives while its reload still plays never restarts it. Replay the
+    // newest run of loops oldest first, so each loop is measured against the reload start that
+    // was really playing, and a restart fades from that start rather than an absorbed loop.
+    let is_loop =
+        |c: Option<Candidate>| c.is_some_and(|c| c.action == Some(ViewAction::ReloadLoop));
+    let mut end = 0;
+    while is_loop(cands[end])
+        && cands
+            .get(end + 1)
+            .copied()
+            .flatten()
+            .is_some_and(|c| matches!(c.action, Some(ViewAction::Reload | ViewAction::ReloadLoop)))
     {
-        at += 1;
+        end += 1;
+    }
+    let (mut at, mut from) = (end, end + 1);
+    for i in (0..end).rev() {
+        if let (Some(start), Some(c)) = (cands[at], cands[i])
+            && start.since - c.since >= start.duration
+        {
+            (at, from) = (i, at);
+        }
     }
 
     let idle_now = (idle, idle_cycle(duration(idle), time));
@@ -102,7 +117,7 @@ pub(crate) fn pose_view(
             Some(p) => (
                 p,
                 cands
-                    .get(at + 1)
+                    .get(from)
                     .copied()
                     .flatten()
                     .map(|older| (state(&older), cur.since)),
@@ -336,6 +351,38 @@ mod tests {
             ),
             "the first reload had finished: the loop starts it again"
         );
+        assert!(
+            near(
+                &root(
+                    p,
+                    None,
+                    &[
+                        (ReloadLoop, 40, 0.2),
+                        (ReloadLoop, 30, 1.1),
+                        (Reload, 20, 1.7)
+                    ]
+                ),
+                &[3., 2., 0.],
+                1e-3
+            ),
+            "absorbed loops never count as starts: the reload ended, so the newest loop restarts it"
+        );
+        assert!(
+            near(
+                &root(
+                    p,
+                    None,
+                    &[
+                        (ReloadLoop, 40, 0.06),
+                        (ReloadLoop, 30, 0.96),
+                        (Reload, 20, 1.56)
+                    ]
+                ),
+                &[1.5, 0.3, 0.],
+                1e-3
+            ),
+            "the restart fades from what played, idle, never from an absorbed loop"
+        );
     }
 
     #[test]
@@ -360,6 +407,27 @@ mod tests {
             assert!(
                 m.iter().flatten().flatten().all(|&x| x == 7.),
                 "out untouched, never the bind pose"
+            );
+        }
+    }
+
+    #[test]
+    fn a_fallback_to_idle_plays_the_first_idle_variant() {
+        let seqs = vec![seq("ACT_PRIMARY_VM_IDLE", 0), seq("ACT_PRIMARY_VM_IDLE", 1)];
+        let table = ViewTable::new(&seqs);
+        let rig = TestRig::new(
+            seqs,
+            FakeClips(vec![FakeClip::at([0.; 3]), FakeClip::at([5., 0., 0.])]),
+        );
+        for action in [ViewAction::Fire, ViewAction::AltFire, ViewAction::Reload] {
+            let (drawn, m) = rig.pose_view(
+                &table,
+                &input(AnimSlot::Primary, None, &[(action, 11, 0.5)]),
+            );
+            assert!(drawn, "{action:?}");
+            assert!(
+                near(&[m[0][0][3], m[0][1][3], m[0][2][3]], &[0.; 3], 1e-4),
+                "{action:?} at an odd tick"
             );
         }
     }
