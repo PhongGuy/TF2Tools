@@ -108,6 +108,29 @@ pub(crate) fn mul34(a: &[[f32; 4]; 3], b: &[[f32; 4]; 3]) -> [[f32; 4]; 3] {
     })
 }
 
+/// The inverse of an affine 3x4 matrix; None when its 3x3 part is singular or a value is not finite.
+pub(crate) fn inv34(m: &[[f32; 4]; 3]) -> Option<[[f32; 4]; 3]> {
+    if !m.iter().flatten().all(|v| v.is_finite()) {
+        return None;
+    }
+    // Cyclic indices give each 3x3 cofactor its sign, so the inverse is the transposed
+    // cofactors over the determinant, and the translation moves back by -R⁻¹t.
+    let cof = |r: usize, c: usize| {
+        let (r1, r2, c1, c2) = ((r + 1) % 3, (r + 2) % 3, (c + 1) % 3, (c + 2) % 3);
+        m[r1][c1] * m[r2][c2] - m[r1][c2] * m[r2][c1]
+    };
+    let det: f32 = (0..3).map(|c| m[0][c] * cof(0, c)).sum();
+    if det.abs() < 1e-12 {
+        return None;
+    }
+    let rot: [[f32; 3]; 3] = std::array::from_fn(|r| std::array::from_fn(|c| cof(c, r) / det));
+    let out: [[f32; 4]; 3] = std::array::from_fn(|r| {
+        let t = -(0..3).map(|k| rot[r][k] * m[k][3]).sum::<f32>();
+        [rot[r][0], rot[r][1], rot[r][2], t]
+    });
+    out.iter().flatten().all(|v| v.is_finite()).then_some(out)
+}
+
 /// Appends the RLE channel at `at` to `words`: whole runs until their frame totals cover
 /// `frames` or a zero-frame run ends the data. Each word copied spends one of `words_left`, and
 /// running out is `TooLarge`; a run cut short by the file's end or holding more values than
@@ -272,6 +295,27 @@ mod tests {
             &[0., 1., 10.],
             1e-6
         ));
+    }
+
+    #[test]
+    fn inv34_undoes_an_affine_matrix_and_refuses_a_singular_one() {
+        let m = pose_matrix([1., 2., 3.], [0., 0., 0.6, 0.8]);
+        let id = mul34(&m, &inv34(&m).unwrap());
+        for (r, row) in id.iter().enumerate() {
+            for (c, v) in row.iter().enumerate() {
+                assert!((v - if r == c { 1. } else { 0. }).abs() < 1e-5, "{id:?}");
+            }
+        }
+        let scaled = [[2., 0., 0., 1.], [0., 2., 0., 0.], [0., 0., 2., 0.]];
+        assert_eq!(
+            inv34(&scaled),
+            Some([[0.5, 0., 0., -0.5], [0., 0.5, 0., 0.], [0., 0., 0.5, 0.]])
+        );
+        assert_eq!(inv34(&[[0.; 4]; 3]), None);
+        assert_eq!(
+            inv34(&[[f32::NAN, 0., 0., 0.], [0., 1., 0., 0.], [0., 0., 1., 0.]]),
+            None
+        );
     }
 
     /// The channel at the start of `d` copied into a fresh pool, with no word cap.

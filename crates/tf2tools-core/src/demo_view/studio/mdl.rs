@@ -2,6 +2,7 @@
 
 use crate::demo_view::studio::anim::FileBone;
 use crate::demo_view::studio::bytes::Bytes;
+use crate::demo_view::studio::pose::AL_POSE;
 use crate::demo_view::studio::{MAX_BONES, MAX_INCLUDES, MAX_TABLE};
 use crate::error::RigLoadError;
 
@@ -310,15 +311,17 @@ fn read_seqs(
             Ok(())
         }
     };
-    // An index must lie within `0..count`; an optional one may also be -1 for none.
+    // An index must lie within `0..count`; an optional one may also be -1 for none. One the
+    // engine never reads (`used` false) is None when out of range, as studiomdl zero-fills it.
     let index = |v: i32, count: usize, what: &str, seq: usize| -> Result<usize, RigLoadError> {
         usize::try_from(v)
             .ok()
             .filter(|&i| i < count)
             .ok_or_else(|| b.malformed(format!("sequence {seq} names {what} {v}")))
     };
-    let optional = |v: i32, count: usize, what: &str, seq: usize| {
-        if v == -1 {
+    let optional = |v: i32, count: usize, what: &str, seq: usize, used: bool| {
+        let in_range = usize::try_from(v).is_ok_and(|i| i < count);
+        if v == -1 || (!used && !in_range) {
             Ok(None)
         } else {
             index(v, count, what, seq).map(Some)
@@ -351,8 +354,8 @@ fn read_seqs(
                 .collect::<Result<_, _>>()?;
 
             let params = [
-                optional(b.i32(at + 76)?, poses, "pose parameter", i)?,
-                optional(b.i32(at + 80)?, poses, "pose parameter", i)?,
+                optional(b.i32(at + 76)?, poses, "pose parameter", i, grid[0] > 1)?,
+                optional(b.i32(at + 80)?, poses, "pose parameter", i, grid[1] > 1)?,
             ];
 
             // Both axes stride by grid[0], so axis 1's keys follow axis 0's.
@@ -382,10 +385,12 @@ fn read_seqs(
             let layers = (0..layer_table.count)
                 .map(|k| {
                     let l = layer_table.at(k);
+                    let flags = b.i32(l + 4)?;
+                    let by_pose = flags & AL_POSE != 0;
                     Ok(LayerDesc {
                         seq: index(i32::from(b.i16(l)?), table.count, "layer sequence", i)?,
-                        pose: optional(i32::from(b.i16(l + 2)?), poses, "layer pose", i)?,
-                        flags: b.i32(l + 4)?,
+                        pose: optional(i32::from(b.i16(l + 2)?), poses, "layer pose", i, by_pose)?,
+                        flags,
                         start: b.f32(l + 8)?,
                         peak: b.f32(l + 12)?,
                         tail: b.f32(l + 16)?,
@@ -794,6 +799,52 @@ mod tests {
             ),
             "a grid over the cap"
         );
+    }
+
+    #[test]
+    fn indices_the_engine_never_reads_may_lie_past_the_pose_parameters() {
+        // studiomdl zero-fills these: a forward declaration's axes, a 1-wide axis and a layer
+        // without AL_POSE, here in a file with no pose parameters at all.
+        let unused = |edit: fn(&mut SeqSpec)| {
+            let mut idle = SeqSpec {
+                params: [0, 0],
+                layers: vec![(0, 0, 0, [0., 0.2, 0.8, 1.])],
+                ..SeqSpec::new("idle", "ACT_VM_IDLE", Some(0))
+            };
+            edit(&mut idle);
+            let later = SeqSpec {
+                params: [0, 0],
+                flags: 0x800,
+                ..SeqSpec::new("later", "", None)
+            };
+            let spec = MdlSpec {
+                poses: Vec::new(),
+                seqs: vec![later, idle],
+                anims: vec![AnimSpec::plain("a", 1, Vec::new())],
+                ..spec()
+            };
+            parse(spec.bytes())
+        };
+        let file = unused(|_| {}).unwrap();
+        let read: Vec<_> = file
+            .seqs
+            .iter()
+            .map(|s| {
+                (
+                    s.params,
+                    s.layers.iter().map(|l| l.pose).collect::<Vec<_>>(),
+                )
+            })
+            .collect();
+        assert_eq!(read, [([None, None], vec![]), ([None, None], vec![None])]);
+
+        let blended = unused(|s| {
+            s.grid = [2, 1];
+            s.anims = vec![0, 0];
+        });
+        assert!(is_malformed(blended), "a blended axis's parameter");
+        let by_pose = unused(|s| s.layers[0].2 = 0x4000);
+        assert!(is_malformed(by_pose), "an AL_POSE layer's parameter");
     }
 
     #[test]
