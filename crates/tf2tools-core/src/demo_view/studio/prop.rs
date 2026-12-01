@@ -1,8 +1,4 @@
 //! A static prop: a rigid studio model with the layout its `.vhv` vertex light maps onto.
-#![cfg_attr(
-    not(test),
-    expect(dead_code, reason = "used by the map props loader, Plan 2 Task 3")
-)]
 
 use super::mesh::{RigidMesh, read_mesh};
 use super::skins::StudioMaterials;

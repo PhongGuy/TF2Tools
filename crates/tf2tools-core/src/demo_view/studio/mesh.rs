@@ -250,10 +250,6 @@ impl RigMesh {
     }
 
     /// This mesh with its bone data dropped, for a model that is never posed.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "used by the map props loader, Plan 2 Task 3")
-    )]
     pub(crate) fn into_rigid(self) -> RigidMesh {
         RigidMesh {
             positions: self.positions,
@@ -266,10 +262,6 @@ impl RigMesh {
 }
 
 /// A mesh without its bone data.
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "used by the map props loader, Plan 2 Task 3")
-)]
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct RigidMesh {
     pub(crate) positions: Vec<[f32; 3]>,

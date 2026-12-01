@@ -2927,6 +2927,18 @@ pub enum MapTexturesError {
     Cancelled,
 }
 
+/// Why a map's props could not be loaded.
+#[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
+pub enum MapPropsError {
+    /// The map file could not be read, or is not a BSP the reader accepts.
+    #[error("the map cannot be read: {0}")]
+    MapUnreadable(String),
+    /// The caller cancelled the load before it finished.
+    #[error("the prop load was cancelled")]
+    Cancelled,
+}
+
 /// Why a batch of model textures could not be loaded.
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]

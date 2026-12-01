@@ -17,6 +17,7 @@ mod mesh;
 mod model_textures;
 mod placement;
 mod playback;
+mod props;
 #[cfg(test)]
 mod props_real_install;
 mod ray_grid;
@@ -44,6 +45,7 @@ pub use mesh::{
 };
 pub use model_textures::{GameMaterials, ModelTextures, load_model_textures};
 pub use playback::{PlaybackEvent, read_demo_playback, read_demo_tracks};
+pub use props::{MapProps, PropInstance, PropLight, PropModel, load_map_props};
 pub use snapshot::{DemoSnapshot, MAX_SNAPSHOT_BYTES, SnapshotPlayer, read_demo_snapshot};
 pub use studio::{
     AnimInput, AnimSlot, Animation, ArmsRig, AutoLayer, BoneMatrix, BoneMerge, BonePose, ClassRig,

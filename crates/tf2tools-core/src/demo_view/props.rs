@@ -1,0 +1,528 @@
+//! A map's static props: each model loaded once as a rigid mesh, each placement an instance.
+
+use std::collections::HashMap;
+use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use super::MAX_MAP_BYTES;
+use super::lumps::{LUMP_PAKFILE, read_lump};
+use super::map_textures::read_map;
+use super::materials::MaterialFs;
+use super::placement::{PlacementError, read_placement};
+use super::studio::{
+    MAX_FILE_BYTES, MeshGroup, StudioMaterials, StudioProp, VhvLayout, load_prop_with,
+};
+use crate::error::{MapPropsError, MapTexturesError};
+
+/// One model's LOD0 default-body mesh, rigid, and its materials.
+#[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
+pub struct PropModel {
+    path: String,
+    positions: Vec<[f32; 3]>,
+    normals: Vec<[f32; 3]>,
+    uvs: Vec<[f32; 2]>,
+    indices: Vec<u16>,
+    groups: Vec<MeshGroup>,
+    materials: StudioMaterials,
+}
+
+impl PropModel {
+    fn from_studio(prop: StudioProp) -> PropModel {
+        let mesh = prop.mesh;
+        PropModel {
+            path: prop.path,
+            positions: mesh.positions,
+            normals: mesh.normals,
+            uvs: mesh.uvs,
+            indices: mesh.indices,
+            groups: mesh.groups,
+            materials: prop.materials,
+        }
+    }
+
+    /// The cleaned model path, `models/...mdl`.
+    pub fn path(&self) -> &str {
+        &self.path
+    }
+
+    /// Vertex positions in model space.
+    pub fn positions(&self) -> &[[f32; 3]] {
+        &self.positions
+    }
+
+    /// Unit vertex normals, one per position.
+    pub fn normals(&self) -> &[[f32; 3]] {
+        &self.normals
+    }
+
+    /// Texture coordinates, one per position.
+    pub fn uvs(&self) -> &[[f32; 2]] {
+        &self.uvs
+    }
+
+    /// Triangle list indices into the vertices.
+    pub fn indices(&self) -> &[u16] {
+        &self.indices
+    }
+
+    /// Triangle runs keyed by skin reference slot.
+    pub fn groups(&self) -> &[MeshGroup] {
+        &self.groups
+    }
+
+    /// The model's skin families and texture names.
+    pub fn materials(&self) -> &StudioMaterials {
+        &self.materials
+    }
+
+    /// How many vertices the mesh holds.
+    pub fn vertex_count(&self) -> usize {
+        self.positions.len()
+    }
+
+    /// Bytes the mesh takes on the GPU: 32 per vertex plus 2 per index.
+    pub fn gpu_bytes(&self) -> u64 {
+        self.positions.len() as u64 * 32 + self.indices.len() as u64 * 2
+    }
+}
+
+/// How a placement is lit: from `MapProps::lights()[first..first + vertex_count]`, or by the
+/// ambient.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum PropLight {
+    /// Per-vertex light starting at `first` in `MapProps::lights`.
+    Vertex {
+        /// Index of the first vertex's colour.
+        first: u32,
+    },
+    /// The map's ambient light.
+    Ambient,
+}
+
+/// One drawn placement of a loaded model.
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[non_exhaustive]
+pub struct PropInstance {
+    model: u32,
+    origin: [f32; 3],
+    angles: [f32; 3],
+    skin: u8,
+    light: PropLight,
+    in_sky: bool,
+}
+
+impl PropInstance {
+    /// Index into `MapProps::models`.
+    pub fn model(&self) -> u32 {
+        self.model
+    }
+
+    /// Where the prop stands, in world units.
+    pub fn origin(&self) -> [f32; 3] {
+        self.origin
+    }
+
+    /// Pitch, yaw and roll in degrees, as placed.
+    pub fn angles(&self) -> [f32; 3] {
+        self.angles
+    }
+
+    /// The skin family it is drawn with, as placed.
+    pub fn skin(&self) -> u8 {
+        self.skin
+    }
+
+    /// How it is lit.
+    pub fn light(&self) -> PropLight {
+        self.light
+    }
+
+    /// True when it stands in the 3D skybox.
+    pub fn in_sky(&self) -> bool {
+        self.in_sky
+    }
+}
+
+/// A map's static props: the models, their placements and the light they carry.
+#[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
+pub struct MapProps {
+    models: Vec<PropModel>,
+    instances: Vec<PropInstance>,
+    lights: Vec<u32>,
+    ambient: [f32; 3],
+    missing_models: usize,
+    vhv_rejected: usize,
+    light_over_budget: usize,
+}
+
+impl MapProps {
+    /// Most placed first, ties by first use.
+    pub fn models(&self) -> &[PropModel] {
+        &self.models
+    }
+
+    /// In sprp order.
+    pub fn instances(&self) -> &[PropInstance] {
+        &self.instances
+    }
+
+    /// Raw `.vhv` colours, B G R A bytes as a little-endian u32.
+    pub fn lights(&self) -> &[u32] {
+        &self.lights
+    }
+
+    /// The map's ambient as linear rgb.
+    pub fn ambient(&self) -> [f32; 3] {
+        self.ambient
+    }
+
+    /// Drawable placements left without an instance.
+    pub fn missing_models(&self) -> usize {
+        self.missing_models
+    }
+
+    /// `.vhv` files that exist but could not be used.
+    pub fn vhv_rejected(&self) -> usize {
+        self.vhv_rejected
+    }
+
+    /// Vertex-lit placements left on the ambient because a light budget ran out.
+    pub fn light_over_budget(&self) -> usize {
+        self.light_over_budget
+    }
+}
+
+/// The load's caps and budgets.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct PropLimits {}
+
+impl PropLimits {
+    pub(crate) const DEFAULT: PropLimits = PropLimits {};
+}
+
+/// What a loaded model's `.vhv` files are checked and mapped against.
+#[expect(dead_code, reason = "read by the prop lighting, Plan 2 Task 5")]
+struct LightSource {
+    checksum: u32,
+    layout: Option<VhvLayout>,
+}
+
+/// Every static prop of `map` (BSP bytes, pakfile, `.vhv` files) with models read from its
+/// pakfile, content folder and the game VPKs under `tf_dir`. Blocking. A model or `.vhv` that
+/// fails is counted, never an error; `MapUnreadable` when the map cannot be read, `Cancelled`
+/// when `cancel` is set before the load or between models and placements.
+pub fn load_map_props(
+    tf_dir: &Path,
+    map: &Path,
+    hdr: bool,
+    cancel: &AtomicBool,
+) -> Result<MapProps, MapPropsError> {
+    load_map_props_with(tf_dir, map, hdr, cancel, PropLimits::DEFAULT)
+}
+
+pub(crate) fn load_map_props_with(
+    tf_dir: &Path,
+    map: &Path,
+    hdr: bool,
+    cancel: &AtomicBool,
+    _limits: PropLimits,
+) -> Result<MapProps, MapPropsError> {
+    let bsp = read_map(map).map_err(|e| match e {
+        MapTexturesError::MapUnreadable(s) => MapPropsError::MapUnreadable(s),
+        MapTexturesError::Cancelled => MapPropsError::Cancelled,
+    })?;
+    let placement = read_placement(&bsp).map_err(|e| match e {
+        PlacementError::Unreadable(s) => MapPropsError::MapUnreadable(s),
+    })?;
+    let cancelled = || cancel.load(Ordering::Relaxed);
+    if cancelled() {
+        return Err(MapPropsError::Cancelled);
+    }
+    let pakfile = read_lump(&bsp, LUMP_PAKFILE, MAX_MAP_BYTES as usize).unwrap_or_default();
+    drop(bsp);
+    let mut fs = MaterialFs::open(tf_dir, map, pakfile);
+
+    // Rank the distinct models by how often they are placed, ties to the one placed first, so
+    // the caps that come later drop the least-used models.
+    let mut ranked: Vec<(&str, usize, usize)> = Vec::new();
+    let mut slot: HashMap<&str, usize> = HashMap::new();
+    for (i, prop) in placement.statics.iter().enumerate() {
+        let at = *slot.entry(prop.model.as_str()).or_insert_with(|| {
+            ranked.push((prop.model.as_str(), 0, i));
+            ranked.len() - 1
+        });
+        ranked[at].1 += 1;
+    }
+    ranked.sort_by_key(|&(_, count, first)| (std::cmp::Reverse(count), first));
+
+    // A model that fails to load is skipped; its placements count as missing.
+    let mut models = Vec::new();
+    let mut sources = Vec::new();
+    let mut loaded: HashMap<&str, u32> = HashMap::new();
+    for (path, _, _) in ranked {
+        if cancelled() {
+            return Err(MapPropsError::Cancelled);
+        }
+        let read = &mut |name: &str| Ok(fs.read_capped(name, MAX_FILE_BYTES));
+        let Ok(prop) = load_prop_with(path, read) else {
+            continue;
+        };
+        loaded.insert(path, models.len() as u32);
+        sources.push(LightSource {
+            checksum: prop.checksum,
+            layout: prop.layout.clone(),
+        });
+        models.push(PropModel::from_studio(prop));
+    }
+
+    let instances: Vec<PropInstance> = placement
+        .statics
+        .iter()
+        .filter_map(|prop| {
+            Some(PropInstance {
+                model: *loaded.get(prop.model.as_str())?,
+                origin: prop.origin,
+                angles: prop.angles,
+                skin: prop.skin,
+                light: PropLight::Ambient,
+                in_sky: prop.in_sky,
+            })
+        })
+        .collect();
+    Ok(MapProps {
+        models,
+        missing_models: placement.statics.len() - instances.len(),
+        instances,
+        lights: Vec::new(),
+        ambient: placement.ambient(hdr),
+        vhv_rejected: 0,
+        light_over_budget: 0,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::Write as _;
+    use std::path::{Path, PathBuf};
+    use std::sync::atomic::AtomicBool;
+
+    use super::*;
+    use crate::demo_view::placement::DEFAULT_AMBIENT;
+    use crate::demo_view::studio::fixture::{
+        BoneSpec, GroupSpec, MdlSpec, MeshSpec, VertSpec, vtx_bytes, vvd_bytes,
+    };
+    use crate::demo_view::test_support::{BspOptions, PropSpec, bsp};
+
+    fn seq(n: u16) -> Vec<u16> {
+        (0..n).collect()
+    }
+
+    /// A one-bone model at `stem` (no extension) whose one mesh has `order.len()` vertices on
+    /// texture "crate" in `models/props/`, with two skin families; its one strip group's hardware
+    /// vertex k names mesh vertex `order[k]`, drawn as triangles 0 1 2, 3 4 5, ...
+    fn model_files(stem: &str, checksum: i32, order: &[u16]) -> Vec<(String, Vec<u8>)> {
+        let n = order.len();
+        let mdl = MdlSpec {
+            checksum,
+            bones: vec![BoneSpec::new("root", -1, [0.; 3])],
+            textures: vec!["crate"],
+            skin0: vec![0],
+            more_skins: vec![vec![0]],
+            cd_dirs: vec!["models/props/"],
+            parts: vec![vec![(
+                0,
+                vec![MeshSpec {
+                    material: 0,
+                    vertex_offset: 0,
+                    vertex_count: n as i32,
+                    material_type: 0,
+                }],
+            )]],
+            ..MdlSpec::new()
+        };
+        let verts: Vec<VertSpec> = (0..n).map(|i| VertSpec::at(i as f32)).collect();
+        let vtx = vtx_bytes(
+            checksum,
+            &[Some(vec![vec![GroupSpec::list(
+                order.to_vec(),
+                seq(n as u16),
+            )]])],
+        );
+        vec![
+            (format!("{stem}.mdl"), mdl.bytes()),
+            (
+                format!("{stem}.vvd"),
+                vvd_bytes(checksum, n as i32, &verts, &[]),
+            ),
+            (format!("{stem}.dx90.vtx"), vtx),
+        ]
+    }
+
+    fn zip_of(entries: &[(String, Vec<u8>)]) -> Vec<u8> {
+        let mut out = std::io::Cursor::new(Vec::new());
+        let mut zip = zip::ZipWriter::new(&mut out);
+        let opts = zip::write::SimpleFileOptions::default()
+            .compression_method(zip::CompressionMethod::Stored);
+        for (name, data) in entries {
+            zip.start_file(name.as_str(), opts).unwrap();
+            zip.write_all(data).unwrap();
+        }
+        zip.finish().unwrap();
+        out.into_inner()
+    }
+
+    /// Writes `<tmp>/tf/maps/props.bsp` holding `props` and `pak` as its pakfile; returns
+    /// (tf_dir, map).
+    fn write_map(
+        tmp: &Path,
+        props: Vec<PropSpec>,
+        pak: &[(String, Vec<u8>)],
+    ) -> (PathBuf, PathBuf) {
+        let tf = tmp.join("tf");
+        let map = tf.join("maps/props.bsp");
+        std::fs::create_dir_all(map.parent().unwrap()).unwrap();
+        let bytes = bsp(&BspOptions {
+            props,
+            pakfile: Some(zip_of(pak)),
+            ..BspOptions::default()
+        });
+        std::fs::write(&map, bytes).unwrap();
+        (tf, map)
+    }
+
+    #[expect(dead_code, reason = "Tasks 4 to 6 load with their own limits")]
+    fn load(tf: &Path, map: &Path, hdr: bool, limits: PropLimits) -> MapProps {
+        load_map_props_with(tf, map, hdr, &AtomicBool::new(false), limits).unwrap()
+    }
+
+    fn paths(props: &MapProps) -> Vec<&str> {
+        props.models().iter().map(PropModel::path).collect()
+    }
+
+    fn used(props: &MapProps) -> Vec<&str> {
+        props
+            .instances()
+            .iter()
+            .map(|i| props.models()[i.model() as usize].path())
+            .collect()
+    }
+
+    #[test]
+    fn each_model_loads_once_and_each_placement_becomes_an_instance() {
+        let tmp = tempfile::tempdir().unwrap();
+        let mut pak = model_files("models/props/a", 7, &seq(3));
+        pak.extend(model_files("models/props/b", 8, &seq(6)));
+        let mut hidden = PropSpec::at("models/props/b.mdl", [0.; 3]);
+        hidden.flags = 0x4;
+        let mut b = PropSpec::at("models/props/b.mdl", [4., 5., 6.]);
+        b.angles = [0., 90., 0.];
+        b.skin = 1;
+        let props = vec![
+            PropSpec::at("models/props/a.mdl", [1., 2., 3.]),
+            hidden,
+            b,
+            PropSpec::at("models/props/gone.mdl", [0.; 3]),
+            PropSpec::at("models/props/a.mdl", [7., 8., 9.]),
+        ];
+        let (tf, map) = write_map(tmp.path(), props, &pak);
+        let got = load_map_props(&tf, &map, false, &AtomicBool::new(false)).unwrap();
+        assert_eq!(
+            paths(&got),
+            ["models/props/a.mdl", "models/props/b.mdl"],
+            "most placed first"
+        );
+        assert_eq!(
+            used(&got),
+            [
+                "models/props/a.mdl",
+                "models/props/b.mdl",
+                "models/props/a.mdl"
+            ]
+        );
+        let placed = got.instances()[1];
+        assert_eq!(
+            (
+                placed.origin(),
+                placed.angles(),
+                placed.skin(),
+                placed.in_sky()
+            ),
+            ([4., 5., 6.], [0., 90., 0.], 1, false)
+        );
+        assert_eq!(got.instances()[2].origin(), [7., 8., 9.]);
+        assert!(
+            got.instances()
+                .iter()
+                .all(|i| i.light() == PropLight::Ambient)
+        );
+        assert_eq!(
+            (
+                got.missing_models(),
+                got.vhv_rejected(),
+                got.light_over_budget()
+            ),
+            (1, 0, 0)
+        );
+        assert_eq!(got.ambient(), DEFAULT_AMBIENT);
+        assert!(got.lights().is_empty());
+        let a = &got.models()[0];
+        assert_eq!(a.vertex_count(), 3);
+        assert_eq!(a.indices(), [0, 1, 2]);
+        assert_eq!(
+            (a.positions()[2], a.uvs()[1], a.normals()[0]),
+            ([2., 0., 0.], [1., 0.], [0., 0., 1.])
+        );
+        let groups: Vec<(usize, usize, usize)> = a
+            .groups()
+            .iter()
+            .map(|g| (g.material(), g.first(), g.count()))
+            .collect();
+        assert_eq!(groups, [(0, 0, 3)]);
+        assert_eq!(a.materials().names(), ["crate".to_owned()]);
+        assert_eq!(a.materials().cd_dirs(), ["models/props/".to_owned()]);
+        assert!(a.materials().used(0));
+        assert_eq!(a.gpu_bytes(), 3 * 32 + 3 * 2);
+        assert_eq!(got.models()[1].gpu_bytes(), 6 * 32 + 6 * 2);
+    }
+
+    #[test]
+    fn a_broken_model_is_missing_and_a_bad_map_or_a_cancel_is_an_error() {
+        let tmp = tempfile::tempdir().unwrap();
+        let mut pak = model_files("models/a", 1, &seq(3));
+        let mut broken = model_files("models/bad", 2, &seq(3));
+        broken[2].1.truncate(20);
+        pak.extend(broken);
+        let props = vec![
+            PropSpec::at("models/a.mdl", [0.; 3]),
+            PropSpec::at("models/bad.mdl", [0.; 3]),
+        ];
+        let (tf, map) = write_map(tmp.path(), props, &pak);
+        let got = load_map_props(&tf, &map, false, &AtomicBool::new(false)).unwrap();
+        assert_eq!(
+            (paths(&got), got.missing_models()),
+            (vec!["models/a.mdl"], 1)
+        );
+        assert!(matches!(
+            load_map_props(&tf, &map, false, &AtomicBool::new(true)),
+            Err(MapPropsError::Cancelled)
+        ));
+        let junk = tf.join("maps/junk.bsp");
+        std::fs::write(&junk, b"not a map").unwrap();
+        assert!(matches!(
+            load_map_props(&tf, &junk, false, &AtomicBool::new(false)),
+            Err(MapPropsError::MapUnreadable(_))
+        ));
+        assert!(matches!(
+            load_map_props(
+                &tf,
+                &tf.join("maps/none.bsp"),
+                false,
+                &AtomicBool::new(false)
+            ),
+            Err(MapPropsError::MapUnreadable(_))
+        ));
+    }
+}

@@ -32,7 +32,7 @@ mod bone_merge;
 mod bytes;
 mod files;
 #[cfg(test)]
-mod fixture;
+pub(crate) mod fixture;
 mod mdl;
 mod merge;
 mod mesh;
@@ -60,7 +60,6 @@ pub use bone_merge::BoneMerge;
 pub use files::StudioPak;
 pub use mesh::{MeshGroup, RigMesh};
 pub use pose::{AnimInput, AnimSlot, BoneMatrix, MoveState, ViewAction, ViewEvent, ViewInput};
-#[expect(unused_imports, reason = "used by the map props loader, Plan 2 Task 3")]
 pub(crate) use prop::{StudioProp, VhvLayout, load_prop_with};
 pub use skins::StudioMaterials;
 pub(crate) use strip_groups::{StripGroupCount, lod0_group_vertices, vtx_strip_groups};

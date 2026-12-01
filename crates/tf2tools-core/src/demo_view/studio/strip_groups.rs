@@ -1,8 +1,4 @@
 //! A count-only walk of a VTX: every strip group in the order vrad bakes `.vhv` records.
-#![cfg_attr(
-    not(test),
-    expect(dead_code, reason = "used by the map props loader, Plan 2")
-)]
 
 use super::bytes::Bytes;
 use super::mdl::MdlFile;
