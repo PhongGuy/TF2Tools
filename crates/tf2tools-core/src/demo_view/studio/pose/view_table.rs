@@ -93,16 +93,16 @@ fn column(slot: AnimSlot) -> usize {
 fn activity(slot: AnimSlot, name: VmName) -> String {
     match (slot, name) {
         (AnimSlot::Primary2, VmName::Reload) => "ACT_PRIMARY_VM_RELOAD_3".to_owned(),
-        (
-            AnimSlot::Primary2,
-            VmName::Idle | VmName::Draw | VmName::PrimaryAttack | VmName::SecondaryAttack,
-        ) => format!("ACT_PRIMARY_VM_{}", name.text()),
+        (AnimSlot::Primary2, VmName::Idle | VmName::Draw | VmName::PrimaryAttack) => {
+            format!("ACT_PRIMARY_VM_{}", name.text())
+        }
         _ => format!("ACT_{}_VM_{}", slot.suffix(), name.text()),
     }
 }
 
 impl ViewTable {
-    /// Every sequence whose activity is exactly `ACT_<slot.suffix()>_VM_<NAME>`, ASCII case-blind.
+    /// Every sequence whose activity is exactly `ACT_<slot.suffix()>_VM_<NAME>` (PRIMARY2 per
+    /// `activity`), ASCII case-blind.
     pub(crate) fn new(sequences: &[Sequence]) -> ViewTable {
         let mut cells: [[Vec<u16>; NAMES]; AnimSlot::ALL.len()] = Default::default();
         for slot in AnimSlot::ALL {
@@ -193,6 +193,12 @@ mod tests {
         let t = table(&["ACT_PRIMARY_VM_IDLE"]);
         assert_eq!(t.variants(AnimSlot::Primary2, VmName::Idle), &[0]);
         assert_eq!(t.variants(AnimSlot::Primary, VmName::Idle), &[0]);
+        // The game has no PRIMARY2 alt-fire row, so alt-fire falls through to the primary attack.
+        let alt = table(&["ACT_PRIMARY_VM_SECONDARYATTACK"]);
+        assert!(
+            alt.variants(AnimSlot::Primary2, VmName::SecondaryAttack)
+                .is_empty()
+        );
     }
 
     #[test]
