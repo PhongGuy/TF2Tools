@@ -254,7 +254,7 @@ pub(crate) struct Weapons {
     sets_logged: FailedPaths,
     loading: HashSet<String>,
     failed: FailedPaths,
-    /// Moves once per pose, so the cache never evicts a weapon the pose being drawn holds.
+    /// Moves once per pose; the touch stamp for cache lookups. The ledger decides evictions.
     frame: u64,
     /// Whether the full failed set was logged, so it is logged once.
     full_logged: bool,

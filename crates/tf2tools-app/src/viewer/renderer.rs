@@ -1472,13 +1472,6 @@ impl Gpu {
             });
             ready.push((rig, *input, held));
         }
-        let skins: Vec<[u8; 2]> = ready
-            .iter()
-            .map(|(_, input, _)| {
-                let defindex = input.weapon().unwrap_or_default();
-                models.weapons.skins(defindex, input.class())
-            })
-            .collect();
         let posing: Vec<rig::Posing<'_>> = ready
             .iter()
             .map(|(rig, input, held)| rig::Posing {
@@ -1493,8 +1486,8 @@ impl Gpu {
         self.posed.weapons = ready
             .into_iter()
             .zip(blocks)
-            .zip(skins)
-            .filter_map(|(((_, input, held), block), skins)| {
+            .filter_map(|((_, input, held), block)| {
+                let skins = models.weapons.skins(input.weapon()?, input.class());
                 Some((held?.0, block?, input.team(), skins))
             })
             .collect();
