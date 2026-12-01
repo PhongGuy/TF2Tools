@@ -2455,16 +2455,25 @@ fn a_texture_result_for_an_older_folder_is_dropped() {
         );
         stats_frame(&renderer, &events, holding(13), &mut seq);
     }
-    // The old folder's load is waiting at the gate; a new folder (with no weapon table) begins.
+    // The old folder's load is waiting at the gate; a new folder caches the same weapon and
+    // asks for its own set, which queues behind the gate. Only the generation check can then
+    // keep the old set out, since the path is cached again when it lands.
     renderer.load_models(PathBuf::from("other-tf"));
+    renderer.load_weapons(PathBuf::from("other-tf"), items());
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while asked_paths(&asked).len() < 2 {
+        assert!(
+            Instant::now() < deadline,
+            "the new folder never asked for textures"
+        );
+        stats_frame(&renderer, &events, holding(13), &mut seq);
+    }
     release.send(()).unwrap();
     std::thread::sleep(Duration::from_millis(200));
-    let (_, stats) = stats_frame(&renderer, &events, Arc::from([]), &mut seq);
-    assert_eq!(
-        (stats.model_texture_bytes, stats.model_cache_bytes),
-        (0, 0),
-        "a stale set landed"
-    );
+    let (_, stats) = stats_frame(&renderer, &events, holding(13), &mut seq);
+    assert_eq!(stats.model_texture_bytes, 0, "a stale set landed");
+    assert!(stats.model_cache_bytes > 0, "the new folder's weapon is cached");
+    drop(release);
     drop(renderer);
     wait_closed(&events);
 }
