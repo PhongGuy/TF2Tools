@@ -56,8 +56,9 @@ pub use demo_view::{
     MAX_KILLS, MAX_MAP_BYTES, MAX_MAP_TRIANGLES, MAX_PROJECTILE_SAMPLES, MAX_SNAPSHOT_BYTES,
     MAX_TRACK_SAMPLES, MapMesh, MeshGroup, MoveState, Movement, PlaybackClock, PlaybackEvent,
     PlayerId, PoseParam, ProjectileKind, ProjectileView, RigBone, RigMesh, Sequence, Skeleton,
-    SnapshotPlayer, SpectatorCamera, TargetLife, TrackCut, load_map_file, load_map_file_capped,
-    load_map_mesh, read_demo_header, read_demo_playback, read_demo_snapshot, read_demo_tracks,
+    SnapshotPlayer, SpectatorCamera, StudioPak, TargetLife, TrackCut, load_map_file,
+    load_map_file_capped, load_map_mesh, read_demo_header, read_demo_playback, read_demo_snapshot,
+    read_demo_tracks,
 };
 // The logs page already owns `TrackedPlayer` at the root, so the demo one is renamed here.
 pub use demo_view::TrackedPlayer as DemoTrackedPlayer;

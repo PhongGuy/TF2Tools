@@ -22,7 +22,8 @@ fn every_class_resolves_its_core_activities() {
     for class in TfClass::ALL {
         let rig = ClassRig::load(&tf_dir(), class).expect("rig");
         assert!(
-            rig.poser
+            rig.parts
+                .poser
                 .table
                 .get(Act::Main(MoveState::Run), Some(AnimSlot::Melee))
                 .is_some(),
@@ -35,6 +36,7 @@ fn every_class_resolves_its_core_activities() {
             MoveState::Airwalk,
         ] {
             if rig
+                .parts
                 .poser
                 .table
                 .get(Act::Main(state), Some(AnimSlot::Melee))
@@ -43,7 +45,11 @@ fn every_class_resolves_its_core_activities() {
                 gaps.push((class, state));
             }
             assert!(
-                rig.poser.table.main(state, Some(AnimSlot::Melee)).is_some(),
+                rig.parts
+                    .poser
+                    .table
+                    .main(state, Some(AnimSlot::Melee))
+                    .is_some(),
                 "{class:?} {state:?} poses nothing"
             );
         }
@@ -86,16 +92,18 @@ fn every_class_resolves_its_core_activities() {
     println!("activities falling back to stand: {gaps:?}");
     let scout = ClassRig::load(&tf_dir(), TfClass::Scout).expect("rig");
     let run = scout
+        .parts
         .poser
         .table
         .main(MoveState::Run, Some(AnimSlot::Primary))
         .expect("scout run");
-    let motion = scout.poser.motion[run];
+    let motion = scout.parts.poser.motion[run];
     assert!(
         motion.stride > MIN_STRIDE && motion.ground_speed > 1.,
         "scout run {motion:?}"
     );
     let jump = scout
+        .parts
         .poser
         .table
         .get(Act::Main(MoveState::JumpStart), Some(AnimSlot::Primary))

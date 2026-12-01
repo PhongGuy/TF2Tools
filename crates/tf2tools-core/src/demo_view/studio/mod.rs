@@ -42,12 +42,12 @@ mod values;
 
 use std::path::Path;
 
-use files::PakFiles;
 use mdl::MdlFile;
 use merge::merge;
 use mesh::read_mesh;
 
 pub use anim::{Animation, BonePose, Movement};
+pub use files::StudioPak;
 pub use mesh::{MeshGroup, RigMesh};
 pub use pose::{AnimInput, AnimSlot, BoneMatrix, MoveState};
 pub use types::{AutoLayer, PoseParam, RigBone, Sequence, Skeleton};
@@ -71,66 +71,21 @@ pub(crate) fn stem(class: TfClass) -> &'static str {
     }
 }
 
-/// One class's animated model, read from the game's own files.
+/// The parts every studio rig shares: a skeleton, a mesh and the animation set merged across
+/// the base model's includes.
 #[derive(Debug, Clone)]
-#[non_exhaustive]
-pub struct ClassRig {
-    class: TfClass,
-    skeleton: Skeleton,
-    mesh: RigMesh,
-    pose_params: Vec<PoseParam>,
-    sequences: Vec<Sequence>,
-    animations: Vec<Animation>,
-    poser: pose::Poser,
+pub(crate) struct RigParts {
+    pub(crate) skeleton: Skeleton,
+    pub(crate) mesh: RigMesh,
+    pub(crate) pose_params: Vec<PoseParam>,
+    pub(crate) sequences: Vec<Sequence>,
+    pub(crate) animations: Vec<Animation>,
+    pub(crate) poser: pose::Poser,
 }
 
-impl ClassRig {
-    /// Reads `models/player/<class>.mdl`, `.vvd`, `.dx90.vtx` and the includes it lists from
-    /// `<tf_dir>/tf2_misc_dir.vpk`, never `tf/custom`. Blocking; a parser panic is Malformed.
-    pub fn load(tf_dir: &Path, class: TfClass) -> Result<ClassRig, RigLoadError> {
-        let files = PakFiles::open(tf_dir)?;
-        load_with(class, &mut |name| files.read(name, MAX_FILE_BYTES))
-    }
-
-    /// The class this rig belongs to.
-    pub fn class(&self) -> TfClass {
-        self.class
-    }
-
-    /// The base model's bones.
-    pub fn skeleton(&self) -> &Skeleton {
-        &self.skeleton
-    }
-
-    /// The LOD 0 mesh of the default body group.
-    pub fn mesh(&self) -> &RigMesh {
-        &self.mesh
-    }
-
-    /// The pose parameters merged across the include chain.
-    pub fn pose_params(&self) -> &[PoseParam] {
-        &self.pose_params
-    }
-
-    /// The index of the pose parameter `name`, matched ASCII case-insensitively.
-    pub fn pose_param(&self, name: &str) -> Option<usize> {
-        self.pose_params
-            .iter()
-            .position(|p| p.name().eq_ignore_ascii_case(name))
-    }
-
-    /// The sequences merged across the include chain.
-    pub fn sequences(&self) -> &[Sequence] {
-        &self.sequences
-    }
-
-    /// The decoded animations the sequences index.
-    pub fn animations(&self) -> &[Animation] {
-        &self.animations
-    }
-
-    /// Bytes this rig holds on the heap: its mesh, animation channels and sequence tables.
-    pub fn heap_bytes(&self) -> usize {
+impl RigParts {
+    /// Bytes these parts hold on the heap: the mesh, animation channels and sequence tables.
+    pub(crate) fn heap_bytes(&self) -> usize {
         let sequences: usize = self
             .sequences
             .iter()
@@ -156,12 +111,7 @@ impl ClassRig {
             + self.poser.heap_bytes()
     }
 
-    /// Writes `input`'s pose, one model-space skinning matrix per bone, as far as `out` reaches.
-    pub fn pose(&self, input: &AnimInput, out: &mut [BoneMatrix]) {
-        self.with_model(|model| pose::pose(model, input, out));
-    }
-
-    /// Runs `f` over this rig as the evaluator reads it.
+    /// Runs `f` over these parts as the evaluator reads them.
     pub(crate) fn with_model<R>(&self, f: impl FnOnce(&pose::Model<'_>) -> R) -> R {
         let clips = pose::RigClips(&self.animations);
         f(&pose::Model {
@@ -174,33 +124,124 @@ impl ClassRig {
     }
 }
 
+/// One class's animated model, read from the game's own files.
+#[derive(Debug, Clone)]
+#[non_exhaustive]
+pub struct ClassRig {
+    class: TfClass,
+    pub(crate) parts: RigParts,
+}
+
+impl ClassRig {
+    /// Reads `models/player/<class>.mdl`, `.vvd`, `.dx90.vtx` and the includes it lists from
+    /// `<tf_dir>/tf2_misc_dir.vpk`, never `tf/custom`. Blocking; a parser panic is Malformed.
+    pub fn load(tf_dir: &Path, class: TfClass) -> Result<ClassRig, RigLoadError> {
+        ClassRig::load_from(&StudioPak::open(tf_dir)?, class)
+    }
+
+    /// As [`ClassRig::load`], reading from a pak the caller already opened.
+    pub fn load_from(pak: &StudioPak, class: TfClass) -> Result<ClassRig, RigLoadError> {
+        load_with(class, &mut |name| pak.read(name))
+    }
+
+    /// The class this rig belongs to.
+    pub fn class(&self) -> TfClass {
+        self.class
+    }
+
+    /// The base model's bones.
+    pub fn skeleton(&self) -> &Skeleton {
+        &self.parts.skeleton
+    }
+
+    /// The LOD 0 mesh of the default body group.
+    pub fn mesh(&self) -> &RigMesh {
+        &self.parts.mesh
+    }
+
+    /// The pose parameters merged across the include chain.
+    pub fn pose_params(&self) -> &[PoseParam] {
+        &self.parts.pose_params
+    }
+
+    /// The index of the pose parameter `name`, matched ASCII case-insensitively.
+    pub fn pose_param(&self, name: &str) -> Option<usize> {
+        self.parts
+            .pose_params
+            .iter()
+            .position(|p| p.name().eq_ignore_ascii_case(name))
+    }
+
+    /// The sequences merged across the include chain.
+    pub fn sequences(&self) -> &[Sequence] {
+        &self.parts.sequences
+    }
+
+    /// The decoded animations the sequences index.
+    pub fn animations(&self) -> &[Animation] {
+        &self.parts.animations
+    }
+
+    /// Bytes this rig holds on the heap: its mesh, animation channels and sequence tables.
+    pub fn heap_bytes(&self) -> usize {
+        self.parts.heap_bytes()
+    }
+
+    /// Writes `input`'s pose, one model-space skinning matrix per bone, as far as `out` reaches.
+    pub fn pose(&self, input: &AnimInput, out: &mut [BoneMatrix]) {
+        self.with_model(|model| pose::pose(model, input, out));
+    }
+
+    /// Runs `f` over this rig as the evaluator reads it.
+    pub(crate) fn with_model<R>(&self, f: impl FnOnce(&pose::Model<'_>) -> R) -> R {
+        self.parts.with_model(f)
+    }
+}
+
 /// A file source for the loader: the entry at a pak path, or None when the pak lacks it.
 pub(crate) type ReadFile<'a> = dyn FnMut(&str) -> Result<Option<Vec<u8>>, RigLoadError> + 'a;
 
-/// The loader over any file source: `read(name)` returns the entry or None. Runs under `panic_mark::catching`.
+/// The class loader over any file source: `read(name)` returns the entry or None.
 pub(crate) fn load_with(class: TfClass, read: &mut ReadFile<'_>) -> Result<ClassRig, RigLoadError> {
-    let base = format!("models/player/{}.mdl", stem(class));
-    catching(|| read_rig(class, &base, read)).unwrap_or_else(|_| {
+    let parts = load_rig(&format!("models/player/{}.mdl", stem(class)), read)?;
+    Ok(ClassRig { class, parts })
+}
+
+/// `base` (`<dir>.mdl`) parsed, with `<dir>.vvd` and `<dir>.dx90.vtx`. A refused base is
+/// Malformed { file: base } before any read; an absent file is Missing { path }.
+pub(crate) fn read_base(
+    base: &str,
+    read: &mut ReadFile<'_>,
+) -> Result<(MdlFile, Vec<u8>, Vec<u8>), RigLoadError> {
+    check_model_path(base, base, "the model path")?;
+    let dir = base.strip_suffix(".mdl").unwrap_or(base);
+    let mut need = |path: String| read(&path)?.ok_or(RigLoadError::Missing { path });
+    // All three files are fetched before parsing, so a pak missing one reports it by name.
+    let mdl = need(base.to_owned())?;
+    let vvd = need(format!("{dir}.vvd"))?;
+    let vtx = need(format!("{dir}.dx90.vtx"))?;
+    Ok((MdlFile::parse(base, mdl)?, vvd, vtx))
+}
+
+/// read_base, then each include the pak holds, merged; under `catching`, a panic is
+/// Malformed { file: base }.
+pub(crate) fn load_rig(base: &str, read: &mut ReadFile<'_>) -> Result<RigParts, RigLoadError> {
+    catching(|| read_parts(base, read)).unwrap_or_else(|_| {
         Err(RigLoadError::Malformed {
-            file: base.clone(),
+            file: base.to_owned(),
             what: "the model reader panicked".to_owned(),
         })
     })
 }
 
-/// Reads the base model's three files, then each include the pak holds, and builds the rig.
-fn read_rig(class: TfClass, base: &str, read: &mut ReadFile<'_>) -> Result<ClassRig, RigLoadError> {
-    let dir = format!("models/player/{}", stem(class));
-    let mut need = |path: String| read(&path)?.ok_or(RigLoadError::Missing { path });
-    let mdl = need(base.to_owned())?;
-    let vvd = need(format!("{dir}.vvd"))?;
-    let vtx = need(format!("{dir}.dx90.vtx"))?;
-    let base_file = MdlFile::parse(base, mdl)?;
+/// Reads the base model's three files, then each include the pak holds, and builds the parts.
+fn read_parts(base: &str, read: &mut ReadFile<'_>) -> Result<RigParts, RigLoadError> {
+    let (base_file, vvd, vtx) = read_base(base, read)?;
 
     // Includes of includes are not followed; a listed include the pak lacks is skipped.
     let mut files = Vec::with_capacity(1 + base_file.includes.len());
     for include in &base_file.includes {
-        check_include(base, include)?;
+        check_model_path(base, include, "the include")?;
         if let Some(data) = read(include)? {
             files.push(MdlFile::parse(include, data)?);
         }
@@ -213,8 +254,7 @@ fn read_rig(class: TfClass, base: &str, read: &mut ReadFile<'_>) -> Result<Class
         &merged.sequences,
         &pose::RigClips(&merged.animations),
     );
-    Ok(ClassRig {
-        class,
+    Ok(RigParts {
         skeleton: merged.skeleton,
         mesh,
         pose_params: merged.pose_params,
@@ -224,12 +264,12 @@ fn read_rig(class: TfClass, base: &str, read: &mut ReadFile<'_>) -> Result<Class
     })
 }
 
-/// An include name is only ever looked up among pak entries, so one that cannot name a model
+/// A model path is only ever looked up among pak entries, so one that cannot name a model
 /// entry (empty, absolute, a drive, an empty or dot segment) is refused before any lookup.
-fn check_include(base: &str, include: &str) -> Result<(), RigLoadError> {
-    let entry = include.ends_with(".mdl")
-        && !include.contains(':')
-        && include
+fn check_model_path(base: &str, path: &str, role: &str) -> Result<(), RigLoadError> {
+    let entry = path.ends_with(".mdl")
+        && !path.contains(':')
+        && path
             .split('/')
             .all(|part| !part.is_empty() && part != "." && part != "..");
     if entry {
@@ -237,7 +277,7 @@ fn check_include(base: &str, include: &str) -> Result<(), RigLoadError> {
     } else {
         Err(RigLoadError::Malformed {
             file: base.to_owned(),
-            what: format!("the include {include:?} names no model in the game files"),
+            what: format!("{role} {path:?} names no model in the game files"),
         })
     }
 }
@@ -387,5 +427,70 @@ mod tests {
             );
             assert_eq!(asked.len(), 3, "{bad:?} was looked up: {asked:?}");
         }
+    }
+
+    const VIEW: &str = "models/weapons/c_models/c_scout_arms";
+
+    #[test]
+    fn any_base_path_loads_with_its_files_beside_it() {
+        let mut files = game();
+        for ext in ["mdl", "vvd", "dx90.vtx"] {
+            let bytes = files.remove(&format!("models/player/scout.{ext}")).unwrap();
+            files.insert(format!("{VIEW}.{ext}"), bytes);
+        }
+        let mut asked = Vec::new();
+        let parts = load_rig(&format!("{VIEW}.mdl"), &mut |name: &str| {
+            asked.push(name.to_owned());
+            Ok(files.get(name).cloned())
+        })
+        .unwrap();
+        assert_eq!(parts.skeleton.bones().len(), 1);
+        assert_eq!(parts.sequences[0].activity(), "ACT_MP_RUN_PRIMARY");
+        assert_eq!(parts.mesh.triangle_count(), 1);
+        assert_eq!(
+            asked[..3],
+            [
+                format!("{VIEW}.mdl"),
+                format!("{VIEW}.vvd"),
+                format!("{VIEW}.dx90.vtx")
+            ]
+        );
+    }
+
+    #[test]
+    fn a_base_path_that_names_no_model_is_refused_unread() {
+        for bad in [
+            "",
+            "models/x.vtf",
+            "/models/x.mdl",
+            "models/../x.mdl",
+            "c:/x.mdl",
+            "models//x.mdl",
+        ] {
+            let mut asked = 0;
+            let result = load_rig(bad, &mut |_: &str| {
+                asked += 1;
+                Ok(None)
+            });
+            assert!(
+                matches!(result, Err(RigLoadError::Malformed { .. })),
+                "{bad:?}: {result:?}"
+            );
+            assert_eq!(asked, 0, "{bad:?} was looked up");
+        }
+    }
+
+    #[test]
+    fn a_class_rig_holds_the_same_parts_as_the_generic_loader() {
+        let files = game();
+        let rig = load(&files).unwrap();
+        let parts = load_rig("models/player/scout.mdl", &mut |name: &str| {
+            Ok(files.get(name).cloned())
+        })
+        .unwrap();
+        assert_eq!(
+            (rig.heap_bytes(), rig.sequences()),
+            (parts.heap_bytes(), &parts.sequences[..])
+        );
     }
 }
