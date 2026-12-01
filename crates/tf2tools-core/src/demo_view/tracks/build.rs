@@ -18,6 +18,9 @@ const PREROUND: i64 = 3;
 const RUNNING: i64 = 4;
 /// A parse ending more than this many ticks before the header's count is a cut-off file.
 const END_SLACK: u32 = 66;
+/// The longest run of ticks a server leaves a moving player unsimulated while their commands
+/// arrive batched; a longer hold is the player really standing.
+const MAX_HOLD: u32 = 3;
 
 // A player and the serial of the last kept frame it was drawable in; its last run is open
 // only while that serial is the previous frame's.
@@ -172,6 +175,7 @@ impl TrackBuilder {
                 .last()
                 .is_some_and(|prev| !too_fast(prev, &sample, seconds_per_tick))
         {
+            self.samples -= drop_hold(&mut run.samples, &sample);
             run.samples.push(sample);
             note_weapon(run, row.weapon, tick);
             return;
@@ -247,6 +251,33 @@ impl TrackBuilder {
     }
 }
 
+// When `next` moves on from a short hold that itself followed a move, the held samples are
+// ticks the server never simulated the player, so they are popped and the blend crosses the
+// gap; a zero step there would read as a stop. Returns how many were popped.
+fn drop_hold(samples: &mut Vec<TrackSample>, next: &TrackSample) -> usize {
+    let same = |a: &TrackSample, b: &TrackSample| a.feet == b.feet && a.flags == b.flags;
+    let Some(last) = samples.last() else {
+        return 0;
+    };
+    if last.feet == next.feet {
+        return 0;
+    }
+    let held = samples
+        .windows(2)
+        .rev()
+        .take_while(|w| same(&w[0], &w[1]))
+        .take(MAX_HOLD as usize + 1)
+        .count();
+    let base = samples.len() - 1 - held;
+    let span = last.tick - samples[base].tick;
+    let moved_in = base > 0 && samples[base].feet != samples[base - 1].feet;
+    if held == 0 || span > MAX_HOLD || !moved_in {
+        return 0;
+    }
+    samples.truncate(base + 1);
+    held
+}
+
 // The row packed into a sample, with the sent eye height trusted only when plausible.
 fn sample(row: &TickRow, class: TfClass, tick: u32) -> TrackSample {
     let eye = eye_height(row, class);
@@ -288,8 +319,10 @@ fn too_fast(prev: &TrackSample, next: &TrackSample, seconds_per_tick: f32) -> bo
 mod tests {
     use super::*;
     use crate::demo_view::snapshot::{SENTINEL_TICK, Step, TickFrame, TickRow};
+    use crate::demo_view::studio::MoveState;
     use crate::demo_view::tracks::{
-        DUCKED, DemoTracks, JUMPING, MAX_TRACK_SAMPLES, ON_GROUND, TAUNTING, TrackCut, TrackSample,
+        DUCKED, DemoTracks, JUMPING, MAX_TRACK_SAMPLES, ON_GROUND, STATE_MASK, STATE_SHIFT,
+        TAUNTING, TrackCut, TrackSample,
     };
     use crate::hud_maker::Team;
     use crate::weapons::TfClass;
@@ -334,6 +367,94 @@ mod tests {
             builder.push(f, SPT);
         }
         builder.finish(SPT, 0, false).expect("samples were kept")
+    }
+
+    // Player 1 at `xs[t]` on tick t, with `edit` applied to each row.
+    fn walk(xs: &[f32], edit: impl Fn(u32, &mut TickRow)) -> Vec<TickFrame> {
+        (0u32..)
+            .zip(xs)
+            .map(|(t, &x)| {
+                let mut r = row(1, x);
+                edit(t, &mut r);
+                frame(t, vec![r])
+            })
+            .collect()
+    }
+
+    fn ticks(tracks: &DemoTracks) -> Vec<u32> {
+        tracks.players[0].runs[0]
+            .samples
+            .iter()
+            .map(|s| s.tick)
+            .collect()
+    }
+
+    #[test]
+    fn a_tick_held_between_moves_is_dropped() {
+        let tracks = build(&walk(&[0., 5., 5., 15., 20.], |_, _| {}));
+        assert_eq!(ticks(&tracks), [0, 1, 3, 4]);
+        assert_eq!(tracks.sample_count(), 4);
+    }
+
+    #[test]
+    fn holds_up_to_the_limit_are_dropped_and_longer_ones_kept() {
+        let mut xs = vec![0., 5.];
+        xs.extend([5.; MAX_HOLD as usize]);
+        xs.extend([25., 30.]);
+        let last = xs.len() as u32 - 1;
+        assert_eq!(ticks(&build(&walk(&xs, |_, _| {}))), [0, 1, last - 1, last]);
+        xs.insert(2, 5.);
+        assert_eq!(ticks(&build(&walk(&xs, |_, _| {}))).len(), xs.len());
+    }
+
+    #[test]
+    fn a_hold_that_changes_a_flag_is_kept() {
+        let frames = walk(&[0., 5., 5., 15.], |t, r| r.jumping = t >= 2);
+        assert_eq!(ticks(&build(&frames)), [0, 1, 2, 3]);
+    }
+
+    #[test]
+    fn a_stop_and_a_hold_opening_a_run_are_kept() {
+        assert_eq!(
+            ticks(&build(&walk(&[0., 5., 9., 9., 9., 9.], |_, _| {}))).len(),
+            6
+        );
+        assert_eq!(
+            ticks(&build(&walk(&[5., 5., 10., 15.], |_, _| {}))).len(),
+            4
+        );
+    }
+
+    #[test]
+    fn dropped_holds_free_their_room_under_the_sample_cap() {
+        let mut builder = TrackBuilder::new(5);
+        let steps: Vec<Step> = walk(&[0., 5., 5., 15., 20., 25.], |_, _| {})
+            .iter()
+            .map(|f| builder.push(f, SPT))
+            .collect();
+        assert!(steps.iter().all(|s| *s == Step::Continue), "{steps:?}");
+        assert_eq!(
+            builder
+                .finish(SPT, 0, false)
+                .expect("samples")
+                .sample_count(),
+            5
+        );
+    }
+
+    #[test]
+    fn a_runner_with_held_ticks_runs_at_every_sample() {
+        // 300 u/s with every fifth tick held and caught up on the next.
+        let xs: Vec<f32> = (0..60u32)
+            .map(|t| 4.5 * if t % 5 == 3 { t - 1 } else { t } as f32)
+            .collect();
+        let tracks = build(&walk(&xs, |_, _| {}));
+        let states: Vec<MoveState> = tracks.players[0].runs[0]
+            .samples
+            .iter()
+            .map(|s| MoveState::from_bits((s.flags & STATE_MASK) >> STATE_SHIFT))
+            .collect();
+        assert!(states.iter().all(|s| *s == MoveState::Run), "{states:?}");
     }
 
     // Each run of `entity` as (first tick, last tick, sample count).
@@ -588,7 +709,7 @@ mod tests {
     #[test]
     fn heap_bytes_counts_the_samples_and_repeats_are_counted() {
         let frames: Vec<_> = (0..10)
-            .map(|t| frame(t, vec![row(1, (t / 2) as f32)]))
+            .map(|t| frame(t, vec![row(1, t.saturating_sub(5) as f32)]))
             .collect();
         let tracks = build(&frames);
         assert!(tracks.heap_bytes() >= 10 * 24, "{}", tracks.heap_bytes());
