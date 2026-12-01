@@ -40,7 +40,7 @@ fn contributing_holds_the_developer_guide() {
 }
 
 const DEVELOPERS: &str = "\n## For developers\n";
-const IMAGES: [&str; 14] = [
+const IMAGES: [&str; 15] = [
     "huds",
     "sounds",
     "crosshairs",
@@ -55,6 +55,7 @@ const IMAGES: [&str; 14] = [
     "logs-tf",
     "crosshair-maker",
     "hud-maker",
+    "demo-viewer",
 ];
 const IMAGE_BUDGET: u64 = 2_000_000;
 const EXE: &str = "https://github.com/PhongGuy/TF2Tools/releases/latest/download/TF2Tools.exe";
@@ -183,7 +184,7 @@ fn every_relative_link_and_image_exists() {
 }
 
 #[test]
-fn the_screenshots_are_the_fourteen_webp_images_within_budget() {
+fn the_screenshots_are_the_fifteen_webp_images_within_budget() {
     let readme = repo_file("README.md");
     let mut used: Vec<String> = image_targets(&readme)
         .iter()
