@@ -570,6 +570,8 @@ pub(crate) struct VtfInfo {
     pub(crate) height: u32,
     /// The BC format the texture's blocks are in, `None` for formats that decode to RGBA8.
     pub(crate) block: Option<TexelFormat>,
+    /// How many mip levels the file stores, largest first; at least 1.
+    pub(crate) mips: u32,
 }
 
 /// The size and storage of a map texture, read from its header alone. Fails with `Malformed`
@@ -584,6 +586,7 @@ pub(crate) fn vtf_info(bytes: &[u8]) -> Result<VtfInfo, VtfError> {
         width: u32::from(header.width),
         height: u32::from(header.height),
         block: block_format(header.highres_image_format).map(|(format, _)| format),
+        mips: u32::from(header.mipmap_count),
     })
 }
 
@@ -818,7 +821,8 @@ mod map_texture_tests {
             VtfInfo {
                 width: 16,
                 height: 8,
-                block: Some(TexelFormat::Bc1)
+                block: Some(TexelFormat::Bc1),
+                mips: 1,
             }
         );
     }

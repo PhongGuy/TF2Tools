@@ -253,37 +253,67 @@ fn drop_largest(sizes: &[u64], cap: u32, budget: u64) -> Vec<Option<u32>> {
     kept
 }
 
-// A texture's estimated bytes under `cap`: the first level whose longer side fits, as BC blocks
-// when it stays compressed or 4 bytes a texel, times 4/3 for the smaller levels.
+// A texture's bytes under `cap` as `vtf_mips` loads it: from the first stored level whose longer
+// side fits (or the smallest stored one) down to the last, as BC blocks when the chosen level
+// stays compressed, else 4 bytes a texel.
 fn chain_bytes(info: &VtfInfo, cap: u32, limits: TextureLimits) -> u64 {
-    let (mut w, mut h) = (info.width.max(1), info.height.max(1));
-    while w.max(h) > cap {
-        w = (w / 2).max(1);
-        h = (h / 2).max(1);
-    }
-    let (w, h) = (u64::from(w), u64::from(h));
+    let levels = info.mips.max(1);
+    let side = |level: u32| {
+        let shrink = |s: u32| s.checked_shr(level).unwrap_or(0).max(1);
+        (shrink(info.width), shrink(info.height))
+    };
+    let first = (0..levels)
+        .find(|&level| {
+            let (w, h) = side(level);
+            w.max(h) <= cap
+        })
+        .unwrap_or(levels - 1);
+    let (w, h) = side(first);
     let block_bytes = match info.block {
         Some(TexelFormat::Bc1) => Some(8),
         Some(TexelFormat::Bc2 | TexelFormat::Bc3) => Some(16),
         _ => None,
-    };
-    let top = match block_bytes {
-        Some(bytes) if limits.compressed && w % 4 == 0 && h % 4 == 0 => (w / 4) * (h / 4) * bytes,
-        _ => w * h * 4,
-    };
-    top * 4 / 3
+    }
+    .filter(|_| limits.compressed && w.is_multiple_of(4) && h.is_multiple_of(4));
+    (first..levels)
+        .map(|level| {
+            let (w, h) = side(level);
+            match block_bytes {
+                Some(bytes) => u64::from(w.div_ceil(4)) * u64::from(h.div_ceil(4)) * bytes,
+                None => u64::from(w) * u64::from(h) * 4,
+            }
+        })
+        .sum()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    // A square BC3 texture with its full mip chain down to 1x1.
     fn info(side: u32) -> VtfInfo {
         VtfInfo {
             width: side,
             height: side,
             block: Some(TexelFormat::Bc3),
+            mips: side.max(1).ilog2() + 1,
         }
+    }
+
+    #[test]
+    fn a_texture_without_mips_is_charged_at_the_level_it_stores() {
+        // RGBA8, one stored 2048 level: 16 MiB at any cap, so six overrun 64 MiB and the
+        // first two drop.
+        let nomip = VtfInfo {
+            mips: 1,
+            ..info(2048)
+        };
+        let limits = TextureLimits::new(false);
+        assert_eq!(chain_bytes(&nomip, 1024, limits), 2048 * 2048 * 4);
+        assert_eq!(
+            caps(&[nomip; 6], limits),
+            [None, None, Some(128), Some(128), Some(128), Some(128)]
+        );
     }
 
     #[test]
