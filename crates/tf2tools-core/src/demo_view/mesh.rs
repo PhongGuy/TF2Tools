@@ -1,5 +1,6 @@
 //! A BSP's drawable faces as a flat triangle list, brush entities placed where the map puts them.
 
+use std::collections::HashMap;
 use std::path::Path;
 
 use super::ray_grid::{CELL, MAX_GRID_ENTRIES, RayGrid};
@@ -11,12 +12,62 @@ pub const MAX_MAP_TRIANGLES: usize = 1_000_000;
 /// Largest `.bsp` file read.
 pub const MAX_MAP_BYTES: u64 = 512 * 1024 * 1024;
 
-/// A map as a triangle list with one flat normal per vertex.
+/// A texture the map draws: its normalized name and its texdata reflectivity.
+#[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
+pub struct MapMaterial {
+    name: String,
+    reflectivity: [f32; 3],
+}
+
+impl MapMaterial {
+    /// Lowercase, `/`-separated material path without a `.vmt` suffix, as `dev/dev_measuregeneric01`.
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+
+    /// The average color the compiler recorded for the texture, each channel 0..1.
+    pub fn reflectivity(&self) -> [f32; 3] {
+        self.reflectivity
+    }
+}
+
+/// A run of vertices that all use one material.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct MaterialRange {
+    material: u32,
+    first_vertex: u32,
+    vertex_count: u32,
+}
+
+impl MaterialRange {
+    /// Index into [`MapMesh::materials`].
+    pub fn material(&self) -> u32 {
+        self.material
+    }
+
+    /// The range's first vertex in [`MapMesh::positions`].
+    pub fn first_vertex(&self) -> u32 {
+        self.first_vertex
+    }
+
+    /// Number of vertices in the range, a multiple of three.
+    pub fn vertex_count(&self) -> u32 {
+        self.vertex_count
+    }
+}
+
+/// A map as a triangle list with one flat normal and one texture UV per vertex, ordered by
+/// material so each material's triangles form one range.
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub struct MapMesh {
     positions: Vec<[f32; 3]>,
     normals: Vec<[f32; 3]>,
+    uvs: Vec<[f32; 2]>,
+    materials: Vec<MapMaterial>,
+    ranges: Vec<MaterialRange>,
     start: Option<([f32; 3], f32)>,
     grid: Option<RayGrid>,
 }
@@ -30,6 +81,21 @@ impl MapMesh {
     /// One normal per vertex: its face's plane normal.
     pub fn normals(&self) -> &[[f32; 3]] {
         &self.normals
+    }
+
+    /// One base-texture UV per vertex, in texture repeats (1.0 is one full texture width).
+    pub fn uvs(&self) -> &[[f32; 2]] {
+        &self.uvs
+    }
+
+    /// Every drawn material once, in order of the first face that uses it.
+    pub fn materials(&self) -> &[MapMaterial] {
+        &self.materials
+    }
+
+    /// Contiguous vertex ranges sorted by material, together covering every vertex.
+    pub fn ranges(&self) -> &[MaterialRange] {
+        &self.ranges
     }
 
     /// Number of triangles.
@@ -79,6 +145,9 @@ impl MapMesh {
     pub(crate) fn from_positions(positions: Vec<[f32; 3]>) -> MapMesh {
         MapMesh {
             normals: vec![[0.0; 3]; positions.len()],
+            uvs: vec![[0.0; 2]; positions.len()],
+            materials: Vec::new(),
+            ranges: Vec::new(),
             grid: RayGrid::build(&positions, CELL, MAX_GRID_ENTRIES),
             positions,
             start: None,
@@ -143,6 +212,135 @@ fn never_drawn(entity: &vbsp::RawEntity) -> bool {
         || entity.prop("rendermode").map(str::trim) == Some("10")
 }
 
+// A texdata name as a material path: lowercase, forward slashes, no `.vmt` suffix.
+fn material_name(raw: &str) -> String {
+    let name = raw.to_ascii_lowercase().replace('\\', "/");
+    name.strip_suffix(".vmt")
+        .map_or(name.clone(), str::to_owned)
+}
+
+// Base-texture UV of a local (unplaced) point: texel position over texture size.
+fn project(info: &vbsp::TextureInfo, data: &vbsp::TextureData, p: [f32; 3]) -> [f32; 2] {
+    let axis = |t: [f32; 4]| t[0] * p[0] + t[1] * p[1] + t[2] * p[2] + t[3];
+    [
+        axis(info.texture_transforms_u) / data.width.max(1) as f32,
+        axis(info.texture_transforms_v) / data.height.max(1) as f32,
+    ]
+}
+
+fn sub(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
+    [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
+}
+
+fn add(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
+    [a[0] + b[0], a[1] + b[1], a[2] + b[2]]
+}
+
+fn scale(a: [f32; 3], s: f32) -> [f32; 3] {
+    [a[0] * s, a[1] * s, a[2] * s]
+}
+
+// The undisplaced points of a displacement, x outer and y inner, with vbsp's own arithmetic so
+// the floats match its `subdivided_face`. Corners start at the one nearest `start`.
+fn displacement_grid(corners: [[f32; 3]; 4], start: [f32; 3], power: u32) -> Vec<[f32; 3]> {
+    let length_squared = |v: [f32; 3]| v[0].powf(2.0) + v[1].powf(2.0) + v[2].powf(2.0);
+    let first = (0..4)
+        .min_by(|&a, &b| {
+            let (a, b) = (sub(corners[a], start), sub(corners[b], start));
+            length_squared(a)
+                .partial_cmp(&length_squared(b))
+                .unwrap_or(std::cmp::Ordering::Equal)
+        })
+        .unwrap_or(0);
+    let mut c = corners;
+    c.rotate_left(first);
+
+    let steps = 2usize.pow(power) + 1;
+    let step_scale = 1.0 / (steps as f32 - 1.0);
+    let edge_intervals = [
+        scale(sub(c[1], c[0]), step_scale),
+        scale(sub(c[2], c[3]), step_scale),
+    ];
+    let mut out = Vec::with_capacity(steps * steps);
+    for x in 0..steps {
+        for y in 0..steps {
+            let edge = [
+                add(c[0], scale(edge_intervals[0], x as f32)),
+                add(c[3], scale(edge_intervals[1], x as f32)),
+            ];
+            let segment_interval = scale(sub(edge[1], edge[0]), step_scale);
+            out.push(add(edge[0], scale(segment_interval, y as f32)));
+        }
+    }
+    out
+}
+
+// Per-point values of a displacement grid as triangles, read with vbsp's lookup
+// `y * (steps + 1) + x` so positions and UVs land in the same order as its triangulation.
+fn triangulate_grid<T: Copy>(points: &[T], power: u32) -> Vec<T> {
+    let steps = 2usize.pow(power);
+    let index = |x: usize, y: usize| points[y * (steps + 1) + x];
+    let mut out = Vec::with_capacity(steps * steps * 6);
+    for x in 0..steps {
+        for y in 0..steps {
+            out.extend([
+                index(x, y),
+                index(x + 1, y),
+                index(x, y + 1),
+                index(x + 1, y),
+                index(x + 1, y + 1),
+                index(x, y + 1),
+            ]);
+        }
+    }
+    out
+}
+
+// Source caps displacement power at 4; anything larger is corrupt and would allocate wildly.
+const MAX_DISPLACEMENT_POWER: u32 = 4;
+
+// A face's triangle corners in vbsp's order, each as (local position, point its UV projects
+// from): a fan `[c, b, a]` for a plain face, the displaced grid for a displacement, whose UVs come
+// from the flat grid. None for a displacement core cannot rebuild.
+fn local_triangles(face: &vbsp::Handle<'_, vbsp::Face>) -> Option<Vec<([f32; 3], [f32; 3])>> {
+    let corners: Vec<[f32; 3]> = face
+        .vertices()
+        .map(|v| [v.position.x, v.position.y, v.position.z])
+        .collect();
+    let Some(info) = face.displacement() else {
+        let mut out = Vec::with_capacity(corners.len().saturating_sub(2) * 3);
+        for i in 2..corners.len() {
+            out.extend([corners[i], corners[i - 1], corners[0]].map(|p| (p, p)));
+        }
+        return Some(out);
+    };
+    let power = u32::try_from(info.power)
+        .ok()
+        .filter(|p| *p <= MAX_DISPLACEMENT_POWER)?;
+    let corners: [[f32; 3]; 4] = corners.try_into().ok()?;
+    let s = info.start_position;
+    let grid = displacement_grid(corners, [s.x, s.y, s.z], power);
+    let offsets: Vec<[f32; 3]> = info
+        .displacement_vertices()
+        .map(|d| {
+            let d = d.displacement();
+            [d.x, d.y, d.z]
+        })
+        .collect();
+    if offsets.len() != grid.len() {
+        return None;
+    }
+    let points: Vec<([f32; 3], [f32; 3])> = grid
+        .iter()
+        .zip(&offsets)
+        .map(|(g, d)| (add(*g, *d), *g))
+        .collect();
+    Some(triangulate_grid(&points, power))
+}
+
+// One triangle corner as it enters the mesh: placed position, normal and texture UV.
+type Corner = ([f32; 3], [f32; 3], [f32; 2]);
+
 fn build(bsp: &[u8], max_triangles: usize) -> Result<MapMesh, MapMeshError> {
     let bsp = vbsp::Bsp::read(bsp).map_err(|e| MapMeshError::Unreadable(e.to_string()))?;
 
@@ -154,7 +352,12 @@ fn build(bsp: &[u8], max_triangles: usize) -> Result<MapMesh, MapMeshError> {
             .find(|e| e.prop("model") == Some(wanted.as_str()))
     };
 
-    let (mut positions, mut normals) = (Vec::new(), Vec::new());
+    // Faces are gathered in map order with their material, then stably sorted by material so
+    // each material's triangles become one contiguous range.
+    let mut materials: Vec<MapMaterial> = Vec::new();
+    let mut by_name: HashMap<String, u32> = HashMap::new();
+    let mut faces: Vec<(u32, Vec<Corner>)> = Vec::new();
+    let mut triangles = 0;
     for (index, model) in bsp.models().enumerate() {
         // Model 0 is the world: never skipped and never moved.
         let entity = if index == 0 { None } else { owner(index) };
@@ -165,21 +368,63 @@ fn build(bsp: &[u8], max_triangles: usize) -> Result<MapMesh, MapMeshError> {
             (vec3(e.prop("origin")), angle_matrix(vec3(e.prop("angles"))))
         });
         for face in model.faces() {
-            if !face.is_visible() || is_tools(face.texture().name()) {
+            let texture = face.texture();
+            if !face.is_visible() || is_tools(texture.name()) {
                 continue;
             }
+            let Some(corners) = local_triangles(&face) else {
+                continue;
+            };
+            let data = texture.texture_data();
+            let name = material_name(texture.name());
+            let material = *by_name.entry(name.clone()).or_insert_with(|| {
+                let r = data.reflectivity;
+                materials.push(MapMaterial {
+                    name,
+                    reflectivity: [r.x, r.y, r.z],
+                });
+                materials.len() as u32 - 1
+            });
             let normal = rotate(&matrix, {
                 let n = face.normal();
                 [n.x, n.y, n.z]
             });
-            for v in face.vertex_positions() {
-                let p = rotate(&matrix, [v.x, v.y, v.z]);
-                positions.push([p[0] + origin[0], p[1] + origin[1], p[2] + origin[2]]);
-                normals.push(normal);
-            }
-            if positions.len() / 3 > max_triangles {
+            let vertices = corners
+                .into_iter()
+                .map(|(local, flat)| {
+                    let p = add(rotate(&matrix, local), origin);
+                    (p, normal, project(&texture, &data, flat))
+                })
+                .collect::<Vec<_>>();
+            triangles += vertices.len() / 3;
+            if triangles > max_triangles {
                 return Err(MapMeshError::TooLarge);
             }
+            faces.push((material, vertices));
+        }
+    }
+    faces.sort_by_key(|(material, _)| *material);
+
+    let count = faces.iter().map(|(_, v)| v.len()).sum();
+    let (mut positions, mut normals, mut uvs) = (
+        Vec::with_capacity(count),
+        Vec::with_capacity(count),
+        Vec::with_capacity(count),
+    );
+    let mut ranges: Vec<MaterialRange> = Vec::new();
+    for (material, vertices) in faces {
+        match ranges.last_mut() {
+            Some(r) if r.material == material => r.vertex_count += vertices.len() as u32,
+            _ => ranges.push(MaterialRange {
+                material,
+                first_vertex: positions.len() as u32,
+                vertex_count: vertices.len() as u32,
+            }),
+        }
+        for (p, n, uv) in vertices {
+            positions.push(p);
+            normals.push(n);
+            uvs.push(uv);
         }
     }
     if positions.is_empty() {
@@ -195,6 +440,9 @@ fn build(bsp: &[u8], max_triangles: usize) -> Result<MapMesh, MapMeshError> {
     Ok(MapMesh {
         positions,
         normals,
+        uvs,
+        materials,
+        ranges,
         start,
         grid,
     })
@@ -238,6 +486,28 @@ mod tests {
     use crate::demo_view::ray_grid::{CELL, RayGrid};
 
     #[test]
+    fn the_displacement_grid_matches_vbsps_order() {
+        // A power-1 grid over the unit square starting at corner 0: 3x3 points, x-major.
+        let corners = [[0., 0., 0.], [2., 0., 0.], [2., 2., 0.], [0., 2., 0.]];
+        let grid = displacement_grid(corners, [0., 0., 0.], 1);
+        assert_eq!(grid.len(), 9);
+        assert_eq!(grid[0], [0., 0., 0.]);
+        assert_eq!(grid[1], [0., 1., 0.]); // y steps first within one x
+        assert_eq!(grid[3], [1., 0., 0.]);
+        assert_eq!(grid[8], [2., 2., 0.]);
+    }
+
+    #[test]
+    fn grid_triangles_follow_vbsps_lookup() {
+        // Power 1: 3x3 points numbered 0..9; vbsp reads point y * 3 + x for cell (x, y).
+        let points: Vec<u32> = (0..9).collect();
+        let tris = triangulate_grid(&points, 1);
+        assert_eq!(tris.len(), 4 * 6);
+        assert_eq!(&tris[..6], &[0, 1, 3, 1, 4, 3]);
+        assert_eq!(&tris[6..12], &[3, 4, 6, 4, 7, 6]);
+    }
+
+    #[test]
     fn a_map_past_the_grid_cap_has_no_ray_test() {
         let p = vec![
             [-1000., -1000., 0.],
@@ -247,6 +517,9 @@ mod tests {
         let mesh = MapMesh {
             grid: RayGrid::build(&p, CELL, 1),
             normals: vec![[0., 0., 1.]; 3],
+            uvs: vec![[0.; 2]; 3],
+            materials: Vec::new(),
+            ranges: Vec::new(),
             positions: p,
             start: None,
         };

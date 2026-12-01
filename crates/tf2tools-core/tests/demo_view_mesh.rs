@@ -250,3 +250,137 @@ fn other_brushes_are_still_drawn() {
     assert_eq!(drawn_with("func_illusionary", Some("0")), 4);
     assert_eq!(drawn_with("func_door", None), 4);
 }
+
+fn near2(a: [f32; 2], b: [f32; 2]) -> bool {
+    (a[0] - b[0]).abs() < 1e-4 && (a[1] - b[1]).abs() < 1e-4
+}
+
+#[test]
+fn every_vertex_has_a_uv_from_its_texture_axes() {
+    let mesh = mesh(BspOptions::default());
+    assert_eq!(mesh.uvs().len(), mesh.positions().len());
+    // The world floor spans 0..64 on a 64x64 texture, so its corners map to 0..1.
+    for (p, uv) in mesh.positions().iter().zip(mesh.uvs()) {
+        if near(*p, [64., 0., 0.]) {
+            assert!(near2(*uv, [1., 0.]), "{uv:?}");
+        }
+        if near(*p, [0., 64., 0.]) {
+            assert!(near2(*uv, [0., 1.]), "{uv:?}");
+        }
+    }
+}
+
+#[test]
+fn a_placed_brush_keeps_the_uvs_of_its_local_corners() {
+    // *1 is turned 90 degrees and moved to x 36..100; its UVs still span 0..1.
+    let mesh = mesh(BspOptions::default());
+    let at = |corner: [f32; 3]| {
+        let i = mesh
+            .positions()
+            .iter()
+            .position(|p| near(*p, corner))
+            .unwrap();
+        mesh.uvs()[i]
+    };
+    let (a, b) = (at([100., 0., 0.]), at([36., 64., 0.]));
+    for uv in [a, b] {
+        assert!(
+            (0.0..=1.0).contains(&uv[0]) && (0.0..=1.0).contains(&uv[1]),
+            "{uv:?}"
+        );
+    }
+    assert!(!near2(a, b));
+}
+
+#[test]
+fn drawn_materials_are_listed_once_lowercased_in_first_use_order() {
+    let one = mesh(BspOptions::default());
+    let names: Vec<&str> = one.materials().iter().map(|m| m.name()).collect();
+    assert_eq!(names, ["dev/grey"]);
+    assert_eq!(one.materials()[0].reflectivity(), [0.5, 0.5, 0.5]);
+
+    let two = mesh(BspOptions {
+        brush_blue: true,
+        ..BspOptions::default()
+    });
+    let names: Vec<&str> = two.materials().iter().map(|m| m.name()).collect();
+    assert_eq!(names, ["dev/grey", "dev/blue"]);
+    assert_eq!(two.materials()[1].reflectivity(), [0.1, 0.2, 0.9]);
+}
+
+#[test]
+fn a_texdata_name_loses_its_vmt_suffix_and_backslashes() {
+    let mesh = mesh(BspOptions {
+        grey_name: "WATER\\WELL.vmt",
+        ..BspOptions::default()
+    });
+    assert_eq!(mesh.materials()[0].name(), "water/well");
+}
+
+#[test]
+fn ranges_cover_every_vertex_in_material_order() {
+    let mesh = mesh(BspOptions {
+        brush_blue: true,
+        ..BspOptions::default()
+    });
+    let spans: Vec<(u32, u32, u32)> = mesh
+        .ranges()
+        .iter()
+        .map(|r| (r.material(), r.first_vertex(), r.vertex_count()))
+        .collect();
+    assert_eq!(spans, [(0, 0, 6), (1, 6, 6)]);
+    // The blue range holds the placed brush, which sits at x >= 36.
+    assert!(mesh.positions()[6..12].iter().all(|p| p[0] >= 36. - 1e-3));
+    assert!(mesh.ray_hit([50., 32., 50.], [0., 0., -1.], 96.).is_some());
+}
+
+#[test]
+#[ignore = "needs TF2TOOLS_TF2_GAME"]
+fn real_displacement_triangles_match_vbsps() {
+    let tf =
+        std::path::PathBuf::from(std::env::var("TF2TOOLS_TF2_GAME").expect("TF2TOOLS_TF2_GAME"))
+            .join("tf");
+    // koth_product_final has 557 displacement faces. vbsp's own triangulation of the drawn
+    // displacement faces must give exactly the positions core's does, as a multiset.
+    let path = tf.join("maps/koth_product_final.bsp");
+    let mesh = load_map_file(&path).unwrap();
+    assert_eq!(mesh.uvs().len(), mesh.positions().len());
+    let bytes = std::fs::read(&path).unwrap();
+    let bsp = vbsp::Bsp::read(&bytes).unwrap();
+    let key = |p: [f32; 3]| p.map(|v| (v * 8.).round() as i64);
+    let mut theirs: Vec<[i64; 3]> = bsp
+        .models()
+        .next()
+        .unwrap()
+        .faces()
+        .filter(|f| {
+            f.is_visible()
+                && f.displacement().is_some()
+                && !f
+                    .texture()
+                    .name()
+                    .to_ascii_lowercase()
+                    .starts_with("tools/")
+        })
+        .flat_map(|f| {
+            f.vertex_positions()
+                .map(|v| key([v.x, v.y, v.z]))
+                .collect::<Vec<_>>()
+        })
+        .collect();
+    let mut ours: Vec<[i64; 3]> = mesh.positions().iter().map(|p| key(*p)).collect();
+    theirs.sort_unstable();
+    ours.sort_unstable();
+    // Every vbsp displacement vertex appears in core's mesh at least as often.
+    let mut at = 0;
+    for v in &theirs {
+        while at < ours.len() && ours[at] < *v {
+            at += 1;
+        }
+        assert!(
+            at < ours.len() && ours[at] == *v,
+            "vbsp vertex {v:?} missing from the mesh"
+        );
+        at += 1;
+    }
+}
