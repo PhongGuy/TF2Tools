@@ -39,6 +39,7 @@ mod mesh;
 pub(crate) mod pose;
 #[cfg(test)]
 mod real_install;
+mod skins;
 mod types;
 mod values;
 mod weapon;
@@ -57,6 +58,7 @@ pub use bone_merge::BoneMerge;
 pub use files::StudioPak;
 pub use mesh::{MeshGroup, RigMesh};
 pub use pose::{AnimInput, AnimSlot, BoneMatrix, MoveState, ViewAction, ViewEvent, ViewInput};
+pub use skins::StudioMaterials;
 pub use types::{AutoLayer, PoseParam, RigBone, Sequence, Skeleton};
 pub use weapon::WeaponModel;
 

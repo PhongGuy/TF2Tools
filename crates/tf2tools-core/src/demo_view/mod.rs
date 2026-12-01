@@ -40,8 +40,8 @@ pub use playback::{PlaybackEvent, read_demo_playback, read_demo_tracks};
 pub use snapshot::{DemoSnapshot, MAX_SNAPSHOT_BYTES, SnapshotPlayer, read_demo_snapshot};
 pub use studio::{
     AnimInput, AnimSlot, Animation, ArmsRig, AutoLayer, BoneMatrix, BoneMerge, BonePose, ClassRig,
-    MeshGroup, MoveState, Movement, PoseParam, RigBone, RigMesh, Sequence, Skeleton, StudioPak,
-    ViewAction, ViewEvent, ViewInput, WeaponModel,
+    MeshGroup, MoveState, Movement, PoseParam, RigBone, RigMesh, Sequence, Skeleton,
+    StudioMaterials, StudioPak, ViewAction, ViewEvent, ViewInput, WeaponModel,
 };
 pub use tracks::{
     DemoKill, DemoTestKill, DemoTestMover, DemoTestParty, DemoTestShot, DemoTracks, EyePose,

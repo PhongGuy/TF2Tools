@@ -3,6 +3,7 @@
 use crate::demo_view::studio::anim::FileBone;
 use crate::demo_view::studio::bytes::Bytes;
 use crate::demo_view::studio::pose::AL_POSE;
+use crate::demo_view::studio::skins::{StudioMaterials, read_skins};
 use crate::demo_view::studio::{MAX_BONES, MAX_INCLUDES, MAX_TABLE};
 use crate::error::RigLoadError;
 
@@ -14,7 +15,6 @@ const BONE_BYTES: usize = 216;
 const POSE_BYTES: usize = 20;
 const INCLUDE_BYTES: usize = 8;
 const ANIM_BYTES: usize = 100;
-const TEXTURE_BYTES: usize = 64;
 const PART_BYTES: usize = 16;
 const MODEL_BYTES: usize = 148;
 const MESH_BYTES: usize = 116;
@@ -112,16 +112,14 @@ pub(crate) struct MdlFile {
     pub(crate) anims: Vec<(String, usize)>,
     /// Each body part's default model; None for a part with no models.
     pub(crate) parts: Vec<Option<PartDesc>>,
-    /// Texture names in file order.
-    pub(crate) materials: Vec<String>,
-    /// Skin family 0: material slot to texture index.
-    pub(crate) skin0: Vec<usize>,
+    /// Texture names, `$cdmaterials` folders and every skin family.
+    pub(crate) materials: StudioMaterials,
     pub(crate) seqs: Vec<SeqDesc>,
 }
 
 impl MdlFile {
     /// Parses a v48 MDL's header, bones, pose parameters, includes, animation names, textures,
-    /// skin family 0, each body part's default model and the sequences.
+    /// material folders, skin families, each body part's default model and the sequences.
     /// Errors are `Malformed` for a bad header, table or parent and `TooLarge` over a cap.
     pub(crate) fn parse(path: &str, data: Vec<u8>) -> Result<MdlFile, RigLoadError> {
         let b = Bytes::new(path, &data);
@@ -171,7 +169,7 @@ impl MdlFile {
             })
             .collect::<Result<Vec<_>, RigLoadError>>()?;
 
-        let (materials, skin0) = read_skins(&b)?;
+        let materials = read_skins(&b)?;
         let parts = read_parts(&b)?;
         let seqs = read_seqs(&b, bones.len(), pose_params.len(), anims.len())?;
 
@@ -184,7 +182,6 @@ impl MdlFile {
             anims,
             parts,
             materials,
-            skin0,
             seqs,
             data,
         })
@@ -199,35 +196,6 @@ impl MdlFile {
     pub(crate) fn file_bones(&self) -> Vec<FileBone> {
         self.bones.iter().map(|bone| bone.file).collect()
     }
-}
-
-/// Reads the texture names and skin family 0, whose entries must name an existing texture.
-fn read_skins(b: &Bytes<'_>) -> Result<(Vec<String>, Vec<usize>), RigLoadError> {
-    let textures = b.table(0, b.i32(208)?, b.i32(204)?, TEXTURE_BYTES, MAX_TABLE)?;
-    let materials: Vec<String> = (0..textures.count)
-        .map(|i| {
-            let at = textures.at(i);
-            b.cstr(at, b.i32(at)?)
-        })
-        .collect::<Result<_, _>>()?;
-
-    // Family 0 is the first row of a families-by-refs i16 grid; no family means no remap.
-    let families = b.i32(224)?;
-    if families < 0 {
-        return Err(b.malformed(format!("a negative skin family count {families}")));
-    }
-    let refs = if families == 0 { 0 } else { b.i32(220)? };
-    let row = b.table(0, b.i32(228)?, refs, 2, MAX_TABLE)?;
-    let skin0 = (0..row.count)
-        .map(|i| {
-            let s = b.i16(row.at(i))?;
-            usize::try_from(s)
-                .ok()
-                .filter(|&t| t < materials.len())
-                .ok_or_else(|| b.malformed(format!("skin entry {i} names texture {s}")))
-        })
-        .collect::<Result<_, _>>()?;
-    Ok((materials, skin0))
 }
 
 /// Reads model 0 of every body part with its meshes; more than `MAX_TABLE` meshes in all is
@@ -640,10 +608,8 @@ mod tests {
             file.parts[1].is_none(),
             "a part with no models draws nothing"
         );
-        let skin: Vec<&str> = file
-            .skin0
-            .iter()
-            .map(|&t| file.materials[t].as_str())
+        let skin: Vec<&str> = (0..file.materials.slot_count())
+            .map(|s| file.materials.material(0, s).unwrap())
             .collect();
         assert_eq!(skin, ["eyeball_l", "scout_red"]);
     }

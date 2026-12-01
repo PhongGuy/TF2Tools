@@ -360,11 +360,10 @@ pub(crate) fn read_mesh(mdl: &MdlFile, vvd: &[u8], vtx: &[u8]) -> Result<RigMesh
         }
         for (k, desc) in part.meshes.iter().enumerate() {
             let texture = mdl
-                .skin0
-                .get(desc.material)
-                .copied()
+                .materials
+                .texture_index(0, desc.material)
                 .unwrap_or(desc.material);
-            if texture >= mdl.materials.len() {
+            if texture >= mdl.materials.names().len() {
                 return Err(b.malformed(format!("body part {p} mesh {k} names texture {texture}")));
             }
             let key = (texture, desc.eyeball);
@@ -402,7 +401,7 @@ pub(crate) fn read_mesh(mdl: &MdlFile, vvd: &[u8], vtx: &[u8]) -> Result<RigMesh
         bone_weights: lod0.bone_weights,
         indices,
         groups,
-        materials: mdl.materials.clone(),
+        materials: mdl.materials.names().to_vec(),
     })
 }
 

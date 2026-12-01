@@ -208,6 +208,10 @@ pub(crate) struct MdlSpec {
     pub(crate) anims: Vec<AnimSpec>,
     pub(crate) textures: Vec<&'static str>,
     pub(crate) skin0: Vec<i16>,
+    /// Skin families 1 and on, each as long as `skin0`.
+    pub(crate) more_skins: Vec<Vec<i16>>,
+    /// `$cdmaterials` folders in order.
+    pub(crate) cd_dirs: Vec<&'static str>,
     /// Body parts; each holds its models as (vertexindex in bytes, meshes).
     pub(crate) parts: Vec<Vec<(i32, Vec<MeshSpec>)>>,
     pub(crate) seqs: Vec<SeqSpec>,
@@ -224,6 +228,8 @@ impl MdlSpec {
             anims: Vec::new(),
             textures: Vec::new(),
             skin0: Vec::new(),
+            more_skins: Vec::new(),
+            cd_dirs: Vec::new(),
             parts: Vec::new(),
             seqs: Vec::new(),
         }
@@ -278,13 +284,34 @@ impl MdlSpec {
             let n = b.cstr(name);
             b.set_rel(at, at, n);
         }
-        let skins = b.zeros(2 * self.skin0.len());
-        for (i, s) in self.skin0.iter().enumerate() {
-            b.set_i16(skins + 2 * i, *s);
+        // Families are rows of `skin0.len()` references: family 0, then `more_skins`.
+        let rows: Vec<&Vec<i16>> = std::iter::once(&self.skin0)
+            .chain(&self.more_skins)
+            .collect();
+        let skins = b.zeros(2 * self.skin0.len() * rows.len());
+        for (r, row) in rows.iter().enumerate() {
+            for (i, s) in row.iter().enumerate() {
+                b.set_i16(skins + 2 * (r * self.skin0.len() + i), *s);
+            }
         }
         b.set_i32(220, self.skin0.len() as i32);
-        b.set_i32(224, i32::from(!self.skin0.is_empty()));
+        b.set_i32(
+            224,
+            if self.skin0.is_empty() {
+                0
+            } else {
+                rows.len() as i32
+            },
+        );
         b.set_i32(228, skins as i32);
+        // `$cdmaterials`: an array of file offsets, each to a string.
+        let dirs = b.zeros(4 * self.cd_dirs.len());
+        b.set_i32(212, self.cd_dirs.len() as i32);
+        b.set_i32(216, dirs as i32);
+        for (i, dir) in self.cd_dirs.iter().enumerate() {
+            let at = b.cstr(dir);
+            b.set_i32(dirs + 4 * i, at as i32);
+        }
         let parts = b.zeros(16 * self.parts.len());
         b.set_i32(232, self.parts.len() as i32);
         b.set_i32(236, parts as i32);
