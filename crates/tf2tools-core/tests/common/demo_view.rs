@@ -37,6 +37,50 @@ pub struct BspOptions {
     pub pakfile: Option<Vec<u8>>,
     /// Bytes placed as the HDR lighting lump (53); the HDR faces lump (58) is written too.
     pub hdr_lighting: Option<Vec<u8>>,
+    /// The leaf lump's (10) version: 0 writes 56-byte leaves, 1 writes 32-byte leaves.
+    pub leaf_version: i32,
+    /// Splits the world at x = 32 into two leaves; see [`Split`].
+    pub split: Option<Split>,
+    /// Extra entity bodies (`"key" "value"` lines), each wrapped in braces.
+    pub entities: Vec<String>,
+    /// The `sprp` v10 records; the dictionary is the distinct models in first-use order.
+    pub props: Vec<PropSpec>,
+    /// The `sprp` leaf list.
+    pub prop_leaves: Vec<u16>,
+}
+
+/// The root node splits on plane 1 (x = 32): leaf 0 in front (x >= 32) is empty, cluster 1,
+/// area 1; leaf 1 behind is cluster 0, area 2, and solid when `back_solid`.
+#[derive(Clone, Debug)]
+pub struct Split {
+    pub back_solid: bool,
+}
+
+/// One static prop record as the `sprp` lump stores it.
+#[derive(Clone, Debug)]
+pub struct PropSpec {
+    pub model: &'static str,
+    pub origin: [f32; 3],
+    pub angles: [f32; 3],
+    pub skin: i32,
+    pub first_leaf: u16,
+    pub leaf_count: u16,
+    pub flags: u32,
+}
+
+impl PropSpec {
+    /// `model` standing at `origin`, every other field zero.
+    pub fn at(model: &'static str, origin: [f32; 3]) -> PropSpec {
+        PropSpec {
+            model,
+            origin,
+            angles: [0.0; 3],
+            skin: 0,
+            first_leaf: 0,
+            leaf_count: 0,
+            flags: 0,
+        }
+    }
 }
 
 impl Default for BspOptions {
@@ -57,6 +101,11 @@ impl Default for BspOptions {
             short_faces_hdr: false,
             pakfile: None,
             hdr_lighting: None,
+            leaf_version: 0,
+            split: None,
+            entities: Vec::new(),
+            props: Vec::new(),
+            prop_leaves: Vec::new(),
         }
     }
 }
@@ -68,6 +117,12 @@ fn f32s(out: &mut Vec<u8>, values: &[f32]) {
 }
 
 fn i32s(out: &mut Vec<u8>, values: &[i32]) {
+    for v in values {
+        out.extend_from_slice(&v.to_le_bytes());
+    }
+}
+
+fn u16s(out: &mut Vec<u8>, values: &[u16]) {
     for v in values {
         out.extend_from_slice(&v.to_le_bytes());
     }
@@ -171,6 +226,10 @@ pub fn bsp(opts: &BspOptions) -> Vec<u8> {
     let mut planes = Vec::new();
     f32s(&mut planes, &[0.0, 0.0, 1.0, 0.0]);
     i32s(&mut planes, &[2]);
+    if opts.split.is_some() {
+        f32s(&mut planes, &[1.0, 0.0, 0.0, 32.0]);
+        i32s(&mut planes, &[0]);
+    }
     let mut models = Vec::new();
     f32s(
         &mut models,
@@ -183,7 +242,12 @@ pub fn bsp(opts: &BspOptions) -> Vec<u8> {
     );
     i32s(&mut models, &[0, 3, 1]);
     let mut nodes = Vec::new();
-    i32s(&mut nodes, &[0, -1, -1]);
+    let node = if opts.split.is_some() {
+        [1, -1, -2]
+    } else {
+        [0, -1, -1]
+    };
+    i32s(&mut nodes, &node);
     i16s(&mut nodes, &[0, 0, 0, 64, 64, 16]);
     nodes.extend_from_slice(&0u16.to_le_bytes());
     nodes.extend_from_slice(&3u16.to_le_bytes());
@@ -201,6 +265,9 @@ pub fn bsp(opts: &BspOptions) -> Vec<u8> {
             "{{\n\"classname\" \"info_player_teamspawn\"\n\"origin\" \"{origin}\"\n\"angles\" \"{angles}\"\n}}\n"
         );
     }
+    for body in &opts.entities {
+        ents += &format!("{{\n{body}\n}}\n");
+    }
     let mut ents = ents.into_bytes();
     ents.push(0);
     let mut empty_zip = b"PK\x05\x06".to_vec();
@@ -213,7 +280,7 @@ pub fn bsp(opts: &BspOptions) -> Vec<u8> {
         (5, nodes),
         (6, texinfo),
         (7, faces),
-        (10, vec![0; 56]),
+        (10, leaves(opts)),
         (12, edges),
         (13, surf),
         (14, models),
@@ -233,10 +300,11 @@ pub fn bsp(opts: &BspOptions) -> Vec<u8> {
     // Lumps follow the header in index order, each padded to 4 bytes, then the game lump, whose
     // `sprp` entry points at its own absolute offset.
     let header_len = 8 + 64 * 16 + 4;
-    let mut dirs = [(0i32, 0i32); 64];
+    let mut dirs = [(0i32, 0i32, 0i32); 64];
     let mut body = Vec::new();
     let mut place = |index: usize, data: &[u8], body: &mut Vec<u8>| {
-        dirs[index] = ((header_len + body.len()) as i32, data.len() as i32);
+        let version = if index == 10 { opts.leaf_version } else { 0 };
+        dirs[index] = ((header_len + body.len()) as i32, data.len() as i32, version);
         body.extend_from_slice(data);
         body.resize(body.len().next_multiple_of(4), 0);
     };
@@ -244,19 +312,77 @@ pub fn bsp(opts: &BspOptions) -> Vec<u8> {
         place(*index, data, &mut body);
     }
     let sprp_offset = (header_len + body.len() + 4 + 16) as i32;
+    let sprp = static_props(opts);
     let mut game = Vec::new();
     i32s(&mut game, &[1, i32::from_be_bytes(*b"sprp")]);
     game.extend_from_slice(&0u16.to_le_bytes());
     game.extend_from_slice(&10u16.to_le_bytes());
-    i32s(&mut game, &[sprp_offset, 12, 0, 0, 0]);
+    i32s(&mut game, &[sprp_offset, sprp.len() as i32]);
+    game.extend_from_slice(&sprp);
     place(35, &game, &mut body);
     let mut out = b"VBSP".to_vec();
     i32s(&mut out, &[20]);
-    for (offset, len) in dirs {
-        i32s(&mut out, &[offset, len, 0, 0]);
+    for (offset, len, version) in dirs {
+        i32s(&mut out, &[offset, len, version, 0]);
     }
     i32s(&mut out, &[1]);
     out.extend_from_slice(&body);
+    out
+}
+
+// One zeroed leaf (water id 0, so the default map stays byte-identical), or the split's two
+// with water id -1. Fields fill 30 bytes, padded to 32 (v1) or 56 (v0's ambient cube).
+fn leaves(opts: &BspOptions) -> Vec<u8> {
+    let size = if opts.leaf_version == 1 { 32 } else { 56 };
+    let Some(split) = &opts.split else {
+        return vec![0; size];
+    };
+    let mut out = Vec::new();
+    for (contents, cluster, area) in [(0, 1, 1), (i32::from(split.back_solid), 0, 2)] {
+        let start = out.len();
+        i32s(&mut out, &[contents]);
+        i16s(&mut out, &[cluster, area, 0, 0, 0, 0, 0, 0]);
+        u16s(&mut out, &[0, 0, 0, 0]);
+        i16s(&mut out, &[-1]);
+        out.resize(start + size, 0);
+    }
+    out
+}
+
+// The sprp v10 body: the model dictionary as 128-byte NUL-padded names, the leaf list, then
+// one 72-byte record per prop.
+fn static_props(opts: &BspOptions) -> Vec<u8> {
+    let mut dict: Vec<&str> = Vec::new();
+    for prop in &opts.props {
+        if !dict.contains(&prop.model) {
+            dict.push(prop.model);
+        }
+    }
+    let mut out = Vec::new();
+    i32s(&mut out, &[dict.len() as i32]);
+    for name in &dict {
+        let mut field = name.as_bytes().to_vec();
+        field.resize(128, 0);
+        out.extend_from_slice(&field);
+    }
+    i32s(&mut out, &[opts.prop_leaves.len() as i32]);
+    u16s(&mut out, &opts.prop_leaves);
+    i32s(&mut out, &[opts.props.len() as i32]);
+    for prop in &opts.props {
+        let model = dict.iter().position(|m| *m == prop.model).unwrap_or(0) as u16;
+        f32s(&mut out, &prop.origin);
+        f32s(&mut out, &prop.angles);
+        u16s(&mut out, &[model, prop.first_leaf, prop.leaf_count]);
+        // Solid type none, then the low byte of the flags.
+        out.extend_from_slice(&[0, prop.flags as u8]);
+        i32s(&mut out, &[prop.skin]);
+        // Fade distances, lighting origin, forced fade scale.
+        f32s(&mut out, &[0.0; 6]);
+        // DX levels, then the flags and the lightmap resolution.
+        u16s(&mut out, &[0, 0]);
+        out.extend_from_slice(&prop.flags.to_le_bytes());
+        u16s(&mut out, &[0, 0]);
+    }
     out
 }
 
