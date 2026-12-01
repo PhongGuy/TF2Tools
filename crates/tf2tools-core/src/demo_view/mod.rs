@@ -17,6 +17,8 @@ mod mesh;
 mod model_textures;
 mod placement;
 mod playback;
+#[cfg(test)]
+mod props_real_install;
 mod ray_grid;
 mod snapshot;
 mod studio;
