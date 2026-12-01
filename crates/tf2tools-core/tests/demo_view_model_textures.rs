@@ -383,6 +383,7 @@ fn weapon_materials_resolve_and_misses_are_listed() {
     let pak = StudioPak::open(&tf).unwrap();
     let mut src = GameMaterials::open(&tf).unwrap();
     let paths = weapon_paths(&tf);
+    assert!(!paths.is_empty());
     let (mut loaded, mut lines) = (0, Vec::new());
     for path in &paths {
         let Ok(model) =

@@ -223,7 +223,7 @@ pub(crate) fn resolve(fs: &mut MaterialFs, name: &str) -> Option<Resolved> {
     let base_texture = vmt
         .get("$basetexture")
         .and_then(clean)
-        .map(|texture| format!("materials/{texture}.vtf"));
+        .map(|texture| format!("materials/{}.vtf", texture));
     let surface = if vmt.shader == "water" {
         Surface::Water {
             tint: vmt
@@ -261,8 +261,11 @@ pub(crate) fn resolve_model(
     } else {
         cd_dirs
     };
-    dirs.iter()
-        .find_map(|cd| resolve(fs, &format!("{cd}{name}")))
+    dirs.iter().find_map(|cd| {
+        // Models often root their dirs at `materials/` with a leading slash.
+        let cd = cd.trim_start_matches(['\\', '/']);
+        resolve(fs, &format!("{cd}{name}"))
+    })
 }
 
 /// Reads the VMT at `path` (no extension), following a `patch` to its include and laying the
@@ -535,6 +538,17 @@ mod tests {
             resolve_model(&mut fs, &dirs(&["models/a/"]), "..\\..\\effects\\fx"),
             None,
             "a name may not climb out of its cd dir"
+        );
+        let rooted = resolve_model(&mut fs, &dirs(&["\\models\\b\\"]), "skin").unwrap();
+        assert_eq!(
+            rooted.base_texture.as_deref(),
+            Some("materials/b.vtf"),
+            "a cd dir may start with a slash"
+        );
+        assert_eq!(
+            resolve_model(&mut fs, &dirs(&["\\models\\a\\"]), "..\\..\\effects\\fx"),
+            None,
+            "a slash-led cd dir still may not be climbed out of"
         );
     }
 
