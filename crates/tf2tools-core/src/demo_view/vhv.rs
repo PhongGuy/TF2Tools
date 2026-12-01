@@ -37,7 +37,8 @@ pub(crate) enum VhvError {
 
 impl Vhv {
     /// Version 2, vertex size 4, checksum equal to the MDL's (else Mismatch), at most
-    /// MAX_VHV_RECORDS records, every record's colours inside the file (else Malformed).
+    /// MAX_VHV_RECORDS records, every record's colours inside the file and no more colours in
+    /// total than the file could hold (else Malformed).
     pub(crate) fn parse(bytes: &[u8], mdl_checksum: u32) -> Result<Vhv, VhvError> {
         let header = |i: usize| u32_at(bytes, 4 * i);
         if bytes.len() < HEADER_LEN || header(0)? != VERSION || header(3)? != VERTEX_SIZE {
@@ -51,7 +52,10 @@ impl Vhv {
             return Err(VhvError::Malformed);
         }
 
-        // Records follow the header; each points at its colours by absolute file offset.
+        // Records follow the header; each points at its colours by absolute file offset. Records
+        // may not claim more colours in total than the file holds, so aliased ranges can't
+        // multiply a small file into a huge allocation.
+        let mut budget = bytes.len() / 4;
         let records = (0..count)
             .map(|i| {
                 let at = HEADER_LEN + i * RECORD_LEN;
@@ -63,6 +67,7 @@ impl Vhv {
                     .and_then(|len| offset.checked_add(len))
                     .filter(|&end| end <= bytes.len())
                     .ok_or(VhvError::Malformed)?;
+                budget = budget.checked_sub(colours).ok_or(VhvError::Malformed)?;
                 let colours = bytes[offset..end]
                     .as_chunks::<4>()
                     .0
@@ -201,6 +206,12 @@ pub(crate) mod tests {
         let mut many = vhv_bytes(2, 7, 4, &[(0, one)]);
         many[20..24].copy_from_slice(&(MAX_VHV_RECORDS as u32 + 1).to_le_bytes());
         assert_eq!(Vhv::parse(&many, 7), Err(VhvError::Malformed));
+        // Two records over the same colours: each fits the file, together they claim more.
+        let mut alias = vhv_bytes(2, 7, 4, &[(0, vec![[0; 4]; 200])]);
+        alias[20..24].copy_from_slice(&2u32.to_le_bytes());
+        let first = alias[40..68].to_vec();
+        alias[68..96].copy_from_slice(&first);
+        assert_eq!(Vhv::parse(&alias, 7), Err(VhvError::Malformed));
     }
 
     #[test]
