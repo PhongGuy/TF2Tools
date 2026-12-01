@@ -211,7 +211,16 @@ fn every_arms_slot_items_game_draws_has_idle_and_a_fire() {
             if table.first(slot, &FIRE[..3], 0).is_none() {
                 lines.push(format!("{class:?} {slot:?}: no fire"));
             }
-            if required.contains(&slot) {
+            // The sapper has an idle and a draw but no attack clip in the game's own arms model.
+            if (class, slot) == (TfClass::Spy, Building) {
+                if table.first(slot, &[VmName::Draw], 0).is_none() {
+                    lines.push(format!("{class:?} {slot:?}: no DRAW"));
+                }
+                let (hard, rest): (Vec<_>, Vec<_>) =
+                    lines.into_iter().partition(|l| !l.ends_with("no fire"));
+                gaps.extend(hard);
+                soft.extend(rest);
+            } else if required.contains(&slot) {
                 gaps.extend(lines)
             } else {
                 soft.extend(lines)

@@ -89,9 +89,11 @@ fn column(slot: AnimSlot) -> usize {
 }
 
 /// The activity a slot plays a name as. PRIMARY2 borrows the primary activities, reloading
-/// with the third primary reload, as the game's viewmodel activity table does.
+/// with the third primary reload, as the game's viewmodel activity table does. That table has
+/// no BUILDING rows, so a building tool such as the sapper plays the plain `ACT_VM_<NAME>`.
 fn activity(slot: AnimSlot, name: VmName) -> String {
     match (slot, name) {
+        (AnimSlot::Building, _) => format!("ACT_VM_{}", name.text()),
         (AnimSlot::Primary2, VmName::Reload) => "ACT_PRIMARY_VM_RELOAD_3".to_owned(),
         (AnimSlot::Primary2, VmName::Idle | VmName::Draw | VmName::PrimaryAttack) => {
             format!("ACT_PRIMARY_VM_{}", name.text())
@@ -101,8 +103,8 @@ fn activity(slot: AnimSlot, name: VmName) -> String {
 }
 
 impl ViewTable {
-    /// Every sequence whose activity is exactly `ACT_<slot.suffix()>_VM_<NAME>` (PRIMARY2 per
-    /// `activity`), ASCII case-blind.
+    /// Every sequence whose activity is exactly `ACT_<slot.suffix()>_VM_<NAME>` (PRIMARY2 and
+    /// Building per `activity`), ASCII case-blind.
     pub(crate) fn new(sequences: &[Sequence]) -> ViewTable {
         let mut cells: [[Vec<u16>; NAMES]; AnimSlot::ALL.len()] = Default::default();
         for slot in AnimSlot::ALL {
@@ -222,6 +224,21 @@ mod tests {
         for slot in AnimSlot::ALL {
             for name in VmName::ALL {
                 assert!(t.variants(slot, name).is_empty(), "{slot:?} {name:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn building_plays_the_plain_viewmodel_activities_only() {
+        let t = table(&["ACT_VM_IDLE", "ACT_BUILDING_VM_IDLE", "ACT_VM_DRAW"]);
+        for slot in AnimSlot::ALL {
+            for name in VmName::ALL {
+                let want: &[u16] = match (slot, name) {
+                    (AnimSlot::Building, VmName::Idle) => &[0],
+                    (AnimSlot::Building, VmName::Draw) => &[2],
+                    _ => &[],
+                };
+                assert_eq!(t.variants(slot, name), want, "{slot:?} {name:?}");
             }
         }
     }
