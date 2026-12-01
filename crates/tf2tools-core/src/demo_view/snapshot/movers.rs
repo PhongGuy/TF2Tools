@@ -94,15 +94,19 @@ pub(crate) struct Movers {
 
 impl Movers {
     /// A `modelprecache` entry at `index`; when the slot's model changes, every known entity
-    /// is looked at again at the next flush, since one may name the slot.
+    /// is looked at again at the next flush, since one may name the slot. An entry without
+    /// text changed only its userdata, so the slot keeps its model.
     pub(crate) fn precache(&mut self, index: usize, text: Option<&str>) {
+        let Some(text) = text else {
+            return;
+        };
         if index >= MAX_PRECACHE {
             return;
         }
         if self.precache.len() <= index {
             self.precache.resize(index + 1, None);
         }
-        let model = text.and_then(brush_model);
+        let model = brush_model(text);
         if self.precache[index] != model {
             self.precache[index] = model;
             self.all_dirty = true;

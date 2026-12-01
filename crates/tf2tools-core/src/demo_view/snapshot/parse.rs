@@ -805,4 +805,27 @@ mod tests {
         t.removed(61);
         assert_eq!(t.weapons.resolve(handle(61, 2)), None);
     }
+
+    #[test]
+    fn a_precache_update_without_text_keeps_the_slot_and_its_doors_moving() {
+        use super::super::movers::MoverProp::{Model, Origin, Parent};
+        let state = ParserState::new(24, Tracker::does_handle, false);
+        let entry = |text: Option<&'static str>| StringTableEntry {
+            text: text.map(Into::into),
+            extra_data: None,
+        };
+        let mut t = Tracker::default();
+        t.handle_string_entry("modelprecache", 2, &entry(Some("*3")), &state);
+        let door = |z| [Model(2), Origin([1., 2., z]), Parent(NULL_HANDLE)];
+        t.movers.update(40, true, &door(0.));
+        t.movers.flush();
+        assert_eq!(t.movers.take_rows().len(), 1);
+        // A userdata-only change sends the entry with no text.
+        t.handle_string_entry("modelprecache", 2, &entry(None), &state);
+        t.movers.update(40, false, &[Origin([1., 2., 8.])]);
+        t.movers.flush();
+        let rows = t.movers.take_rows();
+        assert_eq!(rows.len(), 1, "the door still moves");
+        assert_eq!((rows[0].model, rows[0].origin[2]), (3, 8.));
+    }
 }
