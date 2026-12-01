@@ -6,6 +6,7 @@ pub mod class_icon;
 pub mod crosshair_picker;
 pub mod detail_header;
 pub mod dialog_frame;
+pub mod file_drop;
 pub mod label_option;
 pub mod loadout_board;
 pub mod profile_menu;

@@ -2,7 +2,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::{Arc, Mutex};
 
@@ -18,11 +18,11 @@ use gpui_kit::component::{
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, AnyWindowHandle, App, AppContext as _, AsyncApp, ClickEvent, Context, Div,
-    ElementId, Entity, EventEmitter, FontWeight, Global, Hsla, ImageSource, Img,
-    InteractiveElement as _, IntoElement, ObjectFit, ParentElement as _, Pixels, Render, Role,
-    ScrollHandle, SharedString, Stateful, StatefulInteractiveElement as _, Styled as _,
-    StyledImage as _, Subscription, Task, TestSupportExt as _, WeakEntity, Window, div, img, px,
-    relative, rgb, transparent_black,
+    DragMoveEvent, ElementId, Entity, EventEmitter, ExternalPaths, FontWeight, Global, Hsla,
+    ImageSource, Img, InteractiveElement as _, IntoElement, ObjectFit, ParentElement as _, Pixels,
+    Render, Role, ScrollHandle, SharedString, Stateful, StatefulInteractiveElement as _,
+    Styled as _, StyledImage as _, Subscription, Task, TestSupportExt as _, WeakEntity, Window,
+    div, img, px, relative, rgb, transparent_black,
 };
 
 use tf2tools_core::{
@@ -63,6 +63,7 @@ use crate::tokio_bridge;
 use crate::widgets::Named as _;
 use crate::widgets::card_grid::CardGrid;
 use crate::widgets::carousel::open_lightbox;
+use crate::widgets::file_drop::FileDrop;
 use crate::widgets::profile_menu::{Section, added_title, profile_menu};
 use crate::widgets::scroll::scroll_area;
 use crate::widgets::{label_or_named, labelled};
@@ -177,6 +178,8 @@ pub struct HudsPage {
     grid: CardGrid,
     /// The page's own scroll, which moves only in a window too short for the page.
     scroll: ScrollHandle,
+    /// Whether files from the desktop are dragged over the page, to show the drop target.
+    file_drop: FileDrop,
     /// This page's own `RemoteImages` viewer, so a page released late cannot clear a newer one's wants.
     image_viewer: String,
     _subscriptions: Vec<Subscription>,
@@ -266,6 +269,7 @@ impl HudsPage {
             search,
             grid,
             scroll: ScrollHandle::new(),
+            file_drop: FileDrop::default(),
             image_viewer,
             _subscriptions: subscriptions,
         }
@@ -605,7 +609,6 @@ impl HudsPage {
     }
 
     // Asks for a HUD archive and imports it; a cancelled pick clears `busy` and says nothing.
-    // The picker needs the app, so only the import itself runs off the UI thread.
     // A pick that lands after the page was dropped is discarded without a toast.
     fn add(&mut self, cx: &mut Context<Self>) {
         let picking = cx
@@ -617,26 +620,7 @@ impl HudsPage {
         cx.spawn(async move |page, cx| {
             let picked = picking.await;
             let _ = page.update(cx, |page, cx| match picked {
-                Some(path) => page.run(
-                    Busy::Import,
-                    move |s| {
-                        let hud = s
-                            .library
-                            .import_hud(&path, Provenance::Local)
-                            .map_err(|e| {
-                                describe_import(&e).into_op(tr!("messages.action.import_hud"))
-                            })?;
-                        let message = tr!("huds.activity.imported", name = hud.name()).to_string();
-                        // The source path is developer detail, so it goes to tracing only.
-                        tracing::info!(source = %path.display(), "imported a HUD");
-                        let entry = NewLogEntry::new(LogLevel::Info, "hud", "import", message);
-                        activity::write(s, &entry);
-                        let added = added_message(&hud);
-                        Ok((ToastKind::Success, tr!("huds.toast.imported"), added.into()))
-                    },
-                    cx,
-                    None,
-                ),
+                Some(path) => page.import_paths(vec![path], cx),
                 None => {
                     page.busy = None;
                     cx.notify();
@@ -644,6 +628,48 @@ impl HudsPage {
             });
         })
         .detach();
+    }
+
+    // Imports `paths` in order under one `Busy::Import`, each with the toast Add HUD gives, so a
+    // bad file among good ones fails alone. Each import runs off the UI thread in turn.
+    fn import_paths(&mut self, paths: Vec<PathBuf>, cx: &mut Context<Self>) {
+        self.busy = Some(Busy::Import);
+        cx.notify();
+        let win = self.win;
+        cx.spawn(async move |page, cx| {
+            let mut all_ok = true;
+            for path in paths {
+                let running = cx.update(|cx| run_blocking(cx, move |s| hud_import_job(s, &path)));
+                all_ok &= announce(running, win, None, cx).await;
+            }
+            let _ = page.update(cx, |page, cx| {
+                page.busy = None;
+                cx.notify();
+                if !all_ok {
+                    page.reload(cx)
+                }
+            });
+        })
+        .detach();
+    }
+
+    // Files dropped from the desktop import as Add HUD would; while any action runs they are
+    // turned away, as Add HUD is disabled then.
+    fn drop_files(&mut self, paths: &ExternalPaths, window: &mut Window, cx: &mut Context<Self>) {
+        self.file_drop.clear();
+        cx.notify();
+        if self.busy.is_some() {
+            let wait = tr!("messages.local.busy_import");
+            return toast(window, cx, ToastKind::Info, wait, "");
+        }
+        self.import_paths(paths.paths().to_vec(), cx);
+    }
+
+    // Tracks whether a desktop file drag is over the page; it lapses once the drag ends.
+    fn file_drag(&mut self, ev: &DragMoveEvent<ExternalPaths>, cx: &mut Context<Self>) {
+        if self.file_drop.track(ev) {
+            cx.notify();
+        }
     }
 
     fn install(&mut self, hud: &HudEntry, window: &mut Window, cx: &mut Context<Self>) {
@@ -1087,6 +1113,19 @@ impl HudsPage {
         })
         .detach();
     }
+}
+
+// Imports the HUD archive at `path` into the library as a local HUD and logs it by name.
+fn hud_import_job(s: &Services, path: &Path) -> Result<Done, OpError> {
+    let hud = (s.library.import_hud(path, Provenance::Local))
+        .map_err(|e| describe_import(&e).into_op(tr!("messages.action.import_hud")))?;
+    let message = tr!("huds.activity.imported", name = hud.name()).to_string();
+    // The source path is developer detail, so it goes to tracing only.
+    tracing::info!(source = %path.display(), "imported a HUD");
+    let entry = NewLogEntry::new(LogLevel::Info, "hud", "import", message);
+    activity::write(s, &entry);
+    let added = added_message(&hud);
+    Ok((ToastKind::Success, tr!("huds.toast.imported"), added.into()))
 }
 
 // Puts downloaded HUD `new` in place of `old`: installed when `old` was, then `old` deleted.
@@ -2137,7 +2176,17 @@ impl Render for HudsPage {
                 )
                 .children(conflicted.then(|| conflict_box(cx)))
                 .child(self.library(cx));
-        scroll_area(ids::page_scrollbar(Page::Huds), &self.scroll, content).size_full()
+        self.file_drop.settle(cx);
+        let target = (self.file_drop.over())
+            .then(|| FileDrop::overlay(ids::HUDS_DROP_TARGET, tr!("huds.drop_hint"), cx));
+        // The overlay sits beside the scroll area, so it covers the viewport however far it scrolled.
+        div()
+            .relative()
+            .size_full()
+            .on_drag_move(cx.listener(|page, ev, _, cx| page.file_drag(ev, cx)))
+            .on_drop(cx.listener(|page, paths, window, cx| page.drop_files(paths, window, cx)))
+            .child(scroll_area(ids::page_scrollbar(Page::Huds), &self.scroll, content).size_full())
+            .children(target)
     }
 }
 
@@ -2150,6 +2199,24 @@ async fn finish_run(
     after: Option<AfterRun>,
     cx: &mut AsyncApp,
 ) {
+    let ok = announce(running, win, after, cx).await;
+    let _ = page.update(cx, |page, cx| {
+        page.busy = None;
+        cx.notify();
+        if !ok {
+            page.reload(cx)
+        }
+    });
+}
+
+// Toasts a finished job's outcome and, on success, runs `after` and announces the library
+// change. True when the job succeeded.
+async fn announce(
+    running: Task<Result<Done, OpError>>,
+    win: AnyWindowHandle,
+    after: Option<AfterRun>,
+    cx: &mut AsyncApp,
+) -> bool {
     let done = running.await;
     let ok = done.is_ok();
     cx.update(|cx| {
@@ -2168,13 +2235,7 @@ async fn finish_run(
             LibraryEvents::changed(cx);
         }
     });
-    let _ = page.update(cx, |page, cx| {
-        page.busy = None;
-        cx.notify();
-        if !ok {
-            page.reload(cx)
-        }
-    });
+    ok
 }
 
 /// The toast for a finished install of the HUD called `name`: a warning when the player's

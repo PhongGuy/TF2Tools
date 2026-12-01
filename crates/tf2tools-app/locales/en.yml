@@ -924,6 +924,7 @@ crosshairs_page:
   on_weapons: { one: "On %{count} weapon", other: "On %{count} weapons" }
   no_tf2: "Set the TF2 folder in Settings to install crosshairs."
   gallery_hint: "Click or drag one onto the board"
+  drop_hint: "Drop crosshairs to import them"
   sync:
     saving: "Saving to TF2..."
     in_game: "In TF2"
@@ -1106,6 +1107,7 @@ huds:
   edit_wait: "Wait for TF2Tools to finish, then edit"
   not_reinstalled: "Updated, but couldn't update the installed copy. Close TF2 and install it again from HUDs."
   no_tf2: "Set the TF2 folder in Settings to install HUDs."
+  drop_hint: "Drop HUDs to import them"
   copy_name:
     first: "%{name} (copy)"
     nth: "%{name} (copy %{n})"
@@ -1176,6 +1178,7 @@ huds:
 sounds:
   search: "Search sounds..."
   no_tf2: "Set the TF2 folder in Settings to install sounds."
+  drop_hint: "Drop sounds to import them"
   heading:
     library: "Your Library"
   slot:
@@ -2716,6 +2719,7 @@ messages:
     library_disk: "TF2Tools couldn't read or save its files. Make sure your disk has free space and TF2Tools can write to its folder, then try again."
     gone: "This item is no longer in your library. Pick another one."
     unusable: "TF2Tools can't use this kind of file. Pick another file."
+    busy_import: "Wait for TF2Tools to finish, then try again."
     unreadable_sound: "This sound can't be installed because its file couldn't be read. Delete it and add it again."
     new_external_hud: "Another HUD turned up in your TF2 folder, so nothing was changed. Try again."
     profile_gone: "This profile no longer exists. Pick another profile."
