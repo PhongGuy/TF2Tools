@@ -223,7 +223,7 @@ pub(crate) fn resolve(fs: &mut MaterialFs, name: &str) -> Option<Resolved> {
     let base_texture = vmt
         .get("$basetexture")
         .and_then(clean)
-        .map(|texture| format!("materials/{}.vtf", texture));
+        .map(|texture| format!("materials/{}.vtf", without_extension(&texture)));
     let surface = if vmt.shader == "water" {
         Surface::Water {
             tint: vmt
@@ -245,6 +245,16 @@ pub(crate) fn resolve(fs: &mut MaterialFs, name: &str) -> Option<Resolved> {
         surface,
         two_sided: vmt.flag("$nocull"),
     })
+}
+
+/// `path` with any file ending on its last segment dropped, so an artist's `skin.psd` names
+/// the shipped `skin.vtf`; a dot inside a folder name stays.
+fn without_extension(path: &str) -> &str {
+    let file = path.rfind('/').map_or(0, |slash| slash + 1);
+    match path[file..].rfind('.') {
+        Some(dot) if dot > 0 => &path[..file + dot],
+        _ => path,
+    }
 }
 
 /// A model's material `name` looked up as `materials/<cd><name>.vmt` in each cd dir in order,
@@ -549,6 +559,31 @@ mod tests {
             resolve_model(&mut fs, &dirs(&["\\models\\a\\"]), "..\\..\\effects\\fx"),
             None,
             "a slash-led cd dir still may not be climbed out of"
+        );
+    }
+
+    #[test]
+    fn a_base_texture_named_with_a_file_ending_drops_it() {
+        let (_tmp, mut fs) = fs_with(
+            &[
+                (
+                    "materials/p.vmt",
+                    b"VertexLitGeneric { $basetexture \"a/b.psd\" }",
+                ),
+                (
+                    "materials/q.vmt",
+                    b"VertexLitGeneric { $basetexture \"v1.2/skin\" }",
+                ),
+            ],
+            &[],
+        );
+        let p = resolve(&mut fs, "p").unwrap();
+        assert_eq!(p.base_texture.as_deref(), Some("materials/a/b.vtf"));
+        let q = resolve(&mut fs, "q").unwrap();
+        assert_eq!(
+            q.base_texture.as_deref(),
+            Some("materials/v1.2/skin.vtf"),
+            "a dot in a folder name stays"
         );
     }
 
