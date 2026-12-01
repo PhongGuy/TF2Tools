@@ -98,7 +98,8 @@ pub(crate) fn vtx_strip_groups(vtx: &[u8]) -> Result<Vec<StripGroupCount>, RigLo
 /// vertex (`model_vertex + vertex_offset + origMeshVertID`) each of its hardware vertices
 /// names. A VTX mesh count unlike the MDL's, an origMeshVertID past its mesh or a vertex at or
 /// past `vertex_count` is Malformed; more than MAX_TABLE groups or MAX_VERTICES * 8 hardware
-/// vertices in all is TooLarge.
+/// vertices in all is TooLarge. The caller has already read the model from these VTX bytes,
+/// which checks their checksum against the MDL's.
 pub(crate) fn lod0_group_vertices(
     mdl: &MdlFile,
     vtx: &[u8],
@@ -373,11 +374,13 @@ mod tests {
     #[test]
     fn a_hardware_vertex_past_its_mesh_or_lod0_is_malformed() {
         assert!(
-            lod0_group_vertices(&tree_mdl(), &tree_vtx(vec![1, 0, 3]), 12).is_err(),
+            lod0_group_vertices(&tree_mdl(), &tree_vtx(vec![1, 0, 3]), 12)
+                .is_err_and(|e| matches!(e, RigLoadError::Malformed { .. })),
             "past its mesh"
         );
         assert!(
-            lod0_group_vertices(&tree_mdl(), &tree_vtx(vec![1, 0, 2]), 11).is_err(),
+            lod0_group_vertices(&tree_mdl(), &tree_vtx(vec![1, 0, 2]), 11)
+                .is_err_and(|e| matches!(e, RigLoadError::Malformed { .. })),
             "past LOD 0"
         );
         let one_mesh = vtx_tree(
@@ -388,7 +391,8 @@ mod tests {
             ],
         );
         assert!(
-            lod0_group_vertices(&tree_mdl(), &one_mesh, 12).is_err(),
+            lod0_group_vertices(&tree_mdl(), &one_mesh, 12)
+                .is_err_and(|e| matches!(e, RigLoadError::Malformed { .. })),
             "mesh count unlike the model's"
         );
     }

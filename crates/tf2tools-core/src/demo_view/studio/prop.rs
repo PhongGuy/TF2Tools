@@ -160,7 +160,10 @@ mod tests {
         > {
             panic!("hostile bytes")
         });
-        assert!(matches!(panicked, Err(RigLoadError::Malformed { .. })));
+        assert!(
+            matches!(&panicked, Err(RigLoadError::Malformed { file, .. }) if *file == format!("{STEM}.mdl")),
+            "{panicked:?}"
+        );
         let mut asked = 0;
         let bad = load_prop_with("models/../x.mdl", &mut |_: &str| {
             asked += 1;
