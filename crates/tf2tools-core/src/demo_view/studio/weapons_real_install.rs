@@ -1,6 +1,5 @@
 //! Arms and weapon models against the installed game; run in release with `--ignored --nocapture`,
 //! TF2TOOLS_TF2_GAME set to the game folder and, for the demo gate, TF2TOOLS_DEMO to a .dem.
-#![allow(unused_imports)]
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
@@ -114,4 +113,156 @@ fn every_resolved_weapon_model_loads() {
     let p95 = p95("weapons", &mut times);
     assert!(failures.is_empty(), "{} models failed", failures.len());
     assert!(p95 <= MAX_P95_MS, "weapons p95 {p95:.2} ms");
+}
+
+const ID: BoneMatrix = [[1., 0., 0., 0.], [0., 1., 0., 0.], [0., 0., 1., 0.]];
+/// A weapon vertex further than this from the hand at bind floats free.
+const FAR: f32 = 100.;
+
+fn point(m: &BoneMatrix, p: [f32; 3]) -> [f32; 3] {
+    std::array::from_fn(|r| m[r][0] * p[0] + m[r][1] * p[1] + m[r][2] * p[2] + m[r][3])
+}
+/// Bone `index`'s model-space position at bind.
+fn bind_at(skel: &Skeleton, index: usize) -> [f32; 3] {
+    let mut world: Vec<BoneMatrix> = Vec::new();
+    for bone in skel.bones() {
+        let local = pose_matrix(bone.bind().pos(), bone.bind().quat());
+        let placed = bone.parent().map_or(local, |p| mul34(&world[p], &local));
+        world.push(placed);
+    }
+    [world[index][0][3], world[index][1][3], world[index][2][3]]
+}
+/// Vertices weighted only to unmatched bones that land over FAR from the body's hand at bind.
+/// Valid only with a full-length palette: `body`'s bind palette (identity per bone) and a child
+/// palette of `bone_count` entries, so every merged and unmatched bone is computed as designed.
+fn stranded(body: &Skeleton, weapon: &WeaponModel) -> usize {
+    let hand = bind_at(
+        body,
+        body.find("weapon_bone")
+            .expect("the body has a weapon_bone"),
+    );
+    let merge = BoneMerge::new(body, weapon);
+    let mut out = vec![ID; merge.bone_count()];
+    merge.apply(&vec![ID; body.bones().len()], &mut out);
+    let mesh = weapon.mesh();
+    (0..mesh.vertex_count())
+        .filter(|&v| {
+            let used: Vec<(usize, f32)> = (0..3)
+                .filter(|&k| mesh.bone_weights()[v][k] > 0.)
+                .map(|k| {
+                    (
+                        usize::from(mesh.bone_indices()[v][k]),
+                        mesh.bone_weights()[v][k],
+                    )
+                })
+                .collect();
+            let at = used.iter().fold([0.; 3], |acc, &(b, w)| {
+                let q = point(&out[b], mesh.positions()[v]);
+                std::array::from_fn(|i| acc[i] + w * q[i])
+            });
+            let far = (0..3)
+                .map(|i| (at[i] - hand[i]).powi(2))
+                .sum::<f32>()
+                .sqrt()
+                > FAR;
+            far && used.iter().all(|&(b, _)| merge.follows(b).is_none())
+        })
+        .count()
+}
+
+#[test]
+#[ignore = "needs TF2TOOLS_TF2_GAME"]
+fn few_weapon_vertices_float_free_of_the_hand() {
+    let tf = tf();
+    let pak = StudioPak::open(&tf).expect("pak");
+    let table = WeaponModels::read(&tf).expect("items_game");
+    let rigs: BTreeMap<&str, ClassRig> = TfClass::ALL
+        .iter()
+        .map(|&c| (c.name(), ClassRig::load_from(&pak, c).expect("rig")))
+        .collect();
+    let pairs: BTreeSet<(&str, &str)> = table
+        .iter()
+        .map(|(_, class, path)| (class.name(), path))
+        .collect();
+    let mut loaded: BTreeMap<&str, WeaponModel> = BTreeMap::new();
+    let (mut total, mut floating) = (0usize, 0usize);
+    for (class, path) in pairs {
+        let weapon = loaded
+            .entry(path)
+            .or_insert_with(|| WeaponModel::load(&pak, path).expect(path));
+        let n = stranded(rigs[class].skeleton(), weapon);
+        if n > 0 {
+            println!(
+                "{path} on {class}: {n} of {} vertices stranded",
+                weapon.mesh().vertex_count()
+            );
+        }
+        total += weapon.mesh().vertex_count();
+        floating += n;
+    }
+    println!("stranded: {floating} of {total} vertices");
+    assert!(
+        floating * 100 < total,
+        "{floating} of {total} vertices stranded"
+    );
+}
+
+#[test]
+#[ignore = "needs TF2TOOLS_TF2_GAME, TF2TOOLS_DEMO (D1) and a release build"]
+fn the_demos_arms_and_weapons_fit_the_mesh_gate() {
+    let tf = tf();
+    let pak = StudioPak::open(&tf).expect("pak");
+    let table = WeaponModels::read(&tf).expect("items_game");
+    let dem = PathBuf::from(std::env::var("TF2TOOLS_DEMO").expect("TF2TOOLS_DEMO"));
+    let tracks = read_demo_tracks(&dem, &AtomicBool::new(false)).expect("tracks");
+    let pairs: BTreeSet<(u32, &str)> = tracks
+        .players
+        .iter()
+        .flat_map(|p| &p.runs)
+        .flat_map(|run| {
+            run.weapons
+                .iter()
+                .map(move |w| (w.defindex, run.class.name()))
+        })
+        .collect();
+    let model = |d: u32, c: &str| {
+        table.model(
+            d,
+            TfClass::ALL
+                .into_iter()
+                .find(|k| k.name() == c)
+                .expect("class"),
+        )
+    };
+    let paths: BTreeSet<&str> = pairs.iter().filter_map(|&(d, c)| model(d, c)).collect();
+    let unresolved = pairs
+        .iter()
+        .filter(|&&(d, c)| model(d, c).is_none())
+        .count();
+    let mut weapons = 0;
+    for path in &paths {
+        let m = WeaponModel::load(&pak, path).expect(path);
+        println!(
+            "{path}: {} heap bytes, {} gpu bytes",
+            m.heap_bytes(),
+            m.gpu_bytes()
+        );
+        weapons += m.heap_bytes() + m.gpu_bytes();
+    }
+    let arms: usize = TfClass::ALL
+        .iter()
+        .map(|&c| ArmsRig::load(&pak, c).expect("arms"))
+        .map(|a| a.heap_bytes() + a.gpu_bytes())
+        .sum();
+    println!(
+        "{} (defindex, class) pairs, {unresolved} without a model, {} paths; weapons {weapons} bytes, arms {arms} bytes, total {}",
+        pairs.len(),
+        paths.len(),
+        weapons + arms
+    );
+    assert!(
+        weapons + arms <= 48 << 20,
+        "{} bytes over the 48 MiB gate",
+        weapons + arms
+    );
 }
