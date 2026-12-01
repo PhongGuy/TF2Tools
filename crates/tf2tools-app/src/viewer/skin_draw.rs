@@ -1,14 +1,17 @@
 //! The players' RED and BLU skins: one batch of textures and looks read from a TF2 folder,
 //! indexed by class and team.
 
-use std::path::Path;
-use std::sync::Arc;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, mpsc};
 
 use tf2tools_core::{
     ClassRig, GameMaterials, MapTexture, ModelTextures, StudioMaterials, StudioPak, Surface, Team,
     TextureLimits, TfClass, load_model_textures,
 };
+
+use super::gpu_texture;
+use super::renderer::Command;
 
 /// Batch entries: nine classes, each in RED then BLU.
 pub const SKIN_ENTRIES: usize = 18;
@@ -136,4 +139,135 @@ pub fn core_skins() -> SkinLoader {
         let mut sources = skin_sources(tf_dir, cancel)?;
         skin_batch(&mut sources, limits, cancel)
     })
+}
+
+/// The player skin load in flight. Each `start` runs the loader on a `viewer-skins` thread that
+/// loops its result back as `Command::SkinsDone` tagged with its generation, so a result that a
+/// newer start overtook is recognised and dropped.
+pub(crate) struct SkinLoads {
+    loader: SkinLoader,
+    loopback: mpsc::Sender<Command>,
+    generation: u64,
+    cancel: Arc<AtomicBool>,
+}
+
+impl SkinLoads {
+    pub(crate) fn new(loader: SkinLoader, loopback: mpsc::Sender<Command>) -> Self {
+        Self {
+            loader,
+            loopback,
+            generation: 0,
+            cancel: Arc::new(AtomicBool::new(false)),
+        }
+    }
+
+    /// Makes the load in flight stale and tells its loader to stop early.
+    pub(crate) fn forget(&mut self) {
+        self.generation += 1;
+        self.cancel.store(true, Ordering::Relaxed);
+    }
+
+    /// Starts loading `tf_dir`'s player skins under `limits`, forgetting any older load.
+    pub(crate) fn start(&mut self, tf_dir: PathBuf, limits: TextureLimits) {
+        self.forget();
+        let cancel = Arc::new(AtomicBool::new(false));
+        self.cancel = Arc::clone(&cancel);
+        let generation = self.generation;
+        let (loader, loopback) = (Arc::clone(&self.loader), self.loopback.clone());
+        let spawned = std::thread::Builder::new()
+            .name("viewer-skins".into())
+            .spawn(move || {
+                let result = crate::crash::catching(|| loader(&tf_dir, limits, &cancel))
+                    .unwrap_or_else(|payload| Err(crate::crash::panic_text(payload.as_ref())));
+                let _ = loopback.send(Command::SkinsDone { generation, result });
+            });
+        // Without a thread the load fails at once, so the viewer still hears that it is over.
+        if let Err(error) = spawned {
+            let result = Err(format!("no skin thread: {error}"));
+            let _ = self
+                .loopback
+                .send(Command::SkinsDone { generation, result });
+        }
+    }
+
+    /// Whether a result from `generation` belongs to the newest load.
+    pub(crate) fn is_current(&self, generation: u64) -> bool {
+        generation == self.generation
+    }
+}
+
+/// Material kinds as the skinned shader reads them; water and unlit draw opaque on a model.
+const KIND_OPAQUE: u32 = 0;
+const KIND_ALPHA_TEST: u32 = 1;
+const KIND_TRANSLUCENT: u32 = 2;
+
+/// One material slot on the GPU: its group when its texture is present and uploaded, else
+/// `None`, which draws flat.
+#[expect(dead_code, reason = "the textured model draw reads the looks")]
+pub(crate) struct LookGroup {
+    pub(crate) group: Option<wgpu::BindGroup>,
+    pub(crate) kind: u32,
+    pub(crate) two_sided: bool,
+}
+
+/// The player skins on the GPU: each texture uploaded once, then a group per (entry, slot).
+pub(crate) struct GpuSkins {
+    _textures: Vec<Option<wgpu::Texture>>,
+    #[expect(dead_code, reason = "the textured model draw reads the looks")]
+    pub(crate) looks: Vec<Vec<LookGroup>>,
+    pub(crate) bytes: u64,
+}
+
+impl GpuSkins {
+    /// Uploads `skins`; a texture the device refuses leaves its slots flat.
+    pub(crate) fn upload(
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        layout: &wgpu::BindGroupLayout,
+        sampler: &wgpu::Sampler,
+        skins: &ModelSkins,
+    ) -> Self {
+        let textures: Vec<Option<wgpu::Texture>> = skins
+            .textures
+            .iter()
+            .map(|texture| gpu_texture::upload(device, queue, texture, "viewer player skin"))
+            .collect();
+        let views: Vec<Option<wgpu::TextureView>> = textures
+            .iter()
+            .map(|t| t.as_ref().map(|t| t.create_view(&Default::default())))
+            .collect();
+        let looks = skins
+            .looks
+            .iter()
+            .map(|row| {
+                row.iter()
+                    .map(|look| {
+                        let kind = match look.surface {
+                            Surface::AlphaTest => KIND_ALPHA_TEST,
+                            Surface::Translucent => KIND_TRANSLUCENT,
+                            Surface::Opaque | Surface::Water { .. } | Surface::Unlit => KIND_OPAQUE,
+                            // A surface kind added later draws opaque until models learn it.
+                            _ => KIND_OPAQUE,
+                        };
+                        let view = look
+                            .texture
+                            .and_then(|i| views.get(i as usize))
+                            .and_then(Option::as_ref);
+                        LookGroup {
+                            group: view.map(|view| {
+                                gpu_texture::material_group(device, layout, view, sampler, kind)
+                            }),
+                            kind,
+                            two_sided: look.two_sided,
+                        }
+                    })
+                    .collect()
+            })
+            .collect();
+        Self {
+            _textures: textures,
+            looks,
+            bytes: skins.bytes(),
+        }
+    }
 }

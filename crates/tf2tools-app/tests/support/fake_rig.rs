@@ -1,16 +1,17 @@
 //! A one-bone box rig and real pose inputs for the viewer's model tests.
 
 use std::path::Path;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 
 use tf2tools_app::viewer::held::{Held, Merge};
 use tf2tools_app::viewer::rig::{ModelLoader, ModelSource, Rig, RigLoader};
 use tf2tools_app::viewer::skin::{SkinGroup, SkinMesh, SkinParts};
+use tf2tools_app::viewer::skin_draw::{ModelSkins, SKIN_ENTRIES, SkinLoader, SkinLook};
 use tf2tools_app::viewer::viewmodel::ViewRig;
 use tf2tools_core::{
-    AnimInput, AnimSlot, AnimSlots, BoneMatrix, DemoTracks, Skeleton, SnapshotPlayer, Team,
-    TfClass, ViewInput, WeaponModels,
+    AnimInput, AnimSlot, AnimSlots, BoneMatrix, DemoTracks, MapTexture, Skeleton, SnapshotPlayer,
+    Team, TexelFormat, TextureLimits, TfClass, ViewInput, WeaponModels,
 };
 
 /// A 48 x 48 x 82 box on its feet, every vertex on bone 0, which poses `offset` from the feet.
@@ -23,6 +24,40 @@ impl FakeRig {
     pub fn cube(offset: [f32; 3]) -> Self {
         Self {
             mesh: box_mesh(24., 82.),
+            offset,
+        }
+    }
+
+    /// A 48 x 48 plate 82 above the feet on bone 0, normal up, material 0. `facing_up` winds it
+    /// clockwise seen from above, as Source winds a front face; otherwise it faces down.
+    pub fn plate(offset: [f32; 3], facing_up: bool) -> Self {
+        let positions = [
+            [-24., -24., 82.],
+            [24., -24., 82.],
+            [24., 24., 82.],
+            [-24., 24., 82.],
+        ];
+        let indices: [u16; 6] = if facing_up {
+            [0, 2, 1, 0, 3, 2]
+        } else {
+            [0, 1, 2, 0, 2, 3]
+        };
+        let parts = SkinParts {
+            positions: &positions,
+            normals: &[[0., 0., 1.]; 4],
+            uvs: &[[0., 1.], [1., 1.], [1., 0.], [0., 0.]],
+            bone_indices: &[[0; 3]; 4],
+            bone_weights: &[[1., 0., 0.]; 4],
+            indices: &indices,
+            groups: &[SkinGroup {
+                first: 0,
+                count: 6,
+                eyeball: false,
+                material: 0,
+            }],
+        };
+        Self {
+            mesh: SkinMesh::new(&parts, 1).expect("a valid plate"),
             offset,
         }
     }
@@ -315,4 +350,43 @@ pub fn view_input(team: Team, class: TfClass, hidden: bool) -> ViewInput {
 /// An idle, shown first-person view holding `defindex` as its primary.
 pub fn view_input_with(team: Team, class: TfClass, defindex: u32) -> ViewInput {
     ViewInput::idle(class, team, AnimSlot::Primary, Some(defindex), false)
+}
+
+/// A loader handing out `make()` for every class.
+pub fn rig_loader(make: impl Fn() -> FakeRig + Send + Sync + 'static) -> RigLoader {
+    Arc::new(move |_: &Path, _: TfClass| Ok(Arc::new(make()) as Arc<dyn Rig>))
+}
+
+/// A 4x4 RGBA8 texture of one colour with its 2x2 and 1x1 mips: 84 bytes.
+pub fn solid_texture(rgba: [u8; 4]) -> MapTexture {
+    let level = |side: usize| rgba.repeat(side * side);
+    MapTexture::new(
+        4,
+        4,
+        TexelFormat::Rgba8Srgb,
+        vec![level(4), level(2), level(1)],
+    )
+}
+
+pub fn look(texture: Option<u32>, surface: tf2tools_core::Surface, two_sided: bool) -> SkinLook {
+    SkinLook {
+        texture,
+        surface,
+        two_sided,
+    }
+}
+
+/// All 18 skin entries with one material whose look is `look`.
+pub fn every_skin(textures: Vec<MapTexture>, look: SkinLook) -> ModelSkins {
+    ModelSkins {
+        textures,
+        looks: vec![vec![look]; SKIN_ENTRIES],
+    }
+}
+
+/// A skin loader answering with `make(limits)`.
+pub fn skin_loader(
+    make: impl Fn(TextureLimits) -> Result<ModelSkins, String> + Send + Sync + 'static,
+) -> SkinLoader {
+    Arc::new(move |_: &Path, limits: TextureLimits, _: &AtomicBool| make(limits))
 }

@@ -15,6 +15,7 @@ use tf2tools_core::{
 };
 use wgpu::util::DeviceExt as _;
 
+use super::gpu_texture;
 use super::held::{GpuHeld, Held, Weapons};
 use super::map_draw::{
     MapLayouts, MapPipelines, MapScene, TextureLoader, TextureLoads, core_textures,
@@ -23,6 +24,9 @@ use super::math::{
     eye_of, mover_vertices, padded_row_bytes, player_box_vertices, projectile_vertices, unpad_rows,
 };
 use super::rig::{self, ModelLoader, Rig, RigLoader, core_models, rigs_only};
+use super::skin_draw::{
+    GpuSkins, ModelSkins, PLAYER_SKIN_BUDGET, PLAYER_SKIN_SIDE, SkinLoader, SkinLoads, core_skins,
+};
 use super::viewmodel::{GpuArms, ViewRig, ViewmodelPass};
 use super::{
     DrawRequest, FrameStats, PlayerBox, PlayerDraw, ProjectileShot, RenderEvent, RendererError,
@@ -180,6 +184,10 @@ pub(crate) enum Command {
         generation: u64,
         class: TfClass,
         arms: Result<Arc<dyn ViewRig>, String>,
+    },
+    SkinsDone {
+        generation: u64,
+        result: Result<ModelSkins, String>,
     },
     Draw(DrawRequest),
     Stop,
@@ -497,7 +505,7 @@ pub struct Renderer {
 impl Renderer {
     /// Starts the worker with the real rigs and weapons; its first event is `Ready` or `Failed`.
     pub fn spawn() -> Self {
-        Self::spawn_with_models(core_models(), core_textures())
+        Self::spawn_with_all(core_models(), core_textures(), core_skins())
     }
 
     /// Starts the worker, reading class rigs through `rigs` once `load_models` names a folder.
@@ -513,11 +521,22 @@ impl Renderer {
     /// Starts the worker reading each folder's models through one source `models` opens, and
     /// map textures through `textures`.
     pub fn spawn_with_models(models: ModelLoader, textures: TextureLoader) -> Self {
+        Self::spawn_with_all(models, textures, core_skins())
+    }
+
+    /// Starts the worker with `rigs` for class models, the real map textures, and player skins
+    /// read through `skins` whenever `load_models` names a folder.
+    pub fn spawn_with_skins(rigs: RigLoader, skins: SkinLoader) -> Self {
+        Self::spawn_with_all(rigs_only(rigs), core_textures(), skins)
+    }
+
+    fn spawn_with_all(models: ModelLoader, textures: TextureLoader, skins: SkinLoader) -> Self {
         let (commands, inbox) = mpsc::channel();
-        // The worker holds its own sender for rig and texture results, so `Stop` stays the way
-        // it ends.
+        // The worker holds its own sender for rig, texture and skin results, so `Stop` stays
+        // the way it ends.
         let models = Models::new(models, commands.clone());
         let textures = TextureLoads::new(textures, commands.clone());
+        let skins = SkinLoads::new(skins, commands.clone());
         let (sender, events) = async_channel::unbounded();
         let worker_sender = sender.clone();
         let id = NEXT_WORKER.fetch_add(1, Ordering::Relaxed);
@@ -533,7 +552,7 @@ impl Renderer {
                 }
                 // A panic (wgpu reports validation errors that way) ends the worker as a failure.
                 if let Err(payload) =
-                    crate::crash::catching(|| run(&inbox, &worker_sender, models, textures))
+                    crate::crash::catching(|| run(&inbox, &worker_sender, models, textures, skins))
                 {
                     let error = RendererError::Device(crate::crash::panic_text(payload.as_ref()));
                     let _ = worker_sender.try_send(RenderEvent::Failed(error));
@@ -669,8 +688,9 @@ fn run(
     events: &async_channel::Sender<RenderEvent>,
     mut models: Models,
     textures: TextureLoads,
+    skins: SkinLoads,
 ) {
-    let mut gpu = match Gpu::new(textures) {
+    let mut gpu = match Gpu::new(textures, skins) {
         Ok(gpu) => gpu,
         Err(error) => {
             let _ = events.try_send(RenderEvent::Failed(error));
@@ -739,7 +759,10 @@ fn step(
     while let Some(command) = next {
         match command {
             Command::LoadScene(mesh) => gpu.load_scene(&mesh),
-            Command::LoadModels(tf_dir) => models.load(tf_dir),
+            Command::LoadModels(tf_dir) => {
+                gpu.load_skins(tf_dir.clone());
+                models.load(tf_dir);
+            }
             Command::LoadWeapons(tf_dir, table) => models.set_weapons(&tf_dir, table),
             Command::LoadTextures { tf_dir, map } => gpu.load_textures(tf_dir, map),
             Command::TexturesDone { generation, result } => {
@@ -760,6 +783,9 @@ fn step(
                 class,
                 arms,
             } => models.arms_done(generation, class, arms, &gpu.device, events),
+            Command::SkinsDone { generation, result } => {
+                gpu.skins_done(generation, result, events);
+            }
             Command::Draw(request) => draw = Some(request),
             Command::Stop => return Ok(true),
         }
@@ -872,6 +898,10 @@ struct Gpu {
     textures: TextureLoads,
     // Whether the device took BC texture compression, which sets the texture load's limits.
     bc: bool,
+    skins: SkinLoads,
+    skin_layout: wgpu::BindGroupLayout,
+    skin_sampler: wgpu::Sampler,
+    player_skins: Option<GpuSkins>,
     players: Players,
     movers: Movers,
     posed: Posed,
@@ -882,7 +912,7 @@ struct Gpu {
 }
 
 impl Gpu {
-    fn new(textures: TextureLoads) -> Result<Self, RendererError> {
+    fn new(textures: TextureLoads, skins: SkinLoads) -> Result<Self, RendererError> {
         let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
         // High performance ranks discrete GPUs first and CPU renderers such as lavapipe last.
         let options = wgpu::RequestAdapterOptions {
@@ -1022,6 +1052,8 @@ impl Gpu {
         let viewmodel = ViewmodelPass::new(&device, &layout, &palette_layout, alignment);
         let map_layouts = MapLayouts::new(&device);
         let map_pipelines = MapPipelines::new(&device, &layout, &map_layouts);
+        let skin_layout = gpu_texture::material_layout(&device);
+        let skin_sampler = gpu_texture::base_sampler(&device);
         Ok(Self {
             instance,
             adapter,
@@ -1039,6 +1071,10 @@ impl Gpu {
             map: None,
             textures,
             bc,
+            skins,
+            skin_layout,
+            skin_sampler,
+            player_skins: None,
             players: Players::default(),
             movers: Movers::default(),
             posed: Posed::default(),
@@ -1126,6 +1162,10 @@ impl Gpu {
             map,
             mut textures,
             bc: _,
+            mut skins,
+            skin_layout,
+            skin_sampler,
+            player_skins,
             players,
             movers,
             posed,
@@ -1135,7 +1175,11 @@ impl Gpu {
             next_slot: _,
         } = self;
         textures.forget();
+        skins.forget();
         drop(models);
+        drop(player_skins);
+        drop(skin_sampler);
+        drop(skin_layout);
         drop(targets);
         drop(posed);
         drop(palettes);
@@ -1200,6 +1244,52 @@ impl Gpu {
             (Ok(_), None) => false,
             (Err(error), _) => {
                 tracing::warn!(%error, "the demo viewer draws the map without textures");
+                false
+            }
+        };
+        let _ = events.try_send(RenderEvent::TexturesLoaded { loaded });
+    }
+
+    // A new folder drops the uploaded skins and starts reading its own, cancelling any older
+    // read; the batch is fitted to the player skin budget and side.
+    fn load_skins(&mut self, tf_dir: PathBuf) {
+        self.player_skins = None;
+        let limits = TextureLimits::new(self.bc)
+            .with_budget(PLAYER_SKIN_BUDGET)
+            .with_max_side(PLAYER_SKIN_SIDE);
+        self.skins.start(tf_dir, limits);
+    }
+
+    // Uploads the newest folder's skins; a stale result is dropped without an event, and a
+    // failure keeps the flat team colours with one warning.
+    fn skins_done(
+        &mut self,
+        generation: u64,
+        result: Result<ModelSkins, String>,
+        events: &async_channel::Sender<RenderEvent>,
+    ) {
+        if !self.skins.is_current(generation) {
+            return;
+        }
+        let loaded = match result {
+            Ok(skins) => {
+                let uploaded = GpuSkins::upload(
+                    &self.device,
+                    &self.queue,
+                    &self.skin_layout,
+                    &self.skin_sampler,
+                    &skins,
+                );
+                tracing::info!(
+                    textures = skins.textures.len(),
+                    bytes = uploaded.bytes,
+                    "the demo viewer loaded the player skins"
+                );
+                self.player_skins = Some(uploaded);
+                true
+            }
+            Err(error) => {
+                tracing::warn!(%error, "the demo viewer draws the players without their skins");
                 false
             }
         };
@@ -1686,6 +1776,7 @@ impl Gpu {
             readback,
             image: started.elapsed(),
             pose: frame.pose,
+            skin_bytes: self.player_skins.as_ref().map_or(0, |skins| skins.bytes),
         };
         if super::stats::enabled() {
             tracing::info!(

@@ -54,6 +54,8 @@ pub struct FrameStats {
     pub image: Duration,
     /// Posing the modelled players and writing their palettes.
     pub pose: Duration,
+    /// GPU bytes of the uploaded player skins.
+    pub skin_bytes: u64,
 }
 
 /// What a renderer reports back to the UI.

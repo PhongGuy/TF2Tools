@@ -3,19 +3,21 @@
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 use std::time::{Duration, Instant};
 
 use crate::support::demo_view_fixtures::{BspOptions, bsp};
 use crate::support::fake_rig::{
-    Asked, FakeModels, SCATTERGUN, fake_loader, items, pose_input, view_input, view_input_with,
+    Asked, FakeModels, FakeRig, SCATTERGUN, every_skin, fake_loader, items, look, pose_input,
+    rig_loader, skin_loader, solid_texture, view_input, view_input_with,
 };
 use tf2tools_app::viewer::held::WEAPON_CACHE_BYTES;
 use tf2tools_app::viewer::map_draw::{TextureLoader, core_textures};
 use tf2tools_app::viewer::renderer::join_render_workers;
 use tf2tools_app::viewer::rig::core_models;
 use tf2tools_app::viewer::rig::{ModelLoader, RigLoader, core_rigs};
+use tf2tools_app::viewer::skin_draw::{ModelSkins, SkinLoader};
 use tf2tools_app::viewer::{DrawRequest, RenderEvent, Renderer, SceneRenderer, math};
 use tf2tools_app::viewer::{FrameStats, PlayerBox, PlayerDraw, ProjectileShot};
 use tf2tools_core::ItemTables;
@@ -2059,6 +2061,132 @@ fn the_worker_poses_the_koth_players_and_a_viewmodel_at_p95_within_1_2_ms() {
         rank(95) <= Duration::from_micros(1200),
         "p95 {:?}",
         rank(95)
+    );
+    drop(renderer);
+    wait_closed(&events);
+}
+
+fn up_plate() -> FakeRig {
+    FakeRig::plate([0., 0., 0.], true)
+}
+
+// A renderer whose every class is `rig`, skins from `skins`. `wait_textures` returns at the
+// first `TexturesLoaded`; no map textures are asked for here, so that event is the skins'.
+fn ready_with_skins(
+    rig: fn() -> FakeRig,
+    skins: SkinLoader,
+) -> (Renderer, async_channel::Receiver<RenderEvent>, bool) {
+    let renderer = Renderer::spawn_with_skins(rig_loader(rig), skins);
+    let events = renderer.events();
+    assert!(
+        matches!(next_event(&events, "the device"), RenderEvent::Ready),
+        "this machine has no usable GPU adapter"
+    );
+    renderer.load_scene(Arc::new(
+        load_map_mesh(&bsp(&BspOptions::default())).unwrap(),
+    ));
+    renderer.load_models(PathBuf::from("fake-tf"));
+    let loaded = wait_textures(&events);
+    (renderer, events, loaded)
+}
+
+// The skin bytes an empty frame reports.
+fn skin_bytes(renderer: &Renderer, events: &async_channel::Receiver<RenderEvent>, seq: u64) -> u64 {
+    frame_of(renderer, events, Arc::from([]), seq, &mut Vec::new())
+        .1
+        .skin_bytes
+}
+
+fn green_skins(_: TextureLimits) -> Result<ModelSkins, String> {
+    Ok(every_skin(
+        vec![solid_texture([0, 255, 0, 255])],
+        look(Some(0), Surface::Opaque, false),
+    ))
+}
+
+#[test]
+fn player_skins_load_once_at_1024_within_forty_mib() {
+    let _turn = one_at_a_time();
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let record = Arc::clone(&seen);
+    let skins = skin_loader(move |limits| {
+        record
+            .lock()
+            .unwrap()
+            .push((limits.max_side(), limits.budget_bytes()));
+        green_skins(limits)
+    });
+    let (renderer, events, loaded) = ready_with_skins(up_plate, skins);
+    assert!(loaded);
+    assert_eq!(skin_bytes(&renderer, &events, 1), 84);
+    drop(renderer);
+    wait_closed(&events);
+    assert_eq!(*seen.lock().unwrap(), [(1024, 40 << 20)]);
+}
+
+#[test]
+fn failing_or_panicking_skins_upload_nothing() {
+    let _turn = one_at_a_time();
+    for skins in [
+        skin_loader(|_| Err("no skins".into())),
+        skin_loader(|_| panic!("a broken skin")),
+    ] {
+        let (renderer, events, loaded) = ready_with_skins(up_plate, skins);
+        assert!(!loaded);
+        assert_eq!(skin_bytes(&renderer, &events, 1), 0);
+        drop(renderer);
+        wait_closed(&events);
+    }
+}
+
+#[test]
+fn a_skin_result_for_an_older_folder_is_dropped_and_its_load_cancelled() {
+    let _turn = one_at_a_time();
+    let (calls, saw_cancel) = (
+        Arc::new(AtomicUsize::new(0)),
+        Arc::new(AtomicBool::new(false)),
+    );
+    let (counted, seen) = (Arc::clone(&calls), Arc::clone(&saw_cancel));
+    // The first load waits for its cancel and then answers 84 bytes; the second answers none.
+    let skins: SkinLoader = Arc::new(
+        move |_: &Path, limits: TextureLimits, cancel: &AtomicBool| {
+            if counted.fetch_add(1, Ordering::SeqCst) == 0 {
+                let deadline = Instant::now() + Duration::from_secs(10);
+                while !cancel.load(Ordering::Relaxed) && Instant::now() < deadline {
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+                seen.store(cancel.load(Ordering::Relaxed), Ordering::Relaxed);
+                return green_skins(limits);
+            }
+            Ok(every_skin(vec![], look(None, Surface::Opaque, false)))
+        },
+    );
+    let renderer = Renderer::spawn_with_skins(rig_loader(up_plate), skins);
+    let events = renderer.events();
+    assert!(
+        matches!(next_event(&events, "the device"), RenderEvent::Ready),
+        "this machine has no usable GPU adapter"
+    );
+    renderer.load_scene(Arc::new(
+        load_map_mesh(&bsp(&BspOptions::default())).unwrap(),
+    ));
+    renderer.load_models(PathBuf::from("old-tf"));
+    renderer.load_models(PathBuf::from("new-tf"));
+    // The stale load sends no event, so the first `TexturesLoaded` is the new folder's.
+    assert!(wait_textures(&events));
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !saw_cancel.load(Ordering::Relaxed) {
+        assert!(
+            Instant::now() < deadline,
+            "the old skin load was never cancelled"
+        );
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    std::thread::sleep(Duration::from_millis(100));
+    assert_eq!(
+        skin_bytes(&renderer, &events, 1),
+        0,
+        "a stale skin was uploaded"
     );
     drop(renderer);
     wait_closed(&events);
