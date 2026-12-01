@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 
 use crate::support::demo_view_fixtures::{BspOptions, bsp};
 use crate::support::fake_rig::{
-    Asked, FakeModels, SCATTERGUN, fake_loader, items, pose_input, view_input,
+    Asked, FakeModels, SCATTERGUN, fake_loader, items, pose_input, view_input, view_input_with,
 };
 use tf2tools_app::viewer::map_draw::{TextureLoader, core_textures};
 use tf2tools_app::viewer::renderer::join_render_workers;
@@ -1837,4 +1837,34 @@ fn a_hidden_view_or_arms_without_an_idle_clip_draw_no_viewmodel() {
     assert!(is_floor(hidden), "a hidden viewmodel drew: {hidden:?}");
     let (_, no_idle) = after_arms_load(false, view_input(Team::Red, TfClass::Scout, false));
     assert!(is_floor(no_idle), "the bind pose drew: {no_idle:?}");
+}
+
+#[test]
+fn a_weapon_that_fails_to_load_leaves_the_arms_drawn_and_is_asked_for_once() {
+    let _turn = one_at_a_time();
+    let (renderer, events, asked) = ready_vm(vm_models(Some(([30., 0., -41.], true))));
+    let mut seen = Vec::new();
+    let scattergun = Some(view_input_with(Team::Red, TfClass::Scout, 13));
+    vm_frame(&renderer, &events, floor_view(), scattergun, 1, &mut seen);
+    assert_eq!(next_arms(&events, &mut seen), (TfClass::Scout, true));
+    // Draw until the weapon's one load has been tried.
+    let (deadline, mut seq) = (Instant::now() + Duration::from_secs(10), 2);
+    while asked.weapons.lock().unwrap().is_empty() {
+        assert!(Instant::now() < deadline, "the weapon was never asked for");
+        vm_frame(&renderer, &events, floor_view(), scattergun, seq, &mut seen);
+        seq += 1;
+    }
+    for _ in 0..3 {
+        let pixel =
+            centre(&vm_frame(&renderer, &events, floor_view(), scattergun, seq, &mut seen).0);
+        assert!(is_red(pixel), "the arms went with the weapon: {pixel:?}");
+        seq += 1;
+    }
+    drop(renderer);
+    wait_closed(&events);
+    assert_eq!(
+        asked.weapons.lock().unwrap().len(),
+        1,
+        "a failed weapon was asked for again"
+    );
 }

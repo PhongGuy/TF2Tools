@@ -1,11 +1,11 @@
 //! The viewmodel's arms and weapon palette blocks, with no GPU.
 
-use tf2tools_app::viewer::math::{BLU, RED};
-use tf2tools_app::viewer::skin::{MAX_BONES, PALETTE_BLOCK};
+use tf2tools_app::viewer::math::{BLU, RED, WEAPON_GREY};
+use tf2tools_app::viewer::skin::{MAX_BONES, PALETTE_BLOCK, compose};
 use tf2tools_app::viewer::viewmodel;
 use tf2tools_core::{BoneMatrix, Team, TfClass};
 
-use crate::support::fake_rig::{FakeArms, FakeRig, view_input};
+use crate::support::fake_rig::{FakeArms, FakeRig, Lift, view_input};
 
 fn floats(block: &[u8]) -> Vec<f32> {
     block
@@ -52,4 +52,33 @@ fn arms_without_an_idle_clip_append_no_block() {
     let (drawn, out, _) = posed(Team::Red, false);
     assert!(!drawn);
     assert!(out.is_empty());
+}
+
+#[test]
+fn the_weapon_block_is_grey_and_follows_the_posed_arms() {
+    let (_, _, arms_bones) = posed(Team::Red, true);
+    let mut weapon_bones = vec![[[0.; 4]; 3]; MAX_BONES];
+    let mut out = Vec::new();
+    viewmodel::push_weapon(
+        &Lift(5.),
+        &arms_bones,
+        &mut weapon_bones,
+        PALETTE_BLOCK,
+        &mut out,
+    );
+    assert_eq!(out.len(), PALETTE_BLOCK);
+    let f = floats(&out);
+    assert_eq!(
+        &f[..4],
+        &[WEAPON_GREY[0], WEAPON_GREY[1], WEAPON_GREY[2], 1.]
+    );
+    let lifted = compose(
+        &FakeRig::bone([30., 0., -41.]),
+        &FakeRig::bone([0., 0., 5.]),
+    );
+    assert_eq!(&f[4..16], &lifted.concat()[..]);
+    assert!(
+        f[16..].iter().all(|x| *x == 0.),
+        "bones past the merge's one"
+    );
 }

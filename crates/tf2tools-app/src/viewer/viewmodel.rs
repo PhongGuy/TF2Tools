@@ -3,9 +3,10 @@
 
 use std::sync::Arc;
 
-use tf2tools_core::{ArmsRig, BoneMatrix, Skeleton, Team, ViewInput};
+use tf2tools_core::{ArmsRig, BoneMatrix, Skeleton, Team, TfClass, ViewInput};
 
-use super::math::{BLU, RED, viewmodel_proj};
+use super::held::{GpuHeld, Merge};
+use super::math::{BLU, RED, WEAPON_GREY, viewmodel_proj};
 use super::renderer::{UNIFORM_BYTES, upload_mesh};
 use super::rig;
 use super::skin::{self, MAX_BONES, SkinMesh};
@@ -87,6 +88,27 @@ pub fn push_arms(
     true
 }
 
+/// Bonemerges a weapon onto the posed `arms_bones` and appends its `stride` block: WEAPON_GREY
+/// and `merge.bones()` bones in eye space.
+pub fn push_weapon(
+    merge: &dyn Merge,
+    arms_bones: &[BoneMatrix],
+    weapon_bones: &mut [BoneMatrix],
+    stride: usize,
+    out: &mut Vec<u8>,
+) {
+    let weapon_bones = &mut weapon_bones[..merge.bones().min(MAX_BONES)];
+    merge.apply(arms_bones, weapon_bones);
+    let start = out.len();
+    out.resize(start + stride, 0);
+    skin::write_block(
+        &mut out[start..],
+        WEAPON_GREY,
+        &skin::model_to_world([0.; 3], 0.),
+        weapon_bones,
+    );
+}
+
 // A class's loaded arms with their skinned mesh uploaded once.
 pub(crate) struct GpuArms {
     pub(crate) arms: Arc<dyn ViewRig>,
@@ -105,16 +127,25 @@ impl GpuArms {
     }
 }
 
-/// The viewmodel's own uniform and two-block palette, so the players' palette blocks never
-/// shift, and the posing scratch kept across frames.
+// The one merge kept: the folder generation, class and weapon path it was built for, and the
+// merge, None when the weapon cannot merge onto those arms.
+type CachedMerge = ((u64, TfClass, String), Option<Arc<dyn Merge>>);
+
+/// The viewmodel's own uniform and two-block palette (arms, then weapon), so the players'
+/// palette blocks never shift, and the posing scratch kept across frames.
 pub(crate) struct ViewmodelPass {
     uniforms: wgpu::Buffer,
     uniform_group: wgpu::BindGroup,
     palette: wgpu::Buffer,
     palette_group: wgpu::BindGroup,
-    bones: Vec<BoneMatrix>,
+    arms_bones: Vec<BoneMatrix>,
+    weapon_bones: Vec<BoneMatrix>,
     bytes: Vec<u8>,
     stride: usize,
+    weapon_offset: u32,
+    // First person follows one player, so one merge serves until the class or weapon changes.
+    merge: Option<CachedMerge>,
+    weapon_drawn: bool,
 }
 
 impl ViewmodelPass {
@@ -163,48 +194,97 @@ impl ViewmodelPass {
             uniform_group,
             palette,
             palette_group,
-            bones: vec![[[0.; 4]; 3]; MAX_BONES],
+            arms_bones: vec![[[0.; 4]; 3]; MAX_BONES],
+            weapon_bones: vec![[[0.; 4]; 3]; MAX_BONES],
             bytes: Vec::new(),
             stride: usize::try_from(stride).unwrap_or(usize::MAX),
+            weapon_offset: skin::palette_offset(1, alignment),
+            merge: None,
+            weapon_drawn: false,
         }
     }
 
-    /// Poses `arms` for `input` and writes the pass's projection for a `width` x `height` frame,
-    /// its eye-space light and the arms' block; false, writing nothing, when the pose says no.
+    /// `held`'s merge onto `skeleton`, reused while the generation, class and path stay the
+    /// last ones asked; any change rebuilds and replaces the one kept.
+    pub(crate) fn merge_for(
+        &mut self,
+        generation: u64,
+        class: TfClass,
+        path: &str,
+        held: &GpuHeld,
+        skeleton: Option<&Skeleton>,
+    ) -> Option<Arc<dyn Merge>> {
+        let kept = (self.merge.as_ref())
+            .is_some_and(|((g, c, p), _)| *g == generation && *c == class && p == path);
+        if !kept {
+            let key = (generation, class, path.to_owned());
+            self.merge = Some((key, held.merge_onto(skeleton)));
+        }
+        self.merge.as_ref()?.1.clone()
+    }
+
+    /// The path of the weapon the last `prepare` posed; None when it posed the arms alone.
+    pub(crate) fn weapon_path(&self) -> Option<&str> {
+        let ((_, _, path), _) = self.merge.as_ref().filter(|_| self.weapon_drawn)?;
+        Some(path)
+    }
+
+    /// Poses `arms` for `input`, then `weapon` merged onto them, and writes the pass's
+    /// projection for a `width` x `height` frame, its eye-space light and the blocks; false,
+    /// writing nothing, when the pose says no.
     pub(crate) fn prepare(
         &mut self,
         queue: &wgpu::Queue,
-        arms: &dyn ViewRig,
+        (arms, weapon): (&dyn ViewRig, Option<&dyn Merge>),
         input: &ViewInput,
         (width, height): (u32, u32),
     ) -> bool {
         self.bytes.clear();
-        if !push_arms(arms, input, &mut self.bones, self.stride, &mut self.bytes) {
+        self.weapon_drawn = false;
+        if !push_arms(
+            arms,
+            input,
+            &mut self.arms_bones,
+            self.stride,
+            &mut self.bytes,
+        ) {
             return false;
+        }
+        if let Some(merge) = weapon {
+            let posed = &self.arms_bones[..arms.bones().min(MAX_BONES)];
+            push_weapon(
+                merge,
+                posed,
+                &mut self.weapon_bones,
+                self.stride,
+                &mut self.bytes,
+            );
+            self.weapon_drawn = true;
         }
         let aspect = width.max(1) as f32 / height.max(1) as f32;
         let [x, y, z] = VIEWMODEL_LIGHT;
-        let mut uniform = Vec::with_capacity(UNIFORM_BYTES as usize);
-        for value in viewmodel_proj(aspect)
-            .iter()
+        let mut uniform = [0u8; UNIFORM_BYTES as usize];
+        let values = viewmodel_proj(aspect)
+            .into_iter()
             .flatten()
-            .chain(&[x, y, z, 0.])
-        {
-            uniform.extend_from_slice(&value.to_ne_bytes());
+            .chain([x, y, z, 0.]);
+        for (chunk, value) in uniform.as_chunks_mut::<4>().0.iter_mut().zip(values) {
+            *chunk = value.to_ne_bytes();
         }
         queue.write_buffer(&self.uniforms, 0, &uniform);
         queue.write_buffer(&self.palette, 0, &self.bytes);
         true
     }
 
-    /// Draws `arms` over the finished world: the colour is kept, but depth starts cleared, since
-    /// the world's depth is discarded and its scale is not the viewmodel's.
+    /// Draws `arms`, then `weapon` at the second block, over the finished world: the colour is
+    /// kept, but depth starts cleared, since the world's depth is discarded and its scale is not
+    /// the viewmodel's.
     pub(crate) fn encode(
         &self,
         encoder: &mut wgpu::CommandEncoder,
         (color, depth): (&wgpu::TextureView, &wgpu::TextureView),
         pipeline: &wgpu::RenderPipeline,
-        arms: &GpuArms,
+        (arms, weapon): (&GpuArms, Option<&GpuHeld>),
     ) {
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("viewer viewmodel"),
@@ -235,6 +315,15 @@ impl ViewmodelPass {
         pass.set_vertex_buffer(0, arms.vertices.slice(..));
         pass.set_index_buffer(arms.indices.slice(..), wgpu::IndexFormat::Uint16);
         for range in arms.arms.mesh().ranges() {
+            pass.draw_indexed(range.clone(), 0, 0..1);
+        }
+        let Some(weapon) = weapon.filter(|_| self.weapon_drawn) else {
+            return;
+        };
+        pass.set_bind_group(1, &self.palette_group, &[self.weapon_offset]);
+        pass.set_vertex_buffer(0, weapon.vertices.slice(..));
+        pass.set_index_buffer(weapon.indices.slice(..), wgpu::IndexFormat::Uint16);
+        for range in weapon.mesh().ranges() {
             pass.draw_indexed(range.clone(), 0, 0..1);
         }
     }

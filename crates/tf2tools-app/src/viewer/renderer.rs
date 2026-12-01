@@ -412,7 +412,13 @@ impl Models {
 
     // Asks for the weapon a ready body holds when it is new to this folder.
     fn want_weapon(&mut self, input: &AnimInput) {
-        let Some(path) = self.weapons.wanted(input) else {
+        let path = self.weapons.wanted(input);
+        self.ask_weapon(path);
+    }
+
+    // Sends a path `Weapons` says is wanted, and marks it loading once sent.
+    fn ask_weapon(&mut self, path: Option<String>) {
+        let Some(path) = path else {
             return;
         };
         let Some(requests) = &self.requests else {
@@ -1442,21 +1448,36 @@ impl Gpu {
 
     // The one place that decides whether this frame shows first-person arms: a view that is not
     // hidden, its class's arms ready, and a pose that says yes. Arms are asked for hidden or not,
-    // so a scoped Sniper's are ready when he unscopes. The aspect is the request's own. Returns
-    // the arms slot to draw.
+    // so a scoped Sniper's are ready when he unscopes. The weapon follows the players' rules
+    // (asked once, touched while cached, a failure never retried) and missing it leaves the arms
+    // drawn alone. The aspect is the request's own. Returns the arms slot to draw.
     fn pose_viewmodel(&mut self, request: &DrawRequest, models: &mut Models) -> Option<usize> {
         let view = request.viewmodel?;
-        models.want_arms(view.class());
+        let class = view.class();
+        models.want_arms(class);
         if view.hidden() {
             return None;
         }
-        let index = class_index(view.class())?;
+        let index = class_index(class)?;
+        if !matches!(models.arms[index], ArmsSlot::Ready(_)) {
+            return None;
+        }
+        if let Some(defindex) = view.weapon() {
+            let path = models.weapons.wanted_by(defindex, class);
+            models.ask_weapon(path);
+        }
         let ArmsSlot::Ready(arms) = &models.arms[index] else {
             return None;
         };
+        let held = view.weapon().and_then(|d| models.weapons.held_by(d, class));
+        let merge = held.and_then(|(path, gpu)| {
+            let skeleton = arms.arms.skeleton();
+            (self.viewmodel).merge_for(models.generation, class, path, gpu, skeleton)
+        });
         let size = (request.width, request.height);
+        let rigs = (arms.arms.as_ref(), merge.as_deref());
         (self.viewmodel)
-            .prepare(&self.queue, arms.arms.as_ref(), &view, size)
+            .prepare(&self.queue, rigs, &view, size)
             .then_some(index)
     }
 
@@ -1588,7 +1609,8 @@ impl Gpu {
         // Over everything the world drew, translucent surfaces included.
         if let Some(ArmsSlot::Ready(arms)) = arms.map(|i| &models.arms[i]) {
             let views = (&targets.color_view, &targets.depth_view);
-            (self.viewmodel).encode(&mut encoder, views, &self.skin_pipeline, arms);
+            let weapon = (self.viewmodel.weapon_path()).and_then(|p| models.weapons.peek(p));
+            (self.viewmodel).encode(&mut encoder, views, &self.skin_pipeline, (arms, weapon));
         }
         let slot = self.next_slot;
         self.next_slot = 1 - slot;
