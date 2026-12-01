@@ -12,15 +12,18 @@ mod build;
 mod hermite;
 mod kills;
 mod motion;
+mod movers;
 mod projectiles;
 mod smooth;
 
-use crate::demo_view::snapshot::{KillRow, PartyRow, ProjectileRow};
+use crate::demo_view::snapshot::{KillRow, MoverRow, PartyRow, ProjectileRow};
 pub(crate) use actions::ActionKind;
 pub(crate) use actions::MAX_ACTIONS;
 pub(crate) use actions::WeaponAction;
 pub(crate) use build::TrackBuilder;
 pub use kills::{DemoKill, KillParty};
+pub use movers::MoverPose;
+use movers::{MoverBuilder, MoverSample, MoverTrack};
 use projectiles::{ProjectileBuilder, ProjectileSample, ProjectileTrack};
 pub use projectiles::{ProjectileKind, ProjectileView};
 
@@ -30,12 +33,17 @@ pub const MAX_DEMO_BYTES: u64 = 512 * 1024 * 1024;
 pub const MAX_TRACK_SAMPLES: usize = 8_000_000;
 /// The most projectile samples one demo's tracks hold (64 MB at 16 B).
 pub const MAX_PROJECTILE_SAMPLES: usize = 4_000_000;
+/// The most brush-model pose samples one demo's tracks hold (28 MB at 28 B).
+pub const MAX_MOVER_SAMPLES: usize = 1_000_000;
 /// The most kills one demo's tracks hold.
 pub const MAX_KILLS: usize = 20_000;
 
 /// `(tick, serial, kind, team, critical, origin)`, for tests outside the crate.
 #[doc(hidden)]
 pub type DemoTestShot = (u32, u32, ProjectileKind, Team, bool, [f32; 3]);
+/// `(tick, model, origin, angles)`, for tests outside the crate.
+#[doc(hidden)]
+pub type DemoTestMover = (u32, u32, [f32; 3], [f32; 3]);
 /// `(entity, raw name, team, class)`, for tests outside the crate.
 #[doc(hidden)]
 pub type DemoTestParty<'a> = (u32, &'a str, Team, TfClass);
@@ -287,6 +295,7 @@ pub struct DemoTracks {
     pub(crate) projectiles: Vec<ProjectileTrack>,
     pub(crate) projectile_samples: Vec<ProjectileSample>,
     pub(crate) kills: Vec<DemoKill>,
+    pub(crate) movers: Vec<MoverTrack>,
 }
 
 impl DemoTracks {
@@ -345,6 +354,20 @@ impl DemoTracks {
         self.projectile_samples.len()
     }
 
+    /// Every brush model that has moved, posed at the fractional `tick`, by model number. A
+    /// model before its first sample is left out, so it stays where the map puts it.
+    pub fn movers_at(&self, tick: f64) -> Vec<MoverPose> {
+        self.movers
+            .iter()
+            .filter_map(|t| movers::pose_at(t, tick))
+            .collect()
+    }
+
+    /// How many brush-model pose samples the tracks hold.
+    pub fn mover_sample_count(&self) -> usize {
+        self.movers.iter().map(|t| t.samples.len()).sum()
+    }
+
     /// Every kill in the read part of the demo, by tick, same-tick kills in event order.
     pub fn kills(&self) -> &[DemoKill] {
         &self.kills
@@ -383,7 +406,14 @@ impl DemoTracks {
             + self.projectile_samples.capacity() * size_of::<ProjectileSample>();
         let kills = self.kills.capacity() * size_of::<DemoKill>()
             + self.kills.iter().map(DemoKill::heap_bytes).sum::<usize>();
+        let movers = self.movers.capacity() * size_of::<MoverTrack>()
+            + self
+                .movers
+                .iter()
+                .map(|t| t.samples.capacity() * size_of::<MoverSample>())
+                .sum::<usize>();
         players
+            + movers
             + runs
             + samples
             + names
@@ -559,6 +589,30 @@ impl DemoTracks {
         self
     }
 
+    /// These tracks with their movers replaced by `rows`, built by the real builder, one kept
+    /// frame per distinct tick.
+    #[doc(hidden)]
+    pub fn with_test_movers(mut self, rows: &[DemoTestMover]) -> Self {
+        let mut rows = rows.to_vec();
+        rows.sort_by_key(|r| r.0);
+        let mut builder = MoverBuilder::default();
+        let mut prev = None;
+        for frame in rows.chunk_by(|a, b| a.0 == b.0) {
+            let moved: Vec<MoverRow> = frame
+                .iter()
+                .map(|&(_, model, origin, angles)| MoverRow {
+                    model,
+                    origin,
+                    angles,
+                })
+                .collect();
+            builder.push(frame[0].0, prev, &moved);
+            prev = Some(frame[0].0);
+        }
+        self.movers = builder.finish();
+        self
+    }
+
     /// Tracks through `frames`, for tests outside the crate: player `i` of each frame is one
     /// player with one run. `None` when no frame holds a player.
     #[doc(hidden)]
@@ -620,6 +674,7 @@ impl DemoTracks {
             projectiles: Vec::new(),
             projectile_samples: Vec::new(),
             kills: Vec::new(),
+            movers: Vec::new(),
         })
     }
 

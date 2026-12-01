@@ -52,14 +52,15 @@ pub use db::Database;
 pub use demo_view::{
     AnimInput, AnimSlot, AnimSlots, Animation, ArmsRig, AutoLayer, BoneMatrix, BoneMerge, BonePose,
     CameraMode, CameraView, ClassRig, DemoHeader, DemoKill, DemoSnapshot, DemoTestKill,
-    DemoTestParty, DemoTestShot, DemoTracks, EyePose, FlyInput, FollowPose, FreeFly, ItemTables,
-    KillParty, LightTile, LightmapLayout, MAX_DEMO_BYTES, MAX_KILLS, MAX_MAP_BYTES,
-    MAX_MAP_TRIANGLES, MAX_PROJECTILE_SAMPLES, MAX_SNAPSHOT_BYTES, MAX_TRACK_SAMPLES, MapMaterial,
-    MapMesh, MaterialRange, MeshGroup, MoveState, Movement, PlaybackClock, PlaybackEvent, PlayerId,
-    PoseParam, ProjectileKind, ProjectileView, RigBone, RigMesh, Sequence, Skeleton,
-    SnapshotPlayer, SpectatorCamera, StudioPak, TargetLife, TrackCut, WeaponModel, WeaponModels,
-    load_map_file, load_map_file_capped, load_map_mesh, read_demo_header, read_demo_playback,
-    read_demo_snapshot, read_demo_tracks,
+    DemoTestMover, DemoTestParty, DemoTestShot, DemoTracks, EyePose, FlyInput, FollowPose, FreeFly,
+    ItemTables, KillParty, LightTile, LightmapLayout, MAX_DEMO_BYTES, MAX_KILLS, MAX_MAP_BYTES,
+    MAX_MAP_TRIANGLES, MAX_MOVER_SAMPLES, MAX_PROJECTILE_SAMPLES, MAX_SNAPSHOT_BYTES,
+    MAX_TRACK_SAMPLES, MapMaterial, MapMesh, MaterialRange, MeshGroup, MoveState, Movement,
+    MoverPart, MoverPose, PlaybackClock, PlaybackEvent, PlayerId, PoseParam, ProjectileKind,
+    ProjectileView, RigBone, RigMesh, Sequence, Skeleton, SnapshotPlayer, SpectatorCamera,
+    StudioPak, TargetLife, TrackCut, WeaponModel, WeaponModels, load_map_file,
+    load_map_file_capped, load_map_mesh, read_demo_header, read_demo_playback, read_demo_snapshot,
+    read_demo_tracks,
 };
 // The logs page already owns `TrackedPlayer` at the root, so the demo one is renamed here.
 pub use demo_view::TrackedPlayer as DemoTrackedPlayer;
