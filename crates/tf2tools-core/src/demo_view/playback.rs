@@ -34,6 +34,7 @@ pub enum PlaybackEvent {
 /// sending events as they become known.
 pub(crate) struct PlaybackRun<'a, E: FnMut(PlaybackEvent) -> ControlFlow<()>> {
     cancel: &'a AtomicBool,
+    sample_cap: usize,
     builder: TrackBuilder,
     built: bool,
     picker: Option<SnapshotPicker>,
@@ -47,6 +48,7 @@ impl<'a, E: FnMut(PlaybackEvent) -> ControlFlow<()>> PlaybackRun<'a, E> {
     pub fn new(cancel: &'a AtomicBool, sample_cap: usize, emit: E) -> Self {
         Self {
             cancel,
+            sample_cap,
             builder: TrackBuilder::new(sample_cap),
             built: false,
             picker: Some(SnapshotPicker::new()),
@@ -61,6 +63,17 @@ impl<'a, E: FnMut(PlaybackEvent) -> ControlFlow<()>> PlaybackRun<'a, E> {
     fn send(&mut self, event: PlaybackEvent) {
         if !self.halted() && (self.emit)(event).is_break() {
             self.stopped = true;
+        }
+    }
+
+    /// Forgets a failed parse's frames so a second parse starts over: a fresh builder, and a
+    /// fresh picker only while the snapshot is unsent. `percent` is kept, so Progress resumes
+    /// only once the second parse passes the first one's point and never goes backwards.
+    fn restart(&mut self) {
+        self.builder = TrackBuilder::new(self.sample_cap);
+        self.built = false;
+        if self.picker.is_some() {
+            self.picker = Some(SnapshotPicker::new());
         }
     }
 
@@ -208,8 +221,8 @@ pub fn read_demo_tracks(dem: &Path, cancel: &AtomicBool) -> Result<DemoTracks, D
     outcome
 }
 
-// Runs the parse under the panic guard with the run borrowed by the frame callback, so a
-// panic still ends the run with an error; `before_parse` lets a test force that panic.
+// Runs each parse attempt under the panic guard with the run borrowed by the frame callback,
+// so a panic still ends the run with an error; `before_parse` lets a test force that panic.
 fn playback_from_bytes(
     bytes: impl AsRef<[u8]>,
     file_capped: bool,
@@ -217,15 +230,59 @@ fn playback_from_bytes(
     before_parse: impl FnOnce(),
     emit: impl FnMut(PlaybackEvent) -> ControlFlow<()>,
 ) {
-    let mut run = PlaybackRun::new(cancel, MAX_TRACK_SAMPLES, emit);
-    let parsed = catching(|| {
-        before_parse();
-        drive(bytes.as_ref(), TempEntities::Skip, |frame, clocking| {
-            run.frame(frame, clocking)
-        })
-    })
-    .unwrap_or_else(|_| Err("the demo parser panicked".into()));
+    let run = PlaybackRun::new(cancel, MAX_TRACK_SAMPLES, emit);
+    let mut before_parse = Some(before_parse);
+    playback_with(run, file_capped, |temp, on_frame| {
+        let parsed = catching(|| {
+            if let Some(before_parse) = before_parse.take() {
+                before_parse();
+            }
+            drive(bytes.as_ref(), temp, on_frame)
+        });
+        match parsed {
+            Ok(parsed) => Attempt::Parsed(parsed),
+            Err(_) => Attempt::Panicked,
+        }
+    });
     drop(bytes);
+}
+
+/// How one parse attempt ended.
+enum Attempt {
+    Parsed(Result<Clocking, String>),
+    Panicked,
+}
+
+/// The playback read over `parse`: first with temp entities, then, if that parse returns an
+/// error and the run is not halted, once more without them on the same run after `restart`, so
+/// the demo still loads with empty actions. A panic never retries. Ends the run on the last
+/// attempt's result.
+fn playback_with<E: FnMut(PlaybackEvent) -> ControlFlow<()>>(
+    mut run: PlaybackRun<'_, E>,
+    file_capped: bool,
+    mut parse: impl FnMut(
+        TempEntities,
+        &mut dyn FnMut(TickFrame, &Clocking) -> ControlFlow<()>,
+    ) -> Attempt,
+) {
+    let mut attempt = parse(TempEntities::Read, &mut |frame, clocking| {
+        run.frame(frame, clocking)
+    });
+    if let Attempt::Parsed(Err(error)) = &attempt
+        && !run.halted()
+    {
+        tracing::warn!(
+            "demo temp entities failed to parse ({error}); reading without weapon actions"
+        );
+        run.restart();
+        attempt = parse(TempEntities::Skip, &mut |frame, clocking| {
+            run.frame(frame, clocking)
+        });
+    }
+    let parsed = match attempt {
+        Attempt::Parsed(parsed) => parsed,
+        Attempt::Panicked => Err("the demo parser panicked".into()),
+    };
     run.end(parsed, file_capped);
 }
 
@@ -545,5 +602,122 @@ mod tests {
             .expect("tracks");
         let names: Vec<Option<&str>> = tracks.players().iter().map(|p| p.name()).collect();
         assert_eq!(names, [Some("Red One"), Some("Blu")]);
+    }
+
+    use crate::demo_view::snapshot::{ActionRow, TempEntities};
+    use crate::demo_view::tracks::ActionKind;
+    use std::cell::Cell;
+
+    type OnFrame<'f> = &'f mut dyn FnMut(TickFrame, &Clocking) -> ControlFlow<()>;
+
+    // 100 ticks of two players. With temp entities each frame carries a Fire for player 1, and
+    // the parse fails at `fail_at`; without them it runs to the end. Counts the attempts.
+    fn fake<'c>(
+        fail_at: Option<u32>,
+        calls: &'c Cell<u32>,
+    ) -> impl FnMut(TempEntities, OnFrame<'_>) -> Attempt + 'c {
+        move |temp, on_frame| {
+            calls.set(calls.get() + 1);
+            for tick in 0..100 {
+                if temp == TempEntities::Read && fail_at == Some(tick) {
+                    return Attempt::Parsed(Err("temp entity update without previous".into()));
+                }
+                let actions = match temp {
+                    TempEntities::Read => vec![ActionRow {
+                        tick,
+                        entity: 1,
+                        kind: ActionKind::Fire,
+                    }],
+                    TempEntities::Skip => vec![],
+                };
+                let rows = vec![row(1, Team::Red), row(101, Team::Blue)];
+                let frame = TickFrame {
+                    tick,
+                    round_state: 4,
+                    rows,
+                    actions,
+                    ..Default::default()
+                };
+                if on_frame(frame, &clocking(100)).is_break() {
+                    break;
+                }
+            }
+            Attempt::Parsed(Ok(clocking(100)))
+        }
+    }
+
+    fn play(
+        cancel: &AtomicBool,
+        parse: impl FnMut(TempEntities, OnFrame<'_>) -> Attempt,
+    ) -> Vec<PlaybackEvent> {
+        let mut events = Vec::new();
+        let run = PlaybackRun::new(cancel, MAX_TRACK_SAMPLES, |e| {
+            events.push(e);
+            ControlFlow::Continue(())
+        });
+        playback_with(run, false, parse);
+        events
+    }
+
+    fn action_count(events: &[PlaybackEvent]) -> usize {
+        match events.last() {
+            Some(PlaybackEvent::Tracks(t)) => t
+                .players
+                .iter()
+                .flat_map(|p| &p.runs)
+                .map(|r| r.actions.len())
+                .sum(),
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_clean_parse_keeps_its_actions_in_one_attempt() {
+        let calls = Cell::new(0);
+        let events = play(&AtomicBool::new(false), fake(None, &calls));
+        assert_eq!(calls.get(), 1);
+        assert_eq!(kinds(&events).matches('S').count(), 1);
+        assert_eq!(action_count(&events), 100);
+    }
+
+    #[test]
+    fn a_temp_entity_error_reloads_without_actions() {
+        let calls = Cell::new(0);
+        let events = play(&AtomicBool::new(false), fake(Some(60), &calls));
+        assert_eq!(calls.get(), 2);
+        let k = kinds(&events);
+        assert_eq!(k.matches('S').count(), 1, "{k}");
+        assert!(k.ends_with('T'), "{k}");
+        assert_eq!(action_count(&events), 0);
+        let progress: Vec<f32> = events
+            .iter()
+            .filter_map(|e| match e {
+                PlaybackEvent::Progress(p) => Some(*p),
+                _ => None,
+            })
+            .collect();
+        assert!(progress.windows(2).all(|w| w[0] < w[1]), "{progress:?}");
+    }
+
+    #[test]
+    fn a_panic_or_a_cancel_never_retries() {
+        let calls = Cell::new(0);
+        let events = play(&AtomicBool::new(false), |_, _: OnFrame<'_>| {
+            calls.set(calls.get() + 1);
+            Attempt::Panicked
+        });
+        assert_eq!(calls.get(), 1);
+        assert!(kinds(&events).ends_with('F'));
+
+        let cancel = AtomicBool::new(false);
+        let calls = Cell::new(0);
+        let mut inner = fake(Some(60), &calls);
+        let events = play(&cancel, |temp, on_frame: OnFrame<'_>| {
+            let got = inner(temp, on_frame);
+            cancel.store(true, Ordering::Relaxed);
+            got
+        });
+        assert_eq!(calls.get(), 1, "a cancelled run is not read again");
+        assert!(!kinds(&events).contains('T') && !kinds(&events).contains('F'));
     }
 }

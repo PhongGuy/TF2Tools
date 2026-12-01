@@ -313,13 +313,6 @@ impl BorrowMessageHandler for Tracker {
 /// Whether a parse decodes temp entities (weapon actions) or skips them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum TempEntities {
-    #[cfg_attr(
-        not(test),
-        expect(
-            dead_code,
-            reason = "playback reads actions in the commit that reloads without them on a parse error"
-        )
-    )]
     Read,
     Skip,
 }

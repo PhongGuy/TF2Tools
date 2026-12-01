@@ -193,3 +193,52 @@ mod tests {
         assert!(extra >= 10 * size_of::<WeaponAction>(), "{extra}");
     }
 }
+
+/// D1 checks; run with `--ignored` and TF2TOOLS_DEMO set to the koth_product demo in the research.
+#[cfg(test)]
+mod real_demo {
+    use std::sync::atomic::AtomicBool;
+    use std::time::Instant;
+
+    use super::*;
+
+    #[test]
+    #[ignore = "needs TF2TOOLS_DEMO set to the D1 koth_product demo"]
+    fn fire_actions_per_player_minute_sit_near_the_research_median() {
+        let path = std::path::PathBuf::from(std::env::var("TF2TOOLS_DEMO").expect("TF2TOOLS_DEMO"));
+        let started = Instant::now();
+        let tracks =
+            crate::demo_view::read_demo_tracks(&path, &AtomicBool::new(false)).expect("tracks");
+        let parse = started.elapsed();
+        let per_minute = f64::from(tracks.seconds_per_tick) / 60.;
+        let mut rates: Vec<f64> = tracks
+            .players
+            .iter()
+            .filter_map(|p| {
+                let first = p.runs.first()?.samples.first()?.tick;
+                let last = p.runs.last()?.samples.last()?.tick;
+                let minutes = f64::from(last - first) * per_minute;
+                let fires = p
+                    .runs
+                    .iter()
+                    .flat_map(|r| &r.actions)
+                    .filter(|a| a.kind == ActionKind::Fire)
+                    .count();
+                (minutes >= 5.).then(|| fires as f64 / minutes)
+            })
+            .collect();
+        rates.sort_by(f64::total_cmp);
+        let median = rates[rates.len() / 2];
+        let total: usize = tracks.runs().map(|r| r.actions.len()).sum();
+        println!(
+            "{} players, median {median:.1} fires per player-minute, {total} actions, parse {parse:?}",
+            rates.len()
+        );
+        assert!(rates.len() >= 12, "{}", rates.len());
+        assert!((14.0..=21.5).contains(&median), "{median}");
+        assert!(total <= MAX_ACTIONS);
+        for run in tracks.runs() {
+            assert!(run.actions.windows(2).all(|w| w[0].tick <= w[1].tick));
+        }
+    }
+}
