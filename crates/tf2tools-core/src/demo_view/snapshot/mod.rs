@@ -9,6 +9,8 @@ mod kills;
 mod movers;
 mod parse;
 mod pick;
+#[cfg(test)]
+mod props_probe;
 mod shots;
 mod weapons;
 
