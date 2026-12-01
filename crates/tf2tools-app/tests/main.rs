@@ -249,6 +249,7 @@ mod sound_store_download;
 mod sound_store_model;
 mod sound_store_play;
 mod sounds;
+mod sounds_drop;
 mod sounds_layout;
 mod startup;
 mod store_detail;
