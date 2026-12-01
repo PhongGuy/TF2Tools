@@ -9,12 +9,16 @@ use std::time::{Duration, Instant};
 
 use crate::support::demo_view_fixtures::{BspOptions, bsp};
 use crate::support::fake_rig::{fake_loader, pose_input};
+use tf2tools_app::viewer::map_draw::TextureLoader;
 use tf2tools_app::viewer::renderer::join_render_workers;
-use tf2tools_app::viewer::rig::RigLoader;
+use tf2tools_app::viewer::rig::{RigLoader, core_rigs};
 use tf2tools_app::viewer::{DrawRequest, RenderEvent, Renderer, SceneRenderer, math};
 use tf2tools_app::viewer::{FrameStats, PlayerBox, PlayerDraw, ProjectileShot};
 use tf2tools_core::load_map_mesh;
 use tf2tools_core::{AnimSlots, MoverPose, Team, Tf2Install, TfClass, read_demo_tracks};
+use tf2tools_core::{
+    Lightmap, MapMesh, MapTexture, MapTextures, MaterialLook, Surface, TexelFormat, TextureLimits,
+};
 
 // The GPU tests take turns: the NVIDIA Vulkan/EGL driver deadlocks when one device is torn
 // down while another comes up, and a quit join stops every live worker in the process.
@@ -637,6 +641,32 @@ fn the_worker_poses_the_koth_players_at_p95_within_a_millisecond() {
     wait_closed(&events);
 }
 
+// The real-install budget: the textures and lightmap of a full koth map reach the GPU within
+// a second and a half of the page asking, timed from the request the page makes.
+#[test]
+#[ignore = "needs TF2TOOLS_TF2_GAME and a release build"]
+fn a_real_map_textures_within_a_second_and_a_half_of_the_request() {
+    let _turn = one_at_a_time();
+    let tf =
+        PathBuf::from(std::env::var("TF2TOOLS_TF2_GAME").expect("TF2TOOLS_TF2_GAME")).join("tf");
+    let map = tf.join("maps/koth_product_final.bsp");
+    let renderer = Renderer::spawn();
+    let events = renderer.events();
+    assert!(matches!(
+        next_event(&events, "the device"),
+        RenderEvent::Ready
+    ));
+    renderer.load_scene(Arc::new(tf2tools_core::load_map_file(&map).unwrap()));
+    let start = Instant::now();
+    renderer.load_textures(tf, map);
+    assert!(wait_textures(&events), "the real textures failed");
+    let took = start.elapsed().as_secs_f64();
+    println!("koth_product_final textured in {took:.3} s");
+    assert!(took <= 1.5, "{took:.3} s");
+    drop(renderer);
+    wait_closed(&events);
+}
+
 // The centre pixel of a top-down 64x48 frame over (132, 32), where only the fixture's door
 // rests, with `movers` posing it.
 fn centre_over_the_door(movers: Arc<[MoverPose]>) -> (u8, u8, u8) {
@@ -683,4 +713,493 @@ fn a_door_draws_at_rest_and_moves_away_with_its_pose() {
         rest.0 > empty.0 + 40,
         "the door at rest {rest:?} against the opened view {empty:?}"
     );
+}
+
+// A renderer showing `opts`'s map, with the camera above (50, 32) looking down.
+fn ready_with_map(opts: BspOptions) -> (Renderer, async_channel::Receiver<RenderEvent>) {
+    let renderer = Renderer::spawn();
+    let events = renderer.events();
+    assert!(
+        matches!(next_event(&events, "the device"), RenderEvent::Ready),
+        "this machine has no usable GPU adapter"
+    );
+    renderer.load_scene(Arc::new(load_map_mesh(&bsp(&opts)).unwrap()));
+    (renderer, events)
+}
+
+// The centre pixel of one 64x48 frame looking straight down, as (r, g, b).
+fn centre_pixel(
+    renderer: &Renderer,
+    events: &async_channel::Receiver<RenderEvent>,
+    seq: u64,
+) -> (u8, u8, u8) {
+    renderer.draw(DrawRequest {
+        width: 64,
+        height: 48,
+        view_proj: above(64. / 48.),
+        seq,
+        players: Arc::from([]),
+        projectiles: Arc::from([]),
+        movers: Arc::from([]),
+    });
+    loop {
+        if let RenderEvent::Frame {
+            image, seq: got, ..
+        } = next_event(events, "the frame")
+            && got == seq
+        {
+            let bytes = image.as_bytes(0).expect("one frame");
+            let at = (24 * 64 + 32) * 4;
+            return (bytes[at + 2], bytes[at + 1], bytes[at]);
+        }
+    }
+}
+
+// The blue brush lifted 1 unit over the world floor, under the camera.
+fn blue_on_top() -> BspOptions {
+    BspOptions {
+        brush: ("0 0 1", "0 0 0"),
+        brush_blue: true,
+        ..BspOptions::default()
+    }
+}
+
+#[test]
+fn before_textures_each_material_draws_in_its_reflectivity_colour() {
+    let _turn = one_at_a_time();
+    let (renderer, events) = ready_with_map(blue_on_top());
+    let (r, g, b) = centre_pixel(&renderer, &events, 1);
+    assert!(b > r && b > g, "the blue material drew {:?}", (r, g, b));
+    drop(renderer);
+    wait_closed(&events);
+}
+
+#[test]
+fn the_grey_world_still_draws_grey() {
+    let _turn = one_at_a_time();
+    let (renderer, events) = ready_with_map(BspOptions {
+        brush: ("200 0 0", "0 0 0"),
+        ..BspOptions::default()
+    });
+    let (r, g, b) = centre_pixel(&renderer, &events, 1);
+    assert!(
+        r > 40 && r.abs_diff(g) < 8 && g.abs_diff(b) < 8,
+        "{:?}",
+        (r, g, b)
+    );
+    drop(renderer);
+    wait_closed(&events);
+}
+
+// An RGBA8 4x4 texture of one colour with its 2x2 and 1x1 mips.
+fn solid(rgba: [u8; 4]) -> MapTexture {
+    let level = |side: usize| rgba.repeat(side * side);
+    MapTexture::new(
+        4,
+        4,
+        TexelFormat::Rgba8Srgb,
+        vec![level(4), level(2), level(1)],
+    )
+}
+
+// `fake_loader` is taken by the fake rig import, so the texture fake has its own name.
+fn texture_loader(
+    make: impl Fn(&MapMesh, TextureLimits, &AtomicBool) -> Result<MapTextures, String>
+    + Send
+    + Sync
+    + 'static,
+) -> TextureLoader {
+    Arc::new(
+        move |_tf: &Path,
+              _map: &Path,
+              mesh: &MapMesh,
+              limits: TextureLimits,
+              cancel: &AtomicBool| { make(mesh, limits, cancel) },
+    )
+}
+
+fn textured(
+    loader: TextureLoader,
+    opts: BspOptions,
+) -> (Renderer, async_channel::Receiver<RenderEvent>) {
+    let renderer = Renderer::spawn_with_loaders(core_rigs(), loader);
+    let events = renderer.events();
+    assert!(
+        matches!(next_event(&events, "the device"), RenderEvent::Ready),
+        "this machine has no usable GPU adapter"
+    );
+    renderer.load_scene(Arc::new(load_map_mesh(&bsp(&opts)).unwrap()));
+    (renderer, events)
+}
+
+fn wait_textures(events: &async_channel::Receiver<RenderEvent>) -> bool {
+    loop {
+        if let RenderEvent::TexturesLoaded { loaded } = next_event(events, "the textures") {
+            return loaded;
+        }
+    }
+}
+
+fn world_only() -> BspOptions {
+    BspOptions {
+        brush: ("200 0 0", "0 0 0"),
+        ..BspOptions::default()
+    }
+}
+
+#[test]
+fn loaded_textures_replace_the_flat_colour() {
+    let _turn = one_at_a_time();
+    let loader = texture_loader(|mesh, _, _| {
+        let looks = mesh
+            .materials()
+            .iter()
+            .map(|_| MaterialLook::new(Some(0), Surface::Opaque))
+            .collect();
+        Ok(MapTextures::new(
+            vec![solid([255, 0, 0, 255])],
+            looks,
+            None,
+            0,
+        ))
+    });
+    let (renderer, events) = textured(loader, world_only());
+    renderer.load_textures(PathBuf::from("/tf"), PathBuf::from("/tf/maps/m.bsp"));
+    assert!(wait_textures(&events));
+    let (r, g, b) = centre_pixel(&renderer, &events, 1);
+    assert!(r > 100 && g < 40 && b < 40, "{:?}", (r, g, b));
+    drop(renderer);
+    wait_closed(&events);
+}
+
+#[test]
+fn a_failing_or_panicking_loader_leaves_the_flat_map() {
+    let _turn = one_at_a_time();
+    for loader in [
+        texture_loader(|_, _, _| Err("no textures".into())),
+        texture_loader(|_, _, _| panic!("a broken texture")),
+    ] {
+        let (renderer, events) = textured(loader, world_only());
+        renderer.load_textures(PathBuf::from("/tf"), PathBuf::from("/tf/maps/m.bsp"));
+        assert!(!wait_textures(&events));
+        let (r, g, b) = centre_pixel(&renderer, &events, 1);
+        assert!(
+            r > 40 && r.abs_diff(g) < 8 && g.abs_diff(b) < 8,
+            "{:?}",
+            (r, g, b)
+        );
+        drop(renderer);
+        wait_closed(&events);
+    }
+}
+
+#[test]
+fn a_result_for_an_older_scene_is_dropped_and_its_load_cancelled() {
+    let _turn = one_at_a_time();
+    let saw_cancel = Arc::new(AtomicBool::new(false));
+    let seen = Arc::clone(&saw_cancel);
+    let loader = texture_loader(move |mesh, _, cancel| {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while !cancel.load(Ordering::Relaxed) && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        seen.store(cancel.load(Ordering::Relaxed), Ordering::Relaxed);
+        let looks = mesh
+            .materials()
+            .iter()
+            .map(|_| MaterialLook::new(Some(0), Surface::Opaque))
+            .collect();
+        Ok(MapTextures::new(
+            vec![solid([255, 0, 0, 255])],
+            looks,
+            None,
+            0,
+        ))
+    });
+    let (renderer, events) = textured(loader, world_only());
+    renderer.load_textures(PathBuf::from("/tf"), PathBuf::from("/tf/maps/m.bsp"));
+    renderer.load_scene(Arc::new(load_map_mesh(&bsp(&world_only())).unwrap()));
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !saw_cancel.load(Ordering::Relaxed) {
+        assert!(
+            Instant::now() < deadline,
+            "the old load was never cancelled"
+        );
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    std::thread::sleep(Duration::from_millis(100));
+    let (r, g, b) = centre_pixel(&renderer, &events, 1);
+    assert!(
+        r.abs_diff(g) < 8 && g.abs_diff(b) < 8,
+        "a stale texture drew: {:?}",
+        (r, g, b)
+    );
+    drop(renderer);
+    wait_closed(&events);
+}
+
+#[test]
+fn a_bc1_texture_uploads_with_its_sub_block_mips_when_the_device_has_bc() {
+    let _turn = one_at_a_time();
+    // One solid-red BC1 block per level (colour0 0xF800, indices 0), for 4x4, 2x2 and 1x1.
+    let block = vec![0x00, 0xF8, 0, 0, 0, 0, 0, 0];
+    let used_bc = Arc::new(AtomicBool::new(false));
+    let seen = Arc::clone(&used_bc);
+    let loader = texture_loader(move |mesh, limits, _| {
+        let texture = if limits.compressed() {
+            seen.store(true, Ordering::Relaxed);
+            MapTexture::new(
+                4,
+                4,
+                TexelFormat::Bc1,
+                vec![block.clone(), block.clone(), block.clone()],
+            )
+        } else {
+            solid([255, 0, 0, 255])
+        };
+        let looks = mesh
+            .materials()
+            .iter()
+            .map(|_| MaterialLook::new(Some(0), Surface::Opaque))
+            .collect();
+        Ok(MapTextures::new(vec![texture], looks, None, 0))
+    });
+    let (renderer, events) = textured(loader, world_only());
+    renderer.load_textures(PathBuf::from("/tf"), PathBuf::from("/tf/maps/m.bsp"));
+    assert!(wait_textures(&events));
+    let (r, g, b) = centre_pixel(&renderer, &events, 1);
+    assert!(r > 100 && g < 40 && b < 40, "{:?}", (r, g, b));
+    println!("BC path taken: {}", used_bc.load(Ordering::Relaxed));
+    drop(renderer);
+    wait_closed(&events);
+}
+
+// Rgb9e5 words for a grey of 0.25 and of 1.0: mantissa 256 with exponents 14 and 16.
+const GREY_QUARTER: u32 = 256 | 256 << 9 | 256 << 18 | 14 << 27;
+const GREY_ONE: u32 = 256 | 256 << 9 | 256 << 18 | 16 << 27;
+
+fn lit_world(word: u32) -> TextureLoader {
+    texture_loader(move |mesh, _, _| {
+        let side = mesh.lightmap_layout().expect("a lit map").side();
+        let looks = mesh
+            .materials()
+            .iter()
+            .map(|_| MaterialLook::new(Some(0), Surface::Opaque))
+            .collect();
+        let lightmap = Lightmap::new(side, vec![word; (side * side) as usize]);
+        Ok(MapTextures::new(
+            vec![solid([128, 128, 128, 255])],
+            looks,
+            Some(lightmap),
+            0,
+        ))
+    })
+}
+
+fn lit_opts() -> BspOptions {
+    let lighting: Vec<u8> = (0..25).flat_map(|_| [255u8, 255, 255, 0]).collect();
+    BspOptions {
+        lit: true,
+        lighting: Some(lighting),
+        ..world_only()
+    }
+}
+
+fn centre_after_textures(loader: TextureLoader, opts: BspOptions) -> (u8, u8, u8) {
+    let (renderer, events) = textured(loader, opts);
+    renderer.load_textures(PathBuf::from("/tf"), PathBuf::from("/tf/maps/m.bsp"));
+    assert!(wait_textures(&events), "the textures did not load");
+    let pixel = centre_pixel(&renderer, &events, 1);
+    drop(renderer);
+    wait_closed(&events);
+    pixel
+}
+
+#[test]
+fn the_lightmap_darkens_and_brightens_the_texture() {
+    let _turn = one_at_a_time();
+    let dim = centre_after_textures(lit_world(GREY_QUARTER), lit_opts());
+    let bright = centre_after_textures(lit_world(GREY_ONE), lit_opts());
+    assert!(dim.0 + 40 < bright.0, "dim {dim:?} bright {bright:?}");
+    // A lightmap of 1.0 overbrights the 128 grey texel by 2x; without the 2x it stays at 128.
+    assert!(bright.0 > 150, "no overbright: {bright:?}");
+}
+
+#[test]
+fn a_face_without_a_lightmap_tile_draws_at_its_own_colour() {
+    let _turn = one_at_a_time();
+    // The core loader fills the real atlas: the lit floor's tile and the neutral tile that the
+    // untiled brush on top samples. That brush must come out at its 128 grey texel, not 2x.
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let map = dir.path().join("m.bsp");
+    let opts = BspOptions {
+        brush: ("0 0 1", "0 0 0"),
+        ..lit_opts()
+    };
+    std::fs::write(&map, bsp(&opts)).expect("the map written");
+    let (tf, path) = (dir.path().to_path_buf(), map.clone());
+    let loader = texture_loader(move |mesh, limits, cancel| {
+        let real = tf2tools_core::load_map_textures(&tf, &path, mesh, limits, cancel)
+            .map_err(|e| e.to_string())?;
+        let lightmap = real.lightmap().expect("a lit map");
+        let lightmap = Lightmap::new(lightmap.side(), lightmap.texels().to_vec());
+        let looks = mesh
+            .materials()
+            .iter()
+            .map(|_| MaterialLook::new(Some(0), Surface::Opaque))
+            .collect();
+        Ok(MapTextures::new(
+            vec![solid([128, 128, 128, 255])],
+            looks,
+            Some(lightmap),
+            0,
+        ))
+    });
+    let (r, g, b) = centre_after_textures(loader, opts);
+    assert!(
+        r.abs_diff(128) < 12,
+        "the untiled face drew {:?}",
+        (r, g, b)
+    );
+}
+
+fn two_layer(world: [u8; 4], top: [u8; 4], surface: Surface) -> TextureLoader {
+    texture_loader(move |mesh, _, _| {
+        // Material 0 is the world, material 1 the brush on top.
+        let looks = vec![
+            MaterialLook::new(Some(0), Surface::Opaque),
+            MaterialLook::new(Some(1), surface),
+        ];
+        assert_eq!(mesh.materials().len(), 2, "the world and the brush");
+        Ok(MapTextures::new(
+            vec![solid(world), solid(top)],
+            looks,
+            None,
+            0,
+        ))
+    })
+}
+
+#[test]
+fn an_alpha_tested_hole_shows_what_is_under_it() {
+    let _turn = one_at_a_time();
+    // Alpha 100 is under the 0.5 cutoff: discarded outright, not blended in.
+    let (r, _, b) = centre_after_textures(
+        two_layer([255, 0, 0, 255], [0, 0, 255, 100], Surface::AlphaTest),
+        blue_on_top(),
+    );
+    assert!(r > b && b < 10, "the cut-out blue still drew: {:?}", (r, b));
+    // Alpha 160 is over it: drawn solid, nothing of the red below shows.
+    let (r, _, b) = centre_after_textures(
+        two_layer([255, 0, 0, 255], [0, 0, 255, 160], Surface::AlphaTest),
+        blue_on_top(),
+    );
+    assert!(
+        b > 100 && r < 10,
+        "the kept blue was not solid: {:?}",
+        (r, b)
+    );
+}
+
+#[test]
+fn a_translucent_surface_blends_over_what_is_under_it() {
+    let _turn = one_at_a_time();
+    let (r, _, b) = centre_after_textures(
+        two_layer([255, 0, 0, 255], [0, 0, 255, 128], Surface::Translucent),
+        blue_on_top(),
+    );
+    assert!(r > 30 && b > 30, "not blended: {:?}", (r, b));
+}
+
+#[test]
+fn water_blends_its_tint_in_place_of_its_texture() {
+    let _turn = one_at_a_time();
+    // The water's texture is opaque green; only its blue tint at half alpha may show.
+    let (r, g, b) = centre_after_textures(
+        two_layer(
+            [255, 0, 0, 255],
+            [0, 255, 0, 255],
+            Surface::Water { tint: [0., 0., 1.] },
+        ),
+        blue_on_top(),
+    );
+    assert!(r > 30 && b > 30 && g < 30, "not a tint: {:?}", (r, g, b));
+    // `$fogcolor` is gamma-encoded: a half blue tint is about 0.21 linear and lands near 85
+    // after half-alpha blending and the top shade; used as linear it would land near 129.
+    let (_, _, b) = centre_after_textures(
+        two_layer(
+            [255, 0, 0, 255],
+            [0, 255, 0, 255],
+            Surface::Water {
+                tint: [0., 0., 0.5],
+            },
+        ),
+        blue_on_top(),
+    );
+    assert!((70..105).contains(&b), "the tint was not decoded: {b}");
+}
+
+#[test]
+fn a_box_behind_a_translucent_surface_still_shows() {
+    let _turn = one_at_a_time();
+    // The translucent blue brush at z 150 sits between the camera and a red box standing on a
+    // green floor. This pins the draw order: glass drawn before the box with depth writes on
+    // would hide it and no red would show.
+    let (renderer, events) = textured(
+        two_layer([0, 255, 0, 255], [0, 0, 255, 128], Surface::Translucent),
+        BspOptions {
+            brush: ("0 0 150", "0 0 0"),
+            brush_blue: true,
+            ..BspOptions::default()
+        },
+    );
+    renderer.load_textures(PathBuf::from("/tf"), PathBuf::from("/tf/maps/m.bsp"));
+    assert!(wait_textures(&events));
+    renderer.draw(DrawRequest {
+        width: 64,
+        height: 48,
+        view_proj: above(64. / 48.),
+        seq: 1,
+        players: Arc::from([PlayerDraw::from(PlayerBox {
+            feet: [50., 32., 0.],
+            yaw_deg: 0.,
+            ducked: false,
+            team: Team::Red,
+        })]),
+        projectiles: Arc::from([]),
+        movers: Arc::from([]),
+    });
+    let RenderEvent::Frame { image, .. } = next_event(&events, "the frame") else {
+        panic!("expected a frame");
+    };
+    let bytes = image.as_bytes(0).expect("one frame");
+    let at = (24 * 64 + 32) * 4;
+    let (r, b) = (bytes[at + 2], bytes[at]);
+    // Glass over the box tips the pixel to blue; the box drawn over the glass stays red.
+    assert!(r > 30 && b > r, "the box behind the glass: {:?}", (r, b));
+    drop(renderer);
+    wait_closed(&events);
+}
+
+#[test]
+fn an_unlit_surface_ignores_the_lightmap() {
+    let _turn = one_at_a_time();
+    let unlit = texture_loader(|mesh, _, _| {
+        let side = mesh.lightmap_layout().unwrap().side();
+        let looks = mesh
+            .materials()
+            .iter()
+            .map(|_| MaterialLook::new(Some(0), Surface::Unlit))
+            .collect();
+        let lightmap = Lightmap::new(side, vec![GREY_QUARTER; (side * side) as usize]);
+        Ok(MapTextures::new(
+            vec![solid([128, 128, 128, 255])],
+            looks,
+            Some(lightmap),
+            0,
+        ))
+    });
+    let unlit_px = centre_after_textures(unlit, lit_opts());
+    let dim = centre_after_textures(lit_world(GREY_QUARTER), lit_opts());
+    assert!(unlit_px.0 > dim.0 + 20, "unlit {unlit_px:?} dim {dim:?}");
 }

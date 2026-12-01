@@ -204,7 +204,7 @@ impl LightmapLayout {
         self.side
     }
 
-    /// A 2x2 tile the caller fills white, sampled by every unlit face.
+    /// A 2x2 tile the caller fills with neutral light, sampled by every unlit face.
     pub fn white(&self) -> &LightTile {
         &self.white
     }

@@ -53,6 +53,7 @@ pub struct StubHandle {
     pub draws: Arc<Mutex<Vec<DrawRequest>>>,
     pub scenes: Arc<Mutex<usize>>,
     pub models: Arc<Mutex<Vec<PathBuf>>>,
+    pub textures: Arc<Mutex<Vec<(PathBuf, PathBuf)>>>,
     pub alive: Arc<AtomicBool>,
     pub events: async_channel::Sender<RenderEvent>,
 }
@@ -67,6 +68,10 @@ impl StubHandle {
     /// Every folder `load_models` was given, in order.
     pub fn models(&self) -> Vec<PathBuf> {
         self.models.lock().unwrap().clone()
+    }
+    /// Every TF2 folder and map file `load_textures` was given, in order.
+    pub fn textures(&self) -> Vec<(PathBuf, PathBuf)> {
+        self.textures.lock().unwrap().clone()
     }
     /// The boxes of each recorded draw, with consecutive draws sharing one `Arc` as one entry.
     pub fn players(&self) -> Vec<Arc<[PlayerDraw]>> {
@@ -104,6 +109,9 @@ impl SceneRenderer for StubRenderer {
     }
     fn load_models(&self, tf_dir: PathBuf) {
         self.handle.models.lock().unwrap().push(tf_dir);
+    }
+    fn load_textures(&self, tf_dir: PathBuf, map: PathBuf) {
+        self.handle.textures.lock().unwrap().push((tf_dir, map));
     }
     fn draw(&self, request: DrawRequest) {
         let seq = request.seq;
@@ -145,6 +153,7 @@ pub fn stub(answer: StubAnswer) -> (Box<dyn SceneRenderer>, StubHandle) {
         draws: Arc::default(),
         scenes: Arc::default(),
         models: Arc::default(),
+        textures: Arc::default(),
         alive: Arc::new(AtomicBool::new(true)),
         events,
     };

@@ -15,13 +15,13 @@ use tf2tools_app::picker::PickKind;
 use tf2tools_app::services::Tf2State;
 use tf2tools_app::shell::nav_icon;
 use tf2tools_app::shell::route::Page;
-use tf2tools_app::viewer::load::snapshot_time;
+use tf2tools_app::viewer::load::{load_demo_scene, snapshot_time};
 use tf2tools_core::{
     DemoSnapshot, DemoSnapshotError, LookSensitivity, SnapshotPlayer, Team, Tf2Install, TfClass,
 };
 
 use crate::support;
-use crate::support::demo_view_fixtures::demo_header;
+use crate::support::demo_view_fixtures::{BspOptions, bsp, demo_header};
 use crate::support::demo_viewer::{
     LockCall, NOT_A_DEMO, StubAnswer, counting_snapshots, demo_file, demo_viewer_shell,
     demo_viewer_shell_locked, demo_viewer_shell_with, inside, install_map, not_a_demo,
@@ -1028,4 +1028,30 @@ fn the_viewer_hands_the_tf2_folder_to_its_renderer(cx: &mut TestAppContext) {
     let (reader, _) = counting_snapshots(|| Ok(three_players()));
     let w = open_with_players(cx, &env, demo_header("cp_synthetic", 60.0), reader);
     assert_eq!(w.stubs.lock().unwrap()[0].models(), [env.game.join("tf")]);
+}
+
+#[gpui_kit::test]
+fn the_viewer_hands_the_map_file_to_its_renderer_for_textures(cx: &mut TestAppContext) {
+    let env = support::env();
+    let (reader, _) = counting_snapshots(|| Ok(three_players()));
+    let w = open_with_players(cx, &env, demo_header("cp_synthetic", 60.0), reader);
+    let tf = env.game.join("tf");
+    assert_eq!(
+        w.stubs.lock().unwrap()[0].textures(),
+        [(tf.clone(), tf.join("maps/cp_synthetic.bsp"))]
+    );
+}
+
+#[test]
+fn a_loaded_scene_names_the_map_file_it_meshed() {
+    let env = support::env();
+    let maps = env.game.join("tf/maps");
+    std::fs::create_dir_all(&maps).unwrap();
+    std::fs::write(maps.join("cp_test.bsp"), bsp(&BspOptions::default())).unwrap();
+    let dem = env.tmp.path().join("a.dem");
+    std::fs::write(&dem, demo_header("cp_test", 60.)).unwrap();
+    let install = Tf2Install::from_path(&env.game).unwrap();
+    let scene = load_demo_scene(&dem, Some(&install)).unwrap();
+    assert_eq!(scene.map, "cp_test");
+    assert_eq!(scene.map_path, maps.join("cp_test.bsp"));
 }
