@@ -6,6 +6,7 @@ use crate::demo_view::snapshot::{DemoSnapshot, SnapshotPlayer, TickFrame, TickRo
 use crate::hud_maker::Team;
 use crate::weapons::TfClass;
 
+mod actions;
 mod anim;
 mod build;
 mod hermite;
@@ -15,6 +16,12 @@ mod projectiles;
 mod smooth;
 
 use crate::demo_view::snapshot::{KillRow, PartyRow, ProjectileRow};
+pub(crate) use actions::ActionKind;
+#[expect(
+    unused_imports,
+    reason = "the parse collects actions from the next commit on"
+)]
+pub(crate) use actions::MAX_ACTIONS;
 pub(crate) use build::TrackBuilder;
 pub use kills::{DemoKill, KillParty};
 use projectiles::{ProjectileBuilder, ProjectileSample, ProjectileTrack};

@@ -4,12 +4,18 @@ use crate::demo_view::tracks::PlayerId;
 use crate::hud_maker::Team;
 use crate::weapons::TfClass;
 
+mod anim_events;
 mod kills;
 mod parse;
 mod pick;
 mod shots;
 mod weapons;
 
+#[expect(
+    unused_imports,
+    reason = "the parse collects actions from the next commit on"
+)]
+pub(crate) use anim_events::ActionRow;
 pub(crate) use kills::{KillRow, PartyRow};
 pub use parse::read_demo_snapshot;
 pub(crate) use parse::{Clocking, drive, read_prefix};
