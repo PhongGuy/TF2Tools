@@ -2472,7 +2472,10 @@ fn a_texture_result_for_an_older_folder_is_dropped() {
     std::thread::sleep(Duration::from_millis(200));
     let (_, stats) = stats_frame(&renderer, &events, holding(13), &mut seq);
     assert_eq!(stats.model_texture_bytes, 0, "a stale set landed");
-    assert!(stats.model_cache_bytes > 0, "the new folder's weapon is cached");
+    assert!(
+        stats.model_cache_bytes > 0,
+        "the new folder's weapon is cached"
+    );
     drop(release);
     drop(renderer);
     wait_closed(&events);
