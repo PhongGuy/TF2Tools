@@ -3,6 +3,11 @@
 mod activity;
 mod blend;
 mod input;
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "the viewmodel poser is its first caller")
+)]
+pub(crate) mod view_table;
 
 pub(crate) use blend::AL_POSE;
 pub(crate) use input::LOOKBACK_S;

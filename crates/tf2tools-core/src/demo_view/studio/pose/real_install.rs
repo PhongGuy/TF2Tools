@@ -5,7 +5,9 @@ use std::time::Instant;
 
 use super::activity::Act;
 use super::blend::SEQ_DELTA;
+use super::view_table::{FIRE, VIEW_LOOKBACK_S, ViewTable, VmName};
 use super::{AnimInput, AnimSlot, BoneMatrix, MIN_STRIDE, MoveState, pose_counted};
+use super::{Poser, RigClips};
 use crate::demo_view::studio::ClassRig;
 use crate::hud_maker::Team;
 use crate::weapons::TfClass;
@@ -162,4 +164,69 @@ fn eighteen_worst_case_poses_take_at_most_a_millisecond_at_p95() {
     if !cfg!(debug_assertions) {
         assert!(p95 <= 1.0, "p95 {p95:.3} ms");
     }
+}
+
+#[test]
+#[ignore = "needs a TF2 game folder in TF2TOOLS_TF2_GAME"]
+fn every_arms_slot_items_game_draws_has_idle_and_a_fire() {
+    let tf = tf_dir();
+    let pak = crate::StudioPak::open(&tf).expect("pak");
+    let slots = crate::AnimSlots::read(&tf).expect("items_game");
+    let weapons = crate::WeaponModels::read(&tf).expect("items_game");
+    use AnimSlot::*;
+    let required = [
+        Primary,
+        Secondary,
+        Melee,
+        MeleeAllclass,
+        Primary2,
+        Secondary2,
+    ];
+    let (mut gaps, mut soft) = (Vec::new(), Vec::new());
+    let mut longest_draw = 0f32;
+    for class in TfClass::ALL {
+        let rig = crate::ArmsRig::load(&pak, class).expect("arms");
+        let table = ViewTable::new(rig.sequences());
+        let poser = Poser::new(
+            rig.pose_params(),
+            rig.sequences(),
+            &RigClips(rig.animations()),
+        );
+        let mut used: Vec<AnimSlot> = Vec::new();
+        for defindex in 0..=u32::from(u16::MAX) {
+            if weapons.model(defindex, class).is_none() {
+                continue;
+            }
+            if let Some(slot) = slots.slot(defindex, class)
+                && !used.contains(&slot)
+            {
+                used.push(slot);
+            }
+        }
+        for &slot in &used {
+            let mut lines = Vec::new();
+            if table.first(slot, &[VmName::Idle], 0).is_none() {
+                lines.push(format!("{class:?} {slot:?}: no IDLE"));
+            }
+            if table.first(slot, &FIRE[..3], 0).is_none() {
+                lines.push(format!("{class:?} {slot:?}: no fire"));
+            }
+            if required.contains(&slot) {
+                gaps.extend(lines)
+            } else {
+                soft.extend(lines)
+            }
+            for &d in table.variants(slot, VmName::Draw) {
+                longest_draw = longest_draw.max(poser.motion[usize::from(d)].duration);
+            }
+        }
+        println!("{class:?}: slots {used:?}");
+    }
+    println!("PDA, Building and Item gaps: {soft:?}");
+    println!("longest draw {longest_draw:.2} s");
+    assert!(gaps.is_empty(), "{gaps:#?}");
+    assert!(
+        longest_draw <= VIEW_LOOKBACK_S,
+        "a draw outlasts the lookback: {longest_draw}"
+    );
 }
