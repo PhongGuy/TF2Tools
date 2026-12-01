@@ -466,7 +466,8 @@ type Local = ([f32; 3], [f32; 3], [f32; 2]);
 
 // A face's triangle corners in vbsp's order: a fan `[c, b, a]` for a plain face, the displaced
 // grid for a displacement, whose texture UVs come from the flat grid and whose luxels are
-// interpolated from its corners. None for a displacement core cannot rebuild.
+// interpolated from its corners. None for a plain face with under three corners or a
+// displacement core cannot rebuild.
 fn local_triangles(face: &vbsp::Handle<'_, vbsp::Face>) -> Option<Vec<Local>> {
     let corners: Vec<[f32; 3]> = face
         .vertices()
@@ -475,6 +476,9 @@ fn local_triangles(face: &vbsp::Handle<'_, vbsp::Face>) -> Option<Vec<Local>> {
     let texture = face.texture();
     let mins = face.light_map_texture_min;
     let Some(info) = face.displacement() else {
+        if corners.len() < 3 {
+            return None;
+        }
         let mut out = Vec::with_capacity(corners.len().saturating_sub(2) * 3);
         for i in 2..corners.len() {
             out.extend(
@@ -489,6 +493,9 @@ fn local_triangles(face: &vbsp::Handle<'_, vbsp::Face>) -> Option<Vec<Local>> {
     let corners: [[f32; 3]; 4] = corners.try_into().ok()?;
     let s = info.start_position;
     let start = [s.x, s.y, s.z];
+    // vbsp sums the vertex range in i32, so a hostile start past the end skips the face.
+    info.displacement_vertex_start
+        .checked_add(info.vertex_count())?;
     let grid = displacement_grid(corners, start, power);
     let luxels = luxel_grid(
         corners_from(corners, start).map(|p| luxel(&texture, mins, p)),
@@ -545,11 +552,16 @@ fn pack(sizes: &[(u32, u32)]) -> Option<(u32, Vec<(u32, u32)>)> {
     })
 }
 
+// Style slots in use: Source stops reading at the first unused (255) slot.
+fn style_count(styles: [u8; 4]) -> u8 {
+    styles.iter().take_while(|s| **s != 255).count() as u8
+}
+
 // A drawn face's tile before packing, or None when the face has no usable lightmap: no light
 // offset, every style slot unused, or a size outside 0..=256.
 fn light_tile(face: &vbsp::Handle<'_, vbsp::Face>, index: u32) -> Option<LightTile> {
     let offset = u32::try_from(face.light_offset).ok()?;
-    let styles = face.styles.iter().filter(|s| **s != 255).count() as u8;
+    let styles = style_count(face.styles);
     if styles == 0 {
         return None;
     }
@@ -661,8 +673,11 @@ fn build(bsp: &[u8], max_triangles: usize) -> Result<MapMesh, MapMeshError> {
             if triangles > max_triangles {
                 return Err(MapMeshError::TooLarge);
             }
-            let index = (model.first_face as u32).wrapping_add(k as u32);
-            let tile = light_tile(&face, index).map(|t| {
+            // A face index that does not fit stays unlit rather than naming a bogus face.
+            let index = u32::try_from(model.first_face)
+                .ok()
+                .and_then(|first| first.checked_add(u32::try_from(k).ok()?));
+            let tile = index.and_then(|i| light_tile(&face, i)).map(|t| {
                 tiles.push(t);
                 tiles.len() - 1
             });
@@ -795,6 +810,13 @@ mod tests {
         assert_eq!(tris.len(), 4 * 6);
         assert_eq!(&tris[..6], &[0, 1, 3, 1, 4, 3]);
         assert_eq!(&tris[6..12], &[3, 4, 6, 4, 7, 6]);
+    }
+
+    #[test]
+    fn styles_stop_at_the_first_unused_slot() {
+        assert_eq!(style_count([0, 255, 3, 255]), 1);
+        assert_eq!(style_count([0, 1, 2, 3]), 4);
+        assert_eq!(style_count([255, 0, 0, 0]), 0);
     }
 
     #[test]

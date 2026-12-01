@@ -26,6 +26,8 @@ pub struct BspOptions {
     pub lit: bool,
     /// Bytes placed as the lighting lump (8).
     pub lighting: Option<Vec<u8>>,
+    /// Brush model `*1`'s face keeps only its first two edges, too few for a triangle.
+    pub short_brush: bool,
 }
 
 impl Default for BspOptions {
@@ -41,6 +43,7 @@ impl Default for BspOptions {
             brush_blue: false,
             lit: false,
             lighting: None,
+            short_brush: false,
         }
     }
 }
@@ -122,7 +125,8 @@ pub fn bsp(opts: &BspOptions) -> Vec<u8> {
         faces.extend_from_slice(&plane.to_le_bytes());
         faces.extend_from_slice(&[0, 0]);
         i32s(&mut faces, &[first]);
-        i16s(&mut faces, &[4, texture, -1, -1]);
+        let used = if opts.short_brush && n == 3 { 2 } else { 4 };
+        i16s(&mut faces, &[used, texture, -1, -1]);
         // Styles, light offset, area, lightmap mins and size, original face.
         if opts.lit && n == 0 {
             faces.extend_from_slice(&[0, 255, 255, 255]);

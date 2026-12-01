@@ -452,3 +452,15 @@ fn the_unlit_brush_samples_the_white_tile_and_no_tiles_overlap() {
         || white.y() + white.height() < tile.y();
     assert!(apart, "{tile:?} overlaps {white:?}");
 }
+
+#[test]
+fn a_face_with_two_vertices_draws_nothing_and_lists_no_material() {
+    let mesh = mesh(BspOptions {
+        brush_blue: true,
+        short_brush: true,
+        ..BspOptions::default()
+    });
+    assert_eq!(mesh.triangle_count(), 2, "only the world floor");
+    assert!(mesh.materials().iter().all(|m| m.name() != "dev/blue"));
+    assert!(mesh.ranges().iter().all(|r| r.vertex_count() > 0));
+}
