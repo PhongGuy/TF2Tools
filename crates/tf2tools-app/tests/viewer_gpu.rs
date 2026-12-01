@@ -1399,6 +1399,50 @@ fn a_weapon_model_is_asked_for_once_however_many_hold_it() {
 }
 
 #[test]
+fn a_weapon_two_classes_hold_merges_once_onto_each_class() {
+    let _turn = one_at_a_time();
+    let fake = FakeModels {
+        rig: Some([0.; 3]),
+        weapons: vec![SCATTERGUN],
+        ..FakeModels::default()
+    };
+    let (models, asked) = fake.loader();
+    let (renderer, events) = ready_armed(models);
+    // Both classes hold the one scattergun path, so a merge cached per path would serve the
+    // soldier the scout's merge. Feet move each frame so every frame poses again.
+    let players = |seq: u64| -> Arc<[PlayerDraw]> {
+        let x = seq as f32;
+        let mut scout = posed_as(Team::Red, TfClass::Scout, [50. + x, 32., 100.]);
+        let mut soldier = posed_as(Team::Blue, TfClass::Soldier, [400. + x, 32., 100.]);
+        for draw in [&mut scout, &mut soldier] {
+            draw.anim = draw.anim.map(|a| a.with_weapon(Some(13)));
+        }
+        Arc::from([scout, soldier])
+    };
+    let mut loads = Loads::default();
+    frame_loads(&renderer, &events, players(1), 1, &mut loads);
+    let mut classes = [wait_rig(&events, &mut loads), wait_rig(&events, &mut loads)];
+    classes.sort_by_key(|(class, _)| TfClass::ALL.iter().position(|c| c == class));
+    assert_eq!(classes, [(TfClass::Scout, true), (TfClass::Soldier, true)]);
+    frame_loads(&renderer, &events, players(2), 2, &mut loads);
+    assert_eq!(
+        wait_weapon(&events, &mut loads),
+        (SCATTERGUN.to_owned(), true)
+    );
+    for seq in 3..=6 {
+        frame_loads(&renderer, &events, players(seq), seq, &mut loads);
+    }
+    drop(renderer);
+    wait_closed(&events);
+    assert_eq!(*asked.weapons.lock().unwrap(), [SCATTERGUN]);
+    assert_eq!(
+        asked.merges.load(Ordering::SeqCst),
+        2,
+        "one merge per class"
+    );
+}
+
+#[test]
 fn a_weapon_that_fails_is_asked_once_and_a_new_folder_asks_again() {
     let _turn = one_at_a_time();
     let fake = FakeModels {

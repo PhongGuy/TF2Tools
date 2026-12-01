@@ -144,15 +144,18 @@ impl Merge for Lift {
 }
 
 /// A 16 x 16 x 6 plate on bone 0 that merges 85 units above its parent's bone 0, just over a
-/// FakeRig cube's 82-unit top. It merges onto any parent, skeleton or not.
+/// FakeRig cube's 82-unit top. It merges onto any parent, skeleton or not, counting each merge
+/// in `merges`.
 pub struct FakeHeld {
     mesh: SkinMesh,
+    merges: Arc<AtomicUsize>,
 }
 
 impl FakeHeld {
-    pub fn plate() -> Self {
+    pub fn plate(merges: Arc<AtomicUsize>) -> Self {
         Self {
             mesh: box_mesh(8., 6.),
+            merges,
         }
     }
 }
@@ -162,6 +165,7 @@ impl Held for FakeHeld {
         &self.mesh
     }
     fn merge_onto(&self, _: Option<&Skeleton>) -> Option<Arc<dyn Merge>> {
+        self.merges.fetch_add(1, Ordering::SeqCst);
         Some(Arc::new(Lift(85.)))
     }
     fn heap_bytes(&self) -> usize {
@@ -192,9 +196,11 @@ pub struct Asked {
     pub opens: AtomicUsize,
     pub rigs: AtomicUsize,
     pub weapons: Mutex<Vec<String>>,
+    /// Merges built by every weapon handed out.
+    pub merges: Arc<AtomicUsize>,
 }
 
-/// Sources handing out `FakeRig::cube(rig)` (failing for None) and `FakeHeld::plate()` for each
+/// Sources handing out `FakeRig::cube(rig)` (failing for None) and `FakeHeld::plate` for each
 /// path in `weapons` (any other path fails). With `open_fails` every folder fails to open.
 #[derive(Clone, Default)]
 pub struct FakeModels {
@@ -219,7 +225,7 @@ impl ModelSource for FakeSource {
     fn weapon(&mut self, path: &str) -> Result<Arc<dyn Held>, String> {
         self.asked.weapons.lock().unwrap().push(path.to_owned());
         if self.models.weapons.contains(&path) {
-            Ok(Arc::new(FakeHeld::plate()) as Arc<dyn Held>)
+            Ok(Arc::new(FakeHeld::plate(Arc::clone(&self.asked.merges))) as Arc<dyn Held>)
         } else {
             Err("no such model".to_owned())
         }
