@@ -19,6 +19,7 @@ use crate::demo_view::snapshot::{KillRow, PartyRow, ProjectileRow};
 pub(crate) use build::TrackBuilder;
 pub use kills::{DemoKill, KillParty};
 pub use movers::MoverPose;
+use movers::{MoverSample, MoverTrack};
 use projectiles::{ProjectileBuilder, ProjectileSample, ProjectileTrack};
 pub use projectiles::{ProjectileKind, ProjectileView};
 
@@ -28,6 +29,8 @@ pub const MAX_DEMO_BYTES: u64 = 512 * 1024 * 1024;
 pub const MAX_TRACK_SAMPLES: usize = 8_000_000;
 /// The most projectile samples one demo's tracks hold (64 MB at 16 B).
 pub const MAX_PROJECTILE_SAMPLES: usize = 4_000_000;
+/// The most brush-model pose samples one demo's tracks hold (28 MB at 28 B).
+pub const MAX_MOVER_SAMPLES: usize = 1_000_000;
 /// The most kills one demo's tracks hold.
 pub const MAX_KILLS: usize = 20_000;
 
@@ -280,6 +283,7 @@ pub struct DemoTracks {
     pub(crate) projectiles: Vec<ProjectileTrack>,
     pub(crate) projectile_samples: Vec<ProjectileSample>,
     pub(crate) kills: Vec<DemoKill>,
+    pub(crate) movers: Vec<MoverTrack>,
 }
 
 impl DemoTracks {
@@ -338,6 +342,20 @@ impl DemoTracks {
         self.projectile_samples.len()
     }
 
+    /// Every brush model that has moved, posed at the fractional `tick`, by model number. A
+    /// model before its first sample is left out, so it stays where the map puts it.
+    pub fn movers_at(&self, tick: f64) -> Vec<MoverPose> {
+        self.movers
+            .iter()
+            .filter_map(|t| movers::pose_at(t, tick))
+            .collect()
+    }
+
+    /// How many brush-model pose samples the tracks hold.
+    pub fn mover_sample_count(&self) -> usize {
+        self.movers.iter().map(|t| t.samples.len()).sum()
+    }
+
     /// Every kill in the read part of the demo, by tick, same-tick kills in event order.
     pub fn kills(&self) -> &[DemoKill] {
         &self.kills
@@ -374,7 +392,14 @@ impl DemoTracks {
             + self.projectile_samples.capacity() * size_of::<ProjectileSample>();
         let kills = self.kills.capacity() * size_of::<DemoKill>()
             + self.kills.iter().map(DemoKill::heap_bytes).sum::<usize>();
+        let movers = self.movers.capacity() * size_of::<MoverTrack>()
+            + self
+                .movers
+                .iter()
+                .map(|t| t.samples.capacity() * size_of::<MoverSample>())
+                .sum::<usize>();
         players
+            + movers
             + runs
             + samples
             + names
@@ -609,6 +634,7 @@ impl DemoTracks {
             projectiles: Vec::new(),
             projectile_samples: Vec::new(),
             kills: Vec::new(),
+            movers: Vec::new(),
         })
     }
 

@@ -33,6 +33,7 @@ pub use studio::{
 };
 pub use tracks::{
     DemoKill, DemoTestKill, DemoTestParty, DemoTestShot, DemoTracks, EyePose, FollowPose,
-    KillParty, MAX_DEMO_BYTES, MAX_KILLS, MAX_PROJECTILE_SAMPLES, MAX_TRACK_SAMPLES, MoverPose,
-    PlayerId, ProjectileKind, ProjectileView, TrackCut, TrackedPlayer,
+    KillParty, MAX_DEMO_BYTES, MAX_KILLS, MAX_MOVER_SAMPLES, MAX_PROJECTILE_SAMPLES,
+    MAX_TRACK_SAMPLES, MoverPose, PlayerId, ProjectileKind, ProjectileView, TrackCut,
+    TrackedPlayer,
 };
