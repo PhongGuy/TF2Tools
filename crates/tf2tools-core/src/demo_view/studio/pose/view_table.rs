@@ -124,6 +124,16 @@ impl ViewTable {
         &self.cells[column(slot)][name.index()]
     }
 
+    /// Bytes this table holds on the heap.
+    pub(crate) fn heap_bytes(&self) -> usize {
+        self.cells
+            .iter()
+            .flatten()
+            .map(Vec::capacity)
+            .sum::<usize>()
+            * size_of::<u16>()
+    }
+
     /// The first name in `names` the slot has, variant `pick % count`.
     pub(crate) fn first(&self, slot: AnimSlot, names: &[VmName], pick: u32) -> Option<usize> {
         names.iter().find_map(|&name| {

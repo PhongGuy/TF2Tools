@@ -3,21 +3,14 @@
 mod activity;
 mod blend;
 mod input;
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "the first-person arms rig is its first caller")
-)]
 mod view;
 mod view_input;
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "the first-person arms rig is its first caller")
-)]
 pub(crate) mod view_table;
 
 pub(crate) use blend::AL_POSE;
 pub(crate) use input::LOOKBACK_S;
 pub use input::{AnimInput, AnimSlot, MoveState};
+pub(crate) use view::pose_view;
 pub(crate) use view_input::{MAX_ACTION_WALK, MAX_VIEW_EVENTS};
 pub use view_input::{ViewAction, ViewEvent, ViewInput};
 #[cfg(test)]

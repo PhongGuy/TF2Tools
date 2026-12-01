@@ -1,8 +1,10 @@
 //! A class's first-person arms: a studio rig like a class body, read from its viewmodel file.
 
 use super::files::StudioPak;
+use super::pose::view_table::ViewTable;
 use super::{
-    Animation, PoseParam, ReadFile, RigMesh, RigParts, Sequence, Skeleton, load_rig, stem,
+    Animation, BoneMatrix, PoseParam, ReadFile, RigMesh, RigParts, Sequence, Skeleton, ViewInput,
+    load_rig, pose, stem,
 };
 use crate::error::RigLoadError;
 use crate::weapons::TfClass;
@@ -18,6 +20,7 @@ pub(crate) fn arms_path(class: TfClass) -> String {
 pub struct ArmsRig {
     class: TfClass,
     parts: RigParts,
+    view: ViewTable,
 }
 
 impl ArmsRig {
@@ -67,7 +70,15 @@ impl ArmsRig {
 
     /// Bytes these arms hold on the heap: mesh, animation channels and sequence tables.
     pub fn heap_bytes(&self) -> usize {
-        self.parts.heap_bytes()
+        self.parts.heap_bytes() + self.view.heap_bytes()
+    }
+
+    /// Writes the viewmodel pose for `input`, one skinning matrix per bone as far as `out`
+    /// reaches. False, leaving `out` untouched, when the slot is unknown or has no IDLE: draw
+    /// nothing. Ignores `input.hidden()`.
+    pub fn pose(&self, input: &ViewInput, out: &mut [BoneMatrix]) -> bool {
+        self.parts
+            .with_model(|model| pose::pose_view(model, &self.view, input, out))
     }
 
     /// Bytes the mesh takes once uploaded; see [`RigMesh::gpu_bytes`].
@@ -82,7 +93,8 @@ pub(crate) fn load_arms_with(
     read: &mut ReadFile<'_>,
 ) -> Result<ArmsRig, RigLoadError> {
     let parts = load_rig(&arms_path(class), read)?;
-    Ok(ArmsRig { class, parts })
+    let view = ViewTable::new(&parts.sequences);
+    Ok(ArmsRig { class, parts, view })
 }
 
 #[cfg(test)]

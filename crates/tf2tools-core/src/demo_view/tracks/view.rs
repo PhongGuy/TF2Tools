@@ -166,6 +166,8 @@ impl DemoTracks {
 mod tests {
     use crate::demo_view::anim_slots::AnimSlots;
     use crate::demo_view::studio::ViewInput;
+    use crate::demo_view::studio::pose::test_model::{FakeClip, FakeClips, TestRig, seq};
+    use crate::demo_view::studio::pose::view_table::ViewTable;
     use crate::demo_view::studio::{AnimSlot, ViewAction};
     use crate::demo_view::test_support::{self, SPT};
     use crate::demo_view::tracks::{ActionKind, DemoTracks, FollowPose, PlayerId, WeaponAction};
@@ -468,5 +470,81 @@ mod tests {
         let v = t.view_input(PlayerId(1), 55., &slots()).expect("tracked");
         assert_eq!(v.hidden(), !alive);
         assert_eq!(v.weapon(), Some(13));
+    }
+
+    #[test]
+    fn seeking_and_playing_reach_the_same_view_inputs_and_poses() {
+        use ActionKind::*;
+        let mut t = with_actions(
+            runner(
+                400,
+                |t| Some(if t < 150 { 13 } else { 23 }),
+                |k| (300..320).contains(&k),
+            ),
+            &[
+                (20, Reload),
+                (21, ReloadLoop),
+                (70, ReloadEnd),
+                (90, Fire),
+                (100, FireStart),
+                (104, Fire),
+                (130, FireEnd),
+                (152, Fire),
+                (160, AltFire),
+                (200, Fire),
+                (201, Fire),
+            ],
+        );
+        t.players[0].runs[0].zoomed = vec![(250, true), (280, false)];
+        let once = |activity: &str, anim: usize| {
+            let mut s = seq(activity, anim);
+            s.flags = 0;
+            s
+        };
+        let clips = FakeClips(vec![
+            FakeClip::at([0.; 3]),
+            FakeClip::at([1., 0., 0.]).moving([0., 1., 0.]),
+            FakeClip::at([2., 0., 0.]).moving([1., 0., 0.]),
+        ]);
+        let seqs = vec![
+            seq("ACT_PRIMARY_VM_IDLE", 0),
+            once("ACT_PRIMARY_VM_PRIMARYATTACK", 1),
+            once("ACT_PRIMARY_VM_RELOAD", 2),
+            once("ACT_PRIMARY_VM_DRAW", 2),
+            seq("ACT_SECONDARY_VM_IDLE", 0),
+            once("ACT_SECONDARY_VM_DRAW", 2),
+            once("ACT_SECONDARY_VM_SECONDARYATTACK", 1),
+        ];
+        let table = ViewTable::new(&seqs);
+        let rig = TestRig::new(seqs, clips);
+        let slots = slots();
+        let ticks: Vec<f64> = (0..1600).map(|i| f64::from(i) * 0.2475).collect();
+        let played: Vec<_> = ticks
+            .iter()
+            .map(|&k| {
+                t.view_input(PlayerId(1), k, &slots)
+                    .map(|v| (v, rig.pose_view(&table, &v)))
+            })
+            .collect();
+        assert!(
+            played.iter().flatten().all(|(_, (_, m))| m
+                .iter()
+                .flatten()
+                .flatten()
+                .all(|x| x.is_finite())),
+            "NaN never equals"
+        );
+        assert!(
+            played.iter().flatten().any(|(v, _)| v.events().len() > 1),
+            "the timeline is exercised"
+        );
+        let mut order: Vec<usize> = (0..ticks.len()).rev().collect();
+        order.rotate_left(137);
+        for i in order {
+            let seek = t
+                .view_input(PlayerId(1), ticks[i], &slots)
+                .map(|v| (v, rig.pose_view(&table, &v)));
+            assert_eq!(seek, played[i], "tick {}", ticks[i]);
+        }
     }
 }
