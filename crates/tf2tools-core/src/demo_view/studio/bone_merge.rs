@@ -5,6 +5,7 @@ use crate::demo_view::studio::MAX_BONES;
 use crate::demo_view::studio::pose::BoneMatrix;
 use crate::demo_view::studio::types::Skeleton;
 use crate::demo_view::studio::values::{inv34, mul34, pose_matrix};
+use crate::demo_view::studio::weapon::WeaponModel;
 
 /// How a child model's bones follow a parent skeleton's palette, matched by bone name.
 #[derive(Debug, Clone, PartialEq)]
@@ -33,12 +34,13 @@ struct Follow {
 }
 
 impl BoneMerge {
+    /// Matches `child`'s bones to `parent`'s by name, as [`BoneMerge::apply`] then follows.
+    pub fn new(parent: &Skeleton, child: &WeaponModel) -> BoneMerge {
+        BoneMerge::between(parent, child.skeleton())
+    }
+
     /// Matches each of `child`'s first `MAX_BONES` bones to `parent`'s bone of the same name,
     /// ignoring ASCII case; a match whose parent poseToBone has no inverse stays unmatched.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "the weapon model loader is its first caller")
-    )]
     pub(crate) fn between(parent: &Skeleton, child: &Skeleton) -> BoneMerge {
         let bones = child
             .bones

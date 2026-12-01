@@ -40,6 +40,7 @@ pub(crate) mod pose;
 mod real_install;
 mod types;
 mod values;
+mod weapon;
 
 use std::path::Path;
 
@@ -53,6 +54,7 @@ pub use files::StudioPak;
 pub use mesh::{MeshGroup, RigMesh};
 pub use pose::{AnimInput, AnimSlot, BoneMatrix, MoveState};
 pub use types::{AutoLayer, PoseParam, RigBone, Sequence, Skeleton};
+pub use weapon::WeaponModel;
 
 use crate::error::RigLoadError;
 use crate::panic_mark::catching;

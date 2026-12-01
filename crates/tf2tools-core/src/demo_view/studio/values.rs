@@ -109,10 +109,6 @@ pub(crate) fn mul34(a: &[[f32; 4]; 3], b: &[[f32; 4]; 3]) -> [[f32; 4]; 3] {
 }
 
 /// The inverse of an affine 3x4 matrix; None when its 3x3 part is singular or a value is not finite.
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "the weapon model loader is its first caller")
-)]
 pub(crate) fn inv34(m: &[[f32; 4]; 3]) -> Option<[[f32; 4]; 3]> {
     if !m.iter().flatten().all(|v| v.is_finite()) {
         return None;
