@@ -11,12 +11,14 @@ mod build;
 mod hermite;
 mod kills;
 mod motion;
+mod movers;
 mod projectiles;
 mod smooth;
 
 use crate::demo_view::snapshot::{KillRow, PartyRow, ProjectileRow};
 pub(crate) use build::TrackBuilder;
 pub use kills::{DemoKill, KillParty};
+pub use movers::MoverPose;
 use projectiles::{ProjectileBuilder, ProjectileSample, ProjectileTrack};
 pub use projectiles::{ProjectileKind, ProjectileView};
 

@@ -96,7 +96,7 @@ fn vec3(text: Option<&str>) -> [f32; 3] {
 }
 
 // Source's AngleMatrix: pitch, yaw, roll in degrees, as three rows.
-fn angle_matrix(angles: [f32; 3]) -> [[f32; 3]; 3] {
+pub(crate) fn angle_matrix(angles: [f32; 3]) -> [[f32; 3]; 3] {
     let [sp, sy, sr] = angles.map(|a| a.to_radians().sin());
     let [cp, cy, cr] = angles.map(|a| a.to_radians().cos());
     [
