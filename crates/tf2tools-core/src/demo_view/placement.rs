@@ -33,6 +33,7 @@ pub(crate) struct SkyCamera {
 }
 
 /// A map's static props, its sky camera and the area it stands in, and its ambient light.
+#[derive(Debug)]
 pub(crate) struct MapPlacement {
     pub(crate) statics: Vec<StaticPlacement>,
     pub(crate) sky: Option<SkyCamera>,
@@ -152,7 +153,7 @@ fn read(bsp_bytes: &[u8]) -> Result<MapPlacement, PlacementError> {
 
 // vrad's LightForString: "r g b [brightness]" in gamma bytes, each channel to linear and
 // scaled by brightness / 255. A negative channel means "unset" (HDR's "-1 -1 -1 1" defers to
-// LDR); vrad also refuses a negative brightness, so no stray sign becomes NaN or negative light.
+// LDR); any negative, NaN or infinite number is refused so light always stays finite.
 fn light_for_string(text: &str) -> Option<[f32; 3]> {
     let numbers: Vec<f32> = text
         .split_whitespace()
@@ -160,15 +161,11 @@ fn light_for_string(text: &str) -> Option<[f32; 3]> {
         .map(str::parse)
         .collect::<Result<_, _>>()
         .ok()?;
+    if numbers.iter().any(|n| !n.is_finite() || *n < 0.0) {
+        return None;
+    }
     let [r, g, b] = <[f32; 3]>::try_from(numbers.get(..3)?).ok()?;
-    if [r, g, b].iter().any(|c| *c < 0.0) {
-        return None;
-    }
-    let brightness = numbers.get(3).copied().unwrap_or(255.0);
-    if brightness < 0.0 {
-        return None;
-    }
-    let scale = brightness / 255.0;
+    let scale = numbers.get(3).copied().unwrap_or(255.0) / 255.0;
     Some([r, g, b].map(|c| (c / 255.0).powf(2.2) * scale))
 }
 
@@ -331,6 +328,10 @@ mod tests {
             DEFAULT_AMBIENT,
             "a negative brightness is refused, never negative light"
         );
+        for text in ["nan 0 0", "64 64 64 nan", "64 inf 64", "64 64 64 1e39"] {
+            let got = read_placement(&env(text, "-1 -1 -1 1")).unwrap();
+            assert_eq!(got.ambient(false), DEFAULT_AMBIENT, "{text}");
+        }
         let got = read_placement(&env("64 64 64", "-1 -1 -1 1")).unwrap();
         assert!(
             close(got.ambient(false), [g(64.); 3]),
