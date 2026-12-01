@@ -18,6 +18,7 @@ mod smooth;
 use crate::demo_view::snapshot::{KillRow, PartyRow, ProjectileRow};
 pub(crate) use actions::ActionKind;
 pub(crate) use actions::MAX_ACTIONS;
+pub(crate) use actions::WeaponAction;
 pub(crate) use build::TrackBuilder;
 pub use kills::{DemoKill, KillParty};
 use projectiles::{ProjectileBuilder, ProjectileSample, ProjectileTrack};
@@ -86,6 +87,8 @@ pub(crate) struct TrackRun {
     pub samples: Vec<TrackSample>,
     /// The run's active-weapon defindex each time it changes, in tick order.
     pub weapons: Vec<WeaponChange>,
+    /// The run's weapon actions, sorted by tick; no two share both tick and kind.
+    pub actions: Vec<WeaponAction>,
     /// Horizontal distance walked from the run's start to sample `i * STRIDE_EVERY`, summed
     /// sample to sample.
     pub strides: Vec<f64>,
@@ -362,6 +365,7 @@ impl DemoTracks {
             .map(|r| {
                 r.samples.capacity() * size_of::<TrackSample>()
                     + r.weapons.capacity() * size_of::<WeaponChange>()
+                    + r.actions.capacity() * size_of::<WeaponAction>()
                     + r.strides.capacity() * size_of::<f64>()
             })
             .sum();
@@ -574,6 +578,7 @@ impl DemoTracks {
                         class: p.class(),
                         samples: Vec::new(),
                         weapons: Vec::new(),
+                        actions: Vec::new(),
                         strides: Vec::new(),
                     });
                 }

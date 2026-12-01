@@ -2,6 +2,7 @@
 
 use std::collections::BTreeMap;
 
+use super::actions::note_action;
 use super::projectiles::{ProjectileBuilder, sample_of};
 use super::{
     DemoKill, DemoTracks, JUMPING, MAX_KILLS, MAX_PROJECTILE_SAMPLES, MAX_TRACK_SAMPLES, ON_GROUND,
@@ -143,6 +144,16 @@ impl TrackBuilder {
         for row in rows {
             self.add(row, frame.tick, seconds_per_tick);
         }
+        // An action lands only on a player drawable this frame, so its open run's last sample
+        // is this tick; anything else (dead, missing, unknown) is dropped.
+        for action in &frame.actions {
+            if let Some(building) = self.players.get_mut(&action.entity)
+                && building.seen_in == self.frames
+                && let Some(run) = building.track.runs.last_mut()
+            {
+                note_action(run, action.tick, action.kind);
+            }
+        }
         self.shots.push(frame.tick, &frame.projectiles);
         self.kills.extend(frame.kills.iter().map(DemoKill::from));
         Step::Continue
@@ -185,6 +196,7 @@ impl TrackBuilder {
             class,
             samples: vec![sample],
             weapons: Vec::new(),
+            actions: Vec::new(),
             strides: Vec::new(),
         };
         note_weapon(&mut run, row.weapon, tick);
@@ -218,6 +230,7 @@ impl TrackBuilder {
             for run in &mut player.runs {
                 run.samples.shrink_to_fit();
                 run.weapons.shrink_to_fit();
+                run.actions.shrink_to_fit();
                 super::motion::annotate(run, seconds_per_tick);
             }
             player.runs.shrink_to_fit();
