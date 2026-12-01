@@ -316,6 +316,7 @@ mod tests {
             on_ground: true,
             jumping: false,
             taunting: false,
+            zoomed: false,
             weapon: None,
         }
     }

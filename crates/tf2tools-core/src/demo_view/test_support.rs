@@ -30,6 +30,7 @@ pub(crate) fn row(entity: u32, feet: [f32; 3], yaw: f32) -> TickRow {
         on_ground: true,
         jumping: false,
         taunting: false,
+        zoomed: false,
         weapon: None,
     }
 }

@@ -189,6 +189,7 @@ impl TrackBuilder {
             self.samples -= drop_hold(&mut run.samples, &sample);
             run.samples.push(sample);
             note_weapon(run, row.weapon, tick);
+            note_zoom(run, row.zoomed, tick);
             return;
         }
         let mut run = TrackRun {
@@ -197,9 +198,11 @@ impl TrackBuilder {
             samples: vec![sample],
             weapons: Vec::new(),
             actions: Vec::new(),
+            zoomed: Vec::new(),
             strides: Vec::new(),
         };
         note_weapon(&mut run, row.weapon, tick);
+        note_zoom(&mut run, row.zoomed, tick);
         building.track.runs.push(run);
     }
 
@@ -231,6 +234,7 @@ impl TrackBuilder {
                 run.samples.shrink_to_fit();
                 run.weapons.shrink_to_fit();
                 run.actions.shrink_to_fit();
+                run.zoomed.shrink_to_fit();
                 super::motion::annotate(run, seconds_per_tick);
             }
             player.runs.shrink_to_fit();
@@ -317,6 +321,14 @@ fn note_weapon(run: &mut TrackRun, weapon: Option<u32>, tick: u32) {
     }
 }
 
+// Records a scope toggle only when the state differs from the run's last one, a run starting
+// unzoomed, so a run that never scopes in holds nothing.
+fn note_zoom(run: &mut TrackRun, zoomed: bool, tick: u32) {
+    if zoomed != run.zoomed.last().is_some_and(|z| z.1) {
+        run.zoomed.push((tick, zoomed));
+    }
+}
+
 fn too_fast(prev: &TrackSample, next: &TrackSample, seconds_per_tick: f32) -> bool {
     let distance = prev
         .feet
@@ -361,6 +373,7 @@ mod tests {
             on_ground: true,
             jumping: false,
             taunting: false,
+            zoomed: false,
             weapon: None,
         }
     }
@@ -717,6 +730,34 @@ mod tests {
         let entities: Vec<u32> = tracks.players.iter().map(|p| p.entity).collect();
         assert_eq!(entities, [3, 7]);
         assert_eq!(tracks.player_count(), 2);
+    }
+
+    #[test]
+    fn zoom_is_kept_as_sparse_toggles() {
+        let frames: Vec<_> = (0..30)
+            .map(|t| {
+                let mut r = row(1, t as f32);
+                r.zoomed = (10..20).contains(&t);
+                frame(t, vec![r])
+            })
+            .collect();
+        let tracks = build(&frames);
+        assert_eq!(tracks.players[0].runs[0].zoomed, [(10, true), (20, false)]);
+    }
+
+    #[test]
+    fn a_run_that_starts_zoomed_opens_with_a_toggle_and_one_never_zoomed_has_none() {
+        let zoomed: Vec<_> = (0..5)
+            .map(|t| {
+                let mut r = row(1, t as f32);
+                r.zoomed = true;
+                frame(t, vec![r])
+            })
+            .collect();
+        assert_eq!(build(&zoomed).players[0].runs[0].zoomed, [(0, true)]);
+        let plain: Vec<_> = (0..5).map(|t| frame(t, vec![row(1, t as f32)])).collect();
+        assert!(build(&plain).players[0].runs[0].zoomed.is_empty());
+        assert_eq!(std::mem::size_of::<TrackSample>(), 24);
     }
 
     #[test]

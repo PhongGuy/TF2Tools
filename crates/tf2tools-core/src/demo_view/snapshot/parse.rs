@@ -53,6 +53,8 @@ const FL_DUCKING: i64 = 2;
 const FL_ONGROUND: i64 = 1;
 /// The `m_nPlayerCond` bit for a taunt.
 const TF_COND_TAUNTING: u32 = 7;
+/// The `m_nPlayerCond` bit for a scoped-in Sniper (TF_COND_ZOOMED).
+const TF_COND_ZOOMED: u32 = 1;
 // Every projectile class sends its origin from one of these three tables.
 const ORIGINS: [SendPropIdentifier; 3] = [
     SendPropIdentifier::new("DT_TFBaseRocket", "m_vecOrigin"),
@@ -113,6 +115,10 @@ impl Extra {
 
     fn taunting(&self) -> bool {
         self.cond & (1 << TF_COND_TAUNTING) != 0
+    }
+
+    fn zoomed(&self) -> bool {
+        self.cond & (1 << TF_COND_ZOOMED) != 0
     }
 }
 
@@ -583,6 +589,7 @@ impl Tracker {
                     on_ground: extra.on_ground(),
                     jumping: extra.jumping,
                     taunting: extra.taunting(),
+                    zoomed: extra.zoomed(),
                     weapon: self.weapons.resolve(extra.active_weapon),
                 }
             })
@@ -874,6 +881,16 @@ mod tests {
         e.set(JUMPING, 0);
         e.set(PLAYER_COND, 1 << 3);
         assert!(!e.on_ground() && !e.jumping && !e.taunting());
+    }
+
+    #[test]
+    fn the_zoomed_condition_is_bit_1_of_the_player_cond() {
+        let mut e = Extra::default();
+        e.set(PLAYER_COND, 1 << TF_COND_ZOOMED);
+        assert!(e.zoomed() && !e.taunting());
+        e.set(PLAYER_COND, (1 << TF_COND_TAUNTING) | 1);
+        assert!(!e.zoomed() && e.taunting());
+        assert_eq!(TF_COND_ZOOMED, 1);
     }
 
     #[test]

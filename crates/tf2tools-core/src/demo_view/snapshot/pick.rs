@@ -39,6 +39,8 @@ pub(crate) struct TickRow {
     pub on_ground: bool,
     pub jumping: bool,
     pub taunting: bool,
+    /// Whether the player is scoped in.
+    pub zoomed: bool,
     /// The item definition index of the active weapon, once its entity has named it.
     pub weapon: Option<u32>,
 }
@@ -219,6 +221,7 @@ mod tests {
             on_ground: true,
             jumping: false,
             taunting: false,
+            zoomed: false,
             weapon: None,
         }
     }
