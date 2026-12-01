@@ -70,7 +70,7 @@ Switch the page to GameBanana to browse the TF2 maps there. TF2Tools keeps GameB
 
 ![The Maps page on its GameBanana tab: community maps as cards, with search, sort and a gamemode filter](.github/readme/maps.webp)
 
-![The 3D viewer from a Spy's eyes on koth_product: his arms holding the butterfly knife, with RED players ahead](.github/readme/demo-viewer.webp)
+![The 3D viewer from a BLU Medic's eyes on koth_product: his blue gloves on the medigun, with his textured BLU team ahead](.github/readme/demo-viewer.webp)
 
 ### logs.tf stats
 
