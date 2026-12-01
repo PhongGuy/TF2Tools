@@ -56,7 +56,7 @@ pub use arms::ArmsRig;
 pub use bone_merge::BoneMerge;
 pub use files::StudioPak;
 pub use mesh::{MeshGroup, RigMesh};
-pub use pose::{AnimInput, AnimSlot, BoneMatrix, MoveState};
+pub use pose::{AnimInput, AnimSlot, BoneMatrix, MoveState, ViewAction, ViewEvent, ViewInput};
 pub use types::{AutoLayer, PoseParam, RigBone, Sequence, Skeleton};
 pub use weapon::WeaponModel;
 
