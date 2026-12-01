@@ -11,11 +11,14 @@ use crate::support::demo_view_fixtures::{BspOptions, bsp};
 use crate::support::fake_rig::{
     Asked, FakeModels, SCATTERGUN, fake_loader, items, pose_input, view_input, view_input_with,
 };
+use tf2tools_app::viewer::held::WEAPON_CACHE_BYTES;
 use tf2tools_app::viewer::map_draw::{TextureLoader, core_textures};
 use tf2tools_app::viewer::renderer::join_render_workers;
+use tf2tools_app::viewer::rig::core_models;
 use tf2tools_app::viewer::rig::{ModelLoader, RigLoader, core_rigs};
 use tf2tools_app::viewer::{DrawRequest, RenderEvent, Renderer, SceneRenderer, math};
 use tf2tools_app::viewer::{FrameStats, PlayerBox, PlayerDraw, ProjectileShot};
+use tf2tools_core::ItemTables;
 use tf2tools_core::load_map_mesh;
 use tf2tools_core::{AnimSlots, MoverPose, Team, Tf2Install, TfClass, ViewInput, read_demo_tracks};
 use tf2tools_core::{
@@ -1867,4 +1870,192 @@ fn a_weapon_that_fails_to_load_leaves_the_arms_drawn_and_is_asked_for_once() {
         1,
         "a failed weapon was asked for again"
     );
+}
+
+fn real_tf() -> PathBuf {
+    let game = std::env::var("TF2TOOLS_TF2_GAME").expect("TF2TOOLS_TF2_GAME names the TF2 folder");
+    Tf2Install::from_path(Path::new(&game))
+        .expect("a TF2 install")
+        .tf_dir()
+}
+
+#[test]
+#[ignore = "needs TF2TOOLS_TF2_GAME; run with --release"]
+fn every_class_arms_load_and_fit_beside_the_weapon_cache() {
+    let tf = real_tf();
+    let mut source = core_models()(&tf).expect("a model source");
+    let mut total = 0usize;
+    for class in TfClass::ALL {
+        let rig = source
+            .arms(class)
+            .unwrap_or_else(|e| panic!("{class:?} arms: {e}"));
+        let bytes = rig.heap_bytes() + rig.mesh().gpu_bytes();
+        println!("{class:?} arms: {bytes} bytes");
+        total += bytes;
+    }
+    println!("all 9 arms: {total} bytes");
+    // Arms and weapons share core's 48 MiB mesh gate; the weapon cache holds 32 of it.
+    let room = (48 << 20) - WEAPON_CACHE_BYTES;
+    assert!(total <= room, "{total} bytes over {room}");
+}
+
+// Counts (team red, neutral grey) pixels; the clear colour is bluish and counts as neither.
+fn red_and_grey(bgra: &[u8]) -> (usize, usize) {
+    bgra.as_chunks::<4>()
+        .0
+        .iter()
+        .fold((0, 0), |(red, grey), p| {
+            let (r, g, b) = (p[2], p[1], p[0]);
+            let is_grey = r.abs_diff(g) <= 6 && r.abs_diff(b) <= 6 && r > 40;
+            (
+                red + usize::from(is_red((r, g, b))),
+                grey + usize::from(is_grey),
+            )
+        })
+}
+
+#[test]
+#[ignore = "needs TF2TOOLS_TF2_GAME; run with --release"]
+fn a_real_scout_holds_his_scattergun_in_first_person() {
+    let _turn = one_at_a_time();
+    let renderer = Renderer::spawn();
+    let events = renderer.events();
+    assert!(matches!(
+        next_event(&events, "the device"),
+        RenderEvent::Ready
+    ));
+    renderer.load_scene(Arc::new(
+        load_map_mesh(&bsp(&BspOptions::default())).unwrap(),
+    ));
+    let tf = real_tf();
+    let (_, table) = ItemTables::read(&tf).expect("items_game").into_parts();
+    renderer.load_models(tf.clone());
+    renderer.load_weapons(tf, Arc::new(table));
+    // Looking up from far above the map, so only the viewmodel covers the clear colour.
+    let sky = (
+        Arc::from([]) as Arc<[PlayerDraw]>,
+        math::view_proj([0., 0., 10000.], 0., -89., 64. / 48.),
+    );
+    let scattergun = Some(view_input_with(Team::Red, TfClass::Scout, 13));
+    let mut seen = Vec::new();
+    let (deadline, mut seq) = (Instant::now() + Duration::from_secs(10), 1);
+    let (red, grey) = loop {
+        let counts =
+            red_and_grey(&vm_frame(&renderer, &events, sky.clone(), scattergun, seq, &mut seen).0);
+        if counts.0 > 0 && counts.1 > 0 {
+            break counts;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "after 10 s (red, grey) = {counts:?}"
+        );
+        seq += 1;
+    };
+    println!("Scout arms {red} px, scattergun {grey} px");
+    assert!(
+        seen.iter()
+            .any(|e| matches!(e, RenderEvent::ArmsLoaded { loaded: true, .. }))
+    );
+    drop(renderer);
+    wait_closed(&events);
+}
+
+#[test]
+#[ignore = "needs a TF2 install and the koth demo; run with --release"]
+fn the_worker_poses_the_koth_players_and_a_viewmodel_at_p95_within_1_2_ms() {
+    let _turn = one_at_a_time();
+    let tf = real_tf();
+    let dem = std::env::var("TF2TOOLS_DEMO").expect("TF2TOOLS_DEMO names the koth demo");
+    let tracks = read_demo_tracks(Path::new(&dem), &AtomicBool::new(false)).expect("tracks");
+    let (slots, table) = ItemTables::read(&tf).expect("items_game").into_parts();
+    let renderer = Renderer::spawn();
+    let events = renderer.events();
+    assert!(matches!(
+        next_event(&events, "the device"),
+        RenderEvent::Ready
+    ));
+    renderer.load_scene(Arc::new(
+        load_map_mesh(&bsp(&BspOptions::default())).unwrap(),
+    ));
+    renderer.load_models(tf.clone());
+    renderer.load_weapons(tf, Arc::new(table));
+    let (first, last) = (
+        f64::from(tracks.first_tick()),
+        f64::from(tracks.last_tick()),
+    );
+    // Each frame follows the first player alive and shown at its tick, as first person would.
+    let frames: Vec<(Arc<[PlayerDraw]>, Option<ViewInput>)> = (0..600)
+        .map(|i| {
+            let tick = first + (last - first) * f64::from(i) / 600.;
+            let eye = tracks.players().iter().find_map(|p| {
+                tracks
+                    .view_input(p.id(), tick, &slots)
+                    .filter(|v| !v.hidden())
+                    .map(|v| (p.id(), v))
+            });
+            let players = math::player_draws(&tracks, tick, eye.map(|e| e.0), &slots);
+            (players, eye.map(|e| e.1))
+        })
+        .collect();
+    let mut seen = Vec::new();
+    let mut seq = 0;
+    // The first pass asks for every rig, arms and weapon shown; then wait 5 s for their loads.
+    for (players, vm) in &frames {
+        seq += 1;
+        vm_frame(
+            &renderer,
+            &events,
+            (Arc::clone(players), above(64. / 48.)),
+            *vm,
+            seq,
+            &mut seen,
+        );
+    }
+    std::thread::sleep(Duration::from_secs(5));
+    let mut poses: Vec<Duration> = frames
+        .iter()
+        .map(|(players, vm)| {
+            seq += 1;
+            vm_frame(
+                &renderer,
+                &events,
+                (Arc::clone(players), above(64. / 48.)),
+                *vm,
+                seq,
+                &mut seen,
+            )
+            .1
+            .pose
+        })
+        .collect();
+    poses.sort_unstable();
+    let rank = |p: usize| poses[(poses.len() * p).div_ceil(100) - 1];
+    println!(
+        "worker pose with viewmodel: p50 {:?} p95 {:?} max {:?}",
+        rank(50),
+        rank(95),
+        rank(100)
+    );
+    let failed = |e: &RenderEvent| {
+        matches!(
+            e,
+            RenderEvent::RigLoaded { loaded: false, .. }
+                | RenderEvent::ArmsLoaded { loaded: false, .. }
+        )
+    };
+    assert!(
+        !seen.iter().any(failed),
+        "a rig or arms failed, so the timing is light"
+    );
+    assert!(
+        seen.iter()
+            .any(|e| matches!(e, RenderEvent::ArmsLoaded { loaded: true, .. }))
+    );
+    assert!(
+        rank(95) <= Duration::from_micros(1200),
+        "p95 {:?}",
+        rank(95)
+    );
+    drop(renderer);
+    wait_closed(&events);
 }
