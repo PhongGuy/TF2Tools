@@ -3,6 +3,7 @@
 use super::files::StudioPak;
 use super::merge::skeleton_of;
 use super::mesh::{RigMesh, read_mesh};
+use super::skins::StudioMaterials;
 use super::types::{RigBone, Skeleton};
 use super::{ReadFile, read_base};
 use crate::error::RigLoadError;
@@ -15,6 +16,7 @@ pub struct WeaponModel {
     path: String,
     skeleton: Skeleton,
     mesh: RigMesh,
+    materials: StudioMaterials,
 }
 
 impl WeaponModel {
@@ -39,10 +41,16 @@ impl WeaponModel {
         &self.mesh
     }
 
-    /// Heap bytes held: the mesh plus the bone table and its names.
+    /// The model's material names, folders and skin families.
+    pub fn materials(&self) -> &StudioMaterials {
+        &self.materials
+    }
+
+    /// Heap bytes held: the mesh, its materials, and the bone table and its names.
     pub fn heap_bytes(&self) -> usize {
         let bones = &self.skeleton.bones;
         self.mesh.heap_bytes()
+            + self.materials.heap_bytes()
             + bones.capacity() * size_of::<RigBone>()
             + bones.iter().map(|b| b.name.capacity()).sum::<usize>()
             + self.path.capacity()
@@ -63,10 +71,12 @@ pub(crate) fn load_weapon_with(
     // and a held weapon takes its pose from the body it is merged onto.
     let mut load = || {
         let (file, vvd, vtx) = read_base(path, read)?;
+        let mesh = read_mesh(&file, &vvd, &vtx)?;
         Ok(WeaponModel {
             path: path.to_owned(),
             skeleton: skeleton_of(&file),
-            mesh: read_mesh(&file, &vvd, &vtx)?,
+            materials: file.materials.clone().with_used(&mesh),
+            mesh,
         })
     };
     catching(&mut load).unwrap_or_else(|_| {
@@ -161,7 +171,7 @@ mod tests {
         assert_eq!(names, ["weapon_bone", "tip"]);
         assert_eq!(weapon.skeleton().bones()[1].parent(), Some(0));
         assert_eq!(
-            (weapon.mesh().triangle_count(), weapon.mesh().materials()),
+            (weapon.mesh().triangle_count(), weapon.materials().names()),
             (1, &["c_bat".to_owned()][..])
         );
         assert_eq!(weapon.mesh().uvs()[1], [1., 0.]);

@@ -2,6 +2,7 @@
 
 use crate::demo_view::studio::MAX_TABLE;
 use crate::demo_view::studio::bytes::Bytes;
+use crate::demo_view::studio::mesh::RigMesh;
 use crate::error::RigLoadError;
 
 const TEXTURE_BYTES: usize = 64;
@@ -81,6 +82,33 @@ impl StudioMaterials {
             n => usize::from(*self.families[usize::from(skin).min(n - 1)].get(slot)?),
         };
         (texture < self.names.len()).then_some(texture)
+    }
+
+    /// These materials with `used` set from the slots `mesh`'s groups draw.
+    pub(crate) fn with_used(mut self, mesh: &RigMesh) -> Self {
+        self.used = vec![false; self.slot_count()];
+        for group in mesh.groups() {
+            if let Some(used) = self.used.get_mut(group.material()) {
+                *used = true;
+            }
+        }
+        self
+    }
+
+    /// Heap bytes held: the names, folders, family rows and used flags.
+    pub(crate) fn heap_bytes(&self) -> usize {
+        let strings = |v: &Vec<String>| {
+            v.capacity() * size_of::<String>() + v.iter().map(String::capacity).sum::<usize>()
+        };
+        strings(&self.names)
+            + strings(&self.cd_dirs)
+            + self.families.capacity() * size_of::<Vec<u16>>()
+            + self
+                .families
+                .iter()
+                .map(|f| f.capacity() * size_of::<u16>())
+                .sum::<usize>()
+            + self.used.capacity()
     }
 }
 

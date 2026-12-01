@@ -3,8 +3,8 @@
 use super::files::StudioPak;
 use super::pose::view_table::ViewTable;
 use super::{
-    Animation, BoneMatrix, PoseParam, ReadFile, RigMesh, RigParts, Sequence, Skeleton, ViewInput,
-    load_rig, pose, stem,
+    Animation, BoneMatrix, PoseParam, ReadFile, RigMesh, RigParts, Sequence, Skeleton,
+    StudioMaterials, ViewInput, load_rig, pose, stem,
 };
 use crate::error::RigLoadError;
 use crate::weapons::TfClass;
@@ -43,6 +43,11 @@ impl ArmsRig {
     /// The LOD 0 mesh of the default body group.
     pub fn mesh(&self) -> &RigMesh {
         &self.parts.mesh
+    }
+
+    /// The arms model's material names, folders and skin families.
+    pub fn materials(&self) -> &StudioMaterials {
+        &self.parts.materials
     }
 
     /// The pose parameters merged across the include chain.
