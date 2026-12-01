@@ -330,8 +330,8 @@ pub fn bsp(opts: &BspOptions) -> Vec<u8> {
     out
 }
 
-// One zeroed leaf, or the split's two. A v0 leaf carries a 24-byte ambient cube before its
-// padding that v1 drops; both pad the 30 bytes of fields to a multiple of 4.
+// One zeroed leaf (water id 0, so the default map stays byte-identical), or the split's two
+// with water id -1. Fields fill 30 bytes, padded to 32 (v1) or 56 (v0's ambient cube).
 fn leaves(opts: &BspOptions) -> Vec<u8> {
     let size = if opts.leaf_version == 1 { 32 } else { 56 };
     let Some(split) = &opts.split else {
