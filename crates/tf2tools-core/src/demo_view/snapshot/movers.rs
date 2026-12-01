@@ -247,7 +247,8 @@ impl Movers {
     /// that sent a row sends Gone, and the entity's children are looked at again.
     pub(crate) fn remove(&mut self, entity: u32) {
         self.end_life(entity);
-        // Its own child list stays: the children still name this index.
+        // Its own child list stays: the children still name this index, and Source resends their
+        // parent when the index is reused, which relinks them.
         if let Some(state) = self.entities.remove(&entity) {
             self.unlink(entity, state.parent);
             self.dirty.push(entity);
@@ -403,8 +404,9 @@ impl Movers {
     }
 
     /// None unless `entity`'s life is a prop class naming a studio model slot with a pose on the
-    /// map; Hidden for `EF_NODRAW`, a non-zero attachment anywhere up the chain, or a chain that is broken
-    /// (a parent nothing sent or without an origin), longer than `MAX_PARENT_DEPTH` or a cycle.
+    /// map; Hidden for `EF_NODRAW`, a non-zero attachment anywhere up the chain, or a chain that
+    /// is broken (a parent nothing sent or without an origin), longer than `MAX_PARENT_DEPTH` or
+    /// a cycle.
     pub(crate) fn prop_seen(&self, entity: u32) -> Option<Seen> {
         let state = self.entities.get(&entity).filter(|s| s.prop)?;
         let slot = usize::try_from(state.model?).ok()?;
