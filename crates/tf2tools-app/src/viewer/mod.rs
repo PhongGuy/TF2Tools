@@ -19,6 +19,7 @@ pub mod pointer;
 pub mod renderer;
 pub mod rig;
 pub mod skin;
+pub mod skin_draw;
 pub mod stats;
 pub mod viewmodel;
 pub mod viewport;

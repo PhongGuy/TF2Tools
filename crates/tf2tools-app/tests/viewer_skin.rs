@@ -1,10 +1,13 @@
 //! Skinned meshes and the per-player palette blocks the GPU reads, with no GPU.
 
+use std::collections::HashSet;
+
 use tf2tools_app::viewer::skin::{
     self, MAX_BONES, PALETTE_BLOCK, SKIN_VERTEX_BYTES, SkinGroup, SkinMesh, SkinMeshError,
     SkinParts,
 };
-use tf2tools_core::BoneMatrix;
+use tf2tools_app::viewer::skin_draw::{SKIN_ENTRIES, skin_entry};
+use tf2tools_core::{BoneMatrix, Team, TfClass};
 
 fn floats(bytes: &[u8]) -> Vec<f32> {
     bytes
@@ -207,4 +210,18 @@ fn broken_meshes_are_refused() {
         ..base
     };
     assert_eq!(SkinMesh::new(&ragged, 1), Err(SkinMeshError::BadGroup(0)));
+}
+
+#[test]
+fn every_class_and_team_has_its_own_skin_entry() {
+    let mut seen = HashSet::new();
+    for class in TfClass::ALL {
+        for team in [Team::Red, Team::Blue] {
+            let entry = skin_entry(class, team).expect("a class in ALL");
+            assert!(entry < SKIN_ENTRIES);
+            assert!(seen.insert(entry), "{class:?} {team:?} shares an entry");
+        }
+    }
+    assert_eq!(skin_entry(TfClass::Scout, Team::Red), Some(0));
+    assert_eq!(skin_entry(TfClass::Scout, Team::Blue), Some(1));
 }
