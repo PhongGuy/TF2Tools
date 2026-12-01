@@ -26,7 +26,7 @@ Add your own sounds or download them from the Sound Store, play them right in th
 
 ### A crosshair for every weapon
 
-Go class by class and give each weapon its own crosshair: one of TF2's own, an image of your own, or one from the Crosshair Store. Small 32x32 crosshairs are scaled up so they show as one crosshair in the game.
+Go class by class and give each weapon its own crosshair: one of TF2's own, an image of your own, or one from the Crosshair Store. Small 32x32 crosshairs are scaled up so they show as one crosshair in the game. Got a HUD, sound or crosshair file already? Drag it onto the HUDs, Sounds or Crosshairs page and it's added, just as with Import.
 
 ![The Crosshairs page: a crosshair picked in the list and previewed over a map, above Scout's weapons](.github/readme/crosshairs.webp)
 
