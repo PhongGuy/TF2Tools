@@ -10,6 +10,8 @@ mod free_fly;
 mod header;
 mod lightmap;
 mod lumps;
+mod map_textures;
+mod materials;
 mod mesh;
 mod playback;
 mod ray_grid;
@@ -25,6 +27,11 @@ pub use camera::{CameraMode, CameraView, SpectatorCamera, TargetLife};
 pub use clock::PlaybackClock;
 pub use free_fly::{FlyInput, FreeFly};
 pub use header::{DemoHeader, read_demo_header};
+pub use map_textures::{
+    Lightmap, MapTexture, MapTextures, MaterialLook, TexelFormat, TextureLimits, load_map_textures,
+    load_map_textures_capped,
+};
+pub use materials::Surface;
 pub use mesh::{
     LightTile, LightmapLayout, MAX_MAP_BYTES, MAX_MAP_TRIANGLES, MapMaterial, MapMesh,
     MaterialRange, MoverPart, load_map_file, load_map_file_capped, load_map_mesh,

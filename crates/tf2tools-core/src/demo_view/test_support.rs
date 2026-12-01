@@ -7,6 +7,11 @@ use super::tracks::{DemoTracks, MAX_TRACK_SAMPLES, TrackBuilder};
 use crate::hud_maker::Team;
 use crate::weapons::TfClass;
 
+#[path = "../../tests/common/map_textures.rs"]
+#[allow(dead_code, unused_imports)] // the shared fixture also serves integration tests
+mod shared;
+pub(crate) use shared::{GREEN_565, RED_565, dxt1_vtf};
+
 /// 66 tick.
 pub(crate) const SPT: f32 = 1.0 / 66.0;
 
