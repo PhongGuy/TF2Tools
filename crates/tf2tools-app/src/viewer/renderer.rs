@@ -271,8 +271,9 @@ impl Models {
         }
     }
 
-    // A new folder forgets every rig and weapon, and waits for its own weapon table. Dropping the old request sender ends the old thread after
-    // its current load, and that load's result carries the old generation, so `done` drops it.
+    // A new folder forgets every rig and weapon. Dropping the old request sender ends the old
+    // thread after its current load, and that load's result carries the old generation, so
+    // `done` drops it.
     // The thread opens the folder's one source first; if that fails, every request gets its error.
     fn load(&mut self, tf_dir: PathBuf) {
         self.generation += 1;
