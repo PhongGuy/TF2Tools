@@ -641,6 +641,32 @@ fn the_worker_poses_the_koth_players_at_p95_within_a_millisecond() {
     wait_closed(&events);
 }
 
+// The real-install budget: the textures and lightmap of a full koth map reach the GPU within
+// a second and a half of the page asking, timed from the request the page makes.
+#[test]
+#[ignore = "needs TF2TOOLS_TF2_GAME and a release build"]
+fn a_real_map_textures_within_a_second_and_a_half_of_the_request() {
+    let _turn = one_at_a_time();
+    let tf =
+        PathBuf::from(std::env::var("TF2TOOLS_TF2_GAME").expect("TF2TOOLS_TF2_GAME")).join("tf");
+    let map = tf.join("maps/koth_product_final.bsp");
+    let renderer = Renderer::spawn();
+    let events = renderer.events();
+    assert!(matches!(
+        next_event(&events, "the device"),
+        RenderEvent::Ready
+    ));
+    renderer.load_scene(Arc::new(tf2tools_core::load_map_file(&map).unwrap()));
+    let start = Instant::now();
+    renderer.load_textures(tf, map);
+    assert!(wait_textures(&events), "the real textures failed");
+    let took = start.elapsed().as_secs_f64();
+    println!("koth_product_final textured in {took:.3} s");
+    assert!(took <= 1.5, "{took:.3} s");
+    drop(renderer);
+    wait_closed(&events);
+}
+
 // The centre pixel of a top-down 64x48 frame over (132, 32), where only the fixture's door
 // rests, with `movers` posing it.
 fn centre_over_the_door(movers: Arc<[MoverPose]>) -> (u8, u8, u8) {
