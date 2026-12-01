@@ -1,6 +1,11 @@
 //! Raw lump reads from a map BSP, decoding Valve's LZMA-compressed lumps.
 
 pub(crate) const LUMP_LIGHTING: usize = 8;
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "used by the map props loader, Plan 2")
+)]
+pub(crate) const LUMP_LEAFS: usize = 10;
 pub(crate) const LUMP_PAKFILE: usize = 40;
 pub(crate) const LUMP_LIGHTING_HDR: usize = 53;
 pub(crate) const LUMP_FACES_HDR: usize = 58;
@@ -57,6 +62,16 @@ pub(crate) fn lump_len(bsp: &[u8], index: usize) -> Option<usize> {
         .then(|| read_u32(bsp, 8 + index * 16 + 4) as usize)
 }
 
+/// Lump `index`'s version field from the header; None when the index or header is out of range.
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "used by the map props loader, Plan 2")
+)]
+pub(crate) fn lump_version(bsp: &[u8], index: usize) -> Option<i32> {
+    (index < LUMP_COUNT && bsp.len() >= HEADER_BYTES)
+        .then(|| read_u32(bsp, 8 + index * 16 + 8) as i32)
+}
+
 // Valve's header carries the decoded size, so the cap is checked before any decoding, and
 // the raw stream (no size field, no end marker) is decoded to exactly that many bytes.
 fn decode_lzma(stored: &[u8], max_bytes: usize) -> Result<Vec<u8>, LumpError> {
@@ -95,6 +110,64 @@ fn read_u32(bytes: &[u8], at: usize) -> u32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::demo_view::test_support::{BspOptions, PropSpec, Split, bsp};
+
+    #[test]
+    fn lump_version_reads_the_header_field() {
+        let map = bsp(&BspOptions {
+            leaf_version: 1,
+            ..BspOptions::default()
+        });
+        assert_eq!(lump_version(&map, LUMP_LEAFS), Some(1));
+        assert_eq!(lump_version(&map, 1), Some(0));
+        assert_eq!(lump_version(&map, 64), None);
+        assert_eq!(lump_version(&map[..100], LUMP_LEAFS), None);
+    }
+
+    #[test]
+    fn the_extended_writer_reads_back_through_vbsp() {
+        for leaf_version in [0, 1] {
+            let opts = BspOptions {
+                leaf_version,
+                split: Some(Split { back_solid: false }),
+                props: vec![
+                    PropSpec::at("models/a.mdl", [1., 2., 3.]),
+                    PropSpec::at("models/b.mdl", [4., 5., 6.]),
+                ],
+                prop_leaves: vec![0, 1],
+                entities: vec![
+                    "\"classname\" \"sky_camera\"\n\"origin\" \"40 10 5\"\n\"scale\" \"16\"".into(),
+                ],
+                ..BspOptions::default()
+            };
+            let parsed = vbsp::Bsp::read(&bsp(&opts)).unwrap();
+            assert_eq!(parsed.leaves.iter().count(), 2, "v{leaf_version}");
+            let models: Vec<&str> = parsed.static_props().map(|p| p.model()).collect();
+            assert_eq!(models, ["models/a.mdl", "models/b.mdl"]);
+            assert_eq!(parsed.static_props.leaf.leaves, [0, 1]);
+            assert!(
+                parsed
+                    .entities
+                    .iter()
+                    .any(|e| e.prop("classname") == Some("sky_camera"))
+            );
+        }
+    }
+
+    #[test]
+    fn the_default_map_is_unchanged() {
+        let map = bsp(&BspOptions::default());
+        // Measured from the writer before it gained leaves, areas, props and entities.
+        const GOLDEN_LEN: usize = 2596;
+        const GOLDEN_FNV: u64 = 17_346_765_185_733_207_260;
+        let fnv = map.iter().fold(0xcbf2_9ce4_8422_2325u64, |h, b| {
+            (h ^ u64::from(*b)).wrapping_mul(0x100_0000_01b3)
+        });
+        assert_eq!((map.len(), fnv), (GOLDEN_LEN, GOLDEN_FNV));
+        let parsed = vbsp::Bsp::read(&map).unwrap();
+        assert_eq!(parsed.leaves.iter().count(), 1);
+        assert_eq!(parsed.static_props().count(), 0);
+    }
 
     // A BSP header with only lump `index` filled, its bytes right after the 1036-byte header.
     fn with_lump(index: usize, data: &[u8]) -> Vec<u8> {

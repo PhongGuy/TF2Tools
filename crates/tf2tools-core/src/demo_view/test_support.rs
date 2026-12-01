@@ -12,6 +12,11 @@ use crate::weapons::TfClass;
 mod shared;
 pub(crate) use shared::{GREEN_565, RED_565, dxt1_vtf};
 
+#[path = "../../tests/common/demo_view.rs"]
+#[allow(dead_code, unused_imports)] // the shared writer also serves integration and app tests
+mod shared_bsp;
+pub(crate) use shared_bsp::{BspOptions, PropSpec, Split, bsp};
+
 /// 66 tick.
 pub(crate) const SPT: f32 = 1.0 / 66.0;
 
