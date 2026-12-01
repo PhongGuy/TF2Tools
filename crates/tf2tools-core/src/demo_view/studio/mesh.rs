@@ -239,14 +239,20 @@ impl RigMesh {
         self.indices.len() / 3
     }
 
-    /// Heap bytes the mesh holds.
-    pub(crate) fn heap_bytes(&self) -> usize {
+    /// Bytes an upload of the vertex attributes (positions, normals, UVs, bone indices and
+    /// weights) and the indices takes, as stored here.
+    pub fn gpu_bytes(&self) -> usize {
         size_of_val(self.positions.as_slice())
             + size_of_val(self.normals.as_slice())
             + size_of_val(self.uvs.as_slice())
             + size_of_val(self.bone_indices.as_slice())
             + size_of_val(self.bone_weights.as_slice())
             + size_of_val(self.indices.as_slice())
+    }
+
+    /// Heap bytes the mesh holds.
+    pub(crate) fn heap_bytes(&self) -> usize {
+        self.gpu_bytes()
             + size_of_val(self.groups.as_slice())
             + self.materials.iter().map(String::capacity).sum::<usize>()
             + size_of_val(self.materials.as_slice())

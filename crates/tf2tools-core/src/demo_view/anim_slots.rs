@@ -1,7 +1,7 @@
 //! Which animation slot TF2 plays each item as, per class, from the game's items_game.txt.
 
 use std::collections::HashMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use crate::demo_view::studio::AnimSlot;
 use crate::error::AnimSlotsError;
@@ -11,7 +11,7 @@ use crate::game_icons::ITEMS_GAME_MAX_BYTES;
 use crate::weapon_icons::{PREFAB_DEPTH, prefab_map};
 use crate::weapons::TfClass;
 
-type Prefabs<'a> = HashMap<String, &'a [KvPair]>;
+pub(crate) type Prefabs<'a> = HashMap<String, &'a [KvPair]>;
 
 /// Which slot TF2 animates each item as, per class, read from items_game.txt.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -29,7 +29,11 @@ impl AnimSlots {
         let Some(root) = block_named(&file.pairs, "items_game") else {
             return AnimSlots::default();
         };
-        let prefabs = prefab_map(root);
+        AnimSlots::from_root(root, &prefab_map(root))
+    }
+
+    /// The slots from an already parsed `items_game` block and its prefab lookup.
+    pub(crate) fn from_root(root: &[KvPair], prefabs: &Prefabs<'_>) -> AnimSlots {
         let mut slots: HashMap<u32, [Option<AnimSlot>; 9]> = HashMap::new();
         for pair in root.iter().filter(|p| p.key.eq_ignore_ascii_case("items")) {
             for item in block(pair).unwrap_or_default() {
@@ -39,7 +43,7 @@ impl AnimSlots {
                 if slots.contains_key(&defindex) {
                     continue;
                 }
-                let row = TfClass::ALL.map(|class| class_slot(body, &prefabs, class));
+                let row = TfClass::ALL.map(|class| class_slot(body, prefabs, class));
                 if row.iter().any(Option::is_some) {
                     slots.insert(defindex, row);
                 }
@@ -50,18 +54,9 @@ impl AnimSlots {
 
     /// Reads `<tf_dir>/scripts/items/items_game.txt`, at most 64 MiB.
     pub fn read(tf_dir: &Path) -> Result<AnimSlots, AnimSlotsError> {
-        let path = tf_dir.join("scripts/items/items_game.txt");
-        let bytes = read_regular_capped(&path, ITEMS_GAME_MAX_BYTES)
-            .and_then(|read| {
-                read.ok_or_else(|| {
-                    std::io::Error::other(format!(
-                        "not a file or over {} MiB",
-                        ITEMS_GAME_MAX_BYTES / (1024 * 1024)
-                    ))
-                })
-            })
-            .map_err(|source| AnimSlotsError::ItemsGame { path, source })?;
-        Ok(AnimSlots::from_items_game(&String::from_utf8_lossy(&bytes)))
+        let text = read_items_game(tf_dir)
+            .map_err(|(path, source)| AnimSlotsError::ItemsGame { path, source })?;
+        Ok(AnimSlots::from_items_game(&text))
     }
 
     /// The slot `class` animates the item `defindex` as, if it has one.
@@ -78,6 +73,24 @@ impl AnimSlots {
     /// Whether no item has a slot.
     pub fn is_empty(&self) -> bool {
         self.slots.is_empty()
+    }
+}
+
+/// The text of `<tf_dir>/scripts/items/items_game.txt`, at most 64 MiB, invalid UTF-8 replaced;
+/// on failure the path and the I/O error.
+pub(crate) fn read_items_game(tf_dir: &Path) -> Result<String, (PathBuf, std::io::Error)> {
+    let path = tf_dir.join("scripts/items/items_game.txt");
+    let read = read_regular_capped(&path, ITEMS_GAME_MAX_BYTES).and_then(|read| {
+        read.ok_or_else(|| {
+            std::io::Error::other(format!(
+                "not a file or over {} MiB",
+                ITEMS_GAME_MAX_BYTES / (1024 * 1024)
+            ))
+        })
+    });
+    match read {
+        Ok(bytes) => Ok(String::from_utf8_lossy(&bytes).into_owned()),
+        Err(source) => Err((path, source)),
     }
 }
 
