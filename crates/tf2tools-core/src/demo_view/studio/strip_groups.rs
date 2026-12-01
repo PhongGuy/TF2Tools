@@ -8,7 +8,7 @@ use super::MAX_TABLE;
 use super::bytes::Bytes;
 use crate::error::RigLoadError;
 
-// VTX layout, as `mesh.rs` reads it; copied so that reader stays untouched.
+// VTX layout, mirroring the sizes `mesh.rs` reads.
 const VTX_VERSION: i32 = 7;
 const VTX_HEADER_BYTES: usize = 36;
 const VTX_PART_BYTES: usize = 8;

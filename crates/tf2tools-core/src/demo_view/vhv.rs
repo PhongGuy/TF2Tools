@@ -105,7 +105,6 @@ fn u32_at(bytes: &[u8], at: usize) -> Result<u32, VhvError> {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
-    use crate::demo_view::studio::StripGroupCount;
 
     /// A `.vhv`: 40-byte header, 28-byte records, colours from byte 512 on, 4 bytes each.
     pub(crate) fn vhv_bytes(

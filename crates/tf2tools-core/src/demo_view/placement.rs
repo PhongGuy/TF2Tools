@@ -140,9 +140,7 @@ fn read(bsp_bytes: &[u8]) -> Result<MapPlacement, PlacementError> {
         .as_ref()
         .and_then(|e| light_for_string(e.prop("_ambient")?))
         .unwrap_or(DEFAULT_AMBIENT);
-    let hdr_ambient = env
-        .as_ref()
-        .and_then(|e| light_for_string(e.prop("_ambienthdr")?));
+    let hdr_ambient = env.and_then(|e| light_for_string(e.prop("_ambienthdr")?));
     Ok(MapPlacement {
         statics,
         sky,
@@ -154,7 +152,7 @@ fn read(bsp_bytes: &[u8]) -> Result<MapPlacement, PlacementError> {
 
 // vrad's LightForString: "r g b [brightness]" in gamma bytes, each channel to linear and
 // scaled by brightness / 255. A negative channel means "unset" (HDR's "-1 -1 -1 1" defers to
-// LDR), and refusing any of them keeps a stray negative from turning into NaN light.
+// LDR); vrad also refuses a negative brightness, so no stray sign becomes NaN or negative light.
 fn light_for_string(text: &str) -> Option<[f32; 3]> {
     let numbers: Vec<f32> = text
         .split_whitespace()
@@ -166,7 +164,11 @@ fn light_for_string(text: &str) -> Option<[f32; 3]> {
     if [r, g, b].iter().any(|c| *c < 0.0) {
         return None;
     }
-    let scale = numbers.get(3).copied().unwrap_or(255.0) / 255.0;
+    let brightness = numbers.get(3).copied().unwrap_or(255.0);
+    if brightness < 0.0 {
+        return None;
+    }
+    let scale = brightness / 255.0;
     Some([r, g, b].map(|c| (c / 255.0).powf(2.2) * scale))
 }
 
@@ -322,6 +324,12 @@ mod tests {
         assert!(
             close(got.ambient(false), DEFAULT_AMBIENT) && close(got.ambient(true), DEFAULT_AMBIENT),
             "any negative channel is unset, never NaN light"
+        );
+        let got = read_placement(&env("64 64 64 -200", "-1 -1 -1 1")).unwrap();
+        assert_eq!(
+            got.ambient(false),
+            DEFAULT_AMBIENT,
+            "a negative brightness is refused, never negative light"
         );
         let got = read_placement(&env("64 64 64", "-1 -1 -1 1")).unwrap();
         assert!(
