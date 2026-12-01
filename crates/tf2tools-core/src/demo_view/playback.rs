@@ -6,7 +6,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use super::snapshot::{
-    Clocking, DemoSnapshot, SnapshotPicker, Step, TickFrame, drive, into_snapshot, read_prefix,
+    Clocking, DemoSnapshot, SnapshotPicker, Step, TempEntities, TickFrame, drive, into_snapshot,
+    read_prefix,
 };
 use super::tracks::{
     DemoTracks, MAX_DEMO_BYTES, MAX_TRACK_SAMPLES, TrackBuilder, seconds_per_tick,
@@ -219,7 +220,9 @@ fn playback_from_bytes(
     let mut run = PlaybackRun::new(cancel, MAX_TRACK_SAMPLES, emit);
     let parsed = catching(|| {
         before_parse();
-        drive(bytes.as_ref(), |frame, clocking| run.frame(frame, clocking))
+        drive(bytes.as_ref(), TempEntities::Skip, |frame, clocking| {
+            run.frame(frame, clocking)
+        })
     })
     .unwrap_or_else(|_| Err("the demo parser panicked".into()));
     drop(bytes);

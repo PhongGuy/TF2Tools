@@ -11,14 +11,10 @@ mod pick;
 mod shots;
 mod weapons;
 
-#[expect(
-    unused_imports,
-    reason = "the parse collects actions from the next commit on"
-)]
 pub(crate) use anim_events::ActionRow;
 pub(crate) use kills::{KillRow, PartyRow};
 pub use parse::read_demo_snapshot;
-pub(crate) use parse::{Clocking, drive, read_prefix};
+pub(crate) use parse::{Clocking, TempEntities, drive, read_prefix};
 pub(crate) use pick::{
     SENTINEL_TICK, SnapshotPicker, Step, TickFrame, TickRow, drawable, into_snapshot,
 };

@@ -17,10 +17,6 @@ mod smooth;
 
 use crate::demo_view::snapshot::{KillRow, PartyRow, ProjectileRow};
 pub(crate) use actions::ActionKind;
-#[expect(
-    unused_imports,
-    reason = "the parse collects actions from the next commit on"
-)]
 pub(crate) use actions::MAX_ACTIONS;
 pub(crate) use build::TrackBuilder;
 pub use kills::{DemoKill, KillParty};
