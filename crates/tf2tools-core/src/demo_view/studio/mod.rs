@@ -39,6 +39,7 @@ mod mesh;
 pub(crate) mod pose;
 #[cfg(test)]
 mod real_install;
+mod skins;
 mod types;
 mod values;
 mod weapon;
@@ -57,6 +58,7 @@ pub use bone_merge::BoneMerge;
 pub use files::StudioPak;
 pub use mesh::{MeshGroup, RigMesh};
 pub use pose::{AnimInput, AnimSlot, BoneMatrix, MoveState, ViewAction, ViewEvent, ViewInput};
+pub use skins::StudioMaterials;
 pub use types::{AutoLayer, PoseParam, RigBone, Sequence, Skeleton};
 pub use weapon::WeaponModel;
 
@@ -85,6 +87,7 @@ pub(crate) fn stem(class: TfClass) -> &'static str {
 pub(crate) struct RigParts {
     pub(crate) skeleton: Skeleton,
     pub(crate) mesh: RigMesh,
+    pub(crate) materials: StudioMaterials,
     pub(crate) pose_params: Vec<PoseParam>,
     pub(crate) sequences: Vec<Sequence>,
     pub(crate) animations: Vec<Animation>,
@@ -109,6 +112,7 @@ impl RigParts {
             })
             .sum();
         self.mesh.heap_bytes()
+            + self.materials.heap_bytes()
             + self
                 .animations
                 .iter()
@@ -165,6 +169,11 @@ impl ClassRig {
     /// The LOD 0 mesh of the default body group.
     pub fn mesh(&self) -> &RigMesh {
         &self.parts.mesh
+    }
+
+    /// The base model's material names, folders and skin families.
+    pub fn materials(&self) -> &StudioMaterials {
+        &self.parts.materials
     }
 
     /// The pose parameters merged across the include chain.
@@ -255,6 +264,7 @@ fn read_parts(base: &str, read: &mut ReadFile<'_>) -> Result<RigParts, RigLoadEr
         }
     }
     let mesh = read_mesh(&base_file, &vvd, &vtx)?;
+    let materials = base_file.materials.clone().with_used(&mesh);
     files.insert(0, base_file);
     let merged = merge(&files)?;
     let poser = pose::Poser::new(
@@ -265,6 +275,7 @@ fn read_parts(base: &str, read: &mut ReadFile<'_>) -> Result<RigParts, RigLoadEr
     Ok(RigParts {
         skeleton: merged.skeleton,
         mesh,
+        materials,
         pose_params: merged.pose_params,
         sequences: merged.sequences,
         animations: merged.animations,
@@ -355,6 +366,44 @@ mod tests {
         load_with(TfClass::Scout, &mut |name: &str| {
             Ok(files.get(name).cloned())
         })
+    }
+
+    #[test]
+    fn a_rig_names_its_materials_and_the_slots_its_mesh_draws() {
+        let mut files = game();
+        let base = MdlSpec {
+            bones: vec![BoneSpec::new("root", -1, [0.; 3])],
+            includes: vec![
+                "models/player/scout_user_animations.mdl",
+                "Models/Player/Scout_Animations.mdl",
+            ],
+            seqs: vec![SeqSpec {
+                flags: 0x800,
+                ..SeqSpec::new("run", "", None)
+            }],
+            textures: vec!["scout_red", "unused"],
+            parts: vec![vec![(
+                0,
+                vec![MeshSpec {
+                    material: 0,
+                    vertex_offset: 0,
+                    vertex_count: 3,
+                    material_type: 0,
+                }],
+            )]],
+            ..MdlSpec::new()
+        };
+        files.insert("models/player/scout.mdl".to_owned(), base.bytes());
+        let rig = load(&files).unwrap();
+        let m = rig.materials();
+        assert_eq!(
+            m.material(0, rig.mesh().groups()[0].material()),
+            Some("scout_red")
+        );
+        assert!(
+            m.used(0) && !m.used(1),
+            "the second texture is drawn by no mesh"
+        );
     }
 
     #[test]

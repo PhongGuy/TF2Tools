@@ -185,7 +185,6 @@ pub struct RigMesh {
     bone_weights: Vec<[f32; 3]>,
     indices: Vec<u16>,
     groups: Vec<MeshGroup>,
-    materials: Vec<String>,
 }
 
 impl RigMesh {
@@ -224,11 +223,6 @@ impl RigMesh {
         &self.groups
     }
 
-    /// The model's texture names, which `MeshGroup::material` indexes.
-    pub fn materials(&self) -> &[String] {
-        &self.materials
-    }
-
     /// How many vertices the mesh has.
     pub fn vertex_count(&self) -> usize {
         self.positions.len()
@@ -252,10 +246,7 @@ impl RigMesh {
 
     /// Heap bytes the mesh holds.
     pub(crate) fn heap_bytes(&self) -> usize {
-        self.gpu_bytes()
-            + size_of_val(self.groups.as_slice())
-            + self.materials.iter().map(String::capacity).sum::<usize>()
-            + size_of_val(self.materials.as_slice())
+        self.gpu_bytes() + size_of_val(self.groups.as_slice())
     }
 }
 
@@ -270,7 +261,7 @@ pub struct MeshGroup {
 }
 
 impl MeshGroup {
-    /// The index of its texture in `RigMesh::materials`.
+    /// The skin reference it draws; `StudioMaterials::material(skin, it)` names the texture.
     pub fn material(&self) -> usize {
         self.material
     }
@@ -322,7 +313,8 @@ pub(crate) fn read_mesh(mdl: &MdlFile, vvd: &[u8], vtx: &[u8]) -> Result<RigMesh
         )));
     }
 
-    // Triangles collect per (texture, eyeball) in first-seen order, then concatenate.
+    // Triangles collect per (skin reference, eyeball) in first-seen order, then concatenate, so
+    // a skin picks each group's texture at draw time.
     let mut walk = Walk {
         b: &b,
         vertex_count: lod0.positions.len(),
@@ -359,15 +351,13 @@ pub(crate) fn read_mesh(mdl: &MdlFile, vvd: &[u8], vtx: &[u8]) -> Result<RigMesh
             )));
         }
         for (k, desc) in part.meshes.iter().enumerate() {
-            let texture = mdl
-                .skin0
-                .get(desc.material)
-                .copied()
-                .unwrap_or(desc.material);
-            if texture >= mdl.materials.len() {
-                return Err(b.malformed(format!("body part {p} mesh {k} names texture {texture}")));
+            if desc.material >= mdl.materials.slot_count() {
+                return Err(b.malformed(format!(
+                    "body part {p} mesh {k} names skin reference {}",
+                    desc.material
+                )));
             }
-            let key = (texture, desc.eyeball);
+            let key = (desc.material, desc.eyeball);
             let slot = match keyed.iter().position(|(k, _)| *k == key) {
                 Some(slot) => slot,
                 None => {
@@ -402,7 +392,6 @@ pub(crate) fn read_mesh(mdl: &MdlFile, vvd: &[u8], vtx: &[u8]) -> Result<RigMesh
         bone_weights: lod0.bone_weights,
         indices,
         groups,
-        materials: mdl.materials.clone(),
     })
 }
 
@@ -654,8 +643,52 @@ mod tests {
     }
 
     #[test]
+    fn groups_carry_the_skin_reference_not_family_0s_texture() {
+        // Family 0 shows texture 0 in both slots; grouping by it would merge the two meshes and
+        // lose the slot family 1 swaps.
+        let file = MdlFile::parse(
+            "models/player/scout.mdl",
+            MdlSpec {
+                bones: vec![
+                    BoneSpec::new("root", -1, [0.; 3]),
+                    BoneSpec::new("head", 0, [0.; 3]),
+                ],
+                textures: vec!["scout_red", "scout_blue"],
+                skin0: vec![0, 0],
+                more_skins: vec![vec![1, 1]],
+                parts: vec![
+                    vec![(0, vec![mesh(0, 0, 3, 0), mesh(1, 3, 3, 0)])],
+                    Vec::new(),
+                ],
+                ..MdlSpec::new()
+            }
+            .bytes(),
+        )
+        .unwrap();
+        let got = read_mesh(&file, &vvd_bytes(7, 6, &six(), &[]), &vtx_two(7)).unwrap();
+        let groups: Vec<_> = got
+            .groups()
+            .iter()
+            .map(|g| (g.material(), g.first(), g.count()))
+            .collect();
+        assert_eq!(groups, [(0, 0, 3), (1, 3, 3)]);
+        let used = file.materials.clone().with_used(&got);
+        assert!(used.used(0) && used.used(1));
+    }
+
+    #[test]
+    fn a_mesh_reference_past_the_slots_is_malformed() {
+        let past = model(vec![mesh(2, 0, 3, 0), mesh(1, 3, 3, 1)]);
+        assert!(matches!(
+            read_mesh(&past, &vvd_bytes(7, 6, &six(), &[]), &vtx_two(7)),
+            Err(RigLoadError::Malformed { .. })
+        ));
+    }
+
+    #[test]
     fn lod0_triangles_index_the_default_body_group_by_material() {
-        let mesh = read_mesh(&two_meshes(), &vvd_bytes(7, 6, &six(), &[]), &vtx_two(7)).unwrap();
+        let file = two_meshes();
+        let mesh = read_mesh(&file, &vvd_bytes(7, 6, &six(), &[]), &vtx_two(7)).unwrap();
         assert_eq!((mesh.vertex_count(), mesh.triangle_count()), (6, 2));
         assert_eq!(mesh.indices(), [0, 1, 2, 5, 4, 3]);
         let groups: Vec<_> = mesh
@@ -663,7 +696,7 @@ mod tests {
             .iter()
             .map(|g| {
                 (
-                    mesh.materials()[g.material()].as_str(),
+                    file.materials.material(0, g.material()).unwrap(),
                     g.first(),
                     g.count(),
                     g.eyeball(),

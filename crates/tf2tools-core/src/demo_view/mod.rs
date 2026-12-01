@@ -13,6 +13,7 @@ mod lumps;
 mod map_textures;
 mod materials;
 mod mesh;
+mod model_textures;
 mod playback;
 mod ray_grid;
 mod snapshot;
@@ -36,12 +37,13 @@ pub use mesh::{
     LightTile, LightmapLayout, MAX_MAP_BYTES, MAX_MAP_TRIANGLES, MapMaterial, MapMesh,
     MaterialRange, MoverPart, load_map_file, load_map_file_capped, load_map_mesh,
 };
+pub use model_textures::{GameMaterials, ModelTextures, load_model_textures};
 pub use playback::{PlaybackEvent, read_demo_playback, read_demo_tracks};
 pub use snapshot::{DemoSnapshot, MAX_SNAPSHOT_BYTES, SnapshotPlayer, read_demo_snapshot};
 pub use studio::{
     AnimInput, AnimSlot, Animation, ArmsRig, AutoLayer, BoneMatrix, BoneMerge, BonePose, ClassRig,
-    MeshGroup, MoveState, Movement, PoseParam, RigBone, RigMesh, Sequence, Skeleton, StudioPak,
-    ViewAction, ViewEvent, ViewInput, WeaponModel,
+    MeshGroup, MoveState, Movement, PoseParam, RigBone, RigMesh, Sequence, Skeleton,
+    StudioMaterials, StudioPak, ViewAction, ViewEvent, ViewInput, WeaponModel,
 };
 pub use tracks::{
     DemoKill, DemoTestKill, DemoTestMover, DemoTestParty, DemoTestShot, DemoTracks, EyePose,
