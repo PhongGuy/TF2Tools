@@ -4,6 +4,7 @@ use crate::demo_view::tracks::PlayerId;
 use crate::hud_maker::Team;
 use crate::weapons::TfClass;
 
+mod anim_events;
 mod kills;
 mod movers;
 mod parse;
@@ -11,10 +12,11 @@ mod pick;
 mod shots;
 mod weapons;
 
+pub(crate) use anim_events::ActionRow;
 pub(crate) use kills::{KillRow, PartyRow};
 pub(crate) use movers::MoverRow;
 pub use parse::read_demo_snapshot;
-pub(crate) use parse::{Clocking, drive, read_prefix};
+pub(crate) use parse::{Clocking, TempEntities, drive, read_prefix};
 pub(crate) use pick::{
     SENTINEL_TICK, SnapshotPicker, Step, TickFrame, TickRow, drawable, into_snapshot,
 };

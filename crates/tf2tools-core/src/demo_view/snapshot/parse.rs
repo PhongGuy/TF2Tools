@@ -7,6 +7,7 @@ use std::path::Path;
 
 use tf_demo_parser::demo::data::{DemoTick, UserInfo};
 use tf_demo_parser::demo::gameevent_gen::GameEvent;
+use tf_demo_parser::demo::header::Header;
 use tf_demo_parser::demo::message::Message;
 use tf_demo_parser::demo::message::gameevent::GameEventMessage;
 use tf_demo_parser::demo::message::packetentities::{PacketEntity, UpdateType};
@@ -22,13 +23,14 @@ use tf_demo_parser::demo::sendprop::{SendProp, SendPropIdentifier};
 use tf_demo_parser::demo::vector::Vector;
 use tf_demo_parser::{Demo, DemoParser, MessageType, ParserState};
 
+use super::anim_events::{ANIM_EVENT_CLASS, ActionRow, SentEvent, anim_actions, sent_events};
 use super::kills::{Death, KillRow, PartyRow, kill_row};
 use super::movers::{Movers, mover_props};
 use super::pick::{SENTINEL_TICK, SnapshotPicker, Step, TickFrame, TickRow, into_snapshot};
 use super::shots::{ShotProp, Shots, is_projectile};
 use super::weapons::{NULL_HANDLE, WeaponEntities, is_item_class};
 use super::{DemoSnapshot, MAX_SNAPSHOT_BYTES};
-use crate::demo_view::tracks::MAX_KILLS;
+use crate::demo_view::tracks::{MAX_ACTIONS, MAX_KILLS};
 use crate::error::DemoSnapshotError;
 use crate::hud_maker::Team;
 use crate::panic_mark::catching;
@@ -52,6 +54,8 @@ const FL_DUCKING: i64 = 2;
 const FL_ONGROUND: i64 = 1;
 /// The `m_nPlayerCond` bit for a taunt.
 const TF_COND_TAUNTING: u32 = 7;
+/// The `m_nPlayerCond` bit for a scoped-in Sniper (TF_COND_ZOOMED).
+const TF_COND_ZOOMED: u32 = 1;
 // Every projectile class sends its origin from one of these three tables.
 const ORIGINS: [SendPropIdentifier; 3] = [
     SendPropIdentifier::new("DT_TFBaseRocket", "m_vecOrigin"),
@@ -113,6 +117,10 @@ impl Extra {
     fn taunting(&self) -> bool {
         self.cond & (1 << TF_COND_TAUNTING) != 0
     }
+
+    fn zoomed(&self) -> bool {
+        self.cond & (1 << TF_COND_ZOOMED) != 0
+    }
 }
 
 // Forwards everything but game events to the game-state analyser and also tracks the round
@@ -130,6 +138,8 @@ struct Tracker {
     weapons: WeaponEntities,
     // Whether each class id is an item, filled the first time the class is seen.
     item_classes: Vec<Option<bool>>,
+    actions: Vec<ActionRow>,
+    actions_capped: bool,
     movers: Movers,
 }
 
@@ -155,6 +165,12 @@ impl MessageHandler for Tracker {
                 };
                 self.death(u32::from(tick), &death);
             }
+            return;
+        }
+        // Temp entities reach here only through `WithTempEntities`; the analyser never wants them.
+        if let Message::TempEntities(msg) = message {
+            let events = sent_events(msg, state, &[ANIM_EVENT_CLASS]);
+            self.anim_events(u32::from(tick), &events);
             return;
         }
         self.game.handle_message(message, tick, state);
@@ -314,6 +330,75 @@ impl BorrowMessageHandler for Tracker {
     }
 }
 
+/// Whether a parse decodes temp entities (weapon actions) or skips them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum TempEntities {
+    Read,
+    Skip,
+}
+
+/// What the snapshot read uses: it never needs actions, so a temp-entity error cannot touch it.
+pub(crate) const SNAPSHOT_TEMP: TempEntities = TempEntities::Skip;
+
+/// The Tracker with temp entities switched on: the same output, one more message type parsed.
+// Every method is forwarded by hand: the trait defaults do nothing, so a missed one fails silently.
+#[derive(Default)]
+struct WithTempEntities(Tracker);
+
+impl MessageHandler for WithTempEntities {
+    type Output = Tracker;
+
+    fn does_handle(message_type: MessageType) -> bool {
+        Tracker::does_handle(message_type) || matches!(message_type, MessageType::TempEntities)
+    }
+
+    fn handle_header(&mut self, header: &Header) {
+        self.0.handle_header(header);
+    }
+
+    fn handle_message(&mut self, message: &Message, tick: DemoTick, state: &ParserState) {
+        self.0.handle_message(message, tick, state);
+    }
+
+    fn handle_string_entry(
+        &mut self,
+        table: &str,
+        index: usize,
+        entry: &StringTableEntry,
+        state: &ParserState,
+    ) {
+        self.0.handle_string_entry(table, index, entry, state);
+    }
+
+    fn handle_data_tables(
+        &mut self,
+        tables: &[ParseSendTable],
+        classes: &[ServerClass],
+        state: &ParserState,
+    ) {
+        self.0.handle_data_tables(tables, classes, state);
+    }
+
+    fn handle_packet_meta(
+        &mut self,
+        tick: DemoTick,
+        meta: &MessagePacketMeta,
+        state: &ParserState,
+    ) {
+        self.0.handle_packet_meta(tick, meta, state);
+    }
+
+    fn into_output(self, _state: &ParserState) -> Tracker {
+        self.0
+    }
+}
+
+impl BorrowMessageHandler for WithTempEntities {
+    fn borrow_output(&self, _state: &ParserState) -> &Tracker {
+        &self.0
+    }
+}
+
 // The props of one projectile update that `Shots` reads; critical comes from whichever table
 // the class sends `m_bCritical` in.
 fn shot_props(props: impl Iterator<Item = SendProp>) -> Vec<ShotProp> {
@@ -426,6 +511,26 @@ impl Tracker {
         }
     }
 
+    /// Pushes `row` while fewer than MAX_ACTIONS are held; the first row past it logs one warning.
+    fn action(&mut self, row: ActionRow) {
+        if self.actions.len() < MAX_ACTIONS {
+            self.actions.push(row);
+        } else if !self.actions_capped {
+            self.actions_capped = true;
+            tracing::warn!("demo has over {MAX_ACTIONS} weapon actions; later ones are dropped");
+        }
+    }
+
+    /// The action rows of one message's anim events (all of one class), at `tick`.
+    fn anim_events(&mut self, tick: u32, events: &[SentEvent]) {
+        let Some(first) = events.first() else {
+            return;
+        };
+        for (entity, kind) in anim_actions(events, first.class) {
+            self.action(ActionRow { tick, entity, kind });
+        }
+    }
+
     /// An id from `removed_entities`.
     fn removed(&mut self, entity: u32) {
         self.shots.end(entity);
@@ -498,6 +603,7 @@ impl Tracker {
                     on_ground: extra.on_ground(),
                     jumping: extra.jumping,
                     taunting: extra.taunting(),
+                    zoomed: extra.zoomed(),
                     weapon: self.weapons.resolve(extra.active_weapon),
                 }
             })
@@ -508,13 +614,14 @@ impl Tracker {
             rows,
             projectiles: self.shots.rows(),
             kills: Vec::new(),
+            actions: Vec::new(),
             movers: Vec::new(),
         }
     }
 }
 
-/// The kill rows past `*seen`, moving `*seen` to the end.
-fn kills_since(all: &[KillRow], seen: &mut usize) -> Vec<KillRow> {
+/// The rows past `*seen`, moving `*seen` to the end.
+fn rows_since<T: Clone>(all: &[T], seen: &mut usize) -> Vec<T> {
     let new = all.get(*seen..).unwrap_or_default().to_vec();
     *seen = all.len();
     new
@@ -548,13 +655,25 @@ fn item_definition(entity: &PacketEntity, state: &ParserState) -> Option<i64> {
 }
 
 // Steps packets, handing each real tick's frame to `on_frame` until it breaks or the input
-// ends; a cut-off demo simply ends. Signon ticks are skipped.
+// ends; a cut-off demo simply ends. Signon ticks are skipped. `temp` picks whether weapon
+// actions are decoded.
 pub(crate) fn drive(
+    bytes: &[u8],
+    temp: TempEntities,
+    on_frame: impl FnMut(TickFrame, &Clocking) -> ControlFlow<()>,
+) -> Result<Clocking, String> {
+    match temp {
+        TempEntities::Read => drive_with::<WithTempEntities>(bytes, on_frame),
+        TempEntities::Skip => drive_with::<Tracker>(bytes, on_frame),
+    }
+}
+
+fn drive_with<H: BorrowMessageHandler<Output = Tracker> + Default>(
     bytes: &[u8],
     mut on_frame: impl FnMut(TickFrame, &Clocking) -> ControlFlow<()>,
 ) -> Result<Clocking, String> {
     let demo = Demo::new(bytes);
-    let parser = DemoParser::new_with_analyser(demo.get_stream(), Tracker::default());
+    let parser = DemoParser::new_with_analyser(demo.get_stream(), H::default());
     let (header, mut ticker) = parser.ticker().map_err(|e| e.to_string())?;
     let mut clocking = Clocking {
         header_ticks: header.ticks,
@@ -564,8 +683,9 @@ pub(crate) fn drive(
     };
     // Names are copied only when the parser saw a new one, so frames never carry strings.
     let mut names_version = 0;
-    // Signon ticks are skipped before this, so their kills ride on the next real frame.
+    // Signon ticks are skipped before this, so their kills and actions ride on the next real frame.
     let mut kills_seen = 0;
+    let mut actions_seen = 0;
     loop {
         match ticker.next() {
             Ok(Some(tick)) => {
@@ -579,7 +699,8 @@ pub(crate) fn drive(
                     clocking.names.clone_from(&tick.state.names);
                 }
                 let mut frame = tick.state.frame(at);
-                frame.kills = kills_since(&tick.state.kills, &mut kills_seen);
+                frame.kills = rows_since(&tick.state.kills, &mut kills_seen);
+                frame.actions = rows_since(&tick.state.actions, &mut actions_seen);
                 frame.movers = tick.state.movers.take_rows();
                 if on_frame(frame, &clocking).is_break() {
                     break;
@@ -602,7 +723,9 @@ fn until_done(step: Step) -> ControlFlow<()> {
 // Feeds frames to the picker until it settles; a cut-off demo ends with Ok(None).
 fn pick(bytes: &[u8]) -> Result<Option<(u32, Vec<TickRow>)>, String> {
     let mut picker = SnapshotPicker::new();
-    drive(bytes, |frame, _| until_done(picker.push(frame)))?;
+    drive(bytes, SNAPSHOT_TEMP, |frame, _| {
+        until_done(picker.push(frame))
+    })?;
     Ok(picker.finish())
 }
 
@@ -752,10 +875,10 @@ mod tests {
         let mut seen = 0;
         t.death(1, &death(10, 0));
         t.death(1, &death(10, 0));
-        assert_eq!(kills_since(&t.kills, &mut seen).len(), 2);
-        assert!(kills_since(&t.kills, &mut seen).is_empty());
+        assert_eq!(rows_since(&t.kills, &mut seen).len(), 2);
+        assert!(rows_since(&t.kills, &mut seen).is_empty());
         t.death(2, &death(10, 0));
-        let next = kills_since(&t.kills, &mut seen);
+        let next = rows_since(&t.kills, &mut seen);
         assert_eq!((next.len(), next[0].tick), (1, 2));
     }
 
@@ -774,6 +897,16 @@ mod tests {
         e.set(JUMPING, 0);
         e.set(PLAYER_COND, 1 << 3);
         assert!(!e.on_ground() && !e.jumping && !e.taunting());
+    }
+
+    #[test]
+    fn the_zoomed_condition_is_bit_1_of_the_player_cond() {
+        let mut e = Extra::default();
+        e.set(PLAYER_COND, 1 << TF_COND_ZOOMED);
+        assert!(e.zoomed() && !e.taunting());
+        e.set(PLAYER_COND, (1 << TF_COND_TAUNTING) | 1);
+        assert!(!e.zoomed() && e.taunting());
+        assert_eq!(TF_COND_ZOOMED, 1);
     }
 
     #[test]
@@ -804,6 +937,105 @@ mod tests {
         t.weapon_seen(61, UpdateType::Enter, 2, Some(18));
         t.removed(61);
         assert_eq!(t.weapons.resolve(handle(61, 2)), None);
+    }
+
+    use super::super::anim_events::{ActionRow, EVENT, PLAYER, SentEvent};
+    use crate::demo_view::tracks::{ActionKind, MAX_ACTIONS};
+
+    #[test]
+    fn only_the_wrapper_parses_temp_entities_and_the_snapshot_skips_them() {
+        assert!(!<Tracker as MessageHandler>::does_handle(
+            MessageType::TempEntities
+        ));
+        assert!(<WithTempEntities as MessageHandler>::does_handle(
+            MessageType::TempEntities
+        ));
+        for t in [
+            MessageType::PacketEntities,
+            MessageType::GameEvent,
+            MessageType::ServerInfo,
+        ] {
+            assert!(<Tracker as MessageHandler>::does_handle(t));
+            assert!(<WithTempEntities as MessageHandler>::does_handle(t));
+        }
+        assert_eq!(SNAPSHOT_TEMP, TempEntities::Skip);
+    }
+
+    #[test]
+    fn anim_events_become_action_rows_at_their_tick() {
+        let mut t = Tracker::default();
+        let ev = |props: &[(SendPropIdentifier, i64)]| SentEvent {
+            class: 3,
+            props: props.to_vec(),
+        };
+        t.anim_events(
+            40,
+            &[ev(&[(PLAYER, 7)]), ev(&[(EVENT, 6)]), ev(&[(EVENT, 3)])],
+        );
+        assert_eq!(
+            t.actions,
+            [
+                ActionRow {
+                    tick: 40,
+                    entity: 7,
+                    kind: ActionKind::Fire
+                },
+                ActionRow {
+                    tick: 40,
+                    entity: 7,
+                    kind: ActionKind::Reload
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn actions_stop_at_the_cap_and_log_once() {
+        let mut t = Tracker::default();
+        for i in 0..MAX_ACTIONS + 5 {
+            t.action(ActionRow {
+                tick: i as u32,
+                entity: 1,
+                kind: ActionKind::Fire,
+            });
+        }
+        assert_eq!(t.actions.len(), MAX_ACTIONS);
+        assert!(t.actions_capped);
+        assert_eq!(MAX_ACTIONS, 2_000_000);
+    }
+
+    type Frames = Vec<(u32, i64, Vec<TickRow>, Vec<KillRow>)>;
+
+    // Every frame's rows, round state and kills, plus the final names, for one drive.
+    fn drive_all(bytes: &[u8], temp: TempEntities) -> (Frames, BTreeMap<u32, String>, usize) {
+        let mut frames = Vec::new();
+        let mut actions = 0;
+        let clocking = drive(bytes, temp, |f, _| {
+            actions += f.actions.len();
+            frames.push((f.tick, f.round_state, f.rows, f.kills));
+            ControlFlow::Continue(())
+        })
+        .expect("parse");
+        (frames, clocking.names, actions)
+    }
+
+    #[test]
+    #[ignore = "needs TF2TOOLS_DEMO set to a .dem"]
+    fn reading_temp_entities_changes_nothing_but_the_actions() {
+        let path = std::env::var("TF2TOOLS_DEMO").expect("TF2TOOLS_DEMO");
+        let bytes = read_prefix(std::path::Path::new(&path), 32 * 1024 * 1024).expect("demo");
+        let (read_frames, read_names, read_actions) = drive_all(&bytes, TempEntities::Read);
+        let (skip_frames, skip_names, skip_actions) = drive_all(&bytes, TempEntities::Skip);
+        assert!(
+            read_actions > 0 && skip_actions == 0,
+            "{read_actions} {skip_actions}"
+        );
+        assert!(!read_names.is_empty());
+        assert_eq!(read_names, skip_names);
+        assert_eq!(
+            read_frames, skip_frames,
+            "rows, round state and kills match frame for frame"
+        );
     }
 
     #[test]

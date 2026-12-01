@@ -1,5 +1,6 @@
 //! Picks the snapshot tick from a stream of per-tick player rows.
 
+use super::ActionRow;
 use super::MoverRow;
 use super::kills::KillRow;
 use super::shots::ProjectileRow;
@@ -39,6 +40,8 @@ pub(crate) struct TickRow {
     pub on_ground: bool,
     pub jumping: bool,
     pub taunting: bool,
+    /// Whether the player is scoped in.
+    pub zoomed: bool,
     /// The item definition index of the active weapon, once its entity has named it.
     pub weapon: Option<u32>,
 }
@@ -51,6 +54,7 @@ pub(crate) struct TickFrame {
     pub rows: Vec<TickRow>,
     pub projectiles: Vec<ProjectileRow>,
     pub kills: Vec<KillRow>,
+    pub actions: Vec<ActionRow>,
     /// Brush models whose pose changed since the last frame.
     pub movers: Vec<MoverRow>,
 }
@@ -220,6 +224,7 @@ mod tests {
             on_ground: true,
             jumping: false,
             taunting: false,
+            zoomed: false,
             weapon: None,
         }
     }
