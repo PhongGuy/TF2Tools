@@ -4,7 +4,8 @@
 use std::sync::Arc;
 
 use tf2tools_core::{
-    AnimSlots, DemoSnapshot, DemoTracks, MapMesh, PlayerId, ProjectileKind, ProjectileView, Team,
+    AnimSlots, DemoSnapshot, DemoTracks, MapMesh, MoverPose, PlayerId, ProjectileKind,
+    ProjectileView, Team,
 };
 
 use super::{PlayerBox, PlayerDraw, ProjectileShot};
@@ -347,6 +348,28 @@ pub fn projectile_vertices(shot: &ProjectileShot) -> [BoxVertex; 24] {
         }
         for (slot, position) in face.into_iter().enumerate() {
             out[octant * 3 + slot] = BoxVertex { position, color };
+        }
+    }
+    out
+}
+
+/// Every moving part of `mesh` in map coordinates as `[position, normal]` vertices, in part
+/// order: each placed by its pose in `poses`, or by its rest pose when it has none there. Poses
+/// are sorted by model, as `movers_at` returns them; poses for models without a part are
+/// ignored, and normals turn with the rotation only.
+pub fn mover_vertices(mesh: &MapMesh, poses: &[MoverPose]) -> Vec<[f32; 6]> {
+    let total = mesh.movers().iter().map(|p| p.positions().len()).sum();
+    let mut out = Vec::with_capacity(total);
+    for part in mesh.movers() {
+        let pose = poses
+            .binary_search_by_key(&part.model(), MoverPose::model)
+            .map_or_else(|_| part.rest(), |at| poses[at]);
+        let m = pose.matrix();
+        let turn = |v: &[f32; 3]| m.map(|r| r[0] * v[0] + r[1] * v[1] + r[2] * v[2]);
+        for (p, n) in part.positions().iter().zip(part.normals()) {
+            let [x, y, z] = turn(p);
+            let [nx, ny, nz] = turn(n);
+            out.push([x + m[0][3], y + m[1][3], z + m[2][3], nx, ny, nz]);
         }
     }
     out

@@ -2,11 +2,12 @@
 
 use std::collections::BTreeMap;
 
+use super::movers::MoverBuilder;
 use super::projectiles::{ProjectileBuilder, sample_of};
 use super::{
-    DemoKill, DemoTracks, JUMPING, MAX_KILLS, MAX_PROJECTILE_SAMPLES, MAX_TRACK_SAMPLES, ON_GROUND,
-    PlayerId, PlayerTrack, TAUNTING, TrackCut, TrackRun, TrackSample, TrackedPlayer, WeaponChange,
-    clean_name, pack_sample,
+    DemoKill, DemoTracks, JUMPING, MAX_KILLS, MAX_MOVER_SAMPLES, MAX_PROJECTILE_SAMPLES,
+    MAX_TRACK_SAMPLES, ON_GROUND, PlayerId, PlayerTrack, TAUNTING, TrackCut, TrackRun, TrackSample,
+    TrackedPlayer, WeaponChange, clean_name, pack_sample,
 };
 use crate::demo_view::snapshot::{SENTINEL_TICK, Step, TickFrame, TickRow, drawable, eye_height};
 use crate::weapons::TfClass;
@@ -35,6 +36,7 @@ pub(crate) struct Caps {
     pub samples: usize,
     pub projectile_samples: usize,
     pub kills: usize,
+    pub mover_samples: usize,
 }
 
 impl Default for Caps {
@@ -43,6 +45,7 @@ impl Default for Caps {
             samples: MAX_TRACK_SAMPLES,
             projectile_samples: MAX_PROJECTILE_SAMPLES,
             kills: MAX_KILLS,
+            mover_samples: MAX_MOVER_SAMPLES,
         }
     }
 }
@@ -52,6 +55,7 @@ pub(crate) struct TrackBuilder {
     caps: Caps,
     players: BTreeMap<u32, Building>,
     shots: ProjectileBuilder,
+    movers: MoverBuilder,
     kills: Vec<DemoKill>,
     samples: usize,
     frames: u64,
@@ -78,6 +82,7 @@ impl TrackBuilder {
             caps,
             players: BTreeMap::new(),
             shots: ProjectileBuilder::default(),
+            movers: MoverBuilder::default(),
             kills: Vec::new(),
             samples: 0,
             frames: 0,
@@ -110,12 +115,16 @@ impl TrackBuilder {
             && frame.tick <= last
         {
             if frame.tick < last && self.frames == 1 {
+                // Rows are sent only on change, so the lone frame's poses seed the restart.
+                let carried = self.movers.carry();
                 *self = Self::with_caps(self.caps);
+                self.movers.defer(&carried);
             } else if self.kills.len() + frame.kills.len() > self.caps.kills {
                 self.capped = Some(last);
                 return Step::Done;
             } else {
                 self.kills.extend(frame.kills.iter().map(DemoKill::from));
+                self.movers.defer(&frame.movers);
                 return Step::Continue;
             }
         }
@@ -128,12 +137,15 @@ impl TrackBuilder {
         if self.samples + rows.len() > self.caps.samples
             || self.shots.sample_count() + sampled > self.caps.projectile_samples
             || self.kills.len() + frame.kills.len() > self.caps.kills
+            || self.movers.sample_count() + self.movers.added_by(self.last_tick, &frame.movers)
+                > self.caps.mover_samples
         {
             self.capped = Some(self.last_tick.unwrap_or(frame.tick));
             return Step::Done;
         }
 
         self.frames += 1;
+        self.movers.push(frame.tick, self.last_tick, &frame.movers);
         self.first_tick.get_or_insert(frame.tick);
         self.last_tick = Some(frame.tick);
         if self.last_state == Some(PREROUND) && frame.round_state == RUNNING {
@@ -247,6 +259,7 @@ impl TrackBuilder {
             projectiles,
             projectile_samples,
             kills,
+            movers: self.movers.finish(),
         })
     }
 }
