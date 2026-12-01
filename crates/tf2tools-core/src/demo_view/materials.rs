@@ -1,5 +1,6 @@
-//! Map materials: a search path over the map's pakfile, its own content folder and the game's
-//! VPKs, and a VMT resolver that follows `patch` includes to a base texture and a surface kind.
+//! Map and model materials: a search path over the map's pakfile, its own content folder and
+//! the game's VPKs, and a VMT resolver that follows `patch` includes to a base texture and a
+//! surface kind. Model materials are found through their `$cdmaterials` folders.
 
 use std::collections::HashMap;
 use std::io::{Cursor, Read as _};
@@ -36,11 +37,13 @@ const DEFAULT_WATER_TINT: [f32; 3] = [0.2, 0.3, 0.35];
 const TF_VPKS: [&str; 2] = ["tf2_textures_dir.vpk", "tf2_misc_dir.vpk"];
 const HL2_VPKS: [&str; 2] = ["hl2/hl2_textures_dir.vpk", "hl2/hl2_misc_dir.vpk"];
 
-/// One material's resolved look: its base texture path ("materials/<x>.vtf"), if any.
+/// One material's resolved look: its base texture path ("materials/<x>.vtf"), if any, and
+/// whether `$nocull` draws both faces.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Resolved {
     pub(crate) base_texture: Option<String>,
     pub(crate) surface: Surface,
+    pub(crate) two_sided: bool,
 }
 
 /// The largest single file the search path reads.
@@ -87,18 +90,25 @@ impl MaterialFs {
                     .collect();
                 (archive, index)
             });
-        let game = tf_dir.parent().unwrap_or(tf_dir);
-        let vpks = TF_VPKS
-            .iter()
-            .map(|rel| tf_dir.join(rel))
-            .chain(HL2_VPKS.iter().map(|rel| game.join(rel)))
-            .filter_map(|path| crate::pak::open_vpk(&path).ok().map(|pak| (path, pak)))
-            .collect();
         MaterialFs {
             pak,
             loose: content_folder(tf_dir, map),
-            vpks,
+            vpks: game_vpks(tf_dir),
         }
+    }
+
+    /// The game's four VPKs alone, each that opens; no pakfile and no loose files.
+    pub(crate) fn game(tf_dir: &Path) -> MaterialFs {
+        MaterialFs {
+            pak: None,
+            loose: None,
+            vpks: game_vpks(tf_dir),
+        }
+    }
+
+    /// Whether nothing opened, so every read misses.
+    pub(crate) fn is_empty(&self) -> bool {
+        self.pak.is_none() && self.loose.is_none() && self.vpks.is_empty()
     }
 
     /// A file by game path (already `clean`), at most `MAX_MATERIAL_FILE` bytes.
@@ -148,6 +158,17 @@ impl MaterialFs {
                 .flatten()
         })
     }
+}
+
+// The tf2 VPKs inside `tf_dir`, then the hl2 ones in its sibling `hl2`, each that opens.
+fn game_vpks(tf_dir: &Path) -> Vec<(PathBuf, vpk::VPK)> {
+    let game = tf_dir.parent().unwrap_or(tf_dir);
+    TF_VPKS
+        .iter()
+        .map(|rel| tf_dir.join(rel))
+        .chain(HL2_VPKS.iter().map(|rel| game.join(rel)))
+        .filter_map(|path| crate::pak::open_vpk(&path).ok().map(|pak| (path, pak)))
+        .collect()
 }
 
 /// The folder holding the map's `maps/`, when that is not `tf_dir` itself, canonicalised so
@@ -202,7 +223,7 @@ pub(crate) fn resolve(fs: &mut MaterialFs, name: &str) -> Option<Resolved> {
     let base_texture = vmt
         .get("$basetexture")
         .and_then(clean)
-        .map(|texture| format!("materials/{texture}.vtf"));
+        .map(|texture| format!("materials/{}.vtf", without_extension(&texture)));
     let surface = if vmt.shader == "water" {
         Surface::Water {
             tint: vmt
@@ -222,6 +243,38 @@ pub(crate) fn resolve(fs: &mut MaterialFs, name: &str) -> Option<Resolved> {
     Some(Resolved {
         base_texture,
         surface,
+        two_sided: vmt.flag("$nocull"),
+    })
+}
+
+/// `path` with any file ending on its last segment dropped, so an artist's `skin.psd` names
+/// the shipped `skin.vtf`; a dot inside a folder name stays.
+fn without_extension(path: &str) -> &str {
+    let file = path.rfind('/').map_or(0, |slash| slash + 1);
+    match path[file..].rfind('.') {
+        Some(dot) if dot > 0 => &path[..file + dot],
+        _ => path,
+    }
+}
+
+/// A model's material `name` looked up as `materials/<cd><name>.vmt` in each cd dir in order,
+/// the first that resolves winning; no dirs reads as one empty dir. The joined name is
+/// cleaned, so one that climbs out of its dir with `..` is refused.
+pub(crate) fn resolve_model(
+    fs: &mut MaterialFs,
+    cd_dirs: &[String],
+    name: &str,
+) -> Option<Resolved> {
+    let bare = [String::new()];
+    let dirs = if cd_dirs.is_empty() {
+        &bare[..]
+    } else {
+        cd_dirs
+    };
+    dirs.iter().find_map(|cd| {
+        // Models often root their dirs at `materials/` with a leading slash.
+        let cd = cd.trim_start_matches(['\\', '/']);
+        resolve(fs, &format!("{cd}{name}"))
     })
 }
 
@@ -389,7 +442,8 @@ mod tests {
             r("a"),
             Some(Resolved {
                 base_texture: Some("materials/dev/grey.vtf".into()),
-                surface: Surface::Opaque
+                surface: Surface::Opaque,
+                two_sided: false,
             })
         );
         assert_eq!(r("b").unwrap().surface, Surface::Translucent);
@@ -398,6 +452,7 @@ mod tests {
         let Some(Resolved {
             base_texture: None,
             surface: Surface::Water { tint },
+            ..
         }) = r("e")
         else {
             panic!("water");
@@ -439,5 +494,110 @@ mod tests {
         );
         assert_eq!(resolve(&mut fs, "a"), None);
         assert_eq!(resolve(&mut fs, "c"), None);
+    }
+
+    #[test]
+    fn a_model_material_is_searched_in_each_cd_dir_in_order() {
+        let (_tmp, mut fs) = fs_with(
+            &[
+                (
+                    "materials/models/b/skin.vmt",
+                    b"VertexLitGeneric { $basetexture b }",
+                ),
+                (
+                    "materials/models/a/skin.vmt",
+                    b"VertexLitGeneric { $basetexture a $nocull 1 }",
+                ),
+                (
+                    "materials/bare.vmt",
+                    b"VertexLitGeneric { $basetexture bare $nocull 0 }",
+                ),
+                (
+                    "materials/effects/fx.vmt",
+                    b"VertexLitGeneric { $basetexture fx }",
+                ),
+            ],
+            &[],
+        );
+        let dirs = |d: &[&str]| d.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>();
+        let a = resolve_model(&mut fs, &dirs(&["Models\\A\\", "models/b/"]), "Skin").unwrap();
+        assert_eq!(
+            (a.base_texture.as_deref(), a.two_sided),
+            (Some("materials/a.vtf"), true)
+        );
+        let b = resolve_model(&mut fs, &dirs(&["models/none/", "models/b/"]), "skin").unwrap();
+        assert_eq!(
+            (b.base_texture.as_deref(), b.two_sided),
+            (Some("materials/b.vtf"), false)
+        );
+        let bare = resolve_model(&mut fs, &dirs(&["models/none/", ""]), "bare").unwrap();
+        assert_eq!(
+            (bare.base_texture.as_deref(), bare.two_sided),
+            (Some("materials/bare.vtf"), false)
+        );
+        assert_eq!(
+            resolve_model(&mut fs, &[], "bare"),
+            resolve_model(&mut fs, &dirs(&[""]), "bare"),
+            "no cd dir reads as [\"\"]"
+        );
+        assert!(
+            resolve_model(&mut fs, &[], "bare").is_some(),
+            "so the bare name is tried"
+        );
+        assert_eq!(
+            resolve_model(&mut fs, &dirs(&["models/a/"]), "..\\..\\effects\\fx"),
+            None,
+            "a name may not climb out of its cd dir"
+        );
+        let rooted = resolve_model(&mut fs, &dirs(&["\\models\\b\\"]), "skin").unwrap();
+        assert_eq!(
+            rooted.base_texture.as_deref(),
+            Some("materials/b.vtf"),
+            "a cd dir may start with a slash"
+        );
+        assert_eq!(
+            resolve_model(&mut fs, &dirs(&["\\models\\a\\"]), "..\\..\\effects\\fx"),
+            None,
+            "a slash-led cd dir still may not be climbed out of"
+        );
+    }
+
+    #[test]
+    fn a_base_texture_named_with_a_file_ending_drops_it() {
+        let (_tmp, mut fs) = fs_with(
+            &[
+                (
+                    "materials/p.vmt",
+                    b"VertexLitGeneric { $basetexture \"a/b.psd\" }",
+                ),
+                (
+                    "materials/q.vmt",
+                    b"VertexLitGeneric { $basetexture \"v1.2/skin\" }",
+                ),
+            ],
+            &[],
+        );
+        let p = resolve(&mut fs, "p").unwrap();
+        assert_eq!(p.base_texture.as_deref(), Some("materials/a/b.vtf"));
+        let q = resolve(&mut fs, "q").unwrap();
+        assert_eq!(
+            q.base_texture.as_deref(),
+            Some("materials/v1.2/skin.vtf"),
+            "a dot in a folder name stays"
+        );
+    }
+
+    #[test]
+    fn the_game_search_path_reads_no_loose_files() {
+        let tmp = tempfile::tempdir().unwrap();
+        let tf = tmp.path().join("tf");
+        for dir in ["custom/mod/materials", "materials"] {
+            let file = tf.join(dir).join("x.vmt");
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::write(file, b"VertexLitGeneric { $basetexture x }").unwrap();
+        }
+        let mut fs = MaterialFs::game(&tf);
+        assert!(fs.is_empty());
+        assert_eq!(fs.read("materials/x.vmt"), None);
     }
 }
