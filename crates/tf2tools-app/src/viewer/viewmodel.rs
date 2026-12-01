@@ -1,9 +1,12 @@
 //! The first-person viewmodel: the seam to a class's arms as the render worker uses them, the
 //! core arms behind it, and the arms' palette block in eye space (x forward, y left, z up).
 
+use std::sync::Arc;
+
 use tf2tools_core::{ArmsRig, BoneMatrix, Skeleton, Team, ViewInput};
 
 use super::math::{BLU, RED};
+use super::renderer::upload_mesh;
 use super::rig;
 use super::skin::{self, MAX_BONES, SkinMesh};
 
@@ -82,4 +85,23 @@ pub fn push_arms(
         bones,
     );
     true
+}
+
+// A class's loaded arms with their skinned mesh uploaded once.
+#[expect(dead_code, reason = "the viewmodel pass draws them")]
+pub(crate) struct GpuArms {
+    pub(crate) arms: Arc<dyn ViewRig>,
+    pub(crate) vertices: wgpu::Buffer,
+    pub(crate) indices: wgpu::Buffer,
+}
+
+impl GpuArms {
+    pub(crate) fn upload(device: &wgpu::Device, arms: Arc<dyn ViewRig>) -> Self {
+        let (vertices, indices) = upload_mesh(device, arms.mesh());
+        Self {
+            arms,
+            vertices,
+            indices,
+        }
+    }
 }

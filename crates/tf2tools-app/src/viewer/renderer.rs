@@ -23,6 +23,7 @@ use super::math::{
     eye_of, mover_vertices, padded_row_bytes, player_box_vertices, projectile_vertices, unpad_rows,
 };
 use super::rig::{self, ModelLoader, Rig, RigLoader, core_models, rigs_only};
+use super::viewmodel::{GpuArms, ViewRig};
 use super::{
     DrawRequest, FrameStats, PlayerBox, PlayerDraw, ProjectileShot, RenderEvent, RendererError,
     RendererFactory, SceneRenderer, skin,
@@ -174,6 +175,11 @@ pub(crate) enum Command {
         generation: u64,
         result: Result<MapTextures, String>,
     },
+    ArmsDone {
+        generation: u64,
+        class: TfClass,
+        arms: Result<Arc<dyn ViewRig>, String>,
+    },
     Draw(DrawRequest),
     Stop,
 }
@@ -182,6 +188,15 @@ enum RigSlot {
     Unasked,
     Loading,
     Ready(GpuRig),
+    Failed,
+}
+
+// A class's first-person arms, asked for by the first draw that shows that class's view.
+#[expect(dead_code, reason = "the viewmodel pass draws the ready arms")]
+enum ArmsSlot {
+    Unasked,
+    Loading,
+    Ready(GpuArms),
     Failed,
 }
 
@@ -241,11 +256,13 @@ fn class_index(class: TfClass) -> Option<usize> {
 enum Want {
     Rig(TfClass),
     Weapon(String),
+    Arms(TfClass),
 }
 
 // Where models come from, what each class has and the folder's weapons. `epoch` moves whenever a
 // class or weapon settles, a table arrives or the folder changes, and keys the players' split, so
-// neither boxes nor palettes outlive a model change.
+// neither boxes nor palettes outlive a model change. The arms slots leave `epoch` alone, since
+// the viewmodel is no part of the players' split.
 struct Models {
     loader: ModelLoader,
     loopback: mpsc::Sender<Command>,
@@ -254,6 +271,7 @@ struct Models {
     folder: Option<PathBuf>,
     slots: [RigSlot; 9],
     weapons: Weapons,
+    arms: [ArmsSlot; 9],
     epoch: u64,
 }
 
@@ -267,11 +285,12 @@ impl Models {
             folder: None,
             slots: std::array::from_fn(|_| RigSlot::Unasked),
             weapons: Weapons::default(),
+            arms: std::array::from_fn(|_| ArmsSlot::Unasked),
             epoch: 0,
         }
     }
 
-    // A new folder forgets every rig and weapon. Dropping the old request sender ends the old
+    // A new folder forgets every rig, weapon and set of arms. Dropping the old request sender ends the old
     // thread after its current load, and that load's result carries the old generation, so
     // `done` drops it.
     // The thread opens the folder's one source first; if that fails, every request gets its error.
@@ -280,6 +299,7 @@ impl Models {
         self.epoch += 1;
         self.slots = std::array::from_fn(|_| RigSlot::Unasked);
         self.weapons = Weapons::default();
+        self.arms = std::array::from_fn(|_| ArmsSlot::Unasked);
         self.folder = Some(tf_dir.clone());
         let (requests, wanted) = mpsc::channel::<Want>();
         let (loader, loopback) = (Arc::clone(&self.loader), self.loopback.clone());
@@ -303,6 +323,11 @@ impl Models {
                             generation,
                             held: serve_want(&mut source, |source| source.weapon(&path)),
                             path,
+                        },
+                        Want::Arms(class) => Command::ArmsDone {
+                            generation,
+                            class,
+                            arms: serve_want(&mut source, |source| source.arms(class)),
                         },
                     };
                     if loopback.send(done).is_err() {
@@ -338,6 +363,44 @@ impl Models {
             }
             RigSlot::Loading | RigSlot::Failed => None,
         }
+    }
+
+    // Asks for a class's arms the first time a draw shows its view; without a folder nothing is.
+    fn want_arms(&mut self, class: TfClass) {
+        let Some(slot) = class_index(class).map(|i| &mut self.arms[i]) else {
+            return;
+        };
+        if matches!(slot, ArmsSlot::Unasked)
+            && (self.requests.as_ref()).is_some_and(|r| r.send(Want::Arms(class)).is_ok())
+        {
+            *slot = ArmsSlot::Loading;
+        }
+    }
+
+    // Keeps the current folder's arms result, uploaded; an older folder's is dropped unsent.
+    fn arms_done(
+        &mut self,
+        generation: u64,
+        class: TfClass,
+        arms: Result<Arc<dyn ViewRig>, String>,
+        device: &wgpu::Device,
+        events: &async_channel::Sender<RenderEvent>,
+    ) {
+        let Some(i) = class_index(class).filter(|_| generation == self.generation) else {
+            return;
+        };
+        let loaded = match arms {
+            Ok(arms) => {
+                self.arms[i] = ArmsSlot::Ready(GpuArms::upload(device, arms));
+                true
+            }
+            Err(error) => {
+                tracing::warn!(?class, %error, "the demo viewer shows no first-person arms for this class");
+                self.arms[i] = ArmsSlot::Failed;
+                false
+            }
+        };
+        let _ = events.try_send(RenderEvent::ArmsLoaded { class, loaded });
     }
 
     // A table read for another folder than the last one named is stale and dropped.
@@ -686,6 +749,11 @@ fn step(
                 path,
                 held,
             } => models.weapon_done(generation, path, held, &gpu.device, events),
+            Command::ArmsDone {
+                generation,
+                class,
+                arms,
+            } => models.arms_done(generation, class, arms, &gpu.device, events),
             Command::Draw(request) => draw = Some(request),
             Command::Stop => return Ok(true),
         }
@@ -1378,6 +1446,10 @@ impl Gpu {
     ) -> Result<Pending, Option<RendererError>> {
         self.ensure_targets(request.width, request.height, pending, events)?;
         let pose = self.pose_players(&request.players, models);
+        // Asked for hidden or not, so a scoped Sniper's arms are ready when he unscopes.
+        if let Some(view) = &request.viewmodel {
+            models.want_arms(view.class());
+        }
         let boxes = Arc::clone(&self.posed.boxes);
         self.set_players(&boxes, &request.projectiles);
         self.set_movers(&request.movers);

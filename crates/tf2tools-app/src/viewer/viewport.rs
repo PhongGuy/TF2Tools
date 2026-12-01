@@ -557,6 +557,7 @@ impl DemoViewport {
                 cx.notify();
             }
             RenderEvent::TexturesLoaded { loaded: false } => {}
+            RenderEvent::ArmsLoaded { .. } => {}
         }
     }
 
@@ -626,6 +627,7 @@ impl DemoViewport {
             players: Arc::clone(&self.boxes),
             projectiles: Arc::clone(&self.shots),
             movers: Arc::clone(&self.movers),
+            viewmodel: None,
         });
         self.drawn_size = Some((width, height));
     }
