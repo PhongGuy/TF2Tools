@@ -194,7 +194,7 @@ mod tests {
     }
 }
 
-/// D1 checks; run with `--ignored` and TF2TOOLS_DEMO set to the koth_product demo in the research.
+/// Real-demo checks; run with `--ignored` and TF2TOOLS_DEMO set to a full koth_product match demo.
 #[cfg(test)]
 mod real_demo {
     use std::sync::atomic::AtomicBool;
@@ -203,8 +203,8 @@ mod real_demo {
     use super::*;
 
     #[test]
-    #[ignore = "needs TF2TOOLS_DEMO set to the D1 koth_product demo"]
-    fn fire_actions_per_player_minute_sit_near_the_research_median() {
+    #[ignore = "needs TF2TOOLS_DEMO set to a koth_product match demo"]
+    fn fire_actions_per_player_minute_sit_near_the_measured_median() {
         let path = std::path::PathBuf::from(std::env::var("TF2TOOLS_DEMO").expect("TF2TOOLS_DEMO"));
         let started = Instant::now();
         let tracks =
