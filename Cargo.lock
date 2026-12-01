@@ -8320,6 +8320,7 @@ dependencies = [
  "half",
  "image",
  "libc",
+ "lzma-rs",
  "md-5 0.11.0",
  "minisign",
  "minisign-verify",
