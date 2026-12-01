@@ -226,6 +226,30 @@ impl MapTextures {
 
 // The most materials one map may resolve; the rest draw untextured and count as misses.
 const MAX_MATERIALS: usize = 4096;
+// The most source texture bytes held between the budget pass and extraction; past it a
+// texture is read again, so hostile pakfiles cannot grow the load without bound.
+const MAX_RETAINED_SOURCE_BYTES: u64 = 256 * 1024 * 1024;
+
+// Source bytes kept from the first pass, at most `cap` in total.
+struct Retained {
+    held: u64,
+    cap: u64,
+}
+
+impl Retained {
+    fn new(cap: u64) -> Self {
+        Self { held: 0, cap }
+    }
+
+    // `bytes` back when they fit under the cap, else None so the caller reads them again.
+    fn keep(&mut self, bytes: Vec<u8>) -> Option<Vec<u8>> {
+        let held = self.held.checked_add(bytes.len() as u64)?;
+        (held <= self.cap).then(|| {
+            self.held = held;
+            bytes
+        })
+    }
+}
 
 /// Loads every material of `mesh` from `map`'s pakfile and the install under `tf_dir`, fits
 /// their textures to `limits` and fills the lightmap. Blocking. A missing or broken material,
@@ -238,14 +262,30 @@ pub fn load_map_textures(
     limits: TextureLimits,
     cancel: &AtomicBool,
 ) -> Result<MapTextures, MapTexturesError> {
+    load_map_textures_capped(tf_dir, map, mesh, limits, cancel, MAX_RETAINED_SOURCE_BYTES)
+}
+
+/// [`load_map_textures`] holding at most `retain_bytes` of source textures between its passes,
+/// so tests can force the re-read path.
+#[doc(hidden)]
+pub fn load_map_textures_capped(
+    tf_dir: &Path,
+    map: &Path,
+    mesh: &MapMesh,
+    limits: TextureLimits,
+    cancel: &AtomicBool,
+    retain_bytes: u64,
+) -> Result<MapTextures, MapTexturesError> {
     let bsp = read_map(map)?;
-    let pakfile = read_lump(&bsp, LUMP_PAKFILE, MAX_LUMP_BYTES).unwrap_or_default();
+    // The stored pakfile is bounded by the map's own cap; its entries keep their own cap.
+    let pakfile = read_lump(&bsp, LUMP_PAKFILE, MAX_MAP_BYTES as usize).unwrap_or_default();
     let mut fs = MaterialFs::open(tf_dir, map, pakfile);
     let cancelled = || cancel.load(Ordering::Relaxed);
 
-    // Each material points at a distinct source texture, read once by path in first-use order
-    // so the budget's ties fall to the texture used first.
-    let mut sources: Vec<(Vec<u8>, VtfInfo)> = Vec::new();
+    // Each distinct source texture is read once by path, in first-use order so the budget's
+    // ties fall to the texture used first; its bytes stay only while the retained total fits.
+    let mut retained = Retained::new(retain_bytes);
+    let mut sources: Vec<(String, Option<Vec<u8>>, VtfInfo)> = Vec::new();
     let mut by_path: HashMap<String, Option<usize>> = HashMap::new();
     let mut picks: Vec<(Option<usize>, Surface)> = Vec::new();
     let mut misses = 0;
@@ -265,7 +305,7 @@ pub fn load_map_textures(
             *by_path.entry(path).or_insert_with_key(|path| {
                 let bytes = fs.read(path)?;
                 let info = vtf_info(&bytes).ok()?;
-                sources.push((bytes, info));
+                sources.push((path.clone(), retained.keep(bytes), info));
                 Some(sources.len() - 1)
             })
         });
@@ -276,22 +316,27 @@ pub fn load_map_textures(
     }
 
     // Extract each kept source under its cap; a failed extraction misses every material using it.
-    let infos: Vec<VtfInfo> = sources.iter().map(|(_, info)| *info).collect();
+    // A source past the retain cap is read again; a failed re-read is a miss like a bad VTF.
+    let infos: Vec<VtfInfo> = sources.iter().map(|(_, _, info)| *info).collect();
     let mut textures = Vec::new();
     let mut slots: Vec<Result<Option<u32>, ()>> = Vec::with_capacity(sources.len());
-    for ((bytes, _), cap) in sources.into_iter().zip(caps(&infos, limits)) {
+    for ((path, bytes, _), cap) in sources.into_iter().zip(caps(&infos, limits)) {
         if cancelled() {
             return Err(MapTexturesError::Cancelled);
         }
-        slots.push(match cap {
-            None => Ok(None),
-            Some(cap) => match vtf_mips(&bytes, cap, limits.compressed) {
-                Ok(texture) => {
-                    textures.push(texture);
-                    Ok(Some(textures.len() as u32 - 1))
-                }
-                Err(_) => Err(()),
-            },
+        let Some(cap) = cap else {
+            slots.push(Ok(None));
+            continue;
+        };
+        let mips = bytes
+            .or_else(|| fs.read(&path))
+            .and_then(|bytes| vtf_mips(&bytes, cap, limits.compressed).ok());
+        slots.push(match mips {
+            Some(texture) => {
+                textures.push(texture);
+                Ok(Some(textures.len() as u32 - 1))
+            }
+            None => Err(()),
         });
     }
     let looks = picks
@@ -308,12 +353,11 @@ pub fn load_map_textures(
             MaterialLook::new(texture, surface)
         })
         .collect();
-    Ok(MapTextures::new(
-        textures,
-        looks,
-        lightmap(&bsp, mesh),
-        misses,
-    ))
+    if cancelled() {
+        return Err(MapTexturesError::Cancelled);
+    }
+    let lightmap = lightmap(&bsp, mesh);
+    Ok(MapTextures::new(textures, looks, lightmap, misses))
 }
 
 // The whole map file, refused past the mesh's cap or when it is not a BSP.
@@ -446,6 +490,19 @@ mod tests {
             caps(&[nomip; 6], limits),
             [None, None, Some(128), Some(128), Some(128), Some(128)]
         );
+    }
+
+    #[test]
+    fn retained_source_bytes_never_pass_the_cap() {
+        let mut retained = Retained::new(10);
+        assert_eq!(retained.keep(vec![0; 6]), Some(vec![0; 6]), "fits");
+        assert_eq!(retained.keep(vec![0; 6]), None, "would pass the cap");
+        assert_eq!(
+            retained.keep(vec![0; 4]),
+            Some(vec![0; 4]),
+            "fills it exactly"
+        );
+        assert_eq!(retained.held, 10, "the total held");
     }
 
     #[test]

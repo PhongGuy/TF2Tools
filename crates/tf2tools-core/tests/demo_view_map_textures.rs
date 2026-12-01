@@ -11,7 +11,7 @@ use crate::common::map_textures::{BLUE_565, GREEN_565, RED_565, dxt1_vtf, valve_
 use crate::common::vpk_bytes;
 use tf2tools_core::{
     MapTexturesError, Surface, TexelFormat, TextureLimits, load_map_file, load_map_mesh,
-    load_map_textures,
+    load_map_textures, load_map_textures_capped,
 };
 
 fn zip_of(entries: &[(&str, &[u8])]) -> Vec<u8> {
@@ -186,6 +186,20 @@ fn an_unreadable_map_is_an_error() {
         &AtomicBool::new(false),
     );
     assert!(matches!(got, Err(MapTexturesError::MapUnreadable(_))));
+}
+
+#[test]
+fn textures_past_the_retain_cap_are_read_again() {
+    // A zero cap keeps no source bytes from the first pass, so every texture is re-read.
+    let (_tmp, tf, map) = install(two_materials());
+    let mesh = load_map_file(&map).unwrap();
+    let limits = TextureLimits::new(true);
+    let cancel = AtomicBool::new(false);
+    let kept = load_map_textures(&tf, &map, &mesh, limits, &cancel).unwrap();
+    let reread = load_map_textures_capped(&tf, &map, &mesh, limits, &cancel, 0).unwrap();
+    assert_eq!(reread.misses(), 0, "a re-read texture is not a miss");
+    assert_eq!(reread.textures().len(), 2, "both textures load");
+    assert_eq!(reread, kept, "a re-read matches a retained read");
 }
 
 // The inverse of RGB9E5, for checking texels.

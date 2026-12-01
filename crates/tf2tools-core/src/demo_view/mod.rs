@@ -28,6 +28,7 @@ pub use free_fly::{FlyInput, FreeFly};
 pub use header::{DemoHeader, read_demo_header};
 pub use map_textures::{
     Lightmap, MapTexture, MapTextures, MaterialLook, TexelFormat, TextureLimits, load_map_textures,
+    load_map_textures_capped,
 };
 pub use materials::Surface;
 pub use mesh::{
