@@ -173,7 +173,7 @@ impl Held for CoreHeld {
         Some(Arc::new(CoreMerge { merge, bones }) as Arc<dyn Merge>)
     }
     fn heap_bytes(&self) -> usize {
-        self.model.heap_bytes()
+        self.model.heap_bytes() + self.mesh.heap_bytes()
     }
     fn gpu_bytes(&self) -> usize {
         self.model.gpu_bytes()
@@ -282,6 +282,30 @@ mod tests {
             opens.load(Ordering::SeqCst),
             2,
             "each folder session opens its own pak"
+        );
+    }
+
+    #[test]
+    #[ignore = "needs TF2TOOLS_TF2_GAME"]
+    fn a_held_weapon_weighs_its_model_and_its_packed_mesh() {
+        let game =
+            std::env::var("TF2TOOLS_TF2_GAME").expect("TF2TOOLS_TF2_GAME names the TF2 folder");
+        let tf = tf2tools_core::Tf2Install::from_path(Path::new(&game))
+            .expect("a TF2 install")
+            .tf_dir();
+        let (_, table) = tf2tools_core::ItemTables::read(&tf)
+            .expect("items_game")
+            .into_parts();
+        let path = table.model(13, TfClass::Scout).expect("the scattergun");
+        let model = WeaponModel::load(&StudioPak::open(&tf).expect("a pak"), path).expect("model");
+        let held = core_models()(&tf)
+            .expect("a model source")
+            .weapon(path)
+            .expect("a weapon");
+        // The packed mesh stays on the CPU beside the core model, so the cache must weigh both.
+        assert_eq!(
+            held.heap_bytes(),
+            model.heap_bytes() + held.mesh().heap_bytes()
         );
     }
 }
