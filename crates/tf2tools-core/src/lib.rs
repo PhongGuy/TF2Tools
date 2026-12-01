@@ -55,9 +55,9 @@ pub use demo_view::{
     DemoTestShot, DemoTracks, EyePose, FlyInput, FollowPose, FreeFly, KillParty, LightTile,
     LightmapLayout, MAX_DEMO_BYTES, MAX_KILLS, MAX_MAP_BYTES, MAX_MAP_TRIANGLES,
     MAX_PROJECTILE_SAMPLES, MAX_SNAPSHOT_BYTES, MAX_TRACK_SAMPLES, MapMaterial, MapMesh,
-    MaterialRange, MeshGroup, MoveState, Movement, PlaybackClock, PlaybackEvent, PlayerId,
-    PoseParam, ProjectileKind, ProjectileView, RigBone, RigMesh, Sequence, Skeleton,
-    SnapshotPlayer, SpectatorCamera, Surface, TargetLife, TrackCut, load_map_file,
+    MapTexture, MaterialRange, MeshGroup, MoveState, Movement, PlaybackClock, PlaybackEvent,
+    PlayerId, PoseParam, ProjectileKind, ProjectileView, RigBone, RigMesh, Sequence, Skeleton,
+    SnapshotPlayer, SpectatorCamera, Surface, TargetLife, TexelFormat, TrackCut, load_map_file,
     load_map_file_capped, load_map_mesh, read_demo_header, read_demo_playback, read_demo_snapshot,
     read_demo_tracks,
 };
