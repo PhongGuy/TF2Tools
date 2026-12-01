@@ -16,6 +16,7 @@ mod studio;
 #[cfg(test)]
 pub(crate) mod test_support;
 mod tracks;
+mod weapon_models;
 
 pub use anim_slots::AnimSlots;
 pub use camera::{CameraMode, CameraView, SpectatorCamera, TargetLife};
@@ -37,3 +38,4 @@ pub use tracks::{
     KillParty, MAX_DEMO_BYTES, MAX_KILLS, MAX_PROJECTILE_SAMPLES, MAX_TRACK_SAMPLES, PlayerId,
     ProjectileKind, ProjectileView, TrackCut, TrackedPlayer,
 };
+pub use weapon_models::{ItemTables, WeaponModels};
