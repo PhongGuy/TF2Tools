@@ -15,8 +15,8 @@ use gpui_kit::{
     Styled as _, TestSupportExt as _, Window, canvas, div, img,
 };
 use tf2tools_core::{
-    AnimSlots, CameraMode, CameraView, DemoSnapshot, DemoTracks, FlyInput, FreeFly, MapMesh,
-    MoverPose, PlaybackClock, PlayerId, SpectatorCamera, TargetLife,
+    AnimSlots, CameraMode, CameraView, DemoSnapshot, DemoTracks, FlyInput, FreeFly, ItemTables,
+    MapMesh, MoverPose, PlaybackClock, PlayerId, SpectatorCamera, TargetLife,
 };
 
 use super::pointer::PointerLock;
@@ -141,6 +141,8 @@ pub struct DemoViewport {
     movers_for: Option<f64>,
     /// The weapon slots that pick each player's pose; the class fallbacks until they are read.
     slots: Arc<AnimSlots>,
+    /// The folder the renderer last loaded models from.
+    models_dir: Option<PathBuf>,
     /// The tick, hidden player, eye and logical viewport height the shots were built for.
     shots_for: Option<ShotsKey>,
     /// The still snapshot's tick, where playback starts so the picture does not jump.
@@ -244,6 +246,7 @@ impl DemoViewport {
             movers: Arc::from([]),
             movers_for: None,
             slots: Arc::default(),
+            models_dir: None,
             shots_for: None,
             snapshot_tick: snapshot.map(DemoSnapshot::tick),
             playback: None,
@@ -367,19 +370,30 @@ impl DemoViewport {
         self.moved_while_paused(cx);
     }
 
-    /// Hands `tf_dir` to the renderer for class models and reads its weapon slots off the UI
-    /// thread; the players redraw once the slots arrive. A failed read logs and keeps the defaults.
+    /// Hands `tf_dir` to the renderer for class models and reads its items off the UI thread,
+    /// keeping the weapon slots and sending the weapon-model table; the players redraw once they
+    /// arrive. A failed read logs, keeps the default slots and sends no table.
     pub fn set_models(&mut self, tf_dir: PathBuf, cx: &mut Context<Self>) {
         self.renderer.load_models(tf_dir.clone());
-        let read = cx.background_spawn(async move { AnimSlots::read(&tf_dir) });
+        self.models_dir = Some(tf_dir.clone());
+        let read_dir = tf_dir.clone();
+        let read = cx.background_spawn(async move { ItemTables::read(&read_dir) });
         cx.spawn(async move |this, cx| {
-            let slots = read.await;
+            let tables = read.await;
             // A dropped viewport fails the update, which ends the task.
             let _ = this.update(cx, |v, cx| {
-                match slots {
-                    Ok(slots) => v.slots = Arc::new(slots),
+                // A slow read for a folder since left neither replaces the slots nor arms anyone.
+                if v.models_dir.as_ref() != Some(&tf_dir) {
+                    return;
+                }
+                match tables {
+                    Ok(tables) => {
+                        let (slots, models) = tables.into_parts();
+                        v.slots = Arc::new(slots);
+                        v.renderer.load_weapons(tf_dir, Arc::new(models));
+                    }
                     Err(error) => {
-                        tracing::warn!(%error, "the demo viewer poses with class weapon defaults");
+                        tracing::warn!(%error, "the demo viewer poses with class weapon defaults and holds no weapons");
                     }
                 }
                 v.boxes_for = None;
@@ -532,6 +546,11 @@ impl DemoViewport {
                 cx.notify();
             }
             RenderEvent::RigLoaded { loaded: false, .. } => {}
+            RenderEvent::WeaponLoaded { loaded: true, .. } => {
+                self.draw();
+                cx.notify();
+            }
+            RenderEvent::WeaponLoaded { loaded: false, .. } => {}
             // Loaded textures change how the map looks; a failure keeps the flat map as drawn.
             RenderEvent::TexturesLoaded { loaded: true } => {
                 self.draw();

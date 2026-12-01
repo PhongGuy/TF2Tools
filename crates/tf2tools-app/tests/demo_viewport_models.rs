@@ -10,6 +10,7 @@ use tf2tools_core::{DemoTracks, SnapshotPlayer, Team, TfClass};
 
 use crate::support;
 use crate::support::demo_viewer::{StubAnswer, viewport_window};
+use crate::support::fake_rig::ITEMS;
 
 // One BLU Soldier walking +x from x 10 at z 64 over ticks 1000..=1100.
 fn walker() -> Arc<DemoTracks> {
@@ -121,4 +122,60 @@ fn loaded_textures_ask_for_a_fresh_frame_and_failed_ones_do_not(cx: &mut TestApp
         stub.draws().len() > before,
         "no frame after textures loaded"
     );
+}
+
+#[gpui_kit::test]
+fn a_weapon_that_loads_asks_for_a_fresh_frame_and_one_that_fails_does_not(cx: &mut TestAppContext) {
+    let (win, viewport, stub) = viewport_window(cx, StubAnswer::Frames);
+    cx.update(|cx| viewport.update(cx, |v, cx| v.set_tracks(walker(), cx)));
+    support::settle(cx, win);
+    let before = stub.draws().len();
+    let path = "models/weapons/c_models/c_rocketlauncher.mdl".to_owned();
+    stub.events
+        .try_send(RenderEvent::WeaponLoaded {
+            path: path.clone(),
+            loaded: true,
+        })
+        .unwrap();
+    support::settle(cx, win);
+    let after = stub.draws().len();
+    assert!(after > before, "no frame after a weapon loaded");
+    stub.events
+        .try_send(RenderEvent::WeaponLoaded {
+            path,
+            loaded: false,
+        })
+        .unwrap();
+    support::settle(cx, win);
+    assert_eq!(
+        stub.draws().len(),
+        after,
+        "a failed weapon asked for a frame"
+    );
+}
+
+#[gpui_kit::test]
+fn set_models_hands_over_the_weapon_table_it_read(cx: &mut TestAppContext) {
+    let env = support::env();
+    let tf = env.game.join("tf");
+    let items = tf.join("scripts/items");
+    std::fs::create_dir_all(&items).unwrap();
+    std::fs::write(items.join("items_game.txt"), ITEMS).unwrap();
+    let (win, viewport, stub) = viewport_window(cx, StubAnswer::Frames);
+    cx.update(|cx| viewport.update(cx, |v, cx| v.set_models(tf.clone(), cx)));
+    support::settle(cx, win);
+    assert_eq!(
+        (stub.models(), stub.weapons()),
+        (vec![tf.clone()], vec![tf])
+    );
+}
+
+#[gpui_kit::test]
+fn a_folder_without_items_game_sends_no_weapon_table(cx: &mut TestAppContext) {
+    let missing = support::env().game.join("no-such-tf");
+    let (win, viewport, stub) = viewport_window(cx, StubAnswer::Frames);
+    cx.update(|cx| viewport.update(cx, |v, cx| v.set_models(missing.clone(), cx)));
+    support::settle(cx, win);
+    assert_eq!(stub.models(), [missing]);
+    assert!(stub.weapons().is_empty());
 }

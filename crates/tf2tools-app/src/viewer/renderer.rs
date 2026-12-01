@@ -1,7 +1,7 @@
 //! The wgpu renderer: its own device on a worker thread, drawing offscreen into a BGRA target
 //! and reading each frame back into a `RenderImage`.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{self, TryRecvError};
@@ -10,9 +10,12 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use gpui_kit::RenderImage;
-use tf2tools_core::{AnimInput, MapMesh, MapTextures, MoverPose, TextureLimits, TfClass};
+use tf2tools_core::{
+    AnimInput, MapMesh, MapTextures, MoverPose, TextureLimits, TfClass, WeaponModels,
+};
 use wgpu::util::DeviceExt as _;
 
+use super::held::{GpuHeld, Held, Weapons};
 use super::map_draw::{
     MapLayouts, MapPipelines, MapScene, TextureLoader, TextureLoads, core_textures,
 };
@@ -152,6 +155,7 @@ struct Worker {
 pub(crate) enum Command {
     LoadScene(Arc<MapMesh>),
     LoadModels(PathBuf),
+    LoadWeapons(PathBuf, Arc<WeaponModels>),
     LoadTextures {
         tf_dir: PathBuf,
         map: PathBuf,
@@ -160,6 +164,11 @@ pub(crate) enum Command {
         generation: u64,
         class: TfClass,
         rig: Result<Arc<dyn Rig>, String>,
+    },
+    WeaponDone {
+        generation: u64,
+        path: String,
+        held: Result<Arc<dyn Held>, String>,
     },
     TexturesDone {
         generation: u64,
@@ -185,35 +194,43 @@ struct GpuRig {
 
 impl GpuRig {
     fn upload(device: &wgpu::Device, rig: Arc<dyn Rig>) -> Self {
-        let mesh = rig.mesh();
-        let index_bytes: Vec<u8> = mesh
-            .indices()
-            .iter()
-            .flat_map(|i| i.to_ne_bytes())
-            .collect();
-        let buffer = |label, contents: &[u8], usage| {
-            device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                label: Some(label),
-                contents,
-                usage,
-            })
-        };
-        let vertices = buffer(
-            "viewer model vertices",
-            mesh.vertex_bytes(),
-            wgpu::BufferUsages::VERTEX,
-        );
-        let indices = buffer(
-            "viewer model indices",
-            &index_bytes,
-            wgpu::BufferUsages::INDEX,
-        );
+        let (vertices, indices) = upload_mesh(device, rig.mesh());
         Self {
             rig,
             vertices,
             indices,
         }
     }
+}
+
+/// A skinned mesh's vertex and index buffers.
+pub(crate) fn upload_mesh(
+    device: &wgpu::Device,
+    mesh: &skin::SkinMesh,
+) -> (wgpu::Buffer, wgpu::Buffer) {
+    let index_bytes: Vec<u8> = mesh
+        .indices()
+        .iter()
+        .flat_map(|i| i.to_ne_bytes())
+        .collect();
+    let buffer = |label, contents: &[u8], usage| {
+        device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some(label),
+            contents,
+            usage,
+        })
+    };
+    let vertices = buffer(
+        "viewer model vertices",
+        mesh.vertex_bytes(),
+        wgpu::BufferUsages::VERTEX,
+    );
+    let indices = buffer(
+        "viewer model indices",
+        &index_bytes,
+        wgpu::BufferUsages::INDEX,
+    );
+    (vertices, indices)
 }
 
 fn class_index(class: TfClass) -> Option<usize> {
@@ -223,16 +240,20 @@ fn class_index(class: TfClass) -> Option<usize> {
 // What the render worker asks the loader thread for, served in order.
 enum Want {
     Rig(TfClass),
+    Weapon(String),
 }
 
-// Where models come from and what each class has. `epoch` moves whenever a class settles or the
-// folder changes, and keys the players' split, so neither boxes nor palettes outlive a rig change.
+// Where models come from, what each class has and the folder's weapons. `epoch` moves whenever a
+// class or weapon settles, a table arrives or the folder changes, and keys the players' split, so
+// neither boxes nor palettes outlive a model change.
 struct Models {
     loader: ModelLoader,
     loopback: mpsc::Sender<Command>,
     requests: Option<mpsc::Sender<Want>>,
     generation: u64,
+    folder: Option<PathBuf>,
     slots: [RigSlot; 9],
+    weapons: Weapons,
     epoch: u64,
 }
 
@@ -243,18 +264,22 @@ impl Models {
             loopback,
             requests: None,
             generation: 0,
+            folder: None,
             slots: std::array::from_fn(|_| RigSlot::Unasked),
+            weapons: Weapons::default(),
             epoch: 0,
         }
     }
 
-    // A new folder forgets every rig. Dropping the old request sender ends the old thread after
+    // A new folder forgets every rig and weapon, and waits for its own weapon table. Dropping the old request sender ends the old thread after
     // its current load, and that load's result carries the old generation, so `done` drops it.
     // The thread opens the folder's one source first; if that fails, every request gets its error.
     fn load(&mut self, tf_dir: PathBuf) {
         self.generation += 1;
         self.epoch += 1;
         self.slots = std::array::from_fn(|_| RigSlot::Unasked);
+        self.weapons = Weapons::default();
+        self.folder = Some(tf_dir.clone());
         let (requests, wanted) = mpsc::channel::<Want>();
         let (loader, loopback) = (Arc::clone(&self.loader), self.loopback.clone());
         let generation = self.generation;
@@ -268,20 +293,16 @@ impl Models {
                 }
                 for want in wanted {
                     let done = match want {
-                        Want::Rig(class) => {
-                            let rig = match &mut source {
-                                Ok(source) => crate::crash::catching(|| source.rig(class))
-                                .unwrap_or_else(|payload| {
-                                    Err(crate::crash::panic_text(payload.as_ref()))
-                                }),
-                                Err(error) => Err(error.clone()),
-                            };
-                            Command::RigDone {
-                                generation,
-                                class,
-                                rig,
-                            }
-                        }
+                        Want::Rig(class) => Command::RigDone {
+                            generation,
+                            class,
+                            rig: serve_want(&mut source, |source| source.rig(class)),
+                        },
+                        Want::Weapon(path) => Command::WeaponDone {
+                            generation,
+                            held: serve_want(&mut source, |source| source.weapon(&path)),
+                            path,
+                        },
                     };
                     if loopback.send(done).is_err() {
                         return;
@@ -318,6 +339,44 @@ impl Models {
         }
     }
 
+    // A table read for another folder than the last one named is stale and dropped.
+    fn set_weapons(&mut self, tf_dir: &Path, table: Arc<WeaponModels>) {
+        if self.folder.as_deref() == Some(tf_dir) {
+            self.weapons.set_table(table);
+            self.epoch += 1;
+        }
+    }
+
+    // Asks for the weapon a ready body holds when it is new to this folder.
+    fn want_weapon(&mut self, input: &AnimInput) {
+        let Some(path) = self.weapons.wanted(input) else {
+            return;
+        };
+        let Some(requests) = &self.requests else {
+            return;
+        };
+        if requests.send(Want::Weapon(path.clone())).is_ok() {
+            self.weapons.asked(path);
+        }
+    }
+
+    fn weapon_done(
+        &mut self,
+        generation: u64,
+        path: String,
+        held: Result<Arc<dyn Held>, String>,
+        device: &wgpu::Device,
+        events: &async_channel::Sender<RenderEvent>,
+    ) {
+        if generation != self.generation {
+            return;
+        }
+        let held = held.map(|held| GpuHeld::upload(device, held));
+        let loaded = self.weapons.done(&path, held);
+        self.epoch += 1;
+        let _ = events.try_send(RenderEvent::WeaponLoaded { path, loaded });
+    }
+
     fn done(
         &mut self,
         generation: u64,
@@ -342,6 +401,19 @@ impl Models {
         };
         self.epoch += 1;
         let _ = events.try_send(RenderEvent::RigLoaded { class, loaded });
+    }
+}
+
+// Serves one request from the folder's source, or with the error that source failed to open; a
+// panicking load is that request's error.
+fn serve_want<T>(
+    source: &mut Result<Box<dyn rig::ModelSource>, String>,
+    load: impl FnOnce(&mut dyn rig::ModelSource) -> Result<T, String>,
+) -> Result<T, String> {
+    match source {
+        Ok(source) => crate::crash::catching(|| load(source.as_mut()))
+            .unwrap_or_else(|payload| Err(crate::crash::panic_text(payload.as_ref()))),
+        Err(error) => Err(error.clone()),
     }
 }
 
@@ -462,6 +534,10 @@ impl SceneRenderer for Renderer {
 
     fn load_models(&self, tf_dir: PathBuf) {
         let _ = self.commands.send(Command::LoadModels(tf_dir));
+    }
+
+    fn load_weapons(&self, tf_dir: PathBuf, table: Arc<WeaponModels>) {
+        let _ = self.commands.send(Command::LoadWeapons(tf_dir, table));
     }
 
     fn load_textures(&self, tf_dir: PathBuf, map: PathBuf) {
@@ -594,6 +670,7 @@ fn step(
         match command {
             Command::LoadScene(mesh) => gpu.load_scene(&mesh),
             Command::LoadModels(tf_dir) => models.load(tf_dir),
+            Command::LoadWeapons(tf_dir, table) => models.set_weapons(&tf_dir, table),
             Command::LoadTextures { tf_dir, map } => gpu.load_textures(tf_dir, map),
             Command::TexturesDone { generation, result } => {
                 gpu.textures_done(generation, result, events);
@@ -603,6 +680,11 @@ fn step(
                 class,
                 rig,
             } => models.done(generation, class, rig, &gpu.device, events),
+            Command::WeaponDone {
+                generation,
+                path,
+                held,
+            } => models.weapon_done(generation, path, held, &gpu.device, events),
             Command::Draw(request) => draw = Some(request),
             Command::Stop => return Ok(true),
         }
@@ -1132,13 +1214,17 @@ impl Gpu {
             return Duration::ZERO;
         }
         self.posed.modelled.clear();
+        models.weapons.next_pose();
         let mut boxes = Vec::with_capacity(players.len());
         for draw in players.iter() {
             let model = draw
                 .anim
                 .and_then(|input| models.ready(input.class()).map(|slot| (slot, input)));
             match model {
-                Some(model) => self.posed.modelled.push(model),
+                Some(model) => {
+                    models.want_weapon(&model.1);
+                    self.posed.modelled.push(model);
+                }
                 None => boxes.push(draw.body),
             }
         }

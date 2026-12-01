@@ -1,10 +1,10 @@
 //! Held weapons: the seam to a loaded weapon model and its bone merge, the byte-capped cache of
-//! loaded weapon models and the set of paths that failed.
+//! loaded weapon models, the set of paths that failed, and the worker's weapon state.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use tf2tools_core::{BoneMatrix, Skeleton};
+use tf2tools_core::{AnimInput, BoneMatrix, Skeleton, WeaponModels};
 
 use super::skin::SkinMesh;
 
@@ -164,5 +164,108 @@ impl FailedPaths {
     /// Whether no further path can be stored.
     pub fn is_full(&self) -> bool {
         self.paths.len() >= self.cap
+    }
+}
+
+/// A loaded weapon model with its mesh uploaded once.
+#[allow(dead_code)] // read by the weapon draw
+pub(crate) struct GpuHeld {
+    held: Arc<dyn Held>,
+    vertices: wgpu::Buffer,
+    indices: wgpu::Buffer,
+}
+
+impl GpuHeld {
+    pub(crate) fn upload(device: &wgpu::Device, held: Arc<dyn Held>) -> Self {
+        let (vertices, indices) = super::renderer::upload_mesh(device, held.mesh());
+        Self {
+            held,
+            vertices,
+            indices,
+        }
+    }
+}
+
+/// One folder's weapons on the render worker: the table naming each weapon's model, the
+/// uploaded models, the paths being loaded and the paths that failed.
+pub(crate) struct Weapons {
+    table: Option<Arc<WeaponModels>>,
+    cache: ByteLru<GpuHeld>,
+    loading: HashSet<String>,
+    failed: FailedPaths,
+    /// Moves once per pose, so the cache never evicts a weapon the pose being drawn holds.
+    frame: u64,
+    /// Whether the full failed set was logged, so it is logged once.
+    full_logged: bool,
+}
+
+impl Default for Weapons {
+    fn default() -> Self {
+        Self {
+            table: None,
+            cache: ByteLru::new(WEAPON_CACHE_BYTES),
+            loading: HashSet::new(),
+            failed: FailedPaths::new(MAX_FAILED_WEAPONS),
+            frame: 0,
+            full_logged: false,
+        }
+    }
+}
+
+impl Weapons {
+    /// Arms players with `table`'s models from now on.
+    pub(crate) fn set_table(&mut self, table: Arc<WeaponModels>) {
+        self.table = Some(table);
+    }
+
+    /// Starts a new pose; touches from here on keep their weapons through its inserts.
+    pub(crate) fn next_pose(&mut self) {
+        self.frame += 1;
+    }
+
+    /// The model path of the weapon `input` holds, touched when cached. A path neither cached,
+    /// loading nor failed is returned to be asked for, unless the failed set is full.
+    pub(crate) fn wanted(&mut self, input: &AnimInput) -> Option<String> {
+        let table = self.table.as_ref()?;
+        let path = table.model(input.weapon()?, input.class())?;
+        if self.cache.get(path, self.frame).is_some()
+            || self.loading.contains(path)
+            || self.failed.contains(path)
+        {
+            return None;
+        }
+        if self.failed.is_full() {
+            if !self.full_logged {
+                self.full_logged = true;
+                tracing::warn!("too many weapon models failed; the demo viewer asks for no more");
+            }
+            return None;
+        }
+        Some(path.to_owned())
+    }
+
+    /// Notes that `path` was asked for, so it is not asked again while it loads.
+    pub(crate) fn asked(&mut self, path: String) {
+        self.loading.insert(path);
+    }
+
+    /// Settles `path`: a loaded model is cached at its CPU and GPU bytes, evicting older ones;
+    /// a failure is remembered and logged once. Returns whether it loaded.
+    pub(crate) fn done(&mut self, path: &str, held: Result<GpuHeld, String>) -> bool {
+        self.loading.remove(path);
+        match held {
+            Ok(gpu) => {
+                let bytes = gpu.held.heap_bytes() + gpu.held.gpu_bytes();
+                // Evicted buffers drop here, on the worker that owns the device.
+                let _evicted = self.cache.insert(path.to_owned(), gpu, bytes, self.frame);
+                true
+            }
+            Err(error) => {
+                if self.failed.insert(path) {
+                    tracing::warn!(path, %error, "the demo viewer draws this weapon as nothing");
+                }
+                false
+            }
+        }
     }
 }

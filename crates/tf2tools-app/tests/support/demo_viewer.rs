@@ -30,7 +30,7 @@ use tf2tools_app::viewer::{
 use tf2tools_core::{
     DemoSnapshot, DemoSnapshotError, DemoTestKill, DemoTracks, DemoTracksError, Endpoints,
     LookSensitivity, MapMesh, PlaybackEvent, SnapshotPlayer, Team, Tf2Install, TfClass, TrackCut,
-    load_map_mesh,
+    WeaponModels, load_map_mesh,
 };
 
 use super::demo_view_fixtures::{BspOptions, bsp, demo_header};
@@ -53,6 +53,7 @@ pub struct StubHandle {
     pub draws: Arc<Mutex<Vec<DrawRequest>>>,
     pub scenes: Arc<Mutex<usize>>,
     pub models: Arc<Mutex<Vec<PathBuf>>>,
+    pub weapons: Arc<Mutex<Vec<PathBuf>>>,
     pub textures: Arc<Mutex<Vec<(PathBuf, PathBuf)>>>,
     pub alive: Arc<AtomicBool>,
     pub events: async_channel::Sender<RenderEvent>,
@@ -68,6 +69,10 @@ impl StubHandle {
     /// Every folder `load_models` was given, in order.
     pub fn models(&self) -> Vec<PathBuf> {
         self.models.lock().unwrap().clone()
+    }
+    /// Every folder a weapon-model table was sent for, in order.
+    pub fn weapons(&self) -> Vec<PathBuf> {
+        self.weapons.lock().unwrap().clone()
     }
     /// Every TF2 folder and map file `load_textures` was given, in order.
     pub fn textures(&self) -> Vec<(PathBuf, PathBuf)> {
@@ -109,6 +114,9 @@ impl SceneRenderer for StubRenderer {
     }
     fn load_models(&self, tf_dir: PathBuf) {
         self.handle.models.lock().unwrap().push(tf_dir);
+    }
+    fn load_weapons(&self, tf_dir: PathBuf, _table: Arc<WeaponModels>) {
+        self.handle.weapons.lock().unwrap().push(tf_dir);
     }
     fn load_textures(&self, tf_dir: PathBuf, map: PathBuf) {
         self.handle.textures.lock().unwrap().push((tf_dir, map));
@@ -153,6 +161,7 @@ pub fn stub(answer: StubAnswer) -> (Box<dyn SceneRenderer>, StubHandle) {
         draws: Arc::default(),
         scenes: Arc::default(),
         models: Arc::default(),
+        weapons: Arc::default(),
         textures: Arc::default(),
         alive: Arc::new(AtomicBool::new(true)),
         events,

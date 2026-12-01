@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use crate::support::demo_view_fixtures::{BspOptions, bsp};
-use crate::support::fake_rig::{FakeModels, fake_loader, pose_input};
+use crate::support::fake_rig::{FakeModels, SCATTERGUN, fake_loader, items, pose_input};
 use tf2tools_app::viewer::map_draw::{TextureLoader, core_textures};
 use tf2tools_app::viewer::renderer::join_render_workers;
 use tf2tools_app::viewer::rig::{ModelLoader, RigLoader, core_rigs};
@@ -1285,4 +1285,180 @@ fn a_folder_that_fails_to_open_leaves_each_class_a_box_asked_once() {
     assert_eq!(asked.opens.load(Ordering::SeqCst), 1);
     assert_eq!(asked.rigs.load(Ordering::SeqCst), 0);
     assert!(rigs.is_empty(), "a failed class was asked again");
+}
+
+// `ready_with_models`, with the viewport's weapon-model table for "fake-tf" set to `ITEMS`.
+fn ready_armed(models: ModelLoader) -> (Renderer, async_channel::Receiver<RenderEvent>) {
+    let (renderer, events) = ready_with_models(models);
+    renderer.load_weapons(PathBuf::from("fake-tf"), items());
+    (renderer, events)
+}
+
+fn armed(team: Team, feet: [f32; 3], weapon: Option<u32>) -> PlayerDraw {
+    let mut draw = posed(team, feet);
+    draw.anim = draw.anim.map(|a| a.with_weapon(weapon));
+    draw
+}
+
+// Rig and weapon load events seen while waiting for frames.
+#[derive(Default)]
+struct Loads {
+    rigs: Vec<(TfClass, bool)>,
+    weapons: Vec<(String, bool)>,
+}
+
+// One top-down 64x48 frame of `players`; its centre pixel as (r, g, b).
+fn frame_loads(
+    renderer: &Renderer,
+    events: &async_channel::Receiver<RenderEvent>,
+    players: Arc<[PlayerDraw]>,
+    seq: u64,
+    loads: &mut Loads,
+) -> (u8, u8, u8) {
+    let view_proj = above(64. / 48.);
+    let projectiles = Arc::from([]);
+    let movers = Arc::from([]);
+    renderer.draw(DrawRequest {
+        width: 64,
+        height: 48,
+        view_proj,
+        seq,
+        players,
+        projectiles,
+        movers,
+    });
+    loop {
+        match next_event(events, "the frame") {
+            RenderEvent::Frame {
+                image, seq: got, ..
+            } if got == seq => {
+                let bytes = image.as_bytes(0).expect("one frame");
+                let at = (24 * 64 + 32) * 4;
+                return (bytes[at + 2], bytes[at + 1], bytes[at]);
+            }
+            RenderEvent::RigLoaded { class, loaded } => loads.rigs.push((class, loaded)),
+            RenderEvent::WeaponLoaded { path, loaded } => loads.weapons.push((path, loaded)),
+            _ => {}
+        }
+    }
+}
+
+fn wait_rig(events: &async_channel::Receiver<RenderEvent>, loads: &mut Loads) -> (TfClass, bool) {
+    next_rig(events, &mut loads.rigs)
+}
+
+fn wait_weapon(events: &async_channel::Receiver<RenderEvent>, loads: &mut Loads) -> (String, bool) {
+    if !loads.weapons.is_empty() {
+        return loads.weapons.remove(0);
+    }
+    loop {
+        match next_event(events, "a weapon") {
+            RenderEvent::WeaponLoaded { path, loaded } => return (path, loaded),
+            RenderEvent::RigLoaded { class, loaded } => loads.rigs.push((class, loaded)),
+            _ => {}
+        }
+    }
+}
+
+#[test]
+fn a_weapon_model_is_asked_for_once_however_many_hold_it() {
+    let _turn = one_at_a_time();
+    let fake = FakeModels {
+        rig: Some([0.; 3]),
+        weapons: vec![SCATTERGUN],
+        ..FakeModels::default()
+    };
+    let (models, asked) = fake.loader();
+    let (renderer, events) = ready_armed(models);
+    let players = || -> Arc<[PlayerDraw]> {
+        Arc::from([
+            armed(Team::Red, [50., 32., 100.], Some(13)),
+            armed(Team::Blue, [400., 32., 100.], Some(13)),
+            armed(Team::Blue, [600., 32., 100.], Some(999)),
+            armed(Team::Red, [800., 32., 100.], None),
+        ])
+    };
+    let mut loads = Loads::default();
+    frame_loads(&renderer, &events, players(), 1, &mut loads);
+    assert!(
+        asked.weapons.lock().unwrap().is_empty(),
+        "a weapon asked before its body"
+    );
+    assert_eq!(wait_rig(&events, &mut loads), (TfClass::Scout, true));
+    for seq in 2..=4 {
+        frame_loads(&renderer, &events, players(), seq, &mut loads);
+    }
+    assert_eq!(
+        wait_weapon(&events, &mut loads),
+        (SCATTERGUN.to_owned(), true)
+    );
+    frame_loads(&renderer, &events, players(), 5, &mut loads);
+    drop(renderer);
+    wait_closed(&events);
+    assert_eq!(*asked.weapons.lock().unwrap(), [SCATTERGUN]);
+}
+
+#[test]
+fn a_weapon_that_fails_is_asked_once_and_a_new_folder_asks_again() {
+    let _turn = one_at_a_time();
+    let fake = FakeModels {
+        rig: Some([0.; 3]),
+        ..FakeModels::default()
+    };
+    let (models, asked) = fake.loader();
+    let (renderer, events) = ready_armed(models);
+    let players =
+        || -> Arc<[PlayerDraw]> { Arc::from([armed(Team::Red, [50., 32., 100.], Some(13))]) };
+    let mut loads = Loads::default();
+    frame_loads(&renderer, &events, players(), 1, &mut loads);
+    wait_rig(&events, &mut loads);
+    frame_loads(&renderer, &events, players(), 2, &mut loads);
+    assert_eq!(
+        wait_weapon(&events, &mut loads),
+        (SCATTERGUN.to_owned(), false)
+    );
+    for seq in 3..=4 {
+        frame_loads(&renderer, &events, players(), seq, &mut loads);
+    }
+    assert_eq!(asked.weapons.lock().unwrap().len(), 1);
+    renderer.load_models(PathBuf::from("other-tf"));
+    renderer.load_weapons(PathBuf::from("other-tf"), items());
+    frame_loads(&renderer, &events, players(), 5, &mut loads);
+    wait_rig(&events, &mut loads);
+    frame_loads(&renderer, &events, players(), 6, &mut loads);
+    assert_eq!(
+        wait_weapon(&events, &mut loads),
+        (SCATTERGUN.to_owned(), false)
+    );
+    drop(renderer);
+    wait_closed(&events);
+    assert_eq!(asked.weapons.lock().unwrap().len(), 2);
+}
+
+#[test]
+fn a_table_for_another_folder_arms_nobody() {
+    let _turn = one_at_a_time();
+    let fake = FakeModels {
+        rig: Some([0.; 3]),
+        weapons: vec![SCATTERGUN],
+        ..FakeModels::default()
+    };
+    let (models, asked) = fake.loader();
+    let (renderer, events) = ready_with_models(models);
+    // A slow read for a folder the viewport has since left lands after the new load_models.
+    renderer.load_weapons(PathBuf::from("old-tf"), items());
+    let players =
+        || -> Arc<[PlayerDraw]> { Arc::from([armed(Team::Red, [50., 32., 100.], Some(13))]) };
+    let mut loads = Loads::default();
+    frame_loads(&renderer, &events, players(), 1, &mut loads);
+    wait_rig(&events, &mut loads);
+    for seq in 2..=4 {
+        frame_loads(&renderer, &events, players(), seq, &mut loads);
+    }
+    drop(renderer);
+    wait_closed(&events);
+    assert!(
+        asked.weapons.lock().unwrap().is_empty(),
+        "a stale table armed a player"
+    );
 }
