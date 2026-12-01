@@ -8,8 +8,6 @@ use super::studio::StripGroupCount;
 
 /// More records than any shipped prop has; a larger count is a corrupt file.
 pub(crate) const MAX_VHV_RECORDS: usize = 4096;
-/// Overall gain on decoded colours, kept at 1 until the real-install measurement says otherwise.
-pub(crate) const VHV_SCALE: f32 = 1.0;
 
 const HEADER_LEN: usize = 40;
 const RECORD_LEN: usize = 28;
@@ -78,10 +76,11 @@ impl Vhv {
     }
 }
 
-/// One raw colour as linear light: bytes B, G, R, A; (c / 255)^2.2 per channel times VHV_SCALE.
+/// One raw colour as linear light: bytes B, G, R, A; (2c / 255)^2.2 per channel. vrad stores
+/// half the gamma-encoded light and the shader doubles it back (Source's overbright of 2).
 pub(crate) fn vhv_light(raw: u32) -> [f32; 3] {
     let [b, g, r, _a] = raw.to_le_bytes();
-    [r, g, b].map(|c| (f32::from(c) / 255.0).powf(2.2) * VHV_SCALE)
+    [r, g, b].map(|c| (2.0 * f32::from(c) / 255.0).powf(2.2))
 }
 
 /// True when the records pair 1:1 with `groups`: same count, and each record's lod and colour
@@ -205,12 +204,38 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn colours_decode_from_bgra_with_gamma() {
+    fn colours_decode_from_bgra_with_overbright_gamma() {
         let raw = u32::from_le_bytes([0, 128, 255, 255]); // B 0, G 128, R 255
         let [r, g, b] = vhv_light(raw);
-        assert!((r - VHV_SCALE).abs() < 1e-5);
-        assert!((g - (128f32 / 255.).powf(2.2) * VHV_SCALE).abs() < 1e-5);
+        assert!((r - 2f32.powf(2.2)).abs() < 1e-4);
+        assert!((g - (256f32 / 255.).powf(2.2)).abs() < 1e-5);
         assert_eq!(b, 0.);
+    }
+
+    /// vrad's `LinearToVertexLight` under `MathLib_Init(2.2, 2.2, 0, 2.0)`: half the
+    /// gamma-encoded light, clipped at one.
+    fn vrad_encode(linear: f32) -> u8 {
+        (255. * (0.5 * linear.powf(1. / 2.2)).min(1.)).round() as u8
+    }
+
+    #[test]
+    fn vrad_encoded_light_decodes_within_one_step() {
+        let decode = |c: u8| vhv_light(u32::from_le_bytes([c, c, c, 255]))[0];
+        for linear in [0.0, 0.001, 0.02, 0.1, 0.25, 0.5, 1.0, 1.7, 3.0, 4.5] {
+            let c = vrad_encode(linear);
+            let step = decode(c.saturating_add(1)) - decode(c.saturating_sub(1));
+            let got = decode(c);
+            assert!(
+                (got - linear).abs() <= step,
+                "{linear}: decoded {got}, step {step}"
+            );
+        }
+        // Light past 2^2.2 clips to the brightest byte, which decodes to that ceiling.
+        let ceiling = 2f32.powf(2.2);
+        for linear in [ceiling, 6.0, 50.0] {
+            assert_eq!(vrad_encode(linear), 255);
+            assert!((decode(255) - ceiling).abs() < 1e-4);
+        }
     }
 
     #[test]
