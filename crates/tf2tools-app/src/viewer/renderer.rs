@@ -10,10 +10,12 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use gpui_kit::RenderImage;
-use tf2tools_core::{AnimInput, MapMesh, MoverPose, TfClass};
+use tf2tools_core::{AnimInput, MapMesh, MapTextures, MoverPose, TextureLimits, TfClass};
 use wgpu::util::DeviceExt as _;
 
-use super::map_draw::{MapLayouts, MapPipelines, MapScene};
+use super::map_draw::{
+    MapLayouts, MapPipelines, MapScene, TextureLoader, TextureLoads, core_textures,
+};
 use super::math::{
     eye_of, mover_vertices, padded_row_bytes, player_box_vertices, projectile_vertices, unpad_rows,
 };
@@ -147,7 +149,7 @@ struct Worker {
     closing: Arc<AtomicBool>,
 }
 
-enum Command {
+pub(crate) enum Command {
     LoadScene(Arc<MapMesh>),
     LoadModels(PathBuf),
     LoadTextures {
@@ -158,6 +160,10 @@ enum Command {
         generation: u64,
         class: TfClass,
         rig: Result<Arc<dyn Rig>, String>,
+    },
+    TexturesDone {
+        generation: u64,
+        result: Result<MapTextures, String>,
     },
     Draw(DrawRequest),
     Stop,
@@ -334,9 +340,16 @@ impl Renderer {
 
     /// Starts the worker, reading class rigs through `rigs` once `load_models` names a folder.
     pub fn spawn_with(rigs: RigLoader) -> Self {
+        Self::spawn_with_loaders(rigs, core_textures())
+    }
+
+    /// Starts the worker with `rigs` for class models and `textures` for map textures.
+    pub fn spawn_with_loaders(rigs: RigLoader, textures: TextureLoader) -> Self {
         let (commands, inbox) = mpsc::channel();
-        // The worker holds its own sender for rig results, so `Stop` stays the way it ends.
+        // The worker holds its own sender for rig and texture results, so `Stop` stays the way
+        // it ends.
         let models = Models::new(rigs, commands.clone());
+        let textures = TextureLoads::new(textures, commands.clone());
         let (sender, events) = async_channel::unbounded();
         let worker_sender = sender.clone();
         let id = NEXT_WORKER.fetch_add(1, Ordering::Relaxed);
@@ -351,7 +364,8 @@ impl Renderer {
                     return;
                 }
                 // A panic (wgpu reports validation errors that way) ends the worker as a failure.
-                if let Err(payload) = crate::crash::catching(|| run(&inbox, &worker_sender, models))
+                if let Err(payload) =
+                    crate::crash::catching(|| run(&inbox, &worker_sender, models, textures))
                 {
                     let error = RendererError::Device(crate::crash::panic_text(payload.as_ref()));
                     let _ = worker_sender.try_send(RenderEvent::Failed(error));
@@ -482,8 +496,9 @@ fn run(
     inbox: &mpsc::Receiver<Command>,
     events: &async_channel::Sender<RenderEvent>,
     mut models: Models,
+    textures: TextureLoads,
 ) {
-    let mut gpu = match Gpu::new() {
+    let mut gpu = match Gpu::new(textures) {
         Ok(gpu) => gpu,
         Err(error) => {
             let _ = events.try_send(RenderEvent::Failed(error));
@@ -553,13 +568,9 @@ fn step(
         match command {
             Command::LoadScene(mesh) => gpu.load_scene(&mesh),
             Command::LoadModels(tf_dir) => models.load(tf_dir),
-            // Map textures are not drawn yet, so the request is noted and the map stays flat.
-            Command::LoadTextures { tf_dir, map } => {
-                tracing::debug!(
-                    ?tf_dir,
-                    ?map,
-                    "the demo viewer does not draw map textures yet"
-                );
+            Command::LoadTextures { tf_dir, map } => gpu.load_textures(tf_dir, map),
+            Command::TexturesDone { generation, result } => {
+                gpu.textures_done(generation, result, events);
             }
             Command::RigDone {
                 generation,
@@ -673,6 +684,9 @@ struct Gpu {
     // The device's uniform offset alignment, which sets the palette stride.
     alignment: u32,
     map: Option<MapScene>,
+    textures: TextureLoads,
+    // Whether the device took BC texture compression, which sets the texture load's limits.
+    bc: bool,
     players: Players,
     movers: Movers,
     posed: Posed,
@@ -682,7 +696,7 @@ struct Gpu {
 }
 
 impl Gpu {
-    fn new() -> Result<Self, RendererError> {
+    fn new(textures: TextureLoads) -> Result<Self, RendererError> {
         let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
         // High performance ranks discrete GPUs first and CPU renderers such as lavapipe last.
         let options = wgpu::RequestAdapterOptions {
@@ -691,9 +705,20 @@ impl Gpu {
         };
         let adapter = pollster::block_on(instance.request_adapter(&options))
             .map_err(|_| RendererError::NoAdapter)?;
-        let (device, queue) =
-            pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor::default()))
-                .map_err(|e| RendererError::Device(e.to_string()))?;
+        // Map textures stay BC-compressed on the GPU when the adapter can sample them so;
+        // otherwise core decodes them to RGBA8 under tighter limits.
+        let bc = (adapter.features()).contains(wgpu::Features::TEXTURE_COMPRESSION_BC);
+        let descriptor = wgpu::DeviceDescriptor {
+            required_features: if bc {
+                wgpu::Features::TEXTURE_COMPRESSION_BC
+            } else {
+                wgpu::Features::empty()
+            },
+            ..Default::default()
+        };
+        let (device, queue) = pollster::block_on(adapter.request_device(&descriptor))
+            .map_err(|e| RendererError::Device(e.to_string()))?;
+        tracing::info!(bc, "the demo viewer's device is up");
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("viewer movers"),
             source: wgpu::ShaderSource::Wgsl(MOVER_SHADER.into()),
@@ -825,6 +850,8 @@ impl Gpu {
             palette_layout,
             alignment,
             map: None,
+            textures,
+            bc,
             players: Players::default(),
             movers: Movers::default(),
             posed: Posed::default(),
@@ -910,6 +937,8 @@ impl Gpu {
             palette_layout,
             alignment: _,
             map,
+            mut textures,
+            bc: _,
             players,
             movers,
             posed,
@@ -917,6 +946,7 @@ impl Gpu {
             targets,
             next_slot: _,
         } = self;
+        textures.forget();
         drop(models);
         drop(targets);
         drop(posed);
@@ -941,9 +971,50 @@ impl Gpu {
     // Uploads the mesh with flat-coloured materials; an empty mesh leaves nothing to draw. Its
     // moving parts are posed on the next draw.
     fn load_scene(&mut self, mesh: &Arc<MapMesh>) {
+        self.textures.forget();
         self.movers.scene = Some(Arc::clone(mesh));
         self.movers.written = None;
         self.map = MapScene::new(&self.device, &self.queue, &self.map_layouts, mesh);
+    }
+
+    // Starts loading the current scene's textures; with no map to draw there is nothing to do.
+    fn load_textures(&mut self, tf_dir: PathBuf, map: PathBuf) {
+        let Some(mesh) = self.movers.scene.clone().filter(|_| self.map.is_some()) else {
+            return;
+        };
+        let limits = TextureLimits::new(self.bc);
+        self.textures.start(tf_dir, map, mesh, limits);
+    }
+
+    // Uploads the newest load's textures; a stale result is dropped unseen, and a failure keeps
+    // the flat colours with one warning.
+    fn textures_done(
+        &mut self,
+        generation: u64,
+        result: Result<MapTextures, String>,
+        events: &async_channel::Sender<RenderEvent>,
+    ) {
+        if !self.textures.is_current(generation) {
+            return;
+        }
+        let loaded = match (result, self.map.as_mut()) {
+            (Ok(textures), Some(map)) => {
+                map.apply(
+                    &self.device,
+                    &self.queue,
+                    &self.map_layouts,
+                    &textures,
+                    self.bc,
+                );
+                true
+            }
+            (Ok(_), None) => false,
+            (Err(error), _) => {
+                tracing::warn!(%error, "the demo viewer draws the map without textures");
+                false
+            }
+        };
+        let _ = events.try_send(RenderEvent::TexturesLoaded { loaded });
     }
 
     // Writes 36 `[position, colour]` vertices a box, then 24 a shot, into the one player

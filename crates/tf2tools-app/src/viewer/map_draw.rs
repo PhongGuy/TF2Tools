@@ -1,12 +1,96 @@
 //! The map on the GPU: its vertex layout, one bind group per material plus the lightmap's,
-//! and the opaque, alpha-test and blended pipelines that draw it range by range.
+//! the opaque, alpha-test and blended pipelines that draw it range by range, and the thread
+//! that loads its textures.
 
 use std::ops::Range;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, mpsc};
 
-use tf2tools_core::{MapMesh, Surface};
+use tf2tools_core::{
+    Lightmap, MapMesh, MapTexture, MapTextures, Surface, TexelFormat, TextureLimits,
+    load_map_textures,
+};
 use wgpu::util::DeviceExt as _;
 
-use super::renderer::{COLOR_FORMAT, DEPTH_FORMAT};
+use super::renderer::{COLOR_FORMAT, Command, DEPTH_FORMAT};
+
+/// Loads one map's textures; the real one is `tf2tools_core::load_map_textures`, tests fake it.
+/// Blocking; the error is the log line.
+pub type TextureLoader = Arc<
+    dyn Fn(&Path, &Path, &MapMesh, TextureLimits, &AtomicBool) -> Result<MapTextures, String>
+        + Send
+        + Sync,
+>;
+
+/// `load_map_textures` with its error as text.
+pub fn core_textures() -> TextureLoader {
+    Arc::new(|tf_dir, map, mesh, limits, cancel| {
+        load_map_textures(tf_dir, map, mesh, limits, cancel).map_err(|e| e.to_string())
+    })
+}
+
+/// The texture loads of one worker. Each load runs on its own thread and loops its result back
+/// as `Command::TexturesDone` tagged with the generation it started under, so a result that a
+/// newer scene or load has overtaken is dropped.
+pub(crate) struct TextureLoads {
+    loader: TextureLoader,
+    loopback: mpsc::Sender<Command>,
+    generation: u64,
+    cancel: Arc<AtomicBool>,
+}
+
+impl TextureLoads {
+    pub(crate) fn new(loader: TextureLoader, loopback: mpsc::Sender<Command>) -> Self {
+        Self {
+            loader,
+            loopback,
+            generation: 0,
+            cancel: Arc::new(AtomicBool::new(false)),
+        }
+    }
+
+    /// Makes the load in flight stale and tells its loader to stop early.
+    pub(crate) fn forget(&mut self) {
+        self.generation += 1;
+        self.cancel.store(true, Ordering::Relaxed);
+    }
+
+    /// Starts loading `mesh`'s textures on a `viewer-textures` thread, forgetting any older load.
+    pub(crate) fn start(
+        &mut self,
+        tf_dir: PathBuf,
+        map: PathBuf,
+        mesh: Arc<MapMesh>,
+        limits: TextureLimits,
+    ) {
+        self.forget();
+        let cancel = Arc::new(AtomicBool::new(false));
+        self.cancel = Arc::clone(&cancel);
+        let generation = self.generation;
+        let (loader, loopback) = (Arc::clone(&self.loader), self.loopback.clone());
+        let spawned = std::thread::Builder::new()
+            .name("viewer-textures".into())
+            .spawn(move || {
+                let result =
+                    crate::crash::catching(|| loader(&tf_dir, &map, &mesh, limits, &cancel))
+                        .unwrap_or_else(|payload| Err(crate::crash::panic_text(payload.as_ref())));
+                let _ = loopback.send(Command::TexturesDone { generation, result });
+            });
+        // Without a thread the load fails at once, so the viewer still hears that it is over.
+        if let Err(error) = spawned {
+            let result = Err(format!("no texture thread: {error}"));
+            let _ = self
+                .loopback
+                .send(Command::TexturesDone { generation, result });
+        }
+    }
+
+    /// Whether a result from `generation` belongs to the newest load.
+    pub(crate) fn is_current(&self, generation: u64) -> bool {
+        generation == self.generation
+    }
+}
 
 /// `[position; 3, normal; 3, uv; 2, lightmap uv; 2]` as f32.
 pub(crate) const MAP_VERTEX_BYTES: u64 = 40;
@@ -272,6 +356,8 @@ impl MapPipelines {
 
 struct Material {
     surface: Surface,
+    // The 1x1 reflectivity texel it draws with until, or unless, a texture arrives.
+    texel: wgpu::Texture,
     group: wgpu::BindGroup,
 }
 
@@ -339,6 +425,7 @@ impl MapScene {
                 );
                 Material {
                     surface: Surface::Opaque,
+                    texel: texture,
                     group,
                 }
             })
@@ -377,6 +464,60 @@ impl MapScene {
             lightmap,
             ranges,
         })
+    }
+
+    /// Draws each material with its loaded texture and surface (one without a texture keeps
+    /// its colour texel) and lights the map with the loaded lightmap. A texture or lightmap the
+    /// device cannot take, or whose bytes do not fit its size, is skipped with a warning.
+    pub(crate) fn apply(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        layouts: &MapLayouts,
+        textures: &MapTextures,
+        bc: bool,
+    ) {
+        let uploaded: Vec<Option<wgpu::Texture>> = (textures.textures().iter())
+            .map(|texture| upload_texture(device, queue, texture, bc))
+            .collect();
+        let skipped = uploaded.iter().filter(|t| t.is_none()).count();
+        if skipped > 0 {
+            tracing::warn!(
+                skipped,
+                "the demo viewer could not upload some map textures"
+            );
+        }
+        for (material, look) in self.materials.iter_mut().zip(textures.looks()) {
+            let texture = look
+                .texture()
+                .and_then(|i| uploaded.get(i as usize)?.as_ref())
+                .unwrap_or(&material.texel);
+            material.surface = look.surface();
+            material.group = layouts.group(
+                device,
+                &layouts.material,
+                texture,
+                &layouts.base_sampler,
+                surface_kind(material.surface),
+            );
+        }
+        if let Some(lightmap) = textures.lightmap() {
+            match upload_lightmap(device, queue, lightmap) {
+                Some(texture) => {
+                    self.lightmap = layouts.group(
+                        device,
+                        &layouts.lightmap,
+                        &texture,
+                        &layouts.lightmap_sampler,
+                        1,
+                    );
+                }
+                None => tracing::warn!(
+                    side = lightmap.side(),
+                    "the demo viewer could not upload the map's lightmap"
+                ),
+            }
+        }
     }
 
     /// Opaque and alpha-test ranges, with depth write. `render` calls it first.
@@ -488,6 +629,136 @@ fn texel_texture(
         size,
     );
     texture
+}
+
+// `texture` with every mip it stores, or None when the device lacks its format (BC without the
+// feature) or its sizes and bytes would fail validation. A BC mip under 4x4 is one whole block,
+// so each level copies at its physical, block-rounded size.
+fn upload_texture(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    texture: &MapTexture,
+    bc: bool,
+) -> Option<wgpu::Texture> {
+    let (format, block_bytes) = match texture.format() {
+        TexelFormat::Bc1 => (wgpu::TextureFormat::Bc1RgbaUnormSrgb, 8),
+        TexelFormat::Bc2 => (wgpu::TextureFormat::Bc2RgbaUnormSrgb, 16),
+        TexelFormat::Bc3 => (wgpu::TextureFormat::Bc3RgbaUnormSrgb, 16),
+        TexelFormat::Rgba8Srgb => (wgpu::TextureFormat::Rgba8UnormSrgb, 4),
+        _ => return None,
+    };
+    if format.is_compressed() && !bc {
+        return None;
+    }
+    let (width, height, mips) = (texture.width(), texture.height(), texture.mips());
+    let (block_w, block_h) = format.block_dimensions();
+    let max_side = device.limits().max_texture_dimension_2d;
+    let full_chain = 32 - width.max(height).leading_zeros();
+    let fits = width > 0
+        && height > 0
+        && width <= max_side
+        && height <= max_side
+        && width.is_multiple_of(block_w)
+        && height.is_multiple_of(block_h)
+        && !mips.is_empty()
+        && mips.len() as u32 <= full_chain;
+    if !fits {
+        return None;
+    }
+    let size = wgpu::Extent3d {
+        width,
+        height,
+        depth_or_array_layers: 1,
+    };
+    // Every level's layout first, so a short mip uploads nothing rather than half a texture.
+    let levels: Vec<(wgpu::Extent3d, u32, u32)> = (0..mips.len() as u32)
+        .map(|level| {
+            let extent = size
+                .mip_level_size(level, wgpu::TextureDimension::D2)
+                .physical_size(format);
+            (
+                extent,
+                extent.width / block_w * block_bytes,
+                extent.height / block_h,
+            )
+        })
+        .collect();
+    let whole = (levels.iter().zip(mips))
+        .all(|((_, row, rows), bytes)| bytes.len() == *row as usize * *rows as usize);
+    if !whole {
+        return None;
+    }
+    let gpu = device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("viewer map texture"),
+        size,
+        mip_level_count: mips.len() as u32,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format,
+        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+        view_formats: &[],
+    });
+    for (level, ((extent, row, rows), bytes)) in levels.into_iter().zip(mips).enumerate() {
+        queue.write_texture(
+            wgpu::TexelCopyTextureInfo {
+                texture: &gpu,
+                mip_level: level as u32,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+            },
+            bytes,
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(row),
+                rows_per_image: Some(rows),
+            },
+            extent,
+        );
+    }
+    Some(gpu)
+}
+
+// The lightmap atlas as one RGB9E5 texture, or None when its side and texels disagree or the
+// device cannot hold it.
+fn upload_lightmap(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    lightmap: &Lightmap,
+) -> Option<wgpu::Texture> {
+    let side = lightmap.side();
+    let max_side = device.limits().max_texture_dimension_2d;
+    if side == 0 || side > max_side || lightmap.texels().len() != side as usize * side as usize {
+        return None;
+    }
+    let size = wgpu::Extent3d {
+        width: side,
+        height: side,
+        depth_or_array_layers: 1,
+    };
+    let texture = device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("viewer lightmap"),
+        size,
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: wgpu::TextureFormat::Rgb9e5Ufloat,
+        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+        view_formats: &[],
+    });
+    let bytes: Vec<u8> = (lightmap.texels().iter())
+        .flat_map(|texel| texel.to_ne_bytes())
+        .collect();
+    queue.write_texture(
+        texture.as_image_copy(),
+        &bytes,
+        wgpu::TexelCopyBufferLayout {
+            offset: 0,
+            bytes_per_row: Some(4 * side),
+            rows_per_image: Some(side),
+        },
+        size,
+    );
+    Some(texture)
 }
 
 // A linear 0..1 channel as an sRGB byte, by the standard transfer.

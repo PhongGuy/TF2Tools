@@ -9,12 +9,16 @@ use std::time::{Duration, Instant};
 
 use crate::support::demo_view_fixtures::{BspOptions, bsp};
 use crate::support::fake_rig::{fake_loader, pose_input};
+use tf2tools_app::viewer::map_draw::TextureLoader;
 use tf2tools_app::viewer::renderer::join_render_workers;
-use tf2tools_app::viewer::rig::RigLoader;
+use tf2tools_app::viewer::rig::{RigLoader, core_rigs};
 use tf2tools_app::viewer::{DrawRequest, RenderEvent, Renderer, SceneRenderer, math};
 use tf2tools_app::viewer::{FrameStats, PlayerBox, PlayerDraw, ProjectileShot};
 use tf2tools_core::load_map_mesh;
 use tf2tools_core::{AnimSlots, MoverPose, Team, Tf2Install, TfClass, read_demo_tracks};
+use tf2tools_core::{
+    MapMesh, MapTexture, MapTextures, MaterialLook, Surface, TexelFormat, TextureLimits,
+};
 
 // The GPU tests take turns: the NVIDIA Vulkan/EGL driver deadlocks when one device is torn
 // down while another comes up, and a quit join stops every live worker in the process.
@@ -757,6 +761,189 @@ fn the_grey_world_still_draws_grey() {
         "{:?}",
         (r, g, b)
     );
+    drop(renderer);
+    wait_closed(&events);
+}
+
+// An RGBA8 4x4 texture of one colour with its 2x2 and 1x1 mips.
+fn solid(rgba: [u8; 4]) -> MapTexture {
+    let level = |side: usize| rgba.repeat(side * side);
+    MapTexture::new(
+        4,
+        4,
+        TexelFormat::Rgba8Srgb,
+        vec![level(4), level(2), level(1)],
+    )
+}
+
+// `fake_loader` is taken by the fake rig import, so the texture fake has its own name.
+fn texture_loader(
+    make: impl Fn(&MapMesh, TextureLimits, &AtomicBool) -> Result<MapTextures, String>
+    + Send
+    + Sync
+    + 'static,
+) -> TextureLoader {
+    Arc::new(
+        move |_tf: &Path,
+              _map: &Path,
+              mesh: &MapMesh,
+              limits: TextureLimits,
+              cancel: &AtomicBool| { make(mesh, limits, cancel) },
+    )
+}
+
+fn textured(
+    loader: TextureLoader,
+    opts: BspOptions,
+) -> (Renderer, async_channel::Receiver<RenderEvent>) {
+    let renderer = Renderer::spawn_with_loaders(core_rigs(), loader);
+    let events = renderer.events();
+    assert!(
+        matches!(next_event(&events, "the device"), RenderEvent::Ready),
+        "this machine has no usable GPU adapter"
+    );
+    renderer.load_scene(Arc::new(load_map_mesh(&bsp(&opts)).unwrap()));
+    (renderer, events)
+}
+
+fn wait_textures(events: &async_channel::Receiver<RenderEvent>) -> bool {
+    loop {
+        if let RenderEvent::TexturesLoaded { loaded } = next_event(events, "the textures") {
+            return loaded;
+        }
+    }
+}
+
+fn world_only() -> BspOptions {
+    BspOptions {
+        brush: ("200 0 0", "0 0 0"),
+        ..BspOptions::default()
+    }
+}
+
+#[test]
+fn loaded_textures_replace_the_flat_colour() {
+    let _turn = one_at_a_time();
+    let loader = texture_loader(|mesh, _, _| {
+        let looks = mesh
+            .materials()
+            .iter()
+            .map(|_| MaterialLook::new(Some(0), Surface::Opaque))
+            .collect();
+        Ok(MapTextures::new(
+            vec![solid([255, 0, 0, 255])],
+            looks,
+            None,
+            0,
+        ))
+    });
+    let (renderer, events) = textured(loader, world_only());
+    renderer.load_textures(PathBuf::from("/tf"), PathBuf::from("/tf/maps/m.bsp"));
+    assert!(wait_textures(&events));
+    let (r, g, b) = centre_pixel(&renderer, &events, 1);
+    assert!(r > 100 && g < 40 && b < 40, "{:?}", (r, g, b));
+    drop(renderer);
+    wait_closed(&events);
+}
+
+#[test]
+fn a_failing_or_panicking_loader_leaves_the_flat_map() {
+    let _turn = one_at_a_time();
+    for loader in [
+        texture_loader(|_, _, _| Err("no textures".into())),
+        texture_loader(|_, _, _| panic!("a broken texture")),
+    ] {
+        let (renderer, events) = textured(loader, world_only());
+        renderer.load_textures(PathBuf::from("/tf"), PathBuf::from("/tf/maps/m.bsp"));
+        assert!(!wait_textures(&events));
+        let (r, g, b) = centre_pixel(&renderer, &events, 1);
+        assert!(
+            r > 40 && r.abs_diff(g) < 8 && g.abs_diff(b) < 8,
+            "{:?}",
+            (r, g, b)
+        );
+        drop(renderer);
+        wait_closed(&events);
+    }
+}
+
+#[test]
+fn a_result_for_an_older_scene_is_dropped_and_its_load_cancelled() {
+    let _turn = one_at_a_time();
+    let saw_cancel = Arc::new(AtomicBool::new(false));
+    let seen = Arc::clone(&saw_cancel);
+    let loader = texture_loader(move |mesh, _, cancel| {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while !cancel.load(Ordering::Relaxed) && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        seen.store(cancel.load(Ordering::Relaxed), Ordering::Relaxed);
+        let looks = mesh
+            .materials()
+            .iter()
+            .map(|_| MaterialLook::new(Some(0), Surface::Opaque))
+            .collect();
+        Ok(MapTextures::new(
+            vec![solid([255, 0, 0, 255])],
+            looks,
+            None,
+            0,
+        ))
+    });
+    let (renderer, events) = textured(loader, world_only());
+    renderer.load_textures(PathBuf::from("/tf"), PathBuf::from("/tf/maps/m.bsp"));
+    renderer.load_scene(Arc::new(load_map_mesh(&bsp(&world_only())).unwrap()));
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !saw_cancel.load(Ordering::Relaxed) {
+        assert!(
+            Instant::now() < deadline,
+            "the old load was never cancelled"
+        );
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    std::thread::sleep(Duration::from_millis(100));
+    let (r, g, b) = centre_pixel(&renderer, &events, 1);
+    assert!(
+        r.abs_diff(g) < 8 && g.abs_diff(b) < 8,
+        "a stale texture drew: {:?}",
+        (r, g, b)
+    );
+    drop(renderer);
+    wait_closed(&events);
+}
+
+#[test]
+fn a_bc1_texture_uploads_with_its_sub_block_mips_when_the_device_has_bc() {
+    let _turn = one_at_a_time();
+    // One solid-red BC1 block per level (colour0 0xF800, indices 0), for 4x4, 2x2 and 1x1.
+    let block = vec![0x00, 0xF8, 0, 0, 0, 0, 0, 0];
+    let used_bc = Arc::new(AtomicBool::new(false));
+    let seen = Arc::clone(&used_bc);
+    let loader = texture_loader(move |mesh, limits, _| {
+        let texture = if limits.compressed() {
+            seen.store(true, Ordering::Relaxed);
+            MapTexture::new(
+                4,
+                4,
+                TexelFormat::Bc1,
+                vec![block.clone(), block.clone(), block.clone()],
+            )
+        } else {
+            solid([255, 0, 0, 255])
+        };
+        let looks = mesh
+            .materials()
+            .iter()
+            .map(|_| MaterialLook::new(Some(0), Surface::Opaque))
+            .collect();
+        Ok(MapTextures::new(vec![texture], looks, None, 0))
+    });
+    let (renderer, events) = textured(loader, world_only());
+    renderer.load_textures(PathBuf::from("/tf"), PathBuf::from("/tf/maps/m.bsp"));
+    assert!(wait_textures(&events));
+    let (r, g, b) = centre_pixel(&renderer, &events, 1);
+    assert!(r > 100 && g < 40 && b < 40, "{:?}", (r, g, b));
+    println!("BC path taken: {}", used_bc.load(Ordering::Relaxed));
     drop(renderer);
     wait_closed(&events);
 }
