@@ -168,7 +168,7 @@ TF2Tools is not made, sponsored, endorsed or licensed by, or affiliated with Val
 
 TF2Tools 6 is written in Rust with [GPUI](https://www.gpui.rs/), the UI framework behind the Zed editor. There is no web view: `crates/tf2tools-core` holds the library, installs, file formats and store clients without any UI, and `crates/tf2tools-app` is the app.
 
-To build and try it from source you need Rust 1.99 or newer, and on Linux the system libraries listed in [CONTRIBUTING.md](CONTRIBUTING.md#requirements). Then:
+To build and try it from source you need Rust 1.100 or newer, and on Linux the system libraries listed in [CONTRIBUTING.md](CONTRIBUTING.md#requirements). Then:
 
 ```bash
 git clone https://github.com/PhongGuy/TF2Tools.git
