@@ -118,6 +118,7 @@ pub(crate) fn pack(mesh: &RigMesh, bones: usize) -> Result<SkinMesh, String> {
             first: g.first(),
             count: g.count(),
             eyeball: g.eyeball(),
+            material: g.material(),
         })
         .collect();
     let parts = SkinParts {
@@ -127,6 +128,7 @@ pub(crate) fn pack(mesh: &RigMesh, bones: usize) -> Result<SkinMesh, String> {
         bone_weights: mesh.bone_weights(),
         indices: mesh.indices(),
         groups: &groups,
+        uvs: mesh.uvs(),
     };
     SkinMesh::new(&parts, bones).map_err(|e| e.to_string())
 }

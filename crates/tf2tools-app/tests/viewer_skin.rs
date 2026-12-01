@@ -1,10 +1,13 @@
 //! Skinned meshes and the per-player palette blocks the GPU reads, with no GPU.
 
+use std::collections::HashSet;
+
 use tf2tools_app::viewer::skin::{
     self, MAX_BONES, PALETTE_BLOCK, SKIN_VERTEX_BYTES, SkinGroup, SkinMesh, SkinMeshError,
     SkinParts,
 };
-use tf2tools_core::BoneMatrix;
+use tf2tools_app::viewer::skin_draw::{SKIN_ENTRIES, skin_entry};
+use tf2tools_core::{BoneMatrix, Team, TfClass};
 
 fn floats(bytes: &[u8]) -> Vec<f32> {
     bytes
@@ -20,6 +23,7 @@ fn near(a: [f32; 3], b: [f32; 3]) -> bool {
 }
 
 const QUAD: [[f32; 3]; 4] = [[0., 0., 0.], [1., 0., 0.], [0., 1., 0.], [1., 1., 0.]];
+const QUAD_UV: [[f32; 2]; 4] = [[0., 0.], [1., 0.], [0., 1.], [1., 1.]];
 
 fn quad(groups: &[SkinGroup]) -> Result<SkinMesh, SkinMeshError> {
     SkinMesh::new(
@@ -30,6 +34,7 @@ fn quad(groups: &[SkinGroup]) -> Result<SkinMesh, SkinMeshError> {
             bone_weights: &[[1., 0., 0.]; 4],
             indices: &[0, 1, 2, 1, 3, 2],
             groups,
+            uvs: &QUAD_UV,
         },
         2,
     )
@@ -40,6 +45,16 @@ fn group(first: usize, count: usize, eyeball: bool) -> SkinGroup {
         first,
         count,
         eyeball,
+        material: 0,
+    }
+}
+
+fn material_group(first: usize, count: usize, material: usize) -> SkinGroup {
+    SkinGroup {
+        first,
+        count,
+        eyeball: false,
+        material,
     }
 }
 
@@ -91,23 +106,29 @@ fn a_block_is_the_colour_then_the_world_times_each_bone() {
 }
 
 #[test]
-fn a_skin_mesh_packs_forty_byte_vertices_and_leaves_out_eyeballs() {
+fn a_skin_mesh_packs_forty_eight_byte_vertices_and_leaves_out_eyeballs() {
     let mesh = quad(&[group(0, 3, false), group(3, 3, true)]).unwrap();
-    assert_eq!(SKIN_VERTEX_BYTES, 40);
-    assert_eq!(mesh.vertex_bytes().len(), 4 * 40);
-    let second = &mesh.vertex_bytes()[40..80];
+    assert_eq!(SKIN_VERTEX_BYTES, 48);
+    assert_eq!(mesh.vertex_bytes().len(), 4 * 48);
+    let second = &mesh.vertex_bytes()[48..96];
     assert_eq!(floats(&second[..24]), [1., 0., 0., 0., 0., 1.]);
     assert_eq!(second[24..28], [1, 0, 0, 0]);
-    assert_eq!(floats(&second[28..]), [1., 0., 0.]);
+    assert_eq!(floats(&second[28..40]), [1., 0., 0.]);
+    assert_eq!(floats(&second[40..]), [1., 0.]);
     assert_eq!(mesh.indices(), [0, 1, 2, 1, 3, 2]);
     assert_eq!(mesh.ranges(), std::slice::from_ref(&(0..3)));
-    assert_eq!(mesh.gpu_bytes(), 160 + 12);
+    assert_eq!(mesh.range_materials(), [0]);
+    assert_eq!(mesh.gpu_bytes(), 192 + 12);
 }
 
 #[test]
-fn adjacent_body_groups_merge_into_one_draw() {
-    let mesh = quad(&[group(0, 3, false), group(3, 3, false)]).unwrap();
-    assert_eq!(mesh.ranges(), std::slice::from_ref(&(0..6)));
+fn adjacent_groups_merge_only_when_they_share_a_material() {
+    let same = quad(&[group(0, 3, false), group(3, 3, false)]).unwrap();
+    assert_eq!(same.ranges(), std::slice::from_ref(&(0..6)));
+    assert_eq!(same.range_materials(), [0]);
+    let apart = quad(&[material_group(0, 3, 2), material_group(3, 3, 5)]).unwrap();
+    assert_eq!(apart.ranges(), [0..3, 3..6]);
+    assert_eq!(apart.range_materials(), [2, 5]);
 }
 
 #[test]
@@ -120,6 +141,7 @@ fn a_vertex_without_weight_follows_its_first_bone() {
             bone_weights: &[[0., 0., 0.]; 3],
             indices: &[0, 1, 2],
             groups: &[group(0, 3, false)],
+            uvs: &QUAD_UV[..3],
         },
         2,
     )
@@ -136,7 +158,16 @@ fn broken_meshes_are_refused() {
         bone_weights: &[[1., 0., 0.]; 4],
         indices: &[0, 1, 2],
         groups: &[group(0, 3, false)],
+        uvs: &QUAD_UV,
     };
+    let short_uvs = SkinParts {
+        uvs: &QUAD_UV[..3],
+        ..base
+    };
+    assert_eq!(
+        SkinMesh::new(&short_uvs, 1),
+        Err(SkinMeshError::LengthMismatch)
+    );
     let short_normals = SkinParts {
         normals: &[[0., 0., 1.]; 3],
         ..base
@@ -179,4 +210,18 @@ fn broken_meshes_are_refused() {
         ..base
     };
     assert_eq!(SkinMesh::new(&ragged, 1), Err(SkinMeshError::BadGroup(0)));
+}
+
+#[test]
+fn every_class_and_team_has_its_own_skin_entry() {
+    let mut seen = HashSet::new();
+    for class in TfClass::ALL {
+        for team in [Team::Red, Team::Blue] {
+            let entry = skin_entry(class, team).expect("a class in ALL");
+            assert!(entry < SKIN_ENTRIES);
+            assert!(seen.insert(entry), "{class:?} {team:?} shares an entry");
+        }
+    }
+    assert_eq!(skin_entry(TfClass::Scout, Team::Red), Some(0));
+    assert_eq!(skin_entry(TfClass::Scout, Team::Blue), Some(1));
 }

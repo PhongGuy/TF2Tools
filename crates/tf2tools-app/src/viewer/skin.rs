@@ -9,8 +9,8 @@ use tf2tools_core::BoneMatrix;
 pub const MAX_BONES: usize = 128;
 /// Team colour (vec4), then MAX_BONES bones of three vec4 rows.
 pub const PALETTE_BLOCK: usize = 16 + MAX_BONES * 48;
-/// Position and normal (3 f32 each), four bone indices (u8), three weights (f32).
-pub const SKIN_VERTEX_BYTES: usize = 40;
+/// Position and normal (3 f32 each), four bone indices (u8), three weights (f32), uv (2 f32).
+pub const SKIN_VERTEX_BYTES: usize = 48;
 
 /// PALETTE_BLOCK rounded up to a multiple of `alignment` (a power of two, at least 1).
 pub fn palette_stride(alignment: u32) -> u64 {
@@ -69,12 +69,14 @@ pub fn write_block(out: &mut [u8], color: [f32; 3], world: &BoneMatrix, bones: &
     block[written..].fill(0);
 }
 
-/// One mesh group: a run of `count` entries of `indices` starting at `first`.
+/// One mesh group: a run of `count` entries of `indices` starting at `first`, drawn with the
+/// model's material slot `material`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SkinGroup {
     pub first: usize,
     pub count: usize,
     pub eyeball: bool,
+    pub material: usize,
 }
 
 /// A rig mesh's vertex streams and index list, borrowed for packing.
@@ -86,6 +88,7 @@ pub struct SkinParts<'a> {
     pub bone_weights: &'a [[f32; 3]],
     pub indices: &'a [u16],
     pub groups: &'a [SkinGroup],
+    pub uvs: &'a [[f32; 2]],
 }
 
 /// Why a rig mesh cannot be packed for skinning.
@@ -109,17 +112,19 @@ pub struct SkinMesh {
     vertex_bytes: Vec<u8>,
     indices: Vec<u16>,
     ranges: Vec<Range<u32>>,
+    range_materials: Vec<usize>,
 }
 
 impl SkinMesh {
     /// Checks `parts` against a rig of `bones` bones and packs it; eyeball groups are left
-    /// out and adjacent remaining groups merge into one draw range.
+    /// out and adjacent remaining groups with the same material merge into one draw range.
     pub fn new(parts: &SkinParts<'_>, bones: usize) -> Result<SkinMesh, SkinMeshError> {
         let count = parts.positions.len();
         if [
             parts.normals.len(),
             parts.bone_indices.len(),
             parts.bone_weights.len(),
+            parts.uvs.len(),
         ]
         .iter()
         .any(|len| *len != count)
@@ -142,6 +147,7 @@ impl SkinMesh {
             return Err(SkinMeshError::BoneOutOfRange(*bone));
         }
         let mut ranges: Vec<Range<u32>> = Vec::new();
+        let mut range_materials: Vec<usize> = Vec::new();
         for (i, group) in parts.groups.iter().enumerate() {
             let end = group.first.checked_add(group.count);
             if end.is_none_or(|end| end > parts.indices.len()) || group.count % 3 != 0 {
@@ -151,10 +157,14 @@ impl SkinMesh {
                 continue;
             }
             let range = group.first as u32..(group.first + group.count) as u32;
-            if let Some(last) = ranges.last_mut().filter(|last| last.end == range.start) {
-                last.end = range.end;
-            } else {
-                ranges.push(range);
+            let joins = ranges.last().is_some_and(|last| last.end == range.start)
+                && range_materials.last() == Some(&group.material);
+            match ranges.last_mut() {
+                Some(last) if joins => last.end = range.end,
+                _ => {
+                    ranges.push(range);
+                    range_materials.push(group.material);
+                }
             }
         }
 
@@ -170,11 +180,13 @@ impl SkinMesh {
                 weights = [1., 0., 0.];
             }
             vertex_bytes.extend(weights.into_iter().flat_map(f32::to_ne_bytes));
+            vertex_bytes.extend(parts.uvs[v].into_iter().flat_map(f32::to_ne_bytes));
         }
         Ok(SkinMesh {
             vertex_bytes,
             indices: parts.indices.to_vec(),
             ranges,
+            range_materials,
         })
     }
 
@@ -191,6 +203,11 @@ impl SkinMesh {
         &self.ranges
     }
 
+    /// The material slot of each entry of `ranges()`.
+    pub fn range_materials(&self) -> &[usize] {
+        &self.range_materials
+    }
+
     /// Bytes the GPU buffers take: vertices plus indices.
     pub fn gpu_bytes(&self) -> usize {
         self.vertex_bytes.len() + self.indices.len() * size_of::<u16>()
@@ -201,5 +218,6 @@ impl SkinMesh {
         self.vertex_bytes.capacity()
             + self.indices.capacity() * size_of::<u16>()
             + self.ranges.capacity() * size_of::<Range<u32>>()
+            + self.range_materials.capacity() * size_of::<usize>()
     }
 }
