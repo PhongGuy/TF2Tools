@@ -701,7 +701,8 @@ type Corner = ([f32; 3], [f32; 3], [f32; 2], [f32; 2]);
 fn mover_rest(index: usize, entity: &vbsp::RawEntity) -> Option<MoverPose> {
     let class = entity.prop("classname")?;
     let model = u32::try_from(index).ok()?;
-    MOVING_CLASSES.contains(&class).then(|| {
+    let moving = MOVING_CLASSES.iter().any(|c| class.eq_ignore_ascii_case(c));
+    moving.then(|| {
         MoverPose::new(
             model,
             vec3(entity.prop("origin")),

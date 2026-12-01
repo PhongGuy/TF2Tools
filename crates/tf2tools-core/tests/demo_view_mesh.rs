@@ -563,6 +563,18 @@ fn every_moving_class_is_split_out() {
 }
 
 #[test]
+fn a_moving_class_is_matched_in_any_case() {
+    for class in ["Func_Door", "FUNC_DOOR_ROTATING"] {
+        let mesh = mesh(BspOptions {
+            brush_class: class,
+            ..BspOptions::default()
+        });
+        assert_eq!(mesh.movers().len(), 1, "{class}");
+        assert_eq!(mesh.triangle_count(), 2, "{class}");
+    }
+}
+
+#[test]
 fn a_func_brush_stays_baked() {
     let mesh = mesh(BspOptions::default());
     assert!(mesh.movers().is_empty());
