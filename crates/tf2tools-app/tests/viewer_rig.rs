@@ -3,14 +3,18 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use crate::support::fake_rig::{FakeRig, Lift, pose_input};
 use tf2tools_app::viewer::math::{self, BLU, RED, WEAPON_GREY};
 use tf2tools_app::viewer::rig::{Posing, Rig, core_rigs, pose_palettes};
 use tf2tools_app::viewer::skin::{self, PALETTE_BLOCK};
+use tf2tools_app::viewer::skin_draw::{
+    PLAYER_SKIN_BUDGET, PLAYER_SKIN_SIDE, SKIN_ENTRIES, core_skins, skin_batch, skin_sources,
+};
 use tf2tools_app::viewer::{PlayerBox, PlayerDraw};
-use tf2tools_core::{AnimSlots, Team, Tf2Install, TfClass, read_demo_tracks};
+use tf2tools_core::ClassRig;
+use tf2tools_core::{AnimSlots, Team, TextureLimits, Tf2Install, TfClass, read_demo_tracks};
 
 fn floats(bytes: &[u8]) -> Vec<f32> {
     bytes
@@ -25,6 +29,13 @@ fn floats(bytes: &[u8]) -> Vec<f32> {
 fn a_folder_without_tf2_gives_no_rig() {
     let dir = tempfile::tempdir().unwrap();
     assert!(core_rigs()(dir.path(), TfClass::Scout).is_err());
+}
+
+#[test]
+fn a_folder_without_tf2_gives_no_skins() {
+    let dir = tempfile::tempdir().unwrap();
+    let limits = TextureLimits::new(false);
+    assert!(core_skins()(dir.path(), limits, &AtomicBool::new(false)).is_err());
 }
 
 #[test]
@@ -171,4 +182,95 @@ fn koth_moments_for_pilot_qa() {
         "ticks {first}..{last}; looking up {up:?}; looking down {down:?}; landing {landing:?}"
     );
     assert!(up.is_some() && down.is_some() && landing.is_some());
+}
+
+#[test]
+#[ignore = "needs a TF2 install; run with --release"]
+fn the_real_player_skins_fit_forty_mib_in_time() {
+    let tf = real_tf();
+    let cancel = AtomicBool::new(false);
+    for compressed in [true, false] {
+        let started = Instant::now();
+        let mut sources = skin_sources(&tf, &cancel).expect("the material tables");
+        let read = started.elapsed();
+        assert!(
+            sources.sets.iter().all(Option::is_some),
+            "a class rig failed"
+        );
+        let limits = TextureLimits::new(compressed)
+            .with_budget(PLAYER_SKIN_BUDGET)
+            .with_max_side(PLAYER_SKIN_SIDE);
+        let started = Instant::now();
+        let skins = skin_batch(&mut sources, limits, &cancel).expect("the player skins");
+        let batch = started.elapsed();
+        println!(
+            "player skins, compressed {compressed}: tables {read:?}, batch {batch:?}, {} B in {} textures",
+            skins.bytes(),
+            skins.textures.len()
+        );
+        assert_eq!(skins.looks.len(), SKIN_ENTRIES);
+        assert!(skins.bytes() <= PLAYER_SKIN_BUDGET, "{} B", skins.bytes());
+        for (entry, looks) in skins.looks.iter().enumerate() {
+            assert!(
+                looks.iter().any(|l| l.texture.is_some()),
+                "entry {entry} has no texture"
+            );
+        }
+        for class in 0..9 {
+            assert_ne!(
+                skins.looks[2 * class],
+                skins.looks[2 * class + 1],
+                "class {class}: RED is BLU"
+            );
+        }
+        assert!(read <= Duration::from_millis(500), "tables {read:?}");
+        let limit = Duration::from_millis(if compressed { 1000 } else { 1500 });
+        assert!(batch <= limit, "batch {batch:?}");
+    }
+}
+
+fn sub(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
+    [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
+}
+
+fn cross(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
+    [
+        a[1] * b[2] - a[2] * b[1],
+        a[2] * b[0] - a[0] * b[2],
+        a[0] * b[1] - a[1] * b[0],
+    ]
+}
+
+fn dot(a: [f32; 3], b: [f32; 3]) -> f32 {
+    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+}
+
+#[test]
+#[ignore = "needs a TF2 install; run with --release"]
+fn class_models_wind_their_front_faces_clockwise() {
+    let tf = real_tf();
+    for class in TfClass::ALL {
+        let rig = ClassRig::load(&tf, class).expect("a class rig");
+        let mesh = rig.mesh();
+        let (p, n) = (mesh.positions(), mesh.normals());
+        let (mut clockwise, mut counted) = (0usize, 0usize);
+        for t in mesh.indices().as_chunks::<3>().0 {
+            let [a, b, c] = t.map(usize::from);
+            let face = cross(sub(p[b], p[a]), sub(p[c], p[a]));
+            let normal = [0, 1, 2].map(|k| n[a][k] + n[b][k] + n[c][k]);
+            let d = dot(face, normal);
+            if d.abs() < 1e-6 {
+                continue;
+            }
+            counted += 1;
+            if d < 0. {
+                clockwise += 1;
+            }
+        }
+        println!("{class:?}: {clockwise} of {counted} clockwise");
+        assert!(
+            clockwise * 100 >= counted * 90,
+            "{class:?}: {clockwise} of {counted}"
+        );
+    }
 }

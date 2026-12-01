@@ -15,6 +15,7 @@ use tf2tools_core::{
 };
 use wgpu::util::DeviceExt as _;
 
+use super::gpu_texture;
 use super::held::{GpuHeld, Held, Weapons};
 use super::map_draw::{
     MapLayouts, MapPipelines, MapScene, TextureLoader, TextureLoads, core_textures,
@@ -23,6 +24,10 @@ use super::math::{
     eye_of, mover_vertices, padded_row_bytes, player_box_vertices, projectile_vertices, unpad_rows,
 };
 use super::rig::{self, ModelLoader, Rig, RigLoader, core_models, rigs_only};
+use super::skin_draw::{
+    self, GpuSkins, ModelSkins, PLAYER_SKIN_BUDGET, PLAYER_SKIN_SIDE, SkinLoader, SkinLoads,
+    SkinPipelines, core_skins,
+};
 use super::viewmodel::{GpuArms, ViewRig, ViewmodelPass};
 use super::{
     DrawRequest, FrameStats, PlayerBox, PlayerDraw, ProjectileShot, RenderEvent, RendererError,
@@ -94,51 +99,6 @@ fn fs(in: Out) -> @location(0) vec4<f32> {
 }
 ";
 
-// Skinned class models: each vertex blends up to three bones of its player's palette block,
-// whose bones already hold the world transform; flat team colour, lit two-sided like the boxes.
-const SKIN_SHADER: &str = r"
-struct Uniforms { view_proj: mat4x4<f32>, light: vec4<f32> };
-@group(0) @binding(0) var<uniform> u: Uniforms;
-
-struct Bone { x: vec4<f32>, y: vec4<f32>, z: vec4<f32> };
-struct Palette { color: vec4<f32>, bones: array<Bone, 128> };
-@group(1) @binding(0) var<uniform> palette: Palette;
-
-struct Out { @builtin(position) pos: vec4<f32>, @location(0) normal: vec3<f32> };
-
-fn apply(b: Bone, p: vec4<f32>) -> vec3<f32> {
-    return vec3<f32>(dot(b.x, p), dot(b.y, p), dot(b.z, p));
-}
-
-@vertex
-fn vs(
-    @location(0) pos: vec3<f32>,
-    @location(1) normal: vec3<f32>,
-    @location(2) bones: vec4<u32>,
-    @location(3) weights: vec3<f32>,
-) -> Out {
-    let p = vec4<f32>(pos, 1.0);
-    let n = vec4<f32>(normal, 0.0);
-    var world = vec3<f32>(0.0);
-    var turned = vec3<f32>(0.0);
-    for (var i = 0u; i < 3u; i++) {
-        let bone = palette.bones[min(bones[i], 127u)];
-        world += weights[i] * apply(bone, p);
-        turned += weights[i] * apply(bone, n);
-    }
-    var out: Out;
-    out.pos = u.view_proj * vec4<f32>(world, 1.0);
-    out.normal = turned;
-    return out;
-}
-
-@fragment
-fn fs(in: Out) -> @location(0) vec4<f32> {
-    let shade = 0.35 + 0.65 * abs(dot(normalize(in.normal), u.light.xyz));
-    return vec4<f32>(pow(palette.color.rgb, vec3<f32>(2.2)) * shade, 1.0);
-}
-";
-
 // Every worker spawned and not yet joined, so app quit can stop them and wait for their device
 // teardown, and a new worker can wait for older ones that are closing.
 static WORKERS: Mutex<Vec<Worker>> = Mutex::new(Vec::new());
@@ -179,6 +139,10 @@ pub(crate) enum Command {
         generation: u64,
         class: TfClass,
         arms: Result<Arc<dyn ViewRig>, String>,
+    },
+    SkinsDone {
+        generation: u64,
+        result: Result<ModelSkins, String>,
     },
     Draw(DrawRequest),
     Stop,
@@ -496,7 +460,7 @@ pub struct Renderer {
 impl Renderer {
     /// Starts the worker with the real rigs and weapons; its first event is `Ready` or `Failed`.
     pub fn spawn() -> Self {
-        Self::spawn_with_models(core_models(), core_textures())
+        Self::spawn_with_all(core_models(), core_textures(), core_skins())
     }
 
     /// Starts the worker, reading class rigs through `rigs` once `load_models` names a folder.
@@ -512,11 +476,22 @@ impl Renderer {
     /// Starts the worker reading each folder's models through one source `models` opens, and
     /// map textures through `textures`.
     pub fn spawn_with_models(models: ModelLoader, textures: TextureLoader) -> Self {
+        Self::spawn_with_all(models, textures, core_skins())
+    }
+
+    /// Starts the worker with `rigs` for class models, the real map textures, and player skins
+    /// read through `skins` whenever `load_models` names a folder.
+    pub fn spawn_with_skins(rigs: RigLoader, skins: SkinLoader) -> Self {
+        Self::spawn_with_all(rigs_only(rigs), core_textures(), skins)
+    }
+
+    fn spawn_with_all(models: ModelLoader, textures: TextureLoader, skins: SkinLoader) -> Self {
         let (commands, inbox) = mpsc::channel();
-        // The worker holds its own sender for rig and texture results, so `Stop` stays the way
-        // it ends.
+        // The worker holds its own sender for rig, texture and skin results, so `Stop` stays
+        // the way it ends.
         let models = Models::new(models, commands.clone());
         let textures = TextureLoads::new(textures, commands.clone());
+        let skins = SkinLoads::new(skins, commands.clone());
         let (sender, events) = async_channel::unbounded();
         let worker_sender = sender.clone();
         let id = NEXT_WORKER.fetch_add(1, Ordering::Relaxed);
@@ -532,7 +507,7 @@ impl Renderer {
                 }
                 // A panic (wgpu reports validation errors that way) ends the worker as a failure.
                 if let Err(payload) =
-                    crate::crash::catching(|| run(&inbox, &worker_sender, models, textures))
+                    crate::crash::catching(|| run(&inbox, &worker_sender, models, textures, skins))
                 {
                     let error = RendererError::Device(crate::crash::panic_text(payload.as_ref()));
                     let _ = worker_sender.try_send(RenderEvent::Failed(error));
@@ -668,8 +643,9 @@ fn run(
     events: &async_channel::Sender<RenderEvent>,
     mut models: Models,
     textures: TextureLoads,
+    skins: SkinLoads,
 ) {
-    let mut gpu = match Gpu::new(textures) {
+    let mut gpu = match Gpu::new(textures, skins) {
         Ok(gpu) => gpu,
         Err(error) => {
             let _ = events.try_send(RenderEvent::Failed(error));
@@ -738,7 +714,10 @@ fn step(
     while let Some(command) = next {
         match command {
             Command::LoadScene(mesh) => gpu.load_scene(&mesh),
-            Command::LoadModels(tf_dir) => models.load(tf_dir),
+            Command::LoadModels(tf_dir) => {
+                gpu.load_skins(tf_dir.clone());
+                models.load(tf_dir);
+            }
             Command::LoadWeapons(tf_dir, table) => models.set_weapons(&tf_dir, table),
             Command::LoadTextures { tf_dir, map } => gpu.load_textures(tf_dir, map),
             Command::TexturesDone { generation, result } => {
@@ -759,6 +738,9 @@ fn step(
                 class,
                 arms,
             } => models.arms_done(generation, class, arms, &gpu.device, events),
+            Command::SkinsDone { generation, result } => {
+                gpu.skins_done(generation, result, events);
+            }
             Command::Draw(request) => draw = Some(request),
             Command::Stop => return Ok(true),
         }
@@ -859,7 +841,7 @@ struct Gpu {
     queue: wgpu::Queue,
     mover_pipeline: wgpu::RenderPipeline,
     box_pipeline: wgpu::RenderPipeline,
-    skin_pipeline: wgpu::RenderPipeline,
+    skin_pipelines: SkinPipelines,
     map_layouts: MapLayouts,
     map_pipelines: MapPipelines,
     uniforms: wgpu::Buffer,
@@ -871,6 +853,13 @@ struct Gpu {
     textures: TextureLoads,
     // Whether the device took BC texture compression, which sets the texture load's limits.
     bc: bool,
+    skins: SkinLoads,
+    skin_layout: wgpu::BindGroupLayout,
+    skin_sampler: wgpu::Sampler,
+    // The white texel behind `flat_group`, which every untextured model range draws with.
+    flat_texel: wgpu::Texture,
+    flat_group: wgpu::BindGroup,
+    player_skins: Option<GpuSkins>,
     players: Players,
     movers: Movers,
     posed: Posed,
@@ -881,7 +870,7 @@ struct Gpu {
 }
 
 impl Gpu {
-    fn new(textures: TextureLoads) -> Result<Self, RendererError> {
+    fn new(textures: TextureLoads, skins: SkinLoads) -> Result<Self, RendererError> {
         let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
         // High performance ranks discrete GPUs first and CPU renderers such as lavapipe last.
         let options = wgpu::RequestAdapterOptions {
@@ -1016,7 +1005,11 @@ impl Gpu {
                 count: None,
             }],
         });
-        let skin_pipeline = Self::skin_pipeline(&device, &layout, &palette_layout);
+        let skin_layout = gpu_texture::material_layout(&device);
+        let skin_sampler = gpu_texture::base_sampler(&device);
+        let (flat_texel, flat_group) =
+            skin_draw::flat_group(&device, &queue, &skin_layout, &skin_sampler);
+        let skin_pipelines = SkinPipelines::new(&device, &layout, &palette_layout, &skin_layout);
         let alignment = device.limits().min_uniform_buffer_offset_alignment;
         let viewmodel = ViewmodelPass::new(&device, &layout, &palette_layout, alignment);
         let map_layouts = MapLayouts::new(&device);
@@ -1028,7 +1021,7 @@ impl Gpu {
             queue,
             mover_pipeline,
             box_pipeline,
-            skin_pipeline,
+            skin_pipelines,
             map_layouts,
             map_pipelines,
             uniforms,
@@ -1038,6 +1031,12 @@ impl Gpu {
             map: None,
             textures,
             bc,
+            skins,
+            skin_layout,
+            skin_sampler,
+            flat_texel,
+            flat_group,
+            player_skins: None,
             players: Players::default(),
             movers: Movers::default(),
             posed: Posed::default(),
@@ -1045,64 +1044,6 @@ impl Gpu {
             viewmodel,
             targets: None,
             next_slot: 0,
-        })
-    }
-
-    // The model pipeline: 40 B skinning vertices, the map's uniforms plus a palette block at a
-    // dynamic offset, the map's depth, and no culling since Source's strip winding is unchecked.
-    fn skin_pipeline(
-        device: &wgpu::Device,
-        layout: &wgpu::BindGroupLayout,
-        palette_layout: &wgpu::BindGroupLayout,
-    ) -> wgpu::RenderPipeline {
-        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("viewer models"),
-            source: wgpu::ShaderSource::Wgsl(SKIN_SHADER.into()),
-        });
-        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("viewer models"),
-            bind_group_layouts: &[Some(layout), Some(palette_layout)],
-            immediate_size: 0,
-        });
-        let attributes =
-            wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Uint8x4, 3 => Float32x3];
-        device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("viewer models"),
-            layout: Some(&pipeline_layout),
-            vertex: wgpu::VertexState {
-                module: &shader,
-                entry_point: Some("vs"),
-                compilation_options: Default::default(),
-                buffers: &[Some(wgpu::VertexBufferLayout {
-                    array_stride: skin::SKIN_VERTEX_BYTES as u64,
-                    step_mode: wgpu::VertexStepMode::Vertex,
-                    attributes: &attributes,
-                })],
-            },
-            primitive: wgpu::PrimitiveState {
-                cull_mode: None,
-                ..Default::default()
-            },
-            depth_stencil: Some(wgpu::DepthStencilState {
-                format: DEPTH_FORMAT,
-                depth_write_enabled: Some(true),
-                depth_compare: Some(wgpu::CompareFunction::Less),
-                stencil: Default::default(),
-                bias: Default::default(),
-            }),
-            multisample: Default::default(),
-            fragment: Some(wgpu::FragmentState {
-                module: &shader,
-                entry_point: Some("fs"),
-                compilation_options: Default::default(),
-                targets: &[Some(wgpu::ColorTargetState {
-                    format: COLOR_FORMAT,
-                    blend: None,
-                    write_mask: wgpu::ColorWrites::ALL,
-                })],
-            }),
-            multiview_mask: None,
-            cache: None,
         })
     }
 
@@ -1116,7 +1057,7 @@ impl Gpu {
             queue,
             mover_pipeline,
             box_pipeline,
-            skin_pipeline,
+            skin_pipelines,
             map_layouts,
             map_pipelines,
             uniforms,
@@ -1126,6 +1067,12 @@ impl Gpu {
             map,
             mut textures,
             bc: _,
+            mut skins,
+            skin_layout,
+            skin_sampler,
+            flat_texel,
+            flat_group,
+            player_skins,
             players,
             movers,
             posed,
@@ -1135,7 +1082,13 @@ impl Gpu {
             next_slot: _,
         } = self;
         textures.forget();
+        skins.forget();
         drop(models);
+        drop(player_skins);
+        drop(flat_group);
+        drop(flat_texel);
+        drop(skin_sampler);
+        drop(skin_layout);
         drop(targets);
         drop(posed);
         drop(palettes);
@@ -1148,7 +1101,7 @@ impl Gpu {
         drop(uniforms);
         drop(map_pipelines);
         drop(map_layouts);
-        drop(skin_pipeline);
+        drop(skin_pipelines);
         drop(box_pipeline);
         drop(mover_pipeline);
         drop(queue);
@@ -1194,18 +1147,58 @@ impl Gpu {
                     textures = textures.textures().len(),
                     "the demo viewer loaded the map's textures"
                 );
-                map.apply(
-                    &self.device,
-                    &self.queue,
-                    &self.map_layouts,
-                    &textures,
-                    self.bc,
-                );
+                map.apply(&self.device, &self.queue, &self.map_layouts, &textures);
                 true
             }
             (Ok(_), None) => false,
             (Err(error), _) => {
                 tracing::warn!(%error, "the demo viewer draws the map without textures");
+                false
+            }
+        };
+        let _ = events.try_send(RenderEvent::TexturesLoaded { loaded });
+    }
+
+    // A new folder drops the uploaded skins and starts reading its own, cancelling any older
+    // read; the batch is fitted to the player skin budget and side.
+    fn load_skins(&mut self, tf_dir: PathBuf) {
+        self.player_skins = None;
+        let limits = TextureLimits::new(self.bc)
+            .with_budget(PLAYER_SKIN_BUDGET)
+            .with_max_side(PLAYER_SKIN_SIDE);
+        self.skins.start(tf_dir, limits);
+    }
+
+    // Uploads the newest folder's skins; a stale result is dropped without an event, and a
+    // failure keeps the flat team colours with one warning.
+    fn skins_done(
+        &mut self,
+        generation: u64,
+        result: Result<ModelSkins, String>,
+        events: &async_channel::Sender<RenderEvent>,
+    ) {
+        if !self.skins.is_current(generation) {
+            return;
+        }
+        let loaded = match result {
+            Ok(skins) => {
+                let uploaded = GpuSkins::upload(
+                    &self.device,
+                    &self.queue,
+                    &self.skin_layout,
+                    &self.skin_sampler,
+                    &skins,
+                );
+                tracing::info!(
+                    textures = skins.textures.len(),
+                    bytes = uploaded.bytes,
+                    "the demo viewer loaded the player skins"
+                );
+                self.player_skins = Some(uploaded);
+                true
+            }
+            Err(error) => {
+                tracing::warn!(%error, "the demo viewer draws the players without their skins");
                 false
             }
         };
@@ -1564,39 +1557,73 @@ impl Gpu {
                 pass.set_vertex_buffer(0, vertices.slice(..bytes));
                 pass.draw(0..self.players.count, 0..1);
             }
-            // After the boxes: one bind per model at its palette block, one draw per range.
+            // After the boxes: one bind per model at its palette block, then per range its
+            // material from the player's class and team skin, or the flat group. Opaque ranges
+            // first; translucent ones after every opaque model, so they blend over them.
             if let Some(group) = &self.palettes.group {
-                pass.set_pipeline(&self.skin_pipeline);
                 pass.set_bind_group(0, &self.bind_group, &[]);
-                for (i, (slot, _)) in self.posed.modelled.iter().enumerate() {
-                    let RigSlot::Ready(model) = &models.slots[*slot] else {
-                        continue;
-                    };
-                    let ranges = model.rig.mesh().ranges();
-                    if ranges.is_empty() {
-                        continue;
+                for translucent_pass in [false, true] {
+                    for (i, (slot, input)) in self.posed.modelled.iter().enumerate() {
+                        let RigSlot::Ready(model) = &models.slots[*slot] else {
+                            continue;
+                        };
+                        let mesh = model.rig.mesh();
+                        if mesh.ranges().is_empty() {
+                            continue;
+                        }
+                        let looks = (self.player_skins.as_ref())
+                            .zip(skin_draw::skin_entry(input.class(), input.team()))
+                            .and_then(|(skins, entry)| skins.looks.get(entry))
+                            .map(Vec::as_slice);
+                        let mut bound = false;
+                        for (range, material) in mesh.ranges().iter().zip(mesh.range_materials()) {
+                            let (pipeline, look, translucent) = skin_draw::look_draw(
+                                looks,
+                                *material,
+                                &self.flat_group,
+                                &self.skin_pipelines,
+                            );
+                            if translucent != translucent_pass {
+                                continue;
+                            }
+                            if !bound {
+                                let offset = skin::palette_offset(i, self.alignment);
+                                pass.set_bind_group(1, group, &[offset]);
+                                pass.set_vertex_buffer(0, model.vertices.slice(..));
+                                let indices = model.indices.slice(..);
+                                pass.set_index_buffer(indices, wgpu::IndexFormat::Uint16);
+                                bound = true;
+                            }
+                            pass.set_pipeline(pipeline);
+                            pass.set_bind_group(2, look, &[]);
+                            pass.draw_indexed(range.clone(), 0, 0..1);
+                        }
                     }
-                    pass.set_bind_group(1, group, &[skin::palette_offset(i, self.alignment)]);
-                    pass.set_vertex_buffer(0, model.vertices.slice(..));
-                    pass.set_index_buffer(model.indices.slice(..), wgpu::IndexFormat::Uint16);
-                    for range in ranges {
-                        pass.draw_indexed(range.clone(), 0, 0..1);
+                    if translucent_pass {
+                        break;
                     }
-                }
-                // Then each held weapon at its own grey block, with the same pipeline.
-                for (path, block) in &self.posed.weapons {
-                    let Some(weapon) = models.weapons.peek(path) else {
-                        continue;
-                    };
-                    let ranges = weapon.mesh().ranges();
-                    if ranges.is_empty() {
-                        continue;
-                    }
-                    pass.set_bind_group(1, group, &[skin::palette_offset(*block, self.alignment)]);
-                    pass.set_vertex_buffer(0, weapon.vertices.slice(..));
-                    pass.set_index_buffer(weapon.indices.slice(..), wgpu::IndexFormat::Uint16);
-                    for range in ranges {
-                        pass.draw_indexed(range.clone(), 0, 0..1);
+                    // Each held weapon at its own grey block, flat and two-sided, between the
+                    // opaque and translucent models.
+                    pass.set_pipeline(&self.skin_pipelines.cull_none);
+                    pass.set_bind_group(2, &self.flat_group, &[]);
+                    for (path, block) in &self.posed.weapons {
+                        let Some(weapon) = models.weapons.peek(path) else {
+                            continue;
+                        };
+                        let ranges = weapon.mesh().ranges();
+                        if ranges.is_empty() {
+                            continue;
+                        }
+                        pass.set_bind_group(
+                            1,
+                            group,
+                            &[skin::palette_offset(*block, self.alignment)],
+                        );
+                        pass.set_vertex_buffer(0, weapon.vertices.slice(..));
+                        pass.set_index_buffer(weapon.indices.slice(..), wgpu::IndexFormat::Uint16);
+                        for range in ranges {
+                            pass.draw_indexed(range.clone(), 0, 0..1);
+                        }
                     }
                 }
             }
@@ -1610,7 +1637,8 @@ impl Gpu {
         if let Some(ArmsSlot::Ready(arms)) = arms.map(|i| &models.arms[i]) {
             let views = (&targets.color_view, &targets.depth_view);
             let weapon = (self.viewmodel.weapon_path()).and_then(|p| models.weapons.peek(p));
-            (self.viewmodel).encode(&mut encoder, views, &self.skin_pipeline, (arms, weapon));
+            let skinned = (&self.skin_pipelines.cull_none, &self.flat_group);
+            (self.viewmodel).encode(&mut encoder, views, skinned, (arms, weapon));
         }
         let slot = self.next_slot;
         self.next_slot = 1 - slot;
@@ -1692,6 +1720,7 @@ impl Gpu {
             readback,
             image: started.elapsed(),
             pose: frame.pose,
+            skin_bytes: self.player_skins.as_ref().map_or(0, |skins| skins.bytes),
         };
         if super::stats::enabled() {
             tracing::info!(

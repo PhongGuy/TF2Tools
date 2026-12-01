@@ -10,6 +10,7 @@ use std::time::Duration;
 use gpui_kit::RenderImage;
 use tf2tools_core::{MapMesh, MoverPose, PlaybackEvent, Team, TfClass, ViewInput, WeaponModels};
 
+pub mod gpu_texture;
 pub mod held;
 pub mod load;
 pub mod map_draw;
@@ -18,6 +19,7 @@ pub mod pointer;
 pub mod renderer;
 pub mod rig;
 pub mod skin;
+pub mod skin_draw;
 pub mod stats;
 pub mod viewmodel;
 pub mod viewport;
@@ -52,6 +54,8 @@ pub struct FrameStats {
     pub image: Duration,
     /// Posing the modelled players and writing their palettes.
     pub pose: Duration,
+    /// GPU bytes of the uploaded player skins.
+    pub skin_bytes: u64,
 }
 
 /// What a renderer reports back to the UI.

@@ -3,19 +3,21 @@
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 use std::time::{Duration, Instant};
 
 use crate::support::demo_view_fixtures::{BspOptions, bsp};
 use crate::support::fake_rig::{
-    Asked, FakeModels, SCATTERGUN, fake_loader, items, pose_input, view_input, view_input_with,
+    Asked, FakeModels, FakeRig, SCATTERGUN, every_skin, fake_loader, items, look, pose_input,
+    rig_loader, skin_loader, solid_texture, view_input, view_input_with,
 };
 use tf2tools_app::viewer::held::WEAPON_CACHE_BYTES;
 use tf2tools_app::viewer::map_draw::{TextureLoader, core_textures};
 use tf2tools_app::viewer::renderer::join_render_workers;
 use tf2tools_app::viewer::rig::core_models;
 use tf2tools_app::viewer::rig::{ModelLoader, RigLoader, core_rigs};
+use tf2tools_app::viewer::skin_draw::{ModelSkins, SkinLoader};
 use tf2tools_app::viewer::{DrawRequest, RenderEvent, Renderer, SceneRenderer, math};
 use tf2tools_app::viewer::{FrameStats, PlayerBox, PlayerDraw, ProjectileShot};
 use tf2tools_core::ItemTables;
@@ -2062,4 +2064,251 @@ fn the_worker_poses_the_koth_players_and_a_viewmodel_at_p95_within_1_2_ms() {
     );
     drop(renderer);
     wait_closed(&events);
+}
+
+fn up_plate() -> FakeRig {
+    FakeRig::plate([0., 0., 0.], true)
+}
+
+// A renderer whose every class is `rig`, skins from `skins`. `wait_textures` returns at the
+// first `TexturesLoaded`; no map textures are asked for here, so that event is the skins'.
+fn ready_with_skins(
+    rig: fn() -> FakeRig,
+    skins: SkinLoader,
+) -> (Renderer, async_channel::Receiver<RenderEvent>, bool) {
+    let renderer = Renderer::spawn_with_skins(rig_loader(rig), skins);
+    let events = renderer.events();
+    assert!(
+        matches!(next_event(&events, "the device"), RenderEvent::Ready),
+        "this machine has no usable GPU adapter"
+    );
+    renderer.load_scene(Arc::new(
+        load_map_mesh(&bsp(&BspOptions::default())).unwrap(),
+    ));
+    renderer.load_models(PathBuf::from("fake-tf"));
+    let loaded = wait_textures(&events);
+    (renderer, events, loaded)
+}
+
+// The skin bytes an empty frame reports.
+fn skin_bytes(renderer: &Renderer, events: &async_channel::Receiver<RenderEvent>, seq: u64) -> u64 {
+    frame_of(renderer, events, Arc::from([]), seq, &mut Vec::new())
+        .1
+        .skin_bytes
+}
+
+fn green_skins(_: TextureLimits) -> Result<ModelSkins, String> {
+    Ok(every_skin(
+        vec![solid_texture([0, 255, 0, 255])],
+        look(Some(0), Surface::Opaque, false),
+    ))
+}
+
+#[test]
+fn player_skins_load_once_at_1024_within_forty_mib() {
+    let _turn = one_at_a_time();
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let record = Arc::clone(&seen);
+    let skins = skin_loader(move |limits| {
+        record
+            .lock()
+            .unwrap()
+            .push((limits.max_side(), limits.budget_bytes()));
+        green_skins(limits)
+    });
+    let (renderer, events, loaded) = ready_with_skins(up_plate, skins);
+    assert!(loaded);
+    assert_eq!(skin_bytes(&renderer, &events, 1), 84);
+    drop(renderer);
+    wait_closed(&events);
+    assert_eq!(*seen.lock().unwrap(), [(1024, 40 << 20)]);
+}
+
+#[test]
+fn failing_or_panicking_skins_upload_nothing() {
+    let _turn = one_at_a_time();
+    for skins in [
+        skin_loader(|_| Err("no skins".into())),
+        skin_loader(|_| panic!("a broken skin")),
+    ] {
+        let (renderer, events, loaded) = ready_with_skins(up_plate, skins);
+        assert!(!loaded);
+        assert_eq!(skin_bytes(&renderer, &events, 1), 0);
+        drop(renderer);
+        wait_closed(&events);
+    }
+}
+
+#[test]
+fn a_skin_result_for_an_older_folder_is_dropped_and_its_load_cancelled() {
+    let _turn = one_at_a_time();
+    let (calls, saw_cancel) = (
+        Arc::new(AtomicUsize::new(0)),
+        Arc::new(AtomicBool::new(false)),
+    );
+    let (counted, seen) = (Arc::clone(&calls), Arc::clone(&saw_cancel));
+    // The first load waits for its cancel and then answers 84 bytes; the second answers none.
+    let skins: SkinLoader = Arc::new(
+        move |_: &Path, limits: TextureLimits, cancel: &AtomicBool| {
+            if counted.fetch_add(1, Ordering::SeqCst) == 0 {
+                let deadline = Instant::now() + Duration::from_secs(10);
+                while !cancel.load(Ordering::Relaxed) && Instant::now() < deadline {
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+                seen.store(cancel.load(Ordering::Relaxed), Ordering::Relaxed);
+                return green_skins(limits);
+            }
+            Ok(every_skin(vec![], look(None, Surface::Opaque, false)))
+        },
+    );
+    let renderer = Renderer::spawn_with_skins(rig_loader(up_plate), skins);
+    let events = renderer.events();
+    assert!(
+        matches!(next_event(&events, "the device"), RenderEvent::Ready),
+        "this machine has no usable GPU adapter"
+    );
+    renderer.load_scene(Arc::new(
+        load_map_mesh(&bsp(&BspOptions::default())).unwrap(),
+    ));
+    renderer.load_models(PathBuf::from("old-tf"));
+    renderer.load_models(PathBuf::from("new-tf"));
+    // The stale load sends no event, so the first `TexturesLoaded` is the new folder's.
+    assert!(wait_textures(&events));
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !saw_cancel.load(Ordering::Relaxed) {
+        assert!(
+            Instant::now() < deadline,
+            "the old skin load was never cancelled"
+        );
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    std::thread::sleep(Duration::from_millis(100));
+    assert_eq!(
+        skin_bytes(&renderer, &events, 1),
+        0,
+        "a stale skin was uploaded"
+    );
+    drop(renderer);
+    wait_closed(&events);
+}
+
+// Whether the skins loaded, and the centre pixel under a RED, then a BLU, modelled Scout.
+fn scout_centres(rig: fn() -> FakeRig, skins: SkinLoader) -> (bool, (u8, u8, u8), (u8, u8, u8)) {
+    let (renderer, events, loaded) = ready_with_skins(rig, skins);
+    let scout = |team| -> Arc<[PlayerDraw]> { Arc::from([posed(team, [50., 32., 100.])]) };
+    let mut rigs = Vec::new();
+    frame_of(&renderer, &events, scout(Team::Red), 1, &mut rigs);
+    assert_eq!(
+        next_rig(&events, &mut rigs),
+        (TfClass::Scout, true),
+        "the Scout rig loads"
+    );
+    let red = frame_of(&renderer, &events, scout(Team::Red), 2, &mut rigs).0;
+    let blu = frame_of(&renderer, &events, scout(Team::Blue), 3, &mut rigs).0;
+    drop(renderer);
+    wait_closed(&events);
+    (loaded, red, blu)
+}
+
+fn green(alpha: u8, surface: Surface, two_sided: bool) -> SkinLoader {
+    skin_loader(move |_| {
+        Ok(every_skin(
+            vec![solid_texture([0, 255, 0, alpha])],
+            look(Some(0), surface, two_sided),
+        ))
+    })
+}
+
+fn is_green((r, g, b): (u8, u8, u8)) -> bool {
+    g > r.saturating_add(40) && g > b.saturating_add(40)
+}
+
+fn is_blue((r, _, b): (u8, u8, u8)) -> bool {
+    b > r
+}
+
+#[test]
+fn a_textured_model_shows_its_texture_in_both_teams() {
+    let _turn = one_at_a_time();
+    let (loaded, red, blu) = scout_centres(up_plate, green(255, Surface::Opaque, false));
+    assert!(loaded);
+    assert!(is_green(red) && is_green(blu), "red {red:?} blu {blu:?}");
+}
+
+#[test]
+fn a_material_without_a_texture_keeps_its_team_colour() {
+    let _turn = one_at_a_time();
+    let untextured = skin_loader(|_| Ok(every_skin(vec![], look(None, Surface::Opaque, false))));
+    let out_of_range =
+        skin_loader(|_| Ok(every_skin(vec![], look(Some(7), Surface::Opaque, false))));
+    let no_slots = skin_loader(|_| {
+        Ok(ModelSkins {
+            textures: vec![],
+            looks: vec![vec![]; 18],
+        })
+    });
+    for skins in [untextured, out_of_range, no_slots] {
+        let (loaded, red, blu) = scout_centres(up_plate, skins);
+        assert!(loaded);
+        assert!(is_red(red) && is_blue(blu), "red {red:?} blu {blu:?}");
+    }
+}
+
+#[test]
+fn failing_skins_leave_the_team_colours() {
+    let _turn = one_at_a_time();
+    let (loaded, red, blu) = scout_centres(up_plate, skin_loader(|_| Err("no skins".into())));
+    assert!(!loaded);
+    assert!(is_red(red) && is_blue(blu), "red {red:?} blu {blu:?}");
+}
+
+fn down_plate() -> FakeRig {
+    FakeRig::plate([0., 0., 0.], false)
+}
+
+// The lit grey floor under a model, not the clear colour.
+fn is_lit_floor((r, g, b): (u8, u8, u8)) -> bool {
+    r > 40 && r.abs_diff(g) < 12 && g.abs_diff(b) < 12
+}
+
+#[test]
+fn an_alpha_tested_cut_out_shows_the_floor_and_an_opaque_one_ignores_alpha() {
+    let _turn = one_at_a_time();
+    let (_, cut, _) = scout_centres(up_plate, green(0, Surface::AlphaTest, false));
+    assert!(is_lit_floor(cut), "the cut-out drew: {cut:?}");
+    let (_, opaque, _) = scout_centres(up_plate, green(0, Surface::Opaque, false));
+    assert!(
+        is_green(opaque),
+        "an opaque texture's alpha was used: {opaque:?}"
+    );
+}
+
+#[test]
+fn a_translucent_material_blends_over_the_floor() {
+    let _turn = one_at_a_time();
+    let (_, (r, g, b), _) = scout_centres(up_plate, green(128, Surface::Translucent, false));
+    assert!(
+        g > r.saturating_add(20) && r > 20 && b > 20,
+        "not blended: {:?}",
+        (r, g, b)
+    );
+}
+
+#[test]
+fn back_faces_draw_only_for_nocull_materials() {
+    let _turn = one_at_a_time();
+    let (_, culled, _) = scout_centres(down_plate, green(255, Surface::Opaque, false));
+    assert!(is_lit_floor(culled), "a back face drew: {culled:?}");
+    let (_, two_sided, _) = scout_centres(down_plate, green(255, Surface::Opaque, true));
+    assert!(
+        is_green(two_sided),
+        "a $nocull back face was culled: {two_sided:?}"
+    );
+}
+
+#[test]
+fn a_flat_model_still_draws_both_sides() {
+    let _turn = one_at_a_time();
+    let (_, red, _) = scout_centres(down_plate, skin_loader(|_| Err("none".into())));
+    assert!(is_red(red), "{red:?}");
 }
