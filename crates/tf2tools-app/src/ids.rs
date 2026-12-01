@@ -149,6 +149,8 @@ pub const SOUNDS_EMPTY: &str = "sounds-empty";
 pub const SOUNDS_NO_MATCH: &str = "sounds-no-match";
 /// The "Add Sound" button, "Importing..." while busy; opens the sound file picker.
 pub const SOUNDS_ADD: &str = "sounds-add";
+/// The overlay shown while files are dragged over the Sounds page, labelled with what to drop.
+pub const SOUNDS_DROP_TARGET: &str = "sounds-drop-target";
 /// The Sounds page's "TF2 not found" notice, present only while TF2 is not found.
 pub const SOUNDS_NO_TF2: &str = "sounds-no-tf2";
 /// The notice's "Open Settings" button.
@@ -183,6 +185,8 @@ pub const CROSSHAIRS_PREVIEW: &str = "crosshairs-preview";
 pub const CROSSHAIRS_PREVIEW_CROSSHAIR: &str = "crosshairs-preview-crosshair";
 /// The "Import" button, "Importing..." while busy; opens the crosshair image picker.
 pub const CROSSHAIRS_IMPORT: &str = "crosshairs-import";
+/// The overlay shown while files are dragged over the Crosshairs page, labelled with what to drop.
+pub const CROSSHAIRS_DROP_TARGET: &str = "crosshairs-drop-target";
 /// The Crosshairs page's "TF2 not found" notice, present only while TF2 is not found.
 pub const CROSSHAIRS_NO_TF2: &str = "crosshairs-no-tf2";
 /// The notice's "Open Settings" button.
@@ -654,6 +658,8 @@ pub const HUDS_CONFLICTS: &str = "huds-conflicts";
 pub const HUDS_SEARCH: &str = "huds-search";
 /// The "Add HUD" button; opens the archive picker.
 pub const HUDS_ADD: &str = "huds-add";
+/// The overlay shown while files are dragged over the HUDs page, labelled with what to drop.
+pub const HUDS_DROP_TARGET: &str = "huds-drop-target";
 /// The HUDs page's "TF2 not found" notice, present only while TF2 is not found.
 pub const HUDS_NO_TF2: &str = "huds-no-tf2";
 /// The notice's "Open Settings" button.

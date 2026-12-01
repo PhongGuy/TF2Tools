@@ -2,6 +2,7 @@
 //! floating sound player.
 
 use std::cell::Cell;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use gpui_kit::assets::IconName;
@@ -14,11 +15,11 @@ use gpui_kit::component::{
     ActiveTheme as _, Disableable as _, Icon, Sizable as _, Size, h_flex, v_flex,
 };
 use gpui_kit::{
-    AnyElement, AnyWindowHandle, App, AppContext as _, ClickEvent, Context, Div, ElementId, Entity,
-    EventEmitter, FontWeight, Hsla, InteractiveElement as _, IntoElement, ParentElement as _,
-    Pixels, Render, Role, ScrollHandle, SharedString, StatefulInteractiveElement as _, Styled as _,
-    Subscription, TestSupportExt as _, WeakEntity, Window, canvas, div, px, rems, rgb,
-    transparent_black,
+    AnyElement, AnyWindowHandle, App, AppContext as _, AsyncApp, ClickEvent, Context, Div,
+    DragMoveEvent, ElementId, Entity, EventEmitter, ExternalPaths, FontWeight, Hsla,
+    InteractiveElement as _, IntoElement, ParentElement as _, Pixels, Render, Role, ScrollHandle,
+    SharedString, StatefulInteractiveElement as _, Styled as _, Subscription, Task,
+    TestSupportExt as _, WeakEntity, Window, canvas, div, px, rems, rgb, transparent_black,
 };
 
 use tf2tools_core::{
@@ -44,6 +45,7 @@ use crate::shell::route::{NavigateTo, Page};
 use crate::shell::toast::{ToastKind, toast, toast_error};
 use crate::widgets::Named as _;
 use crate::widgets::card_grid::CardGrid;
+use crate::widgets::file_drop::FileDrop;
 use crate::widgets::profile_menu::{OnPick, Section, added_title, profile_menu};
 use crate::widgets::scroll::scroll_area;
 use crate::widgets::tip::tip_box;
@@ -100,6 +102,8 @@ pub struct SoundsPage {
     /// The slot row's width at the last paint, so each slot can fit its row to its card.
     slots_width: Rc<Cell<Pixels>>,
     scroll: ScrollHandle,
+    /// Whether files from the desktop are dragged over the page, to show the drop target.
+    file_drop: FileDrop,
     _tf2: Subscription,
     _library: Subscription,
     _player: Subscription,
@@ -136,6 +140,7 @@ impl SoundsPage {
             grid: CardGrid::new(ids::SOUNDS_GRID).with_foot(PLAYER_CLEARANCE),
             slots_width: Rc::new(Cell::new(px(1024.))),
             scroll: ScrollHandle::new(),
+            file_drop: FileDrop::default(),
             _tf2: tf2,
             _library: library,
             _player: observe_player,
@@ -225,21 +230,7 @@ impl SoundsPage {
         let running = run_blocking(cx, op);
         let win = self.win;
         cx.spawn(async move |page, cx| {
-            let done = running.await;
-            let ok = done.is_ok();
-            cx.update(|cx| {
-                let _ = win.update(cx, |_, window, cx| match done {
-                    Ok((title, description)) => {
-                        toast(window, cx, ToastKind::Success, title, description)
-                    }
-                    Err(err) => toast_error(window, cx, &err),
-                });
-                // Outside the page, so a success is announced even when the page is gone; a
-                // surviving page reloads through its own LibraryChanged subscription.
-                if ok {
-                    LibraryEvents::changed(cx);
-                }
-            });
+            let ok = announce(running, win, cx).await;
             let _ = page.update(cx, |page, cx| {
                 page.busy = None;
                 cx.notify();
@@ -293,30 +284,7 @@ impl SoundsPage {
         cx.spawn(async move |page, cx| {
             let picked = picking.await;
             let _ = page.update(cx, |page, cx| match picked {
-                Some(path) => page.run(
-                    Busy::Import,
-                    move |s| {
-                        let name = path
-                            .file_stem()
-                            .map_or_else(|| "sound".into(), |stem| stem.to_string_lossy());
-                        let sound = s
-                            .library
-                            .import_sound(&path, &name, Provenance::Local)
-                            .map_err(|e| {
-                                describe_import(&e).into_op(tr!("messages.action.import_sound"))
-                            })?;
-                        // The picked file is developer detail; the player's row keeps the format.
-                        tracing::info!(source = %path.display(), "imported a sound");
-                        let (_, format) = format_texts(sound.format());
-                        let message = tr!("sounds.activity.imported", name = sound.name());
-                        let entry = NewLogEntry::new(LogLevel::Info, "sound", "import", message)
-                            .with_details(tr!("sounds.activity.format", format = format));
-                        activity::write(s, &entry);
-                        let added = tr!("sounds.toast.added", name = sound.name());
-                        Ok((tr!("sounds.toast.imported"), added))
-                    },
-                    cx,
-                ),
+                Some(path) => page.import_paths(vec![path], cx),
                 None => {
                     page.busy = None;
                     cx.notify();
@@ -324,6 +292,48 @@ impl SoundsPage {
             });
         })
         .detach();
+    }
+
+    // Imports `paths` in order under one `Busy::Import`, each with the toast Add sound gives, so
+    // a bad file among good ones fails alone. Each import runs off the UI thread in turn.
+    fn import_paths(&mut self, paths: Vec<PathBuf>, cx: &mut Context<Self>) {
+        self.busy = Some(Busy::Import);
+        cx.notify();
+        let win = self.win;
+        cx.spawn(async move |page, cx| {
+            let mut all_ok = true;
+            for path in paths {
+                let running = cx.update(|cx| run_blocking(cx, move |s| sound_import_job(s, &path)));
+                all_ok &= announce(running, win, cx).await;
+            }
+            let _ = page.update(cx, |page, cx| {
+                page.busy = None;
+                cx.notify();
+                if !all_ok {
+                    page.reload(cx)
+                }
+            });
+        })
+        .detach();
+    }
+
+    // Files dropped from the desktop import as Add sound would; while any action runs they are
+    // turned away, as Add sound is disabled then.
+    fn drop_files(&mut self, paths: &ExternalPaths, window: &mut Window, cx: &mut Context<Self>) {
+        self.file_drop.clear();
+        cx.notify();
+        if self.busy.is_some() {
+            let wait = tr!("messages.local.busy_import");
+            return toast(window, cx, ToastKind::Info, wait, "");
+        }
+        self.import_paths(paths.paths().to_vec(), cx);
+    }
+
+    // Tracks whether a desktop file drag is over the page; it lapses once the drag ends.
+    fn file_drag(&mut self, ev: &DragMoveEvent<ExternalPaths>, cx: &mut Context<Self>) {
+        if self.file_drop.track(ev) {
+            cx.notify();
+        }
     }
 
     fn install(
@@ -1150,8 +1160,60 @@ impl Render for SoundsPage {
             .child(slots)
             .children(conflicts)
             .child(self.library(cx));
-        scroll_area(ids::page_scrollbar(Page::Sounds), &self.scroll, content).size_full()
+        self.file_drop.settle(cx);
+        let target = (self.file_drop.over())
+            .then(|| FileDrop::overlay(ids::SOUNDS_DROP_TARGET, tr!("sounds.drop_hint"), cx));
+        // The overlay sits beside the scroll area, so it covers the viewport however far it scrolled.
+        div()
+            .relative()
+            .size_full()
+            .on_drag_move(cx.listener(|page, ev, _, cx| page.file_drag(ev, cx)))
+            .on_drop(cx.listener(|page, paths, window, cx| page.drop_files(paths, window, cx)))
+            .child(
+                scroll_area(ids::page_scrollbar(Page::Sounds), &self.scroll, content).size_full(),
+            )
+            .children(target)
     }
+}
+
+// Imports the sound file at `path` into the library as a local sound named after the file's
+// stem, logging it with its format.
+fn sound_import_job(s: &Services, path: &Path) -> Result<(SharedString, SharedString), OpError> {
+    let name = (path.file_stem()).map_or_else(|| "sound".into(), |stem| stem.to_string_lossy());
+    let sound = (s.library.import_sound(path, &name, Provenance::Local))
+        .map_err(|e| describe_import(&e).into_op(tr!("messages.action.import_sound")))?;
+    // The source file is developer detail; the player's row keeps the format.
+    tracing::info!(source = %path.display(), "imported a sound");
+    let (_, format) = format_texts(sound.format());
+    let message = tr!("sounds.activity.imported", name = sound.name());
+    let entry = NewLogEntry::new(LogLevel::Info, "sound", "import", message)
+        .with_details(tr!("sounds.activity.format", format = format));
+    activity::write(s, &entry);
+    let added = tr!("sounds.toast.added", name = sound.name());
+    Ok((tr!("sounds.toast.imported"), added))
+}
+
+// Toasts a finished job's (title, description) or its error through the window handle and,
+// on success, announces the library change. True when the job succeeded.
+async fn announce(
+    running: Task<Result<(SharedString, SharedString), OpError>>,
+    win: AnyWindowHandle,
+    cx: &mut AsyncApp,
+) -> bool {
+    let done = running.await;
+    let ok = done.is_ok();
+    cx.update(|cx| {
+        let _ = win.update(cx, |_, window, cx| match done {
+            Ok((title, description)) => toast(window, cx, ToastKind::Success, title, description),
+            Err(err) => toast_error(window, cx, &err),
+        });
+        // Outside the page, so a success is announced even when the page is gone; a surviving
+        // page reloads through its own LibraryChanged subscription.
+        if ok {
+            LibraryEvents::changed(cx);
+        }
+    });
+    ok
 }
 
 /// v5's format texts in the log rows: the install row's lower-case tag, then the import row's

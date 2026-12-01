@@ -3,7 +3,7 @@
 //! saves into TF2 on its own through `CrosshairSync`; each cell opens its per-weapon list.
 
 use std::cell::Cell;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
@@ -17,10 +17,11 @@ use gpui_kit::component::{
     ActiveTheme as _, Disableable as _, Icon, Sizable as _, Size, h_flex, v_flex,
 };
 use gpui_kit::{
-    AnyElement, AnyWindowHandle, App, AppContext as _, Context, Entity, EventEmitter, FontWeight,
-    Hsla, InteractiveElement as _, IntoElement, ObjectFit, ParentElement as _, Pixels, Render,
-    Role, ScrollHandle, SharedString, StatefulInteractiveElement as _, Styled as _,
-    StyledImage as _, Subscription, TestSupportExt as _, Window, canvas, div, img, px, rgb,
+    AnyElement, AnyWindowHandle, App, AppContext as _, AsyncApp, Context, DragMoveEvent, Entity,
+    EventEmitter, ExternalPaths, FontWeight, Hsla, InteractiveElement as _, IntoElement, ObjectFit,
+    ParentElement as _, Pixels, Render, Role, ScrollHandle, SharedString,
+    StatefulInteractiveElement as _, Styled as _, StyledImage as _, Subscription, Task,
+    TestSupportExt as _, Window, canvas, div, img, px, rgb,
 };
 
 use tf2tools_core::{
@@ -48,6 +49,7 @@ use crate::shell::confirm::{Confirm, confirm};
 use crate::shell::route::{NavigateTo, Page};
 use crate::shell::toast::{ToastKind, toast, toast_error};
 use crate::widgets::crosshair_picker::{CrosshairPicker, IN_GAME_SIZE, preview_image};
+use crate::widgets::file_drop::FileDrop;
 use crate::widgets::label_option::LabelOption;
 use crate::widgets::labelled;
 use crate::widgets::loadout_board::{BOARD_COLUMNS, BoardBusy, BoardEvent, LoadoutBoard, OnBoard};
@@ -145,6 +147,8 @@ pub struct CrosshairsPage {
     picker_scroll: ScrollHandle,
     background: Entity<SelectState<Vec<LabelOption>>>,
     scroll: ScrollHandle,
+    /// Whether files from the desktop are dragged over the page, to show the drop target.
+    file_drop: FileDrop,
     _tf2: Subscription,
     _library: Subscription,
     _previews: Subscription,
@@ -266,6 +270,7 @@ impl CrosshairsPage {
             picker_scroll,
             background,
             scroll: ScrollHandle::new(),
+            file_drop: FileDrop::default(),
             _tf2: tf2,
             _library: library,
             _previews: observe_previews,
@@ -459,33 +464,20 @@ impl CrosshairsPage {
         let running = run_blocking(cx, op);
         let win = self.win;
         cx.spawn(async move |page, cx| {
-            let done = running.await;
-            let ok = done.is_ok();
-            cx.update(|cx| {
-                let _ = win.update(cx, |_, window, cx| match done {
-                    Ok(Some((kind, title, description))) => {
-                        toast(window, cx, kind, title, description)
+            let ok = announce(running, win, cx).await;
+            if ok {
+                cx.update(|cx| match busy {
+                    Busy::Assign(_) | Busy::Board(_) | Busy::Reset(_) => {
+                        CrosshairSync::request_global(cx)
                     }
-                    Ok(None) => {}
-                    Err(err) => toast_error(window, cx, &err),
+                    Busy::Uninstall => {
+                        if let Some(sync) = CrosshairSync::global(cx) {
+                            sync.update(cx, |sync, cx| sync.mark_removed(cx));
+                        }
+                    }
+                    Busy::Import | Busy::Export | Busy::Delete => {}
                 });
-                // Outside the page, so a success is announced even when the page is gone; a
-                // surviving page reloads through its own LibraryChanged subscription.
-                if ok {
-                    LibraryEvents::changed(cx);
-                    match busy {
-                        Busy::Assign(_) | Busy::Board(_) | Busy::Reset(_) => {
-                            CrosshairSync::request_global(cx)
-                        }
-                        Busy::Uninstall => {
-                            if let Some(sync) = CrosshairSync::global(cx) {
-                                sync.update(cx, |sync, cx| sync.mark_removed(cx));
-                            }
-                        }
-                        Busy::Import | Busy::Export | Busy::Delete => {}
-                    }
-                }
-            });
+            }
             let _ = page.update(cx, |page, cx| {
                 page.set_busy(None, cx);
                 if !ok {
@@ -507,22 +499,51 @@ impl CrosshairsPage {
         cx.spawn(async move |page, cx| {
             let picked = picking.await;
             let _ = page.update(cx, |page, cx| match picked {
-                Some(path) => page.run(
-                    Busy::Import,
-                    move |s| {
-                        let added = added_message(&import_job(s, &path)?);
-                        Ok(Some((
-                            ToastKind::Success,
-                            tr!("crosshairs_page.toast.imported"),
-                            added.into(),
-                        )))
-                    },
-                    cx,
-                ),
+                Some(path) => page.import_paths(vec![path], cx),
                 None => page.set_busy(None, cx),
             });
         })
         .detach();
+    }
+
+    // Imports `paths` in order under one `Busy::Import`, each with the toast Import gives, so a
+    // bad file among good ones fails alone. Each import runs off the UI thread in turn.
+    fn import_paths(&mut self, paths: Vec<PathBuf>, cx: &mut Context<Self>) {
+        self.set_busy(Some(Busy::Import), cx);
+        let win = self.win;
+        cx.spawn(async move |page, cx| {
+            let mut all_ok = true;
+            for path in paths {
+                let running = cx.update(|cx| run_blocking(cx, move |s| imported(s, &path)));
+                all_ok &= announce(running, win, cx).await;
+            }
+            let _ = page.update(cx, |page, cx| {
+                page.set_busy(None, cx);
+                if !all_ok {
+                    page.reload(cx)
+                }
+            });
+        })
+        .detach();
+    }
+
+    // Files dropped from the desktop import as Import would; while any action runs they are
+    // turned away, as the page's other actions wait then.
+    fn drop_files(&mut self, paths: &ExternalPaths, window: &mut Window, cx: &mut Context<Self>) {
+        self.file_drop.clear();
+        cx.notify();
+        if self.busy.is_some() {
+            let wait = tr!("messages.local.busy_import");
+            return toast(window, cx, ToastKind::Info, wait, "");
+        }
+        self.import_paths(paths.paths().to_vec(), cx);
+    }
+
+    // Tracks whether a desktop file drag is over the page; it lapses once the drag ends.
+    fn file_drag(&mut self, ev: &DragMoveEvent<ExternalPaths>, cx: &mut Context<Self>) {
+        if self.file_drop.track(ev) {
+            cx.notify();
+        }
     }
 
     // Asks where to save, suggesting the crosshair's name, then writes the pixels Copy would
@@ -1090,6 +1111,37 @@ pub(crate) fn import_job(s: &Services, path: &Path) -> Result<CrosshairEntry, Op
     Ok(crosshair)
 }
 
+// Imports the image at `path` as Import does and words its success toast.
+fn imported(s: &Services, path: &Path) -> Result<Option<Outcome>, OpError> {
+    let added = added_message(&import_job(s, path)?);
+    let title = tr!("crosshairs_page.toast.imported");
+    Ok(Some((ToastKind::Success, title, added.into())))
+}
+
+// Toasts a finished job's outcome, if any, or its error through the window handle and, on
+// success, announces the library change. True when the job succeeded.
+async fn announce(
+    running: Task<Result<Option<Outcome>, OpError>>,
+    win: AnyWindowHandle,
+    cx: &mut AsyncApp,
+) -> bool {
+    let done = running.await;
+    let ok = done.is_ok();
+    cx.update(|cx| {
+        let _ = win.update(cx, |_, window, cx| match done {
+            Ok(Some((kind, title, description))) => toast(window, cx, kind, title, description),
+            Ok(None) => {}
+            Err(err) => toast_error(window, cx, &err),
+        });
+        // Outside the page, so a success is announced even when the page is gone; a surviving
+        // page reloads through its own LibraryChanged subscription.
+        if ok {
+            LibraryEvents::changed(cx);
+        }
+    });
+    ok
+}
+
 /// The toast line for a crosshair just added to the library, naming the numbered name it
 /// took when another library crosshair already had the one it wanted.
 pub(crate) fn added_message(crosshair: &CrosshairEntry) -> String {
@@ -1326,7 +1378,25 @@ impl Render for CrosshairsPage {
             .children(conflicts)
             .child(div().relative().w_full().child(watch).child(main))
             .children(details);
-        scroll_area(ids::page_scrollbar(Page::Crosshairs), &self.scroll, content).size_full()
+        self.file_drop.settle(cx);
+        let target = (self.file_drop.over()).then(|| {
+            FileDrop::overlay(
+                ids::CROSSHAIRS_DROP_TARGET,
+                tr!("crosshairs_page.drop_hint"),
+                cx,
+            )
+        });
+        // The overlay sits beside the scroll area, so it covers the viewport however far it scrolled.
+        div()
+            .relative()
+            .size_full()
+            .on_drag_move(cx.listener(|page, ev, _, cx| page.file_drag(ev, cx)))
+            .on_drop(cx.listener(|page, paths, window, cx| page.drop_files(paths, window, cx)))
+            .child(
+                scroll_area(ids::page_scrollbar(Page::Crosshairs), &self.scroll, content)
+                    .size_full(),
+            )
+            .children(target)
     }
 }
 

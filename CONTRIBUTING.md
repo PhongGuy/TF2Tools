@@ -16,7 +16,7 @@ Every PR gets read, and if something needs changing we'll say what and help get 
 
 ## Requirements
 
-- Rust 1.99 or newer (the `rust-version` in `Cargo.toml`).
+- Rust 1.100 or newer (the `rust-version` in `Cargo.toml`).
 - On Debian or Ubuntu, the system libraries CI installs:
 
 ```bash

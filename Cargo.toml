@@ -7,7 +7,7 @@ resolver = "3"
 [workspace.package]
 version = "6.2.0"
 edition = "2024"
-rust-version = "1.99"
+rust-version = "1.100"
 license = "MIT"
 publish = false
 
@@ -76,10 +76,10 @@ wiremock = "0.6.5"
 vmdl = "=0.2.0"
 # Windows resources for the exe icon; the version gpui-pre already resolves.
 embed-resource = "=3.0.12"
-# UI: the kit trio is pinned exactly at 0.11.0, so a kit bump is a deliberate change.
-gpui-kit = "=0.11.0"
-gpui-component = "=0.11.0"
-gpui-base = "=0.11.0"
+# UI: the kit trio is pinned exactly at 0.12.0, so a kit bump is a deliberate change.
+gpui-kit = "=0.12.0"
+gpui-component = "=0.12.0"
+gpui-base = "=0.12.0"
 # Already locked through the kit; the app's generated translation code names `rust_i18n::`.
 rust-i18n = "=4.2.4"
 # Already locked through cosmic-text and the kit; the app reads the system's preferred locales.

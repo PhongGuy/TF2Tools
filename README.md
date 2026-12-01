@@ -14,19 +14,19 @@ This is TF2Tools 6, a native desktop app rebuilt from the ground up. It replaces
 
 ### HUDs
 
-Keep all your HUDs in one place and switch between them with one click. TF2 can only use one HUD at a time, so TF2Tools takes the old one out when you install another. If a HUD needs fonts you don't have, TF2Tools offers to install them. Get new HUDs from the HUD Store: the hand-picked list from hud-db, or everything on GameBanana. When a newer version of a HUD you got from the HUD Store is out, its card shows **Update**. If it has several files on GameBanana, you pick which one. On Linux, TF2Tools installs HUDs with lowercase file names, the way TF2 on Linux needs them.
+Keep all your HUDs in one place and switch between them with one click. Add one with **Add HUD**, or drag its file onto the page. TF2 can only use one HUD at a time, so TF2Tools takes the old one out when you install another. If a HUD needs fonts you don't have, TF2Tools offers to install them. Get new HUDs from the HUD Store: the hand-picked list from hud-db, or everything on GameBanana. When a newer version of a HUD you got from the HUD Store is out, its card shows **Update**. If it has several files on GameBanana, you pick which one. On Linux, TF2Tools installs HUDs with lowercase file names, the way TF2 on Linux needs them.
 
 ![The HUDs page: the HUD in your game at the top, your library below](.github/readme/huds.webp)
 
 ### Hitsounds and killsounds
 
-Add your own sounds or download them from the Sound Store, play them right in the app, and pick one as your hitsound and one as your killsound.
+Add your own sounds with **Add Sound** or by dragging the files onto the page, or download them from the Sound Store, play them right in the app, and pick one as your hitsound and one as your killsound.
 
 ![The Sounds page: your hitsound and killsound at the top, your library below](.github/readme/sounds.webp)
 
 ### A crosshair for every weapon
 
-Go class by class and give each weapon its own crosshair: one of TF2's own, an image of your own, or one from the Crosshair Store. Small 32x32 crosshairs are scaled up so they show as one crosshair in the game.
+Go class by class and give each weapon its own crosshair: one of TF2's own, an image of your own (add it with **Import**, or drag it onto the page), or one from the Crosshair Store. Small 32x32 crosshairs are scaled up so they show as one crosshair in the game.
 
 ![The Crosshairs page: a crosshair picked in the list and previewed over a map, above Scout's weapons](.github/readme/crosshairs.webp)
 
@@ -168,7 +168,7 @@ TF2Tools is not made, sponsored, endorsed or licensed by, or affiliated with Val
 
 TF2Tools 6 is written in Rust with [GPUI](https://www.gpui.rs/), the UI framework behind the Zed editor. There is no web view: `crates/tf2tools-core` holds the library, installs, file formats and store clients without any UI, and `crates/tf2tools-app` is the app.
 
-To build and try it from source you need Rust 1.99 or newer, and on Linux the system libraries listed in [CONTRIBUTING.md](CONTRIBUTING.md#requirements). Then:
+To build and try it from source you need Rust 1.100 or newer, and on Linux the system libraries listed in [CONTRIBUTING.md](CONTRIBUTING.md#requirements). Then:
 
 ```bash
 git clone https://github.com/PhongGuy/TF2Tools.git

@@ -948,6 +948,7 @@ crosshairs_page:
   on_weapons: { one: "Em %{count} arma", other: "Em %{count} armas" }
   no_tf2: "Defina a pasta do TF2 nas configurações para instalar miras."
   gallery_hint: "Clique ou arraste uma para o quadro"
+  drop_hint: "Solte miras para importá-las"
   sync:
     saving: "Salvando no TF2..."
     in_game: "No TF2"
@@ -1130,6 +1131,7 @@ huds:
   edit_wait: "Espere o TF2Tools terminar e depois edite"
   not_reinstalled: "Atualizado, mas não foi possível atualizar a cópia instalada. Feche o TF2 e instale de novo em HUDs."
   no_tf2: "Defina a pasta do TF2 nas configurações para instalar HUDs."
+  drop_hint: "Solte HUDs para importá-los"
   copy_name:
     first: "%{name} (cópia)"
     nth: "%{name} (cópia %{n})"
@@ -1200,6 +1202,7 @@ huds:
 sounds:
   search: "Buscar sons..."
   no_tf2: "Defina a pasta do TF2 nas configurações para instalar sons."
+  drop_hint: "Solte sons para importá-los"
   heading:
     library: "Sua biblioteca"
   slot:
@@ -2740,6 +2743,7 @@ messages:
     library_disk: "O TF2Tools não conseguiu ler ou salvar seus arquivos. Verifique se há espaço livre no disco e se o TF2Tools pode gravar na pasta dele, e tente de novo."
     gone: "Este item não está mais na sua biblioteca. Escolha outro."
     unusable: "O TF2Tools não consegue usar este tipo de arquivo. Escolha outro arquivo."
+    busy_import: "Espere o TF2Tools terminar e tente de novo."
     unreadable_sound: "Este som não pode ser instalado porque não foi possível ler o arquivo dele. Exclua-o e adicione-o novamente."
     new_external_hud: "Outro HUD apareceu na sua pasta do TF2, então nada foi alterado. Tente de novo."
     profile_gone: "Este perfil não existe mais. Escolha outro perfil."
