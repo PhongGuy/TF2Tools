@@ -848,3 +848,29 @@ fn a_seek_to_the_last_tick_while_playing_reports_and_draws_the_pause(cx: &mut Te
     let x = stub.draws().last().expect("a draw").players[0].body.feet[0];
     assert!((x - 200.).abs() < 1e-3, "{x}");
 }
+
+#[gpui_kit::test]
+fn every_draw_carries_the_movers_at_the_shown_tick_and_shares_an_unchanged_list(
+    cx: &mut TestAppContext,
+) {
+    let (win, viewport, stub) = viewport_window(cx, StubAnswer::Frames);
+    support::settle(cx, win);
+    assert!(
+        stub.draws()[0].movers.is_empty(),
+        "movers before any tracks"
+    );
+    let tracks = walking_tracks();
+    on(cx, &viewport, |v, cx| v.set_tracks(Arc::clone(&tracks), cx));
+    support::settle(cx, win);
+    let tick = cx.update(|cx| viewport.read(cx).playback()).unwrap().tick;
+    let first = Arc::clone(&stub.draws().last().expect("a draw").movers);
+    assert_eq!(&first[..], &tracks.movers_at(tick)[..]);
+    // A seek to a tick with the same poses keeps the list, so the worker writes nothing.
+    on(cx, &viewport, |v, cx| v.seek(tick + 1., cx));
+    support::settle(cx, win);
+    let again = Arc::clone(&stub.draws().last().unwrap().movers);
+    assert!(
+        Arc::ptr_eq(&first, &again),
+        "an unchanged mover list was rebuilt"
+    );
+}

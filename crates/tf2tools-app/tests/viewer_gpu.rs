@@ -14,7 +14,7 @@ use tf2tools_app::viewer::rig::RigLoader;
 use tf2tools_app::viewer::{DrawRequest, RenderEvent, Renderer, SceneRenderer, math};
 use tf2tools_app::viewer::{FrameStats, PlayerBox, PlayerDraw, ProjectileShot};
 use tf2tools_core::load_map_mesh;
-use tf2tools_core::{AnimSlots, Team, Tf2Install, TfClass, read_demo_tracks};
+use tf2tools_core::{AnimSlots, MoverPose, Team, Tf2Install, TfClass, read_demo_tracks};
 
 // The GPU tests take turns: the NVIDIA Vulkan/EGL driver deadlocks when one device is torn
 // down while another comes up, and a quit join stops every live worker in the process.
@@ -69,6 +69,7 @@ fn the_worker_renders_the_synthetic_map_and_stops_when_dropped() {
         seq: 7,
         players: Arc::from([]),
         projectiles: Arc::from([]),
+        movers: Arc::from([]),
     });
     let RenderEvent::Frame { image, seq, .. } = next_event(&events, "the frame") else {
         panic!("expected a frame");
@@ -114,6 +115,7 @@ fn a_burst_of_draws_ends_on_the_newest_at_an_unaligned_width() {
             seq,
             players: Arc::from([]),
             projectiles: Arc::from([]),
+            movers: Arc::from([]),
         });
     }
     let mut seen = Vec::new();
@@ -158,6 +160,7 @@ fn centre_with_a_red_box(view_proj: [[f32; 4]; 4]) -> (u8, u8, u8) {
             team: Team::Red,
         })]),
         projectiles: Arc::from([]),
+        movers: Arc::from([]),
     });
     let RenderEvent::Frame { image, .. } = next_event(&events, "the frame") else {
         panic!("expected a frame");
@@ -204,6 +207,7 @@ fn centre_of(
         seq,
         players: boxes.iter().copied().map(PlayerDraw::from).collect(),
         projectiles: Arc::from([]),
+        movers: Arc::from([]),
     });
     let RenderEvent::Frame { image, .. } = next_event(events, "the frame") else {
         panic!("expected a frame");
@@ -268,6 +272,7 @@ fn quit_stops_a_live_renderer_and_joins_it_quickly() {
         seq: 1,
         players: Arc::from([]),
         projectiles: Arc::from([]),
+        movers: Arc::from([]),
     });
     drop(renderer);
 }
@@ -320,6 +325,7 @@ fn a_shot_draws_lighter_than_its_box_and_moves_under_unchanged_boxes() {
             seq,
             players: Arc::clone(&none),
             projectiles: Arc::from([shot]),
+            movers: Arc::from([]),
         });
         let RenderEvent::Frame { image, .. } = next_event(&events, "the frame") else {
             panic!("expected a frame");
@@ -391,6 +397,7 @@ fn frame_of(
         seq,
         players,
         projectiles: Arc::from([]),
+        movers: Arc::from([]),
     });
     loop {
         match next_event(events, "the frame") {
@@ -628,4 +635,52 @@ fn the_worker_poses_the_koth_players_at_p95_within_a_millisecond() {
     assert!(rank(95) <= Duration::from_millis(1), "p95 {:?}", rank(95));
     drop(renderer);
     wait_closed(&events);
+}
+
+// The centre pixel of a top-down 64x48 frame over (132, 32), where only the fixture's door
+// rests, with `movers` posing it.
+fn centre_over_the_door(movers: Arc<[MoverPose]>) -> (u8, u8, u8) {
+    let renderer = Renderer::spawn();
+    let events = renderer.events();
+    assert!(
+        matches!(next_event(&events, "the device"), RenderEvent::Ready),
+        "this machine has no usable GPU adapter"
+    );
+    renderer.load_scene(Arc::new(
+        load_map_mesh(&bsp(&BspOptions {
+            brush: ("100 0 0", "0 0 0"),
+            brush_class: "func_door",
+            ..BspOptions::default()
+        }))
+        .unwrap(),
+    ));
+    renderer.draw(DrawRequest {
+        width: 64,
+        height: 48,
+        view_proj: math::view_proj([132., 32., 200.], 0., 89., 64. / 48.),
+        seq: 1,
+        players: Arc::from([]),
+        projectiles: Arc::from([]),
+        movers,
+    });
+    let RenderEvent::Frame { image, .. } = next_event(&events, "the frame") else {
+        panic!("expected a frame");
+    };
+    let bytes = image.as_bytes(0).expect("one frame");
+    let at = (24 * 64 + 32) * 4;
+    let pixel = (bytes[at + 2], bytes[at + 1], bytes[at]);
+    drop(renderer);
+    wait_closed(&events);
+    pixel
+}
+
+#[test]
+fn a_door_draws_at_rest_and_moves_away_with_its_pose() {
+    let _turn = one_at_a_time();
+    let empty = centre_over_the_door(Arc::from([MoverPose::new(1, [500., 0., 0.], [0.; 3])]));
+    let rest = centre_over_the_door(Arc::from([]));
+    assert!(
+        rest.0 > empty.0 + 40,
+        "the door at rest {rest:?} against the opened view {empty:?}"
+    );
 }
