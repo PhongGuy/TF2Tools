@@ -29,7 +29,8 @@ pub enum TexelFormat {
     Rgba8Srgb,
 }
 
-/// One texture: `mips[0]` is `width` x `height`, each next level halves the sides down to 1.
+/// One texture: `mips[0]` is `width` x `height`, and each next level halves the sides, down to
+/// the smallest level the file stores (not always 1x1).
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub struct MapTexture {
@@ -104,7 +105,7 @@ impl TextureLimits {
         }
     }
 
-    /// The largest side a texture keeps.
+    /// The side cap. A texture whose smallest stored level is larger keeps that level.
     pub fn max_side(&self) -> u32 {
         self.max_side
     }

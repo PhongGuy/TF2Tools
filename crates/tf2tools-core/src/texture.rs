@@ -582,7 +582,8 @@ pub(crate) fn vtf_info(bytes: &[u8]) -> Result<VtfInfo, VtfError> {
     })
 }
 
-/// Frame 0 from the first mip whose longer side is at most `max_side`, down to 1x1.
+/// Frame 0 from the first mip whose longer side is at most `max_side`, down to the smallest
+/// stored level; when no stored level fits the cap, the smallest stored level alone.
 /// BC1 (DXT1, DXT1_ONEBITALPHA), BC2 (DXT3), BC3 (DXT5) stay compressed when `compressed`
 /// and the chosen mip's sides are multiples of 4; everything else decodes to RGBA8.
 /// Fails with `Malformed` for a cubemap, a volume, sides above 4096, a mip count above what
