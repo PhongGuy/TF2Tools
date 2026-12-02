@@ -623,16 +623,24 @@ impl MapScene {
         !self.sky.ranges.is_empty()
     }
 
-    /// The sky ranges: opaque and alpha-test, then blended far to near from `eye` (sky space),
-    /// all with `frame` as group 0.
-    pub(crate) fn draw_sky(
+    /// The sky's opaque and alpha-test ranges, with `frame` as group 0.
+    pub(crate) fn draw_sky_opaque(
+        &self,
+        pass: &mut wgpu::RenderPass<'_>,
+        pipelines: &MapPipelines,
+        frame: &wgpu::BindGroup,
+    ) {
+        self.opaque(&self.sky, pass, pipelines, frame);
+    }
+
+    /// The sky's blended ranges, far to near from `eye` (sky space), with `frame` as group 0.
+    pub(crate) fn draw_sky_blended(
         &mut self,
         pass: &mut wgpu::RenderPass<'_>,
         pipelines: &MapPipelines,
         frame: &wgpu::BindGroup,
         eye: [f32; 3],
     ) {
-        self.opaque(&self.sky, pass, pipelines, frame);
         let mut sky = std::mem::take(&mut self.sky);
         self.blended(&mut sky, pass, pipelines, frame, eye);
         self.sky = sky;

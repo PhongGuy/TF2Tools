@@ -3838,3 +3838,99 @@ fn a_reload_whose_sky_fails_leaves_no_sky_drawn() {
     drop(renderer);
     wait_closed(&events);
 }
+
+// A red 48x48 plate at (60, 30, 2), in or out of the 3D sky, on `opts`'s map, loaded flat.
+fn plate_on(in_sky: bool, opts: BspOptions) -> (Renderer, async_channel::Receiver<RenderEvent>) {
+    let mut scene = one_plate([60., 30., 2.], [1., 0., 0.]);
+    scene.instances[0].in_sky = in_sky;
+    let (props, _) = prop_loader(move |_| Ok(scene.clone()), no_skins);
+    let (renderer, events) = with_props(no_map_textures(), props, opts);
+    assert_eq!(
+        prop_stages(&events),
+        [Stage::Props(true), Stage::PropTextures(false)],
+        "the plate loads, then its textures fail"
+    );
+    (renderer, events)
+}
+
+// In the sky (camera (98, 0, 1), scale 16) the plate shows at
+// 16 * ((60, 30, 2) - (98, 0, 1)) = (-608, 480, 16), 768 units wide, above the scaled blue
+// brush. At pitch 89 the centre ray lands about 0.0175 x height ahead in x.
+fn plate_renderer(in_sky: bool) -> (Renderer, async_channel::Receiver<RenderEvent>) {
+    plate_on(in_sky, skybox_map(true))
+}
+
+const PLATE_SPOT: [f32; 3] = [55., 30., 300.];
+const PLATE_SCALED: [f32; 3] = [-660., 480., 3000.];
+
+#[test]
+fn a_skybox_prop_draws_scaled_with_the_skybox_and_not_where_it_stands() {
+    let _turn = one_at_a_time();
+    let (renderer, events) = plate_renderer(true);
+    let sky_at_spot = centre_from(&renderer, &events, 1, PLATE_SPOT, DOWN);
+    let sky_scaled = centre_from(&renderer, &events, 2, PLATE_SCALED, DOWN);
+    drop(renderer);
+    wait_closed(&events);
+    let (renderer, events) = plate_renderer(false);
+    let world_at_spot = centre_from(&renderer, &events, 1, PLATE_SPOT, DOWN);
+    let world_scaled = centre_from(&renderer, &events, 2, PLATE_SCALED, DOWN);
+    drop(renderer);
+    wait_closed(&events);
+    assert!(
+        only(0, world_at_spot) && !only(0, sky_at_spot),
+        "{world_at_spot:?} {sky_at_spot:?}"
+    );
+    assert!(
+        only(0, sky_scaled) && !only(0, world_scaled),
+        "{sky_scaled:?} {world_scaled:?}"
+    );
+}
+
+// Core keeps a sky camera whose area would take every face from the mesh, yet still flags the
+// props there as in the sky; with no camera to draw them from, they draw nowhere.
+#[test]
+fn a_skybox_prop_draws_nothing_when_the_mesh_has_no_sky_camera() {
+    let _turn = one_at_a_time();
+    let every_face_in_the_sky = BspOptions {
+        split_dist: -10.0,
+        ..skybox_map(true)
+    };
+    let mesh = load_map_mesh(&bsp(&every_face_in_the_sky)).unwrap();
+    assert!(mesh.sky_camera().is_none(), "the guard kept the sky camera");
+    let (renderer, events) = plate_on(true, every_face_in_the_sky);
+    let at_spot = centre_from(&renderer, &events, 1, PLATE_SPOT, DOWN);
+    let scaled = centre_from(&renderer, &events, 2, PLATE_SCALED, DOWN);
+    let stats = empty_frame_stats(&renderer, &events, 3);
+    drop(renderer);
+    wait_closed(&events);
+    assert!(
+        !only(0, at_spot) && !only(0, scaled),
+        "{at_spot:?} {scaled:?}"
+    );
+    assert_eq!(stats.prop_draws, 0);
+}
+
+// A skybox drawn only by props, with no brush face of its own, still gets its sky pass. The
+// camera at (120, 0, 1) stands alone past the split at x 110, so the plate shows scaled at
+// 16 * ((60, 30, 2) - (120, 0, 1)) = (-960, 480, 16).
+#[test]
+fn a_skybox_of_props_alone_still_draws() {
+    let _turn = one_at_a_time();
+    let props_only = BspOptions {
+        split_dist: 110.0,
+        entities: vec![
+            "\"classname\" \"sky_camera\"\n\"origin\" \"120 0 1\"\n\"scale\" \"16\"".to_owned(),
+        ],
+        ..skybox_map(false)
+    };
+    let mesh = load_map_mesh(&bsp(&props_only)).unwrap();
+    assert!(
+        mesh.sky_camera().is_some() && mesh.sky_ranges().is_empty(),
+        "the fixture needs a camera with no sky faces"
+    );
+    let (renderer, events) = plate_on(true, props_only);
+    let scaled = centre_from(&renderer, &events, 1, [-1012., 480., 3000.], DOWN);
+    drop(renderer);
+    wait_closed(&events);
+    assert!(only(0, scaled), "{scaled:?}");
+}

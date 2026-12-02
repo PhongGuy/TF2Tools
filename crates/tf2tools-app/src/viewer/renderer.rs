@@ -26,7 +26,7 @@ use super::math::{
     sky_view_proj, unpad_rows,
 };
 use super::model_cache::texture_side;
-use super::prop_draw::{GpuProps, PropLoader, PropPipelines, core_props};
+use super::prop_draw::{GpuProps, PropLoader, PropPipelines, PropSet, core_props};
 use super::prop_pack::PropPack;
 use super::rig::{self, ModelLoader, Rig, RigLoader, core_models, rigs_only};
 use super::skin_draw::{
@@ -1906,11 +1906,13 @@ impl Gpu {
             .write_buffer(&self.uniforms, 0, &uniform(request.view_proj));
         let mut encoder = self.device.create_command_encoder(&Default::default());
         let mut prop_draws = 0;
-        // The sky draws first: the 2D cube whenever its faces are in, then the 3D skybox from
-        // its sky camera, so the world covers both; the world pass then keeps its colour and
-        // starts depth afresh.
+        // The sky draws first: the 2D cube whenever its faces are in, then the 3D skybox's faces
+        // and props from its sky camera, so the world covers both; the world pass then keeps
+        // its colour and starts depth afresh. In-sky props with no camera draw nowhere.
         let camera = (self.movers.scene.as_ref()).and_then(|mesh| mesh.sky_camera());
-        let skybox = camera.filter(|_| self.map.as_ref().is_some_and(MapScene::has_sky));
+        let sky_faces = self.map.as_ref().is_some_and(MapScene::has_sky);
+        let sky_props = (self.props.as_ref()).is_some_and(|props| props.has(PropSet::Sky));
+        let skybox = camera.filter(|_| self.map.is_some() && (sky_faces || sky_props));
         let cube = self.sky_cube.ready();
         if cube || skybox.is_some() {
             if cube {
@@ -1950,7 +1952,23 @@ impl Gpu {
                 let (origin, scale) = (camera.origin(), camera.scale());
                 let eye = eye_of(request.view_proj);
                 let sky_eye = [0, 1, 2].map(|i| origin[i] + eye[i] / scale);
-                map.draw_sky(&mut pass, &self.map_pipelines, &self.sky_group, sky_eye);
+                let (pipelines, frame, flat) =
+                    (&self.prop_pipelines, &self.sky_group, &self.flat_group);
+                map.draw_sky_opaque(&mut pass, &self.map_pipelines, frame);
+                if let Some(props) = &self.props {
+                    prop_draws += props.draw(&mut pass, pipelines, frame, flat, PropSet::Sky);
+                }
+                map.draw_sky_blended(&mut pass, &self.map_pipelines, frame, sky_eye);
+                if let Some(props) = &mut self.props {
+                    prop_draws += props.draw_blended(
+                        &mut pass,
+                        pipelines,
+                        frame,
+                        flat,
+                        PropSet::Sky,
+                        sky_eye,
+                    );
+                }
             }
         }
         let world_colour = match cube || skybox.is_some() {
@@ -1987,7 +2005,8 @@ impl Gpu {
             // Props stand in the world's depth, so walls hide them and they hide what follows.
             if let Some(props) = &self.props {
                 let pipelines = &self.prop_pipelines;
-                prop_draws = props.draw(&mut pass, pipelines, &self.bind_group, &self.flat_group);
+                let (frame, flat) = (&self.bind_group, &self.flat_group);
+                prop_draws += props.draw(&mut pass, pipelines, frame, flat, PropSet::World);
             }
             // Doors and lifts draw untextured, from their own posed buffer.
             if let Some(vertices) = (self.movers.buffer.as_ref()).filter(|_| self.movers.count > 0)
@@ -2073,8 +2092,9 @@ impl Gpu {
             if let Some(props) = &mut self.props {
                 let (pipelines, frame) = (&self.prop_pipelines, &self.bind_group);
                 let eye = eye_of(request.view_proj);
+                let flat = &self.flat_group;
                 prop_draws +=
-                    props.draw_blended(&mut pass, pipelines, frame, &self.flat_group, eye);
+                    props.draw_blended(&mut pass, pipelines, frame, flat, PropSet::World, eye);
             }
         }
         // Over everything the world drew, translucent surfaces included; the arms and weapon
