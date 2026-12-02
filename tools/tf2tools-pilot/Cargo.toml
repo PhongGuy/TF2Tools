@@ -43,7 +43,6 @@ gpui-kit = { version = "=0.12.0", features = ["test-support"] }
 gpui-pre-linux = { path = "../../vendor/gpui-pre-linux" }
 gpui-pre-scheduler = { path = "../../vendor/gpui-pre-scheduler" }
 vpk = { path = "../../vendor/vpk" }
-vbsp = { path = "../../vendor/vbsp" }
 
 # Headless frame numbers need an optimised host and app.
 [profile.dev.package."*"]
