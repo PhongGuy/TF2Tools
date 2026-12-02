@@ -184,6 +184,7 @@ demos_tf:
   empty: "此时间范围内没有录像"
   show_file: "显示文件"
   file_gone: "下载的录像已不存在"
+  private: "私密"
   range_name: "时间范围"
   range:
     day: "1 天"

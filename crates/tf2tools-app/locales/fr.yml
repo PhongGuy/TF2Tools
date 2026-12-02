@@ -187,6 +187,7 @@ demos_tf:
   empty: "Aucune démo sur cette période"
   show_file: "Afficher le fichier"
   file_gone: "La démo téléchargée a disparu"
+  private: "Privée"
   range_name: "Période"
   range:
     day: "1 jour"

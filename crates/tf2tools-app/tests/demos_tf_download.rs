@@ -107,6 +107,30 @@ fn a_private_demo_cannot_be_downloaded(cx: &mut TestAppContext) {
     ));
 }
 
+// The disabled Download says why: the demo has no file to fetch.
+#[gpui_kit::test]
+fn a_private_demo_says_it_is_private(cx: &mut TestAppContext) {
+    let private = Demo {
+        public: false,
+        ..demo(7)
+    };
+    let s = served(cx, &[private], Vec::new());
+    assert_eq!(
+        support::label_of(cx, s.d.s.win, ids::demos_tf_download(7)).as_deref(),
+        Some("Private")
+    );
+    cx.simulate_window_resize(s.d.s.win, size(px(800.), px(600.)));
+    support::settle(cx, s.d.s.win);
+    let list = support::bounds_of(cx, s.d.s.win, ids::DEMOS_TF_LIST).unwrap();
+    let length = support::bounds_of(cx, s.d.s.win, ids::demos_tf_row_duration(7)).unwrap();
+    let download = support::bounds_of(cx, s.d.s.win, ids::demos_tf_download(7)).unwrap();
+    assert!(inside(download, list), "{download:?} leaves {list:?}");
+    assert!(
+        download.left() >= length.right(),
+        "{download:?} covers Length"
+    );
+}
+
 #[gpui_kit::test]
 fn a_running_save_says_so_and_is_disabled(cx: &mut TestAppContext) {
     let target = tempfile::tempdir().unwrap();

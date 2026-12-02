@@ -269,6 +269,11 @@ fn demo_row(
         .small()
         .icon(IconName::Download)
         .named(demo_button_label(saving))
+        // A demo without a file says so on its disabled button, so the row explains itself.
+        .when(!public, |button| {
+            let private = tr!("demos_tf.private");
+            button.label(private.clone()).named(private)
+        })
         .loading(saving.is_some())
         .disabled(!public || saving.is_some())
         .on_click(move |_, window, cx| {

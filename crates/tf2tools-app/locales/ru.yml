@@ -160,6 +160,7 @@ demos_tf:
   empty: "Нет демо за этот период"
   show_file: "Показать файл"
   file_gone: "Скачанного демо больше нет"
+  private: "Закрыто"
   range_name: "Период"
   range:
     day: "1 день"
