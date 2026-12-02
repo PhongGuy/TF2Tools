@@ -4191,7 +4191,8 @@ fn looks_held_for_the_old_scene_are_dropped_by_a_new_one() {
     renderer.load_dynamic_props(models, looks);
     renderer.load_scene(Arc::new(load_map_mesh(&bsp(&world_only())).unwrap()));
     give_map_files(&renderer);
-    // Loads start on the render thread, so a frame drawn after the map files reflects whether one started.
+    // Loads start on the render thread, so a frame drawn after the map files reflects whether
+    // one started.
     prop_stages(&events);
     assert_eq!(
         stats_of_frame(&renderer, &events, 1).dynamic_loads,
@@ -4225,7 +4226,8 @@ fn dynamic_centres(
 ) -> (FrameStats, Vec<Shot>) {
     let (props, _) = dynamic_prop_loader(|_, _| Ok(one_plate([0.; 3], [1.; 3])), skins);
     let (renderer, events) = with_props(textures, props, opts);
-    // The static off-screen plate settles first, so later frames differ from this one only by the dynamic pack.
+    // The static off-screen plate settles first, so later frames differ from this one only by
+    // the dynamic pack.
     prop_stages(&events);
     let baseline = stats_of_frame(&renderer, &events, 1);
     let (models, looks) = plate_looks();
@@ -4291,8 +4293,8 @@ fn a_dynamic_prop_draws_where_the_demo_has_it_and_more_props_grow_the_buffer() {
     assert!(Arc::ptr_eq(&frames[3], &frames[4]));
     assert_eq!(c[4], c[3]);
     assert_eq!((shots[3].1.prop_rewrites, shots[4].1.prop_rewrites), (1, 0));
-    // Against the static props alone, the dynamic pack's one batch adds no draw while empty (frame 0)
-    // and one draw when shown, and its upload adds to the prop bytes.
+    // Against the static props alone, the dynamic pack's one batch adds no draw while empty
+    // (frame 0) and one draw when shown, and its upload adds to the prop bytes.
     let draws: Vec<u32> = (shots.iter())
         .map(|(_, s)| s.prop_draws - baseline.prop_draws)
         .collect();
@@ -4314,9 +4316,9 @@ fn a_dynamic_prop_draws_where_the_demo_has_it_and_more_props_grow_the_buffer() {
 #[test]
 fn a_translucent_dynamic_prop_draws_over_the_maps_glass() {
     let _turn = one_at_a_time();
-    // Grey floor, red glass at z 1, a half-green plate at z 50: drawn after the glass, green lies on
-    // top; left out of the translucent list, the centre shows only the red glass over grey. The
-    // centre plate is the second instance, so the list the upload made cannot draw it by chance.
+    // Grey floor, red glass at z 1, a half-green plate at z 50: drawn after the glass, green lies
+    // on top; left out of the translucent list, the centre shows only the red glass over grey.
+    // The centre plate is the second instance, so the upload's list cannot draw it by chance.
     let glass = two_layer([128, 128, 128, 255], [255, 0, 0, 128], Surface::Translucent);
     let green = skins_of(
         vec![solid([0, 255, 0, 128])],

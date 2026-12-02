@@ -1060,6 +1060,39 @@ fn an_over_cap_look_list_reaches_the_renderer_cut_to_the_core_bound(cx: &mut Tes
 }
 
 #[gpui_kit::test]
+fn props_holding_still_between_two_ticks_keep_the_same_prop_list(cx: &mut TestAppContext) {
+    // Door entity 70 rests at x 0 through ticks 1000..=1100, then slides to x 100 by 1200.
+    let door = |tick, x| {
+        (
+            tick,
+            70,
+            "models/props/door.mdl",
+            [x, 20., 0.],
+            [0., 90., 0.],
+            1,
+        )
+    };
+    let tracks = (*walking_tracks()).clone();
+    let stops = [door(1000, 0.), door(1100, 0.), door(1200, 100.)];
+    let tracks = Arc::new(tracks.with_test_props(&stops));
+    let (win, viewport, stub) = viewport_window(cx, StubAnswer::Frames);
+    on(cx, &viewport, |v, cx| {
+        v.set_tracks(tracks, cx);
+        v.seek(1040., cx);
+    });
+    support::settle(cx, win);
+    let first = Arc::clone(&stub.draws().last().expect("a draw").props);
+    assert_eq!(first.len(), 1);
+    on(cx, &viewport, |v, cx| v.seek(1060., cx));
+    support::settle(cx, win);
+    let again = Arc::clone(&stub.draws().last().expect("a draw").props);
+    assert!(
+        Arc::ptr_eq(&first, &again),
+        "a still prop's list was rebuilt"
+    );
+}
+
+#[gpui_kit::test]
 fn tracks_without_props_ask_for_no_dynamic_load(cx: &mut TestAppContext) {
     let (win, viewport, stub) = viewport_window(cx, StubAnswer::Frames);
     on(cx, &viewport, |v, cx| v.set_tracks(walking_tracks(), cx));

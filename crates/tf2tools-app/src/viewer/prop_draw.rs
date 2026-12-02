@@ -56,17 +56,17 @@ pub fn core_props() -> PropLoader {
         Box::new(CoreProps {
             tf_dir: tf_dir.to_path_buf(),
             map: map.to_path_buf(),
-            loaded: None,
+            loaded: Err("no props were loaded".into()),
         }) as Box<dyn PropSource>
     })
 }
 
 /// The game files' source. It keeps the props and the search path they were read through, as
-/// the textures need each model's materials and the map's own pakfile.
+/// the textures need each model's materials and the map's own pakfile, or why it has neither.
 struct CoreProps {
     tf_dir: PathBuf,
     map: PathBuf,
-    loaded: Option<(MapProps, GameMaterials)>,
+    loaded: Result<(MapProps, GameMaterials), String>,
 }
 
 impl PropSource for CoreProps {
@@ -75,12 +75,12 @@ impl PropSource for CoreProps {
             load_map_props_and_materials(&self.tf_dir, &self.map, mesh.hdr_lighting(), cancel)
                 .map_err(|e| e.to_string())?;
         let scene = scene_of(&props);
-        self.loaded = Some((props, materials));
+        self.loaded = Ok((props, materials));
         Ok(scene)
     }
 
     // The models come without a search path, so the map is opened again for their materials.
-    // Without one the scene still draws, flat, as `textures` then has nothing loaded.
+    // Without one the scene still draws, flat, as `textures` then answers why it failed.
     fn dynamic(
         &mut self,
         mesh: &MapMesh,
@@ -90,10 +90,9 @@ impl PropSource for CoreProps {
         let props = load_prop_models(&self.tf_dir, &self.map, mesh.hdr_lighting(), looks, cancel)
             .map_err(|e| e.to_string())?;
         let scene = scene_of(&props);
-        match GameMaterials::open_map(&self.tf_dir, &self.map) {
-            Ok(materials) => self.loaded = Some((props, materials)),
-            Err(error) => tracing::warn!(%error, "the demo's props draw without textures"),
-        }
+        self.loaded = GameMaterials::open_map(&self.tf_dir, &self.map)
+            .map(|materials| (props, materials))
+            .map_err(|e| e.to_string());
         Ok(scene)
     }
 
@@ -103,10 +102,7 @@ impl PropSource for CoreProps {
         limits: TextureLimits,
         cancel: &AtomicBool,
     ) -> Result<ModelSkins, String> {
-        let (props, materials) = self
-            .loaded
-            .as_mut()
-            .ok_or_else(|| "no props were loaded".to_string())?;
+        let (props, materials) = self.loaded.as_mut().map_err(|e| e.clone())?;
         let textures = load_model_textures(materials, &props.texture_batch(), limits, cancel)
             .map_err(|e| e.to_string())?;
         let mut skins = ModelSkins::from_core(textures);

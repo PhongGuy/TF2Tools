@@ -193,6 +193,30 @@ mod tests {
     }
 
     #[test]
+    fn a_model_outside_models_is_refused_though_the_pakfile_holds_it() {
+        // The door's files again under materials/, so only the models/ filter keeps it out.
+        let mut files = door_files();
+        let outside: Vec<(String, Vec<u8>)> = (files.iter())
+            .map(|(name, data)| (name.replacen(DOOR, "materials/x", 1), data.clone()))
+            .collect();
+        files.extend(outside);
+        let dir = tempfile::tempdir().unwrap();
+        let tf = dir.path().join("tf");
+        std::fs::create_dir_all(tf.join("maps")).unwrap();
+        let map = tf.join("maps/cp_props.bsp");
+        let opts = BspOptions {
+            pakfile: Some(zip_of(&files)),
+            ..BspOptions::default()
+        };
+        std::fs::write(&map, bsp(&opts)).unwrap();
+        let wanted = looks(&[("materials/x.mdl", 0), ("models/props/door.mdl", 0)]);
+        let props = load_prop_models(&tf, &map, false, &wanted, &AtomicBool::new(false)).unwrap();
+        let paths: Vec<&str> = props.models().iter().map(|m| m.path()).collect();
+        assert_eq!(paths, ["models/props/door.mdl"]);
+        assert_eq!(props.missing_models(), 1);
+    }
+
+    #[test]
     fn a_set_cancel_flag_stops_the_load() {
         let (_dir, tf, map) = map_with_door();
         let wanted = looks(&[("models/props/door.mdl", 0)]);

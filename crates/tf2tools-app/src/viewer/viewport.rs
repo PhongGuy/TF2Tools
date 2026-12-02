@@ -377,7 +377,7 @@ impl DemoViewport {
         if let Some(tick) = self.snapshot_tick {
             clock.seek(f64::from(tick));
         }
-        // The renderer loads the demo's prop looks once; a demo without props asks for nothing.
+        // Hands the renderer the demo's prop looks; a demo without props asks for nothing.
         let mut looks = tracks.prop_looks();
         looks.truncate(MAX_PROP_INSTANCES);
         if !looks.is_empty() {

@@ -22,7 +22,7 @@ use super::map_draw::{
     MapLayouts, MapPipelines, MapScene, TextureLoader, TextureLoads, core_textures,
 };
 use super::math::{
-    dynamic_batches, eye_of, mover_vertices, padded_row_bytes, player_box_vertices,
+    LookBatches, dynamic_batches, eye_of, mover_vertices, padded_row_bytes, player_box_vertices,
     projectile_vertices, sky_view_proj, unpad_rows,
 };
 use super::model_cache::texture_side;
@@ -793,7 +793,9 @@ impl SceneRenderer for Renderer {
     }
 
     fn load_dynamic_props(&self, models: Arc<[String]>, looks: Arc<[(u32, u8)]>) {
-        let _ = (self.commands).send(Command::LoadDynamicProps { models, looks });
+        let _ = self
+            .commands
+            .send(Command::LoadDynamicProps { models, looks });
     }
 
     fn draw(&self, request: DrawRequest) {
@@ -1089,9 +1091,10 @@ struct Gpu {
     // The current scene's props once uploaded; `None` until then and when none draw.
     props: Option<GpuProps>,
     dynamic: DynamicLoads,
-    // The demo's own props once uploaded, and each tracks model's slot in them.
+    // The demo's own props once uploaded, each tracks model's slot in them, and their looks.
     dynamic_props: Option<GpuProps>,
     dynamic_slots: Vec<Option<u32>>,
+    dynamic_looks: LookBatches,
     // The props list last written into the demo's props, so a paused frame rewrites nothing.
     dynamic_written: Option<Arc<[PropDraw]>>,
     prop_pipelines: PropPipelines,
@@ -1300,6 +1303,7 @@ impl Gpu {
             dynamic,
             dynamic_props: None,
             dynamic_slots: Vec::new(),
+            dynamic_looks: LookBatches::default(),
             dynamic_written: None,
             prop_pipelines,
             bc,
@@ -1346,6 +1350,7 @@ impl Gpu {
             mut dynamic,
             dynamic_props,
             dynamic_slots: _,
+            dynamic_looks: _,
             dynamic_written: _,
             prop_pipelines,
             bc: _,
@@ -1437,7 +1442,7 @@ impl Gpu {
             let (tf_dir, map) = (tf_dir.clone(), map.clone());
             self.sky.start(tf_dir, map, name.to_owned(), limits);
         }
-        (self.dynamic).set_files(
+        self.dynamic.set_files(
             (tf_dir.clone(), map.clone()),
             Arc::clone(&mesh),
             prop_limits,
@@ -1456,6 +1461,7 @@ impl Gpu {
     fn drop_dynamic_props(&mut self) {
         self.dynamic_props = None;
         self.dynamic_slots.clear();
+        self.dynamic_looks = LookBatches::default();
         self.dynamic_written = None;
     }
 
@@ -1468,8 +1474,8 @@ impl Gpu {
         if (self.dynamic_written.as_ref()).is_some_and(|last| Arc::ptr_eq(last, draws)) {
             return 0;
         }
-        let looks: Vec<(u32, u8)> = (props.batches.iter()).map(|b| (b.model, b.skin)).collect();
-        let (batches, bytes, origins) = dynamic_batches(draws, &self.dynamic_slots, &looks);
+        let (batches, bytes, origins) =
+            dynamic_batches(draws, &self.dynamic_slots, &self.dynamic_looks);
         props.set_instances(&self.device, &self.queue, batches, &bytes, origins);
         self.dynamic_written = Some(Arc::clone(draws));
         1
@@ -1507,6 +1513,8 @@ impl Gpu {
                     }
                 }
                 self.dynamic_slots = slots;
+                let looks = (self.dynamic_props.iter()).flat_map(|p| &p.batches);
+                self.dynamic_looks = LookBatches::new(looks.map(|b| (b.model, b.skin)).collect());
                 // The load's instances all stand at the origin, so the next draw always rewrites.
                 self.dynamic_written = None;
                 self.dynamic_props.is_some()

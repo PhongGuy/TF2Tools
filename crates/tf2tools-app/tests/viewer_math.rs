@@ -9,11 +9,11 @@ use tf2tools_app::viewer::math::{
     VIEWMODEL_TAN_HALF_VFOV,
 };
 use tf2tools_app::viewer::math::{
-    MIN_SHOT_PX, PROJECTILE_HIDE_NEAR, SHOT_ROUND, ShotSight, projectile_shots, projectile_vertices,
+    LookBatches, SKY_CUBE_HALF, SKY_FACE_CORNERS, centred_view_proj, sky_cube_vertices,
+    sky_view_proj, translated,
 };
 use tf2tools_app::viewer::math::{
-    SKY_CUBE_HALF, SKY_FACE_CORNERS, centred_view_proj, sky_cube_vertices, sky_view_proj,
-    translated,
+    MIN_SHOT_PX, PROJECTILE_HIDE_NEAR, SHOT_ROUND, ShotSight, projectile_shots, projectile_vertices,
 };
 use tf2tools_app::viewer::prop_pack::{NO_LIGHT, PROP_INSTANCE_BYTES, PropBatch};
 use tf2tools_core::{
@@ -976,8 +976,11 @@ fn dynamic_batches_follow_the_packs_looks_and_drop_the_rest() {
     ];
     // Tracks model 0 is pack model 5, model 1 never loaded, model 2 is pack model 3.
     let slots = [Some(5), None, Some(3)];
-    let (batches, bytes, origins) =
-        math::dynamic_batches(&draws, &slots, &[(3, 0), (5, 1), (5, 2)]);
+    let (batches, bytes, origins) = math::dynamic_batches(
+        &draws,
+        &slots,
+        &LookBatches::new(vec![(3, 0), (5, 1), (5, 2)]),
+    );
     assert_eq!(
         batches,
         [

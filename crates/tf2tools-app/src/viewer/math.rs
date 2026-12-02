@@ -1,5 +1,6 @@
 //! Camera math for the viewer in Source's frame (Z up, yaw counter-clockwise from +X, positive
-//! pitch looks down), player box geometry, and the row unpadding the GPU readback needs.
+//! pitch looks down), player box geometry, the row unpadding the GPU readback needs, and the
+//! prop instance math: each prop's matrix, and the demo's props batched into instance records.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -513,30 +514,45 @@ pub fn dynamic_slots(asked: &[String], loaded: &[&str]) -> Vec<Option<u32>> {
         .collect()
 }
 
-/// The draws as Plan 3 instance records (rows, `NO_LIGHT`, zeros) with each record's origin, one
-/// batch per entry of `pack_looks` (pack model, skin) in that order, each holding the draws whose
+/// A pack's (pack model, skin) looks in batch order, with each look's batch, built once per
+/// upload so a rewrite of the draws looks each one up without rebuilding either.
+#[derive(Debug, Clone, Default)]
+pub struct LookBatches {
+    looks: Vec<(u32, u8)>,
+    batch_of: HashMap<(u32, u8), usize>,
+}
+
+impl LookBatches {
+    /// The batches of `looks`, one per entry in that order.
+    pub fn new(looks: Vec<(u32, u8)>) -> Self {
+        let batch_of = (looks.iter().enumerate())
+            .map(|(b, &look)| (look, b))
+            .collect();
+        LookBatches { looks, batch_of }
+    }
+}
+
+/// The draws as instance records (the matrix rows, `NO_LIGHT`, then zero padding) with each
+/// record's origin, one batch per look of `pack` in its order, each holding the draws whose
 /// `slots[draw.model]` and skin name it; draws no batch names are dropped.
 pub fn dynamic_batches(
     draws: &[PropDraw],
     slots: &[Option<u32>],
-    pack_looks: &[(u32, u8)],
+    pack: &LookBatches,
 ) -> (Vec<PropBatch>, Vec<u8>, Vec<[f32; 3]>) {
     // Bucket each draw under the batch its look names, then lay the buckets out in batch order.
-    let batch_of: HashMap<(u32, u8), usize> = (pack_looks.iter().enumerate())
-        .map(|(b, &look)| (look, b))
-        .collect();
-    let mut buckets: Vec<Vec<&PropDraw>> = vec![Vec::new(); pack_looks.len()];
+    let mut buckets: Vec<Vec<&PropDraw>> = vec![Vec::new(); pack.looks.len()];
     for draw in draws {
         let slot = slots.get(draw.model as usize).copied().flatten();
-        if let Some(&b) = slot.and_then(|model| batch_of.get(&(model, draw.skin))) {
+        if let Some(&b) = slot.and_then(|model| pack.batch_of.get(&(model, draw.skin))) {
             buckets[b].push(draw);
         }
     }
     let count: usize = buckets.iter().map(Vec::len).sum();
     let mut bytes = Vec::with_capacity(count * PROP_INSTANCE_BYTES);
     let mut origins = Vec::with_capacity(count);
-    let mut batches = Vec::with_capacity(pack_looks.len());
-    for (&(model, skin), bucket) in pack_looks.iter().zip(&buckets) {
+    let mut batches = Vec::with_capacity(pack.looks.len());
+    for (&(model, skin), bucket) in pack.looks.iter().zip(&buckets) {
         let start = origins.len() as u32;
         for draw in bucket {
             for value in draw.matrix.iter().flatten() {
