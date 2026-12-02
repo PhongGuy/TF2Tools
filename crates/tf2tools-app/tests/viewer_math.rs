@@ -10,6 +10,9 @@ use tf2tools_app::viewer::math::{
 use tf2tools_app::viewer::math::{
     MIN_SHOT_PX, PROJECTILE_HIDE_NEAR, SHOT_ROUND, ShotSight, projectile_shots, projectile_vertices,
 };
+use tf2tools_app::viewer::math::{
+    SKY_CUBE_HALF, SKY_FACES, centred_view_proj, sky_cube_vertices, sky_view_proj, translated,
+};
 use tf2tools_core::{
     AnimSlots, DemoSnapshot, DemoTestShot, DemoTracks, MoverPose, ProjectileKind, SnapshotPlayer,
     Team, TfClass, load_map_mesh,
@@ -807,5 +810,101 @@ fn the_viewmodel_keeps_its_vertical_fov_at_every_aspect() {
             [100., -100. * VIEWMODEL_TAN_HALF_VFOV * aspect, 0.],
             [1., 0.],
         );
+    }
+}
+
+fn clip(m: [[f32; 4]; 4], p: [f32; 3]) -> [f32; 4] {
+    let mut out = [0.0; 4];
+    for (row, slot) in out.iter_mut().enumerate() {
+        *slot = m[0][row] * p[0] + m[1][row] * p[1] + m[2][row] * p[2] + m[3][row];
+    }
+    out
+}
+
+fn ndc(m: [[f32; 4]; 4], p: [f32; 3]) -> [f32; 3] {
+    let c = clip(m, p);
+    [c[0] / c[3], c[1] / c[3], c[2] / c[3]]
+}
+
+#[test]
+fn translated_draws_a_point_as_its_shifted_self() {
+    let m = math::view_proj([10., 20., 30.], 40., 10., 1.5);
+    let (t, p) = ([5., -7., 3.], [300., 100., 50.]);
+    let a = clip(translated(m, t), p);
+    let b = clip(m, [p[0] + t[0], p[1] + t[1], p[2] + t[2]]);
+    assert!((0..4).all(|i| (a[i] - b[i]).abs() < 1e-2), "{a:?} {b:?}");
+}
+
+#[test]
+fn a_sky_point_lands_on_screen_where_its_scaled_world_twin_does() {
+    let eye = [100., 200., 300.];
+    let m = math::view_proj(eye, 30., 5., 1.5);
+    let (origin, scale) = ([-1376., 6840., 138.], 16.);
+    let cam = [0, 1, 2].map(|i| origin[i] + eye[i] / scale);
+    let d = [200., 100., -5.];
+    let s = [0, 1, 2].map(|i| cam[i] + d[i]);
+    let twin = [0, 1, 2].map(|i| scale * (s[i] - origin[i]));
+    let (a, b) = (ndc(sky_view_proj(m, origin, scale), s), ndc(m, twin));
+    assert!(
+        (a[0] - b[0]).abs() < 1e-4 && (a[1] - b[1]).abs() < 1e-4,
+        "{a:?} {b:?}"
+    );
+    assert!(
+        a[2] < b[2],
+        "the sky is drawn in sky units, nearer than its twin"
+    );
+}
+
+#[test]
+fn the_cube_sits_around_the_eye_between_near_and_far() {
+    let eye = [500., -40., 90.];
+    let m = math::view_proj(eye, 120., -20., 1.5);
+    let corner = [SKY_CUBE_HALF; 3];
+    let a = clip(centred_view_proj(m), corner);
+    let b = clip(m, [0, 1, 2].map(|i| eye[i] + corner[i]));
+    assert!((0..4).all(|i| (a[i] - b[i]).abs() < 1e-2), "{a:?} {b:?}");
+    assert!(SKY_CUBE_HALF > NEAR && SKY_CUBE_HALF * 3f32.sqrt() < FAR);
+}
+
+#[test]
+fn each_sky_face_lies_on_its_side_and_shows_upright_and_unmirrored() {
+    // rt +X, lf -X, bk +Y, ft -Y faced at yaw 0, 180, 90, 270; up and dn from yaw 0.
+    let sides = [(0, 1.), (0, -1.), (1, 1.), (1, -1.), (2, 1.), (2, -1.)];
+    let views = [
+        (0., 0.),
+        (180., 0.),
+        (90., 0.),
+        (270., 0.),
+        (0., -89.),
+        (0., 89.),
+    ];
+    for (k, face) in SKY_FACES.iter().enumerate() {
+        let (axis, sign) = sides[k];
+        assert!(face.iter().all(|c| c[axis] == sign), "face {k}");
+        let (yaw, pitch) = views[k];
+        let m = centred_view_proj(math::view_proj([0.; 3], yaw, pitch, 1.0));
+        let [tl, tr, br, bl] = face.map(|c| ndc(m, c.map(|v| v * SKY_CUBE_HALF)));
+        assert!(tl[0] < tr[0] && bl[0] < br[0], "face {k} is mirrored");
+        assert!(tl[1] > bl[1] && tr[1] > br[1], "face {k} is upside down");
+    }
+}
+
+#[test]
+fn the_cube_has_two_triangles_a_face_with_its_corners_uvs() {
+    let v = sky_cube_vertices();
+    assert_eq!(v.len(), 36);
+    let at = |c: [f32; 3], uv: [f32; 2]| {
+        [
+            c[0] * SKY_CUBE_HALF,
+            c[1] * SKY_CUBE_HALF,
+            c[2] * SKY_CUBE_HALF,
+            uv[0],
+            uv[1],
+        ]
+    };
+    let uvs = [[0., 0.], [1., 0.], [1., 1.], [0., 1.]];
+    for (k, face) in SKY_FACES.iter().enumerate() {
+        let want = [0, 1, 2, 0, 2, 3].map(|i| at(face[i], uvs[i]));
+        assert_eq!(v[6 * k..6 * k + 6], want, "face {k}");
     }
 }

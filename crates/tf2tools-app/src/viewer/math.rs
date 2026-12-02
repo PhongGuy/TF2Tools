@@ -142,6 +142,74 @@ pub fn eye_of(m: [[f32; 4]; 4]) -> [f32; 3] {
     [solve(0), solve(1), solve(2)]
 }
 
+/// `m * translate(t)`: drawing p with the result draws p + t with `m`.
+pub fn translated(m: [[f32; 4]; 4], t: [f32; 3]) -> [[f32; 4]; 4] {
+    // A translation only moves the constant column, so fold `t` through the linear part.
+    let mut out = m;
+    for row in 0..4 {
+        out[3][row] += m[0][row] * t[0] + m[1][row] * t[1] + m[2][row] * t[2];
+    }
+    out
+}
+
+/// The 3D skybox's view-projection for sky-space points: `m` from a camera at
+/// `origin + eye / scale`, `eye` being `eye_of(m)`.
+pub fn sky_view_proj(m: [[f32; 4]; 4], origin: [f32; 3], scale: f32) -> [[f32; 4]; 4] {
+    // Shifting sky space so the sky camera lands on the eye keeps the view's angles and
+    // projection, so the sky draws at its own unscaled size and depth.
+    let eye = eye_of(m);
+    translated(m, [0, 1, 2].map(|i| eye[i] - origin[i] - eye[i] / scale))
+}
+
+/// `m` centred on its eye: the 2D sky cube is drawn around the origin.
+pub fn centred_view_proj(m: [[f32; 4]; 4]) -> [[f32; 4]; 4] {
+    translated(m, eye_of(m))
+}
+
+/// Half the side of the 2D sky cube, past NEAR and well inside FAR.
+pub const SKY_CUBE_HALF: f32 = 64.0;
+
+/// Each face's corners as unit-cube directions for UVs (0,0), (1,0), (1,1), (0,1), in
+/// rt, lf, bk, ft, up, dn order.
+pub const SKY_FACES: [[[f32; 3]; 4]; 6] = [
+    [[1., 1., 1.], [1., -1., 1.], [1., -1., -1.], [1., 1., -1.]],
+    [
+        [-1., -1., 1.],
+        [-1., 1., 1.],
+        [-1., 1., -1.],
+        [-1., -1., -1.],
+    ],
+    [[-1., 1., 1.], [1., 1., 1.], [1., 1., -1.], [-1., 1., -1.]],
+    [
+        [1., -1., 1.],
+        [-1., -1., 1.],
+        [-1., -1., -1.],
+        [1., -1., -1.],
+    ],
+    [[-1., 1., 1.], [-1., -1., 1.], [1., -1., 1.], [1., 1., 1.]],
+    [
+        [1., 1., -1.],
+        [1., -1., -1.],
+        [-1., -1., -1.],
+        [-1., 1., -1.],
+    ],
+];
+
+/// 36 vertices `[x, y, z, u, v]`: face k is vertices 6k..6k+6, triangles (0, 1, 2), (0, 2, 3)
+/// of its corners times SKY_CUBE_HALF.
+pub fn sky_cube_vertices() -> Vec<[f32; 5]> {
+    const UVS: [[f32; 2]; 4] = [[0., 0.], [1., 0.], [1., 1.], [0., 1.]];
+    SKY_FACES
+        .iter()
+        .flat_map(|face| {
+            [0, 1, 2, 0, 2, 3].map(|i| {
+                let [x, y, z] = face[i].map(|c| c * SKY_CUBE_HALF);
+                [x, y, z, UVS[i][0], UVS[i][1]]
+            })
+        })
+        .collect()
+}
+
 /// The `(d_yaw, d_pitch)` in degrees for a drag: right turns right, down looks down, and
 /// `scale` multiplies the turn per pixel.
 pub fn drag_look(dx_px: f32, dy_px: f32, scale: f32) -> (f32, f32) {
