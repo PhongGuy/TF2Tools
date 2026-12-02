@@ -1912,6 +1912,13 @@ impl Gpu {
                 let eye = eye_of(request.view_proj);
                 map.draw_blended(&mut pass, &self.map_pipelines, &self.bind_group, eye);
             }
+            // Translucent props last of all, so they blend over the map's glass too.
+            if let Some(props) = &mut self.props {
+                let (pipelines, frame) = (&self.prop_pipelines, &self.bind_group);
+                let eye = eye_of(request.view_proj);
+                prop_draws +=
+                    props.draw_blended(&mut pass, pipelines, frame, &self.flat_group, eye);
+            }
         }
         // Over everything the world drew, translucent surfaces included; the arms and weapon
         // take their team's row (0 RED, 1 BLU) of their first-person sets, flat until those arrive.

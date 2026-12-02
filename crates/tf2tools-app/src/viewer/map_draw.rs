@@ -721,6 +721,6 @@ fn centroid(positions: &[[f32; 3]]) -> [f32; 3] {
     sum.map(|s| s / n)
 }
 
-fn distance2(a: [f32; 3], b: [f32; 3]) -> f32 {
+pub(crate) fn distance2(a: [f32; 3], b: [f32; 3]) -> f32 {
     (0..3).map(|i| (a[i] - b[i]).powi(2)).sum()
 }

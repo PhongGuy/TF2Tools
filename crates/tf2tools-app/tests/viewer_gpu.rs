@@ -17,7 +17,7 @@ use tf2tools_app::viewer::held::{ModelCaps, WEAPON_CACHE_BYTES};
 use tf2tools_app::viewer::map_draw::{TextureLoader, core_textures};
 use tf2tools_app::viewer::model_cache::MODEL_TEXTURE_POOL;
 use tf2tools_app::viewer::prop_draw::{PropLoader, core_props};
-use tf2tools_app::viewer::prop_pack::{PropGroup, PropScene};
+use tf2tools_app::viewer::prop_pack::{PropGroup, PropPlace, PropScene};
 use tf2tools_app::viewer::renderer::join_render_workers;
 use tf2tools_app::viewer::rig::core_models;
 use tf2tools_app::viewer::rig::{ModelLoader, RigLoader, core_rigs};
@@ -3336,4 +3336,54 @@ fn failing_or_panicking_prop_textures_keep_the_flat_props() {
         textured_prop_centre(no_map_textures(), world_only(), blue(), panicking);
     assert_eq!(stages.last(), Some(&Stage::PropTextures(false)));
     assert!(only(2, centre), "{centre:?}");
+}
+
+#[test]
+fn a_translucent_prop_draws_over_the_maps_glass() {
+    let _turn = one_at_a_time();
+    // Grey floor, red glass at z 1, a half-green prop at z 50: drawn after the glass, green lies
+    // on top; drawn before it, the glass would tint the prop red.
+    let glass = two_layer([128, 128, 128, 255], [255, 0, 0, 128], Surface::Translucent);
+    let skins = skins_of(
+        vec![solid([0, 255, 0, 128])],
+        look(Some(0), Surface::Translucent, false),
+    );
+    let ((r, g, b), stats, _) = textured_prop_centre(
+        glass,
+        blue_on_top(),
+        one_plate([50., 32., 50.], [1.; 3]),
+        skins,
+    );
+    assert!(g > r && r > b, "{:?}", (r, g, b));
+    assert_eq!(stats.prop_draws, 1);
+}
+
+#[test]
+fn translucent_props_draw_far_to_near() {
+    let _turn = one_at_a_time();
+    // The near blue plate (skin 0) comes first in batch order; only sorting draws the far green
+    // one (skin 1) first, leaving blue on top.
+    let near = prop_at(0, [50., 32., 80.], None);
+    let far = PropPlace {
+        skin: 1,
+        ..prop_at(0, [50., 32., 50.], None)
+    };
+    let scene = PropScene {
+        models: vec![plate(true)],
+        instances: vec![near, far],
+        ambient: [1.; 3],
+        ..PropScene::default()
+    };
+    let skins = |batch: &[(u32, u8)], _: TextureLimits| -> Result<ModelSkins, String> {
+        let looks = batch
+            .iter()
+            .map(|&(_, skin)| vec![look(Some(u32::from(skin)), Surface::Translucent, false)])
+            .collect();
+        Ok(ModelSkins {
+            textures: vec![solid([0, 0, 255, 128]), solid([0, 255, 0, 128])],
+            looks,
+        })
+    };
+    let ((_, g, b), _, _) = textured_prop_centre(no_map_textures(), world_only(), scene, skins);
+    assert!(b > g.saturating_add(20), "{:?}", (g, b));
 }

@@ -15,7 +15,7 @@ use super::gpu_texture;
 
 use wgpu::util::DeviceExt as _;
 
-use super::map_draw::WORLD_SHADE;
+use super::map_draw::{WORLD_SHADE, distance2};
 use super::prop_pack::{
     NO_LIGHT, PROP_INSTANCE_BYTES, PROP_VERTEX_BYTES, PackedModel, PropBatch, PropGroup, PropMesh,
     PropPack, PropPlace, PropScene,
@@ -248,6 +248,8 @@ pub(crate) struct PropPipelines {
     pub(crate) cull_back: wgpu::RenderPipeline,
     /// Both sides, depth written: flat and two-sided groups.
     pub(crate) cull_none: wgpu::RenderPipeline,
+    /// Both sides, alpha blended over what is drawn, depth tested but not written.
+    pub(crate) blended: wgpu::RenderPipeline,
 }
 
 impl PropPipelines {
@@ -286,7 +288,7 @@ impl PropPipelines {
         let instance = wgpu::vertex_attr_array![
             3 => Float32x4, 4 => Float32x4, 5 => Float32x4, 6 => Uint32
         ];
-        let build = |label, cull_mode| {
+        let build = |label, cull_mode, blend: Option<wgpu::BlendState>| {
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some(label),
                 layout: Some(&layout),
@@ -314,7 +316,7 @@ impl PropPipelines {
                 },
                 depth_stencil: Some(wgpu::DepthStencilState {
                     format: DEPTH_FORMAT,
-                    depth_write_enabled: Some(true),
+                    depth_write_enabled: Some(blend.is_none()),
                     depth_compare: Some(wgpu::CompareFunction::Less),
                     stencil: Default::default(),
                     bias: Default::default(),
@@ -326,7 +328,7 @@ impl PropPipelines {
                     compilation_options: Default::default(),
                     targets: &[Some(wgpu::ColorTargetState {
                         format: COLOR_FORMAT,
-                        blend: None,
+                        blend,
                         write_mask: wgpu::ColorWrites::ALL,
                     })],
                 }),
@@ -335,8 +337,13 @@ impl PropPipelines {
             })
         };
         Self {
-            cull_back: build("viewer props cull back", Some(wgpu::Face::Back)),
-            cull_none: build("viewer props cull none", None),
+            cull_back: build("viewer props cull back", Some(wgpu::Face::Back), None),
+            cull_none: build("viewer props cull none", None, None),
+            blended: build(
+                "viewer props blended",
+                None,
+                Some(wgpu::BlendState::ALPHA_BLENDING),
+            ),
             lights,
         }
     }
@@ -350,11 +357,10 @@ pub(crate) struct GpuProps {
     pub(crate) instances: wgpu::Buffer,
     pub(crate) models: Vec<Option<PackedModel>>,
     pub(crate) batches: Vec<PropBatch>,
-    #[expect(
-        dead_code,
-        reason = "held for sorting translucent props, which do not draw yet"
-    )]
+    /// Each instance's origin, in instance order, for sorting the translucent draws.
     pub(crate) origins: Vec<[f32; 3]>,
+    /// (instance, batch, group) of every blended group drawn, re-sorted far to near each frame.
+    translucent: Vec<(u32, usize, usize)>,
     /// The light and ambient buffers, bound as the pipelines' group 1, which keeps them alive.
     pub(crate) group: wgpu::BindGroup,
     /// `PropPack::gpu_bytes` of what was uploaded.
@@ -436,6 +442,7 @@ impl GpuProps {
             models: pack.models,
             batches: pack.batches,
             origins: pack.origins,
+            translucent: Vec::new(),
             skins: None,
         })
     }
@@ -500,7 +507,14 @@ impl GpuProps {
                     })
                     .collect()
             })
-            .collect();
+            .collect::<Vec<Vec<(LookGroup, PropPass)>>>();
+        // Blended groups draw one instance at a time, so each placed copy is listed for sorting.
+        self.translucent.clear();
+        for (b, (batch, row)) in self.batches.iter().zip(&looks).enumerate() {
+            for (g, _) in (row.iter().enumerate()).filter(|(_, (_, p))| *p == PropPass::Blended) {
+                (self.translucent).extend(batch.instances.clone().map(|i| (i, b, g)));
+            }
+        }
         self.skins = Some(PropSkins {
             _textures: textures,
             looks,
@@ -574,6 +588,49 @@ impl GpuProps {
                     draws += 1;
                 }
             }
+        }
+        draws
+    }
+
+    /// Draws the blended groups after the map's own, each instance alone and far to near from
+    /// `eye` so nearer glass blends over farther, and returns the calls made.
+    pub(crate) fn draw_blended(
+        &mut self,
+        pass: &mut wgpu::RenderPass<'_>,
+        pipelines: &PropPipelines,
+        frame: &wgpu::BindGroup,
+        flat: &wgpu::BindGroup,
+        eye: [f32; 3],
+    ) -> u32 {
+        if self.translucent.is_empty() {
+            return 0;
+        }
+        let origins = &self.origins;
+        let far = |&(i, _, _): &(u32, usize, usize)| {
+            (origins.get(i as usize)).map_or(0., |&origin| distance2(origin, eye))
+        };
+        (self.translucent).sort_unstable_by(|a, b| far(b).total_cmp(&far(a)));
+        pass.set_pipeline(&pipelines.blended);
+        pass.set_bind_group(0, frame, &[]);
+        pass.set_bind_group(1, &self.group, &[]);
+        pass.set_vertex_buffer(1, self.instances.slice(..));
+        pass.set_index_buffer(self.indices.slice(..), wgpu::IndexFormat::Uint16);
+        let mut draws = 0;
+        for &(i, b, g) in &self.translucent {
+            let Some(model) = (self.batches.get(b))
+                .and_then(|batch| self.models.get(batch.model as usize)?.as_ref())
+            else {
+                continue;
+            };
+            let Some(group) = model.groups.get(g).filter(|group| group.count > 0) else {
+                continue;
+            };
+            let start = u64::from(model.first_vertex) * PROP_VERTEX_BYTES as u64;
+            pass.set_vertex_buffer(0, self.vertices.slice(start..));
+            pass.set_bind_group(2, self.look_of(b, g, flat).1, &[]);
+            let first = model.first_index + group.first;
+            pass.draw_indexed(first..first + group.count, 0, i..i + 1);
+            draws += 1;
         }
         draws
     }
