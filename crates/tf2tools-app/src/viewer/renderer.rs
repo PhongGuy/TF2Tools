@@ -1050,8 +1050,7 @@ struct Gpu {
     map_pipelines: MapPipelines,
     uniforms: wgpu::Buffer,
     bind_group: wgpu::BindGroup,
-    // The frame uniforms' layout, and the sky pass's own copy of them.
-    frame_layout: wgpu::BindGroupLayout,
+    // The sky pass's own copy of the frame uniforms.
     sky_uniforms: wgpu::Buffer,
     sky_group: wgpu::BindGroup,
     palette_layout: wgpu::BindGroupLayout,
@@ -1252,7 +1251,6 @@ impl Gpu {
             map_pipelines,
             uniforms,
             bind_group,
-            frame_layout: layout,
             sky_uniforms,
             sky_group,
             palette_layout,
@@ -1295,7 +1293,6 @@ impl Gpu {
             map_pipelines,
             uniforms,
             bind_group,
-            frame_layout,
             sky_uniforms,
             sky_group,
             palette_layout,
@@ -1342,7 +1339,6 @@ impl Gpu {
         drop(map);
         drop(bind_group);
         drop(sky_group);
-        drop(frame_layout);
         drop(palette_layout);
         drop(uniforms);
         drop(sky_uniforms);

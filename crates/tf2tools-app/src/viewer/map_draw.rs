@@ -473,7 +473,7 @@ impl RangeList {
         }
     }
 
-    fn sort_blended(&mut self, materials: &[Material]) {
+    fn collect_blended(&mut self, materials: &[Material]) {
         let ranges = &self.ranges;
         self.blended = (0..ranges.len())
             .filter(|&i| (materials.get(ranges[i].material)).is_some_and(|m| is_blended(m.surface)))
@@ -579,8 +579,8 @@ impl MapScene {
             material.surface = look.surface();
             material.group = layouts.material_group(device, texture, material.surface);
         }
-        self.world.sort_blended(&self.materials);
-        self.sky.sort_blended(&self.materials);
+        self.world.collect_blended(&self.materials);
+        self.sky.collect_blended(&self.materials);
         if let Some(lightmap) = textures.lightmap() {
             match upload_lightmap(device, queue, lightmap) {
                 Some(texture) => {
