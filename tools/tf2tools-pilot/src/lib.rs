@@ -11,11 +11,6 @@ pub mod seed;
 #[allow(dead_code)]
 pub(crate) mod hud_stock;
 
-// Core's demo and BSP fixture, so the fake demos.tf serves the same headers core's tests parse.
-#[path = "../../../crates/tf2tools-core/tests/common/demo_view.rs"]
-#[allow(dead_code)]
-pub(crate) mod demo_view;
-
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -213,7 +208,6 @@ pub fn seeded_boot(data: &Path) -> anyhow::Result<Boot> {
         if graphics_requested(std::env::var_os(GRAPHICS_VAR).as_deref()) {
             seed::seed_graphics(data, &game)?;
         }
-        demos_fake::seed_map(&game)?;
     }
     let boot = Boot {
         data: DataDir::at(data),

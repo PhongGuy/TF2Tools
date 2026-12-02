@@ -9,7 +9,7 @@ use tf2tools_core::{
     DemoCursor, DemoListQuery, DemoSummary, DemosClient, DemosEndpoints, DemosError, DemosRange,
     Endpoints,
 };
-use tf2tools_pilot::demos_fake::{DemosFake, MISSING_MAP, SEEDED_MAP, seed_map};
+use tf2tools_pilot::demos_fake::{DemosFake, MISSING_MAP, SEEDED_MAP};
 
 fn now() -> i64 {
     SystemTime::now()
@@ -85,7 +85,7 @@ fn the_list_parses_through_cores_client_with_every_case_the_page_shows() {
 }
 
 #[test]
-fn every_public_url_downloads_a_header_naming_its_map() {
+fn every_public_url_downloads_a_stub_naming_its_demo() {
     let fake = DemosFake::start().unwrap();
     let client = client(&fake);
     let dir = tempfile::tempdir().unwrap();
@@ -100,10 +100,8 @@ fn every_public_url_downloads_a_header_naming_its_map() {
         rt.block_on(client.download_demo(demo, &dest, &|_, _| {}))
             .unwrap_or_else(|e| panic!("{}: {e}", demo.url()));
         let bytes = std::fs::read(&dest).unwrap();
-        assert_eq!(bytes.len(), 1072, "{}", demo.url());
-        assert!(bytes.starts_with(b"HL2DEMO\0"));
-        // demo_header lays out stamp (8), two i32s (8), then 260-byte server and player fields.
-        assert_eq!(&bytes[536..536 + demo.map().len()], demo.map().as_bytes());
+        let want = format!("HL2DEMO\0pilot demo {} on {}\n", demo.id(), demo.map());
+        assert_eq!(bytes, want.as_bytes(), "{}", demo.url());
     }
 }
 
@@ -151,16 +149,6 @@ fn anything_else_is_not_found() {
         stream.read_to_string(&mut reply).unwrap();
         assert!(reply.starts_with("HTTP/1.1 404"), "{path}: {reply}");
     }
-}
-
-#[test]
-fn seed_map_writes_the_seeded_bsp_only() {
-    let game = tempfile::tempdir().unwrap();
-    seed_map(game.path()).unwrap();
-    let maps = game.path().join("tf/maps");
-    let bsp = std::fs::read(maps.join(format!("{SEEDED_MAP}.bsp"))).unwrap();
-    assert!(bsp.starts_with(b"VBSP"));
-    assert!(!maps.join(format!("{MISSING_MAP}.bsp")).exists());
 }
 
 #[test]
