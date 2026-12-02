@@ -23,9 +23,37 @@ pub(crate) struct StaticPlacement {
 
 /// The 3D skybox's camera: where the skybox is drawn from and how much it is scaled up.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub(crate) struct SkyCamera {
+#[non_exhaustive]
+pub struct SkyCamera {
     pub(crate) origin: [f32; 3],
     pub(crate) scale: f32,
+}
+
+impl SkyCamera {
+    /// Where the skybox is drawn from, in map units.
+    pub fn origin(&self) -> [f32; 3] {
+        self.origin
+    }
+
+    /// How many times larger the skybox appears than it is built, in 1..=256.
+    pub fn scale(&self) -> f32 {
+        self.scale
+    }
+}
+
+/// The first `sky_camera` entity with a finite origin and a scale in 1..=256.
+pub(crate) fn sky_camera(bsp: &vbsp::Bsp) -> Option<SkyCamera> {
+    bsp.entities
+        .iter()
+        .filter(|e| e.prop("classname") == Some("sky_camera"))
+        .find_map(|camera| {
+            let scale: f32 = camera.prop("scale")?.trim().parse().ok()?;
+            let origin = vec3(camera.prop("origin"));
+            let valid = scale.is_finite()
+                && (1.0..=256.0).contains(&scale)
+                && origin.iter().all(|c| c.is_finite());
+            valid.then_some(SkyCamera { origin, scale })
+        })
 }
 
 /// A map's static props, its sky camera and the area it stands in, and its ambient light.
@@ -74,13 +102,7 @@ fn read(bsp_bytes: &[u8]) -> Result<MapPlacement, PlacementError> {
             .find(|e| e.prop("classname") == Some(class))
     };
 
-    let sky = entity("sky_camera").and_then(|camera| {
-        let scale: f32 = camera.prop("scale")?.trim().parse().ok()?;
-        (scale.is_finite() && (1.0..=256.0).contains(&scale)).then(|| SkyCamera {
-            origin: vec3(camera.prop("origin")),
-            scale,
-        })
-    });
+    let sky = sky_camera(&bsp);
     let sky_area = sky.and_then(|camera| areas.as_ref()?.area_at(camera.origin));
 
     // A prop is in the skybox when any leaf it touches lies in the sky camera's area; a leaf
@@ -285,6 +307,18 @@ mod tests {
             assert_eq!((got.sky, got.sky_area), (None, None), "{camera}");
             assert!(!got.statics[0].in_sky, "{camera}");
         }
+    }
+
+    #[test]
+    fn the_sky_camera_reads_from_a_parsed_map() {
+        let map = bsp(&BspOptions {
+            entities: vec![
+                "\"classname\" \"sky_camera\"\n\"origin\" \"40 10 5\"\n\"scale\" \"16\"".into(),
+            ],
+            ..BspOptions::default()
+        });
+        let camera = sky_camera(&vbsp::Bsp::read(&map).unwrap()).unwrap();
+        assert_eq!((camera.origin(), camera.scale()), ([40., 10., 5.], 16.));
     }
 
     fn close(a: [f32; 3], b: [f32; 3]) -> bool {

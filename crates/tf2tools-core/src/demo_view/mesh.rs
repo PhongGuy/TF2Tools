@@ -3,7 +3,9 @@
 use std::collections::HashMap;
 use std::path::Path;
 
+use super::areas::MapAreas;
 use super::lumps::{LUMP_FACES_HDR, LUMP_LIGHTING, MAX_LUMP_BYTES, lump_len, read_lump};
+use super::placement::SkyCamera;
 use super::ray_grid::{CELL, MAX_GRID_ENTRIES, RayGrid};
 use super::tracks::MoverPose;
 use crate::error::MapMeshError;
@@ -351,6 +353,59 @@ impl MapMesh {
             hdr: false,
         }
     }
+}
+
+/// How far past a face's centroid, along its normal, its area is probed.
+#[cfg_attr(not(test), expect(dead_code, reason = "the sky split reads it"))]
+const SKY_PROBE: f32 = 1.0;
+
+/// The mean of `vertices` plus SKY_PROBE along `normal`; None when empty.
+#[cfg_attr(not(test), expect(dead_code, reason = "the sky split reads it"))]
+fn face_probe(vertices: &[[f32; 3]], normal: [f32; 3]) -> Option<[f32; 3]> {
+    if vertices.is_empty() {
+        return None;
+    }
+    let count = vertices.len() as f32;
+    let sum = vertices.iter().fold([0.0f32; 3], |acc, v| {
+        [acc[0] + v[0], acc[1] + v[1], acc[2] + v[2]]
+    });
+    Some(std::array::from_fn(|i| {
+        sum[i] / count + normal[i] * SKY_PROBE
+    }))
+}
+
+/// `origin` when it parses to three finite numbers, else the centre of mins..maxs.
+#[cfg_attr(not(test), expect(dead_code, reason = "the sky split reads it"))]
+fn entity_probe(origin: Option<&str>, mins: [f32; 3], maxs: [f32; 3]) -> [f32; 3] {
+    // Unlike `vec3`, a missing or bad part is no origin at all, so the bounds decide.
+    let parsed: Option<Vec<f32>> = origin.map(|text| {
+        text.split_whitespace()
+            .map(|part| part.parse::<f32>().ok().filter(|v| v.is_finite()))
+            .collect::<Option<Vec<f32>>>()
+            .unwrap_or_default()
+    });
+    match parsed.as_deref() {
+        Some(&[x, y, z]) => [x, y, z],
+        _ => std::array::from_fn(|i| (mins[i] + maxs[i]) / 2.0),
+    }
+}
+
+/// Lowercased, 1..=64 chars of [a-z0-9_-]; else None. `sky.rs` reuses it.
+#[cfg_attr(not(test), expect(dead_code, reason = "the sky split reads it"))]
+pub(super) fn sky_name_of(raw: Option<&str>) -> Option<String> {
+    let name = raw?.to_ascii_lowercase();
+    let plain = name
+        .bytes()
+        .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_' || b == b'-');
+    (plain && (1..=64).contains(&name.len())).then_some(name)
+}
+
+/// The camera and its area when both exist: None for no camera, no readable areas (a bad
+/// leaf lump) or a camera in a solid leaf.
+#[cfg_attr(not(test), expect(dead_code, reason = "the sky split reads it"))]
+fn sky_area(areas: Option<&MapAreas>, camera: Option<SkyCamera>) -> Option<(SkyCamera, u16)> {
+    let camera = camera?;
+    Some((camera, areas?.area_at(camera.origin)?))
 }
 
 // Parses up to three space-separated floats; a missing or unparsable component is zero.
@@ -930,7 +985,117 @@ pub fn load_map_file_capped(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::demo_view::areas::{AreaNode, MapAreas};
+    use crate::demo_view::placement::SkyCamera;
     use crate::demo_view::ray_grid::{CELL, RayGrid};
+    use crate::demo_view::test_support::{BspOptions, Split, bsp};
+
+    #[test]
+    fn the_writer_puts_the_split_where_asked_and_names_the_sky() {
+        let map = bsp(&BspOptions {
+            split: Some(Split { back_solid: false }),
+            split_dist: 90.0,
+            sky_name: Some("sky_x"),
+            ..BspOptions::default()
+        });
+        let parsed = vbsp::Bsp::read(&map).unwrap();
+        let areas = MapAreas::read(&map, &parsed).unwrap();
+        assert_eq!(
+            (areas.area_at([91., 0., 0.]), areas.area_at([89., 0., 0.])),
+            (Some(1), Some(2))
+        );
+        let world = parsed
+            .entities
+            .iter()
+            .find(|e| e.prop("classname") == Some("worldspawn"))
+            .unwrap();
+        assert_eq!(world.prop("skyname"), Some("sky_x"));
+        let unnamed = vbsp::Bsp::read(&bsp(&BspOptions::default())).unwrap();
+        assert!(unnamed.entities.iter().all(|e| e.prop("skyname").is_none()));
+    }
+
+    #[test]
+    fn no_readable_areas_or_no_camera_area_means_no_sky() {
+        // Plane x = 0: leaf 0 in front is area 3, leaf 1 behind is solid.
+        let node = AreaNode {
+            normal: [1., 0., 0.],
+            dist: 0.,
+            children: [-1, -2],
+        };
+        let areas = MapAreas::from_parts(vec![Some(3), None], vec![node]);
+        let camera = SkyCamera {
+            origin: [1., 0., 0.],
+            scale: 16.,
+        };
+        assert_eq!(sky_area(Some(&areas), Some(camera)), Some((camera, 3)));
+        assert_eq!(
+            sky_area(None, Some(camera)),
+            None,
+            "an unreadable leaf lump"
+        );
+        assert_eq!(sky_area(Some(&areas), None), None);
+        let in_solid = SkyCamera {
+            origin: [-1., 0., 0.],
+            scale: 16.,
+        };
+        assert_eq!(
+            sky_area(Some(&areas), Some(in_solid)),
+            None,
+            "a camera in a solid leaf"
+        );
+    }
+
+    #[test]
+    fn a_face_is_probed_just_off_its_centroid() {
+        let flat = [[0., 0., 0.], [3., 0., 0.], [0., 3., 0.]];
+        assert_eq!(face_probe(&flat, [0., 0., 1.]), Some([1., 1., SKY_PROBE]));
+        // A displacement's probe follows its displaced points, not its flat base.
+        let raised = [
+            [0., 0., 10.],
+            [3., 0., 10.],
+            [0., 3., 10.],
+            [3., 3., 10.],
+            [0., 3., 10.],
+            [3., 0., 10.],
+        ];
+        assert_eq!(
+            face_probe(&raised, [0., 0., 1.]),
+            Some([1.5, 1.5, 10. + SKY_PROBE])
+        );
+        assert_eq!(face_probe(&[], [0., 0., 1.]), None);
+    }
+
+    #[test]
+    fn a_brush_entity_is_probed_at_its_origin_or_its_bounds_centre() {
+        let (mins, maxs) = ([0., 0., 0.], [64., 64., 8.]);
+        assert_eq!(entity_probe(Some("100 0 -4"), mins, maxs), [100., 0., -4.]);
+        for bad in [None, Some(""), Some("1 2"), Some("nan 0 0"), Some("a b c")] {
+            assert_eq!(entity_probe(bad, mins, maxs), [32., 32., 4.], "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn sky_names_are_plain_lowercase_words() {
+        assert_eq!(
+            sky_name_of(Some("Sky_TF2_04")).as_deref(),
+            Some("sky_tf2_04")
+        );
+        assert_eq!(
+            sky_name_of(Some("sky-night_01")).as_deref(),
+            Some("sky-night_01")
+        );
+        let long = "s".repeat(65);
+        for bad in [
+            None,
+            Some(""),
+            Some("../x"),
+            Some("sky/x"),
+            Some("a b"),
+            Some(long.as_str()),
+        ] {
+            assert_eq!(sky_name_of(bad), None, "{bad:?}");
+        }
+    }
 
     #[test]
     fn the_displacement_grid_matches_vbsps_order() {

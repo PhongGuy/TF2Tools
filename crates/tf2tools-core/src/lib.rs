@@ -59,7 +59,7 @@ pub use demo_view::{
     MapMesh, MapProps, MapTexture, MapTextures, MaterialLook, MaterialRange, MeshGroup,
     ModelTextures, MoveState, Movement, MoverPart, MoverPose, PlaybackClock, PlaybackEvent,
     PlayerId, PoseParam, ProjectileKind, ProjectileView, PropInstance, PropLight, PropModel,
-    PropView, RigBone, RigMesh, Sequence, Skeleton, SnapshotPlayer, SpectatorCamera,
+    PropView, RigBone, RigMesh, Sequence, Skeleton, SkyCamera, SnapshotPlayer, SpectatorCamera,
     StudioMaterials, StudioPak, Surface, TargetLife, TexelFormat, TextureLimits, TrackCut,
     ViewAction, ViewEvent, ViewInput, WeaponModel, WeaponModels, load_map_file,
     load_map_file_capped, load_map_mesh, load_map_props, load_map_props_and_materials,

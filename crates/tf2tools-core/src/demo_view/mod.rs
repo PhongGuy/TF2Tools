@@ -44,6 +44,7 @@ pub use mesh::{
     MaterialRange, MoverPart, load_map_file, load_map_file_capped, load_map_mesh,
 };
 pub use model_textures::{GameMaterials, ModelTextures, load_model_textures};
+pub use placement::SkyCamera;
 pub use playback::{PlaybackEvent, read_demo_playback, read_demo_tracks};
 pub use props::{
     MapProps, PropInstance, PropLight, PropModel, load_map_props, load_map_props_and_materials,
