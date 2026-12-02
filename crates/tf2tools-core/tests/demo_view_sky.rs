@@ -9,7 +9,8 @@ use crate::common::demo_view::{BspOptions, bsp};
 use crate::common::map_textures::{BLUE_565, GREEN_565, RED_565, dxt1_vtf};
 use crate::common::vpk_bytes;
 use tf2tools_core::{
-    SKY_BUDGET_BYTES, SKY_FACES, SkyBoxError, TexelFormat, TextureLimits, load_sky_box,
+    MapMesh, SKY_BUDGET_BYTES, SKY_FACES, SkyBoxError, TexelFormat, TextureLimits, load_map_file,
+    load_map_props, load_sky_box,
 };
 
 fn zip_of(entries: &[(&str, &[u8])]) -> Vec<u8> {
@@ -156,4 +157,146 @@ fn a_cancelled_load_stops() {
         &AtomicBool::new(true),
     );
     assert!(matches!(got, Err(SkyBoxError::Cancelled)));
+}
+
+fn game_tf() -> PathBuf {
+    PathBuf::from(std::env::var("TF2TOOLS_TF2_GAME").expect("TF2TOOLS_TF2_GAME")).join("tf")
+}
+
+fn near(a: [f32; 3], b: [f32; 3]) -> bool {
+    (0..3).all(|i| (a[i] - b[i]).abs() < 0.5)
+}
+
+// Sky triangles, all triangles, and the sky vertices' (min, max).
+fn sky_stats(mesh: &MapMesh) -> (usize, usize, [f32; 3], [f32; 3]) {
+    let (mut min, mut max, mut verts) = ([f32::INFINITY; 3], [f32::NEG_INFINITY; 3], 0usize);
+    for r in mesh.sky_ranges() {
+        let first = r.first_vertex() as usize;
+        for p in &mesh.positions()[first..first + r.vertex_count() as usize] {
+            for i in 0..3 {
+                min[i] = min[i].min(p[i]);
+                max[i] = max[i].max(p[i]);
+            }
+            verts += 1;
+        }
+    }
+    (verts / 3, mesh.triangle_count(), min, max)
+}
+
+fn inside_xy(p: [f32; 3], min: [f32; 3], max: [f32; 3]) -> bool {
+    (0..2).all(|i| min[i] <= p[i] && p[i] <= max[i])
+}
+
+#[test]
+#[ignore = "needs a TF2 game folder in TF2TOOLS_TF2_GAME"]
+fn the_installed_maps_split_off_their_3d_skybox() {
+    // (map, sky camera, sky name, fewest sky triangles, largest sky share of all triangles)
+    let maps = [
+        (
+            "cp_sunshine",
+            [-1376., 6840., 138.],
+            "sky_tf2_04",
+            300,
+            0.25,
+        ),
+        (
+            "koth_product_final",
+            [-8192., 0., 238.3],
+            "sky_trainyard_01",
+            0,
+            0.0,
+        ),
+    ];
+    for (map, origin, name, floor, share) in maps {
+        let path = game_tf().join(format!("maps/{map}.bsp"));
+        let mesh = load_map_file(&path).unwrap();
+        let camera = mesh.sky_camera().expect(map);
+        assert!(
+            near(camera.origin(), origin) && camera.scale() == 16.,
+            "{map}: {camera:?}"
+        );
+        assert_eq!(mesh.sky_name(), Some(name), "{map}");
+        let (sky, all, min, max) = sky_stats(&mesh);
+        let props = load_map_props(&game_tf(), &path, false, &AtomicBool::new(false)).unwrap();
+        let sky_props = props.instances().iter().filter(|p| p.in_sky()).count();
+        println!(
+            "{map}: {sky} of {all} triangles in the sky, sky bounds {min:?}..{max:?}, \
+             {sky_props} of {} props in the sky",
+            props.instances().len()
+        );
+        assert!(sky_props > 0, "{map}: no prop stands in the skybox");
+        // A skybox built only from props and tools brushes draws no brush face of its own.
+        if floor == 0 {
+            assert_eq!(sky, 0, "{map}");
+            continue;
+        }
+        assert!(
+            sky >= floor && (sky as f64) < share * all as f64,
+            "{map}: {sky} of {all}"
+        );
+        assert!(
+            inside_xy(origin, min, max),
+            "{map}: the camera stands outside its skybox"
+        );
+    }
+}
+
+#[test]
+#[ignore = "needs a TF2 game folder in TF2TOOLS_TF2_GAME"]
+fn the_lighthouse_tops_stand_in_the_skybox_and_the_bottoms_in_the_world() {
+    let path = game_tf().join("maps/cp_sunshine.bsp");
+    let (_, _, min, max) = sky_stats(&load_map_file(&path).unwrap());
+    let props = load_map_props(&game_tf(), &path, false, &AtomicBool::new(false)).unwrap();
+    let (mut tops, mut bottoms) = (0, 0);
+    for p in props.instances() {
+        let model = props.models()[p.model() as usize].path();
+        if model.contains("lighthouse_top_skybox") {
+            assert!(
+                p.in_sky() && inside_xy(p.origin(), min, max),
+                "{model} at {:?}",
+                p.origin()
+            );
+            tops += 1;
+        }
+        if model.contains("lighthouse_blu_bottom") || model.contains("lighthouse_red_bottom") {
+            assert!(!p.in_sky(), "{model}");
+            bottoms += 1;
+        }
+    }
+    assert_eq!((tops, bottoms), (1, 1));
+}
+
+#[test]
+#[ignore = "needs a TF2 game folder in TF2TOOLS_TF2_GAME"]
+fn the_installed_skies_load_all_six_faces_in_budget() {
+    for (map, name) in [
+        ("cp_sunshine", "sky_tf2_04"),
+        ("koth_product_final", "sky_trainyard_01"),
+    ] {
+        let path = game_tf().join(format!("maps/{map}.bsp"));
+        for bc in [true, false] {
+            let sky = load_sky_box(
+                &game_tf(),
+                &path,
+                name,
+                TextureLimits::new(bc),
+                &AtomicBool::new(false),
+            )
+            .unwrap();
+            let sizes: Vec<String> = sky
+                .faces()
+                .iter()
+                .map(|f| match f {
+                    Some(t) => format!("{}x{} {:?}", t.width(), t.height(), t.format()),
+                    None => "missing".into(),
+                })
+                .collect();
+            println!(
+                "{map} {name} bc={bc}: {sizes:?}, {} bytes",
+                sky.texture_bytes()
+            );
+            assert!(sky.faces().iter().all(Option::is_some), "{map}");
+            assert!(sky.texture_bytes() <= SKY_BUDGET_BYTES, "{map}");
+        }
+    }
 }
