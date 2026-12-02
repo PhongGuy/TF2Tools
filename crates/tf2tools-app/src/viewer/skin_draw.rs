@@ -197,11 +197,22 @@ impl SkinLoads {
 }
 
 /// Material kinds as the skinned shader reads them; water and unlit draw opaque on a model.
-const KIND_OPAQUE: u32 = 0;
-const KIND_ALPHA_TEST: u32 = 1;
-const KIND_TRANSLUCENT: u32 = 2;
+pub(crate) const KIND_OPAQUE: u32 = 0;
+pub(crate) const KIND_ALPHA_TEST: u32 = 1;
+pub(crate) const KIND_TRANSLUCENT: u32 = 2;
 /// An untextured group: the team or palette colour, lit two-sided.
-const KIND_FLAT: u32 = 5;
+pub(crate) const KIND_FLAT: u32 = 5;
+
+/// The kind a model material draws as, shared by players, weapons and props so they agree.
+pub(crate) fn surface_kind(surface: Surface) -> u32 {
+    match surface {
+        Surface::AlphaTest => KIND_ALPHA_TEST,
+        Surface::Translucent => KIND_TRANSLUCENT,
+        Surface::Opaque | Surface::Water { .. } | Surface::Unlit => KIND_OPAQUE,
+        // A surface kind added later draws opaque until models learn it.
+        _ => KIND_OPAQUE,
+    }
+}
 
 // Skinned models: each vertex blends up to three bones of its palette block, whose bones already
 // hold the world transform. A textured group is half-Lambert lit; the flat kind keeps the palette
@@ -437,13 +448,7 @@ impl GpuSkins {
             .map(|row| {
                 row.iter()
                     .map(|look| {
-                        let kind = match look.surface {
-                            Surface::AlphaTest => KIND_ALPHA_TEST,
-                            Surface::Translucent => KIND_TRANSLUCENT,
-                            Surface::Opaque | Surface::Water { .. } | Surface::Unlit => KIND_OPAQUE,
-                            // A surface kind added later draws opaque until models learn it.
-                            _ => KIND_OPAQUE,
-                        };
+                        let kind = surface_kind(look.surface);
                         let view = look
                             .texture
                             .and_then(|i| views.get(i as usize))
