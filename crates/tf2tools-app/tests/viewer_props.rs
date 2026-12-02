@@ -172,7 +172,7 @@ fn a_light_range_past_the_lights_falls_back_to_the_ambient() {
 }
 
 #[test]
-fn sky_props_and_props_of_missing_or_broken_models_are_left_out_and_counted() {
+fn sky_props_stay_out_of_world_batches_and_broken_models_are_left_out_and_counted() {
     let mut short_normals = tri(0);
     short_normals.normals.pop();
     let mut index_past = tri(0);

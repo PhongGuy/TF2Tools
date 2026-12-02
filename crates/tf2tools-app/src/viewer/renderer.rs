@@ -1901,9 +1901,8 @@ impl Gpu {
             let len = (x * x + y * y + z * z).sqrt();
             [x / len, y / len, z / len, 0.0]
         };
-        let uniform = |view_proj: [[f32; 4]; 4]| uniform_bytes(view_proj, light);
         self.queue
-            .write_buffer(&self.uniforms, 0, &uniform(request.view_proj));
+            .write_buffer(&self.uniforms, 0, &uniform_bytes(request.view_proj, light));
         let mut encoder = self.device.create_command_encoder(&Default::default());
         let mut prop_draws = 0;
         // The sky draws first: the 2D cube whenever its faces are in, then the 3D skybox's faces
@@ -1920,7 +1919,7 @@ impl Gpu {
             }
             if let Some(camera) = skybox {
                 let sky_proj = sky_view_proj(request.view_proj, camera.origin(), camera.scale());
-                (self.queue).write_buffer(&self.sky_uniforms, 0, &uniform(sky_proj));
+                (self.queue).write_buffer(&self.sky_uniforms, 0, &uniform_bytes(sky_proj, light));
             }
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("viewer sky"),

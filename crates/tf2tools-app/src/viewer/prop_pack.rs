@@ -107,13 +107,12 @@ pub struct PropPack {
 impl PropPack {
     /// Packs every valid model back to back (indices model-local u16, the index bytes padded
     /// to a multiple of 4) and every drawable instance, stably sorted by (model, skin).
-    /// A model is invalid when its position, normal and uv counts differ, it has more than
-    /// MAX_PROP_VERTICES vertices, its index count is not a multiple of 3, an index names a
-    /// vertex past its own, a group runs past its indices or its count is not a multiple of 3,
-    /// or it lies past MAX_PROP_MODELS. In-sky instances pack into `sky_batches`, after the
-    /// world's, and all count in `sky`; instances of a missing or invalid model, or past
-    /// MAX_PROP_INSTANCES (world and sky together, in scene order), count in `skipped`. A light whose
-    /// range `first..first + vertices` passes `lights` becomes NO_LIGHT.
+    /// A model is invalid when its attribute counts differ, it passes MAX_PROP_VERTICES or
+    /// MAX_PROP_MODELS, or its indices or groups are not whole triangles within range.
+    ///
+    /// In-sky instances pack into `sky_batches` after the world's and count in `sky`; instances
+    /// of a missing or invalid model, or past the shared instance cap, count in `skipped`.
+    /// A light whose range passes `lights` becomes NO_LIGHT.
     pub fn new(scene: &PropScene) -> PropPack {
         let mut pack = PropPack {
             lights: scene.lights.clone(),

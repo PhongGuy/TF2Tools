@@ -118,7 +118,7 @@ pub(crate) struct SkyCube {
     frame_group: wgpu::BindGroup,
     face_layout: wgpu::BindGroupLayout,
     sampler: wgpu::Sampler,
-    // Each face's texture beside its group, in `SKY_FACES` order; None until a sky applies.
+    // Each face's texture beside its group, in core's `SKY_FACES` order; None until a sky applies.
     faces: Option<[(wgpu::Texture, wgpu::BindGroup); 6]>,
 }
 

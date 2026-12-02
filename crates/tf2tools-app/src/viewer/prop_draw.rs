@@ -398,8 +398,8 @@ pub(crate) struct PropSkins {
 }
 
 impl GpuProps {
-    /// Uploads `pack`'s buffers; `None` when it has neither world nor sky batches to draw. The light buffer holds
-    /// at least one entry, as a storage binding may not be empty.
+    /// Uploads `pack`'s buffers; `None` when it has neither world nor sky batches to draw.
+    /// The light buffer holds at least one entry, as a storage binding may not be empty.
     pub(crate) fn upload(
         device: &wgpu::Device,
         pipelines: &PropPipelines,
