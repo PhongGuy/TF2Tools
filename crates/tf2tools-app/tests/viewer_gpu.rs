@@ -17,11 +17,15 @@ use tf2tools_app::viewer::held::{ModelCaps, WEAPON_CACHE_BYTES};
 use tf2tools_app::viewer::map_draw::{TextureLoader, core_textures};
 use tf2tools_app::viewer::model_cache::MODEL_TEXTURE_POOL;
 use tf2tools_app::viewer::prop_draw::{PropLoader, core_props};
-use tf2tools_app::viewer::prop_pack::{PropGroup, PropPlace, PropScene};
+use tf2tools_app::viewer::prop_pack::{
+    MAX_PROP_INSTANCES, PROP_INSTANCE_BYTES, PROP_LIGHT_BUDGET, PROP_MESH_BUDGET,
+    PROP_TEXTURE_BUDGET, PropGroup, PropPlace, PropScene,
+};
 use tf2tools_app::viewer::renderer::join_render_workers;
 use tf2tools_app::viewer::rig::core_models;
 use tf2tools_app::viewer::rig::{ModelLoader, RigLoader, core_rigs};
 use tf2tools_app::viewer::skin_draw::{ModelSkins, SkinLoader, SkinLook};
+use tf2tools_app::viewer::stats::percentiles;
 use tf2tools_app::viewer::{DrawRequest, RenderEvent, Renderer, SceneRenderer, math};
 use tf2tools_app::viewer::{FrameStats, PlayerBox, PlayerDraw, ProjectileShot};
 use tf2tools_core::ItemTables;
@@ -3386,4 +3390,112 @@ fn translucent_props_draw_far_to_near() {
     };
     let ((_, g, b), _, _) = textured_prop_centre(no_map_textures(), world_only(), scene, skins);
     assert!(b > g.saturating_add(20), "{:?}", (g, b));
+}
+
+// A real map's props through the real renderer: every byte count within budget and 600 frames
+// around the start within the frame gate. Prop load, texture and upload time and the draw count
+// are printed, not gated (Plan 2 gates `load_map_props` at 2 s).
+fn real_props_gate(name: &str) {
+    let _turn = one_at_a_time();
+    let tf =
+        PathBuf::from(std::env::var("TF2TOOLS_TF2_GAME").expect("TF2TOOLS_TF2_GAME")).join("tf");
+    let map = tf.join(format!("maps/{name}.bsp"));
+    let mesh = Arc::new(tf2tools_core::load_map_file(&map).unwrap());
+    let renderer = Renderer::spawn();
+    let events = renderer.events();
+    assert!(
+        matches!(next_event(&events, "the device"), RenderEvent::Ready),
+        "this machine has no usable GPU adapter"
+    );
+    renderer.load_scene(Arc::clone(&mesh));
+    let start = Instant::now();
+    renderer.load_textures(tf, map);
+    // Only the prop events are read: `TexturesLoaded` has three senders.
+    let mut props_at = None;
+    loop {
+        match next_event(&events, "the props") {
+            RenderEvent::PropsLoaded { loaded } => {
+                assert!(loaded, "{name}: the props failed");
+                props_at = Some(start.elapsed());
+            }
+            RenderEvent::PropTexturesLoaded { loaded } => {
+                assert!(loaded, "{name}: the prop textures failed");
+                break;
+            }
+            _ => {}
+        }
+    }
+    let props_at = props_at.expect("the props answered before their textures");
+    let prop_textures_took = start.elapsed() - props_at;
+    let (eye, _, _) = math::start_camera(&mesh, None);
+    let (mut renders, mut totals, mut last) = (Vec::new(), Vec::new(), FrameStats::default());
+    for i in 0..600u64 {
+        renderer.draw(DrawRequest {
+            width: 1920,
+            height: 1080,
+            view_proj: math::view_proj(eye, i as f32 * 0.6, 10., 1920. / 1080.),
+            seq: i + 1,
+            players: Arc::from([]),
+            projectiles: Arc::from([]),
+            movers: Arc::from([]),
+            viewmodel: None,
+        });
+        let stats = loop {
+            if let RenderEvent::Frame { seq, stats, .. } = next_event(&events, "a frame")
+                && seq == i + 1
+            {
+                break stats;
+            }
+        };
+        renders.push(stats.render);
+        totals.push(stats.render + stats.readback);
+        last = stats;
+    }
+    let (render, total) = (
+        percentiles(&mut renders).unwrap(),
+        percentiles(&mut totals).unwrap(),
+    );
+    println!(
+        "{name}: props at {props_at:?} after the load, their textures {prop_textures_took:?} later; {} draws, {} B props, {} B prop textures; \
+         render p50 {:?} p99 {:?}; render+readback p50 {:?} p99 {:?} max {:?} (gate 6.9 ms p99)",
+        last.prop_draws,
+        last.prop_bytes,
+        last.prop_texture_bytes,
+        render.p50,
+        render.p99,
+        total.p50,
+        total.p99,
+        total.max
+    );
+    let instances = (MAX_PROP_INSTANCES * PROP_INSTANCE_BYTES) as u64;
+    assert!(
+        last.prop_bytes <= PROP_MESH_BUDGET + PROP_LIGHT_BUDGET + instances,
+        "{} B",
+        last.prop_bytes
+    );
+    assert!(
+        last.prop_texture_bytes <= PROP_TEXTURE_BUDGET,
+        "{} B",
+        last.prop_texture_bytes
+    );
+    assert!(last.prop_draws > 0, "{name}: no prop was drawn");
+    assert!(
+        total.p99 <= Duration::from_micros(6900),
+        "render+readback p99 {:?}",
+        total.p99
+    );
+    drop(renderer);
+    wait_closed(&events);
+}
+
+#[test]
+#[ignore = "needs TF2TOOLS_TF2_GAME and a release build"]
+fn cp_sunshine_props_fit_their_budgets_and_the_frame_gate() {
+    real_props_gate("cp_sunshine");
+}
+
+#[test]
+#[ignore = "needs TF2TOOLS_TF2_GAME and a release build"]
+fn koth_product_final_props_fit_their_budgets_and_the_frame_gate() {
+    real_props_gate("koth_product_final");
 }
