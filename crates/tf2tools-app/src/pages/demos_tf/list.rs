@@ -16,7 +16,7 @@ use gpui_kit::{
 };
 use tf2tools_core::DemosRange;
 
-use super::text::{demo_title, format_label, range_label, watch_label};
+use super::text::{demo_title, format_label, range_label};
 use super::{DemoRow, DemosTfPage};
 use crate::i18n::tr;
 use crate::ids;
@@ -32,7 +32,7 @@ use crate::widgets::store_error::error_line;
 use crate::widgets::{Named as _, labelled};
 
 // Column widths beyond the ones shared with logs.tf's rows; ACTIONS keeps room for the row's
-// Download, Show file and Watch buttons.
+// Download and Show file buttons.
 const FORMAT: Pixels = px(88.);
 const ACTIONS: Pixels = px(160.);
 const TITLE_MIN: Pixels = px(120.);
@@ -78,17 +78,16 @@ pub(super) fn page_list(page: &DemosTfPage, cx: &mut Context<DemosTfPage>) -> Di
                 return div().into_any_element();
             };
             let item = if ix == 0 {
-                // The Open demo button takes a listener, so the top builds inside the page.
+                // The player chips take listeners, so the top builds inside the page.
                 page.update(cx, |page, cx| top(page, fit, window, cx))
             } else {
                 let page = page.read(cx);
                 match page.feed.items().get(ix - 1) {
                     Some(row) => {
                         let id = row.feed_id();
-                        let (downloading, saving) =
-                            (page.download_progress(id), page.save_progress(id));
+                        let saving = page.save_progress(id);
                         let saved = saved_demo(id, cx).is_some();
-                        demo_row(row, downloading, saving, saved, fit, this.clone(), cx)
+                        demo_row(row, saving, saved, fit, this.clone(), cx)
                     }
                     None => {
                         // Building the footer means it is near the view, so ask for the next
@@ -112,8 +111,7 @@ pub(super) fn page_list(page: &DemosTfPage, cx: &mut Context<DemosTfPage>) -> Di
     scroll_beside(ids::DEMOS_TF_LIST_SCROLLBAR, &page.list, rows)
 }
 
-// The format Select, map Input and range picker, Open demo at the right, the tracked
-// players' chips, then the column titles in the rows' widths. A narrow list wraps the toolbar
+// The format Select, map Input and range picker, the tracked players' chips, then the column titles in the rows' widths. A narrow list wraps the toolbar
 // instead of squeezing it.
 fn top(
     page: &DemosTfPage,
@@ -121,11 +119,6 @@ fn top(
     window: &mut Window,
     cx: &mut Context<DemosTfPage>,
 ) -> AnyElement {
-    let open = Button::new(ids::DEMOS_TF_OPEN)
-        .outline()
-        .small()
-        .label(tr!("demos_tf.open"))
-        .on_click(cx.listener(|page, _, window, cx| page.open_demo(window, cx)));
     let format = div()
         .id(ids::DEMOS_TF_FORMAT)
         .test_support()
@@ -143,8 +136,7 @@ fn top(
         .gap_4()
         .child(format)
         .child(map)
-        .child(range_picker(&page.range_slider, cx.entity().downgrade()))
-        .child(h_flex().ml_auto().child(open));
+        .child(range_picker(&page.range_slider, cx.entity().downgrade()));
     v_flex()
         .w_full()
         .gap_2()
@@ -254,11 +246,10 @@ fn column_header(fit: Fit, cx: &App) -> impl IntoElement {
         .child(div().w(ACTIONS).flex_none())
 }
 
-// One demo: date, title, format, map, length, Download, Show file once `saved`, and Watch,
-// with whatever no longer fits beside the title moved under it as one muted line.
+// One demo: date, title, format, map, length, Download and Show file once `saved`, with
+// whatever no longer fits beside the title moved under it as one muted line.
 fn demo_row(
     row: &DemoRow,
-    downloading: Option<Option<u8>>,
     saving: Option<Option<u8>>,
     saved: bool,
     fit: Fit,
@@ -272,7 +263,7 @@ fn demo_row(
     let format = format_label(demo.format());
     let public = !demo.url().is_empty();
     let save_page = this.clone();
-    let show_page = this.clone();
+    let show_page = this;
     let download = Button::new(ids::demos_tf_download(id))
         .outline()
         .small()
@@ -293,20 +284,6 @@ fn demo_row(
                 let _ = show_page.update(cx, |_, cx| show_saved_demo(id, window, cx));
             })
     });
-    let watch = Button::new(ids::demos_tf_watch(id))
-        .outline()
-        .small()
-        .when_some(watch_label(public, downloading), |button, label| {
-            button.label(label)
-        })
-        // A running download spins and gives its full wording to the tooltip and screen reader.
-        .when(public && downloading.is_some(), |button| {
-            button.loading(true).named(demo_button_label(downloading))
-        })
-        .disabled(!public || downloading.is_some())
-        .on_click(move |_, window, cx| {
-            let _ = this.update(cx, |page, cx| page.watch(id, window, cx));
-        });
     let under = (!fit.side_columns).then(|| {
         h_flex()
             .gap_2()
@@ -378,8 +355,7 @@ fn demo_row(
                 .justify_end()
                 .gap_1()
                 .child(download)
-                .children(show_file)
-                .child(watch),
+                .children(show_file),
         )
         .into_any_element()
 }

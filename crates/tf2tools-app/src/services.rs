@@ -17,8 +17,6 @@ use crate::audio::AudioOut;
 use crate::i18n::tr;
 use crate::local_messages;
 use crate::picker::PathPicker;
-use crate::viewer::pointer::{PointerLockFactory, platform_pointer_locks};
-use crate::viewer::{PlaybackReader, RendererFactory, core_playback, wgpu_renderers};
 
 /// Finds a TF2 install; injected so tests and the pilot never touch the real Steam library.
 pub type Tf2Detector = Arc<dyn Fn() -> Result<Vec<Tf2Install>, DetectError> + Send + Sync>;
@@ -47,12 +45,6 @@ pub struct Services {
     pub logs: LogsClient,
     /// Finds and downloads an open log's demo on demos.tf.
     pub demos: DemosClient,
-    /// Makes the Demo Viewer's map renderers; tests swap in a stub.
-    pub renderers: RendererFactory,
-    /// Makes the Demo Viewer's pointer locks; tests swap in a fake.
-    pub pointer_lock: PointerLockFactory,
-    /// Reads a demo's picture and playback for the Demo Viewer; tests swap in scripted events.
-    pub demo_playback: PlaybackReader,
 }
 
 impl Global for Services {}
@@ -122,9 +114,6 @@ impl Services {
             font_host: None,
             logs,
             demos,
-            renderers: wgpu_renderers(),
-            pointer_lock: platform_pointer_locks(),
-            demo_playback: core_playback(),
         })
     }
 
@@ -145,27 +134,6 @@ impl Services {
     /// The same services with `demos` as the demos.tf client; tests aim it at a local or closed port.
     pub fn with_demos(self, demos: DemosClient) -> Self {
         Self { demos, ..self }
-    }
-
-    /// The same services with `renderers` making the Demo Viewer's renderers.
-    pub fn with_renderers(self, renderers: RendererFactory) -> Self {
-        Self { renderers, ..self }
-    }
-
-    /// The same services with `pointer_lock` making the Demo Viewer's pointer locks.
-    pub fn with_pointer_lock(self, pointer_lock: PointerLockFactory) -> Self {
-        Self {
-            pointer_lock,
-            ..self
-        }
-    }
-
-    /// The same services with `demo_playback` reading the Demo Viewer's picture and playback.
-    pub fn with_demo_playback(self, demo_playback: PlaybackReader) -> Self {
-        Self {
-            demo_playback,
-            ..self
-        }
     }
 
     /// The same services with `host` as the font host; `open` leaves it `None`.

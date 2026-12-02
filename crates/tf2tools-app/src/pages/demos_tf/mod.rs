@@ -1,13 +1,10 @@
-//! The Demos.tf page: a list of demos that opens the chosen one in the 3D viewer.
+//! The Demos.tf page: a filterable list of demos.tf demos, each one downloadable.
 
-mod crumb;
 mod list;
 mod save;
 pub mod text;
-mod watch;
 
 use std::collections::{HashMap, HashSet};
-use std::path::PathBuf;
 
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::select::{SelectEvent, SelectState};
@@ -26,18 +23,14 @@ use tf2tools_core::{
 use crate::i18n::{self, Phrase, tr};
 use crate::ids;
 use crate::local_messages::describe_logs_cache;
-use crate::pages::demo_viewer::DemoViewerPage;
-use crate::picker::PickKind;
 use crate::services::{Services, run_blocking};
 use crate::shell::CONTENT_PADDING;
-use crate::shell::header_slot::HeaderSlot;
-use crate::shell::route::{NavigateTo, Page};
+use crate::shell::route::Page;
 use crate::store_grid::SEARCH_DEBOUNCE;
 use crate::store_grid::feed::{Feed, FeedItem};
 use crate::tokio_bridge;
 use crate::widgets::label_option::LabelOption;
 
-use crumb::DemosTfCrumb;
 use text::{format_label, list_error_phrase};
 
 /// Raw pages one fetch reads past while the format filter keeps none of their demos.
@@ -109,18 +102,8 @@ impl FeedItem for DemoRow {
     }
 }
 
-/// What the page shows: the list, or one demo in the viewer.
-enum Mode {
-    List,
-    Viewer(Entity<DemoViewerPage>),
-}
-
-/// The Demos.tf page: starts on the list and swaps to the viewer once a demo is opened.
+/// The Demos.tf page: the demos list, with the toolbar and footer as its first and last items.
 pub struct DemosTfPage {
-    mode: Mode,
-    hidden: bool,
-    // The page header Back returns to while a demo opened from elsewhere shows.
-    origin: Option<Page>,
     feed: Feed<DemoRow>,
     // Item 0 is the toolbar, then one item per row, then the footer.
     list: ListState,
@@ -139,20 +122,14 @@ pub struct DemosTfPage {
     // The language the format Select and map placeholder were titled in.
     language: &'static str,
     error: Option<Phrase>,
-    // Watch downloads in flight by demo id, with their whole percent once known.
-    downloads: HashMap<u64, Option<u8>>,
     // Saves in flight by demo id, with their whole percent once known.
     save_downloads: HashMap<u64, Option<u8>>,
-    _subscriptions: [Subscription; 4],
+    _subscriptions: [Subscription; 3],
 }
 
 impl DemosTfPage {
     /// A page on its list.
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
-        // The crumb belongs to this page's viewer, so it goes when the page does.
-        let release = cx.on_release(|_, cx| {
-            HeaderSlot::global(cx).update(cx, |slot, cx| slot.clear(Page::DemosTf, cx));
-        });
         // The slider commits on release only, so a drag across stops asks once.
         let range_slider = cx.new(|_| {
             SliderState::new()
@@ -192,9 +169,6 @@ impl DemosTfPage {
             }
         });
         let mut page = Self {
-            mode: Mode::List,
-            hidden: false,
-            origin: None,
             feed: Feed::new(),
             list: ListState::new(2, ListAlignment::Top, px(200.)),
             query: DemoListQuery::new(DemosRange::default(), 0),
@@ -207,9 +181,8 @@ impl DemosTfPage {
             players: Vec::new(),
             language: i18n::current(),
             error: None,
-            downloads: HashMap::new(),
             save_downloads: HashMap::new(),
-            _subscriptions: [release, released, picked, typed],
+            _subscriptions: [released, picked, typed],
         };
         page.restart(cx);
         page.read_players(cx);
@@ -473,85 +446,12 @@ impl DemosTfPage {
         cx.notify();
     }
 
-    /// The viewer, while a demo shows.
-    pub fn viewer(&self) -> Option<&Entity<DemoViewerPage>> {
-        match &self.mode {
-            Mode::Viewer(viewer) => Some(viewer),
-            Mode::List => None,
-        }
-    }
-
-    /// Hiding drops the viewer, freeing its renderer and pointer lock, so a return starts on
-    /// the list. It forgets the origin without navigating, since the player already chose a page.
+    /// Showing the page again rereads the tracked players, so a player tracked on logs.tf
+    /// meanwhile gets a chip.
     pub fn set_hidden(&mut self, hidden: bool, cx: &mut Context<Self>) {
-        self.hidden = hidden;
-        if hidden {
-            self.origin = None;
-            if self.viewer().is_some() {
-                self.close_viewer(cx);
-            }
-        }
         if !hidden {
             self.read_players(cx);
         }
-    }
-
-    /// Closes the viewer back to the list, or returns to the page that opened the demo.
-    pub fn back(&mut self, cx: &mut Context<Self>) {
-        self.close_viewer(cx);
-        if let Some(origin) = self.origin.take() {
-            cx.emit(NavigateTo(origin));
-        }
-    }
-
-    /// Shows `path` in the viewer; header Back then returns to `origin`.
-    pub fn open_from(
-        &mut self,
-        path: PathBuf,
-        origin: Page,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        self.origin = Some(origin);
-        self.show_viewer(path, window, cx);
-    }
-
-    /// The page header Back returns to, while a demo opened from another page shows.
-    pub fn origin(&self) -> Option<Page> {
-        self.origin
-    }
-
-    // Swaps the viewer for the list, taking its header crumb along.
-    fn close_viewer(&mut self, cx: &mut Context<Self>) {
-        HeaderSlot::global(cx).update(cx, |slot, cx| slot.clear(Page::DemosTf, cx));
-        self.mode = Mode::List;
-        cx.notify();
-    }
-
-    // Asks for a demo from the computer; a cancelled pick stays on the list, and a pick that
-    // lands after the page was hidden is dropped, so no viewer or crumb outlives the visit.
-    fn open_demo(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let picking = cx.global::<Services>().picker.pick(PickKind::OpenDemo, cx);
-        cx.spawn_in(window, async move |page, cx| {
-            let Some(path) = picking.await else { return };
-            let _ = page.update_in(cx, |page, window, cx| {
-                if !page.hidden {
-                    page.show_viewer(path, window, cx);
-                }
-            });
-        })
-        .detach();
-    }
-
-    // Swaps the list for a viewer on `path` and puts its crumb in the header.
-    fn show_viewer(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
-        let viewer = cx.new(|cx| DemoViewerPage::open_path(path, window, cx));
-        let this = cx.entity().downgrade();
-        let origin = self.origin;
-        let crumb = cx.new(|cx| DemosTfCrumb::new(this, &viewer, origin, cx));
-        HeaderSlot::global(cx).update(cx, |slot, cx| slot.set(Page::DemosTf, crumb.into(), cx));
-        self.mode = Mode::Viewer(viewer);
-        cx.notify();
     }
 
     // The page is kept while other pages show, so a language switched meanwhile retitles the
@@ -578,19 +478,13 @@ impl DemosTfPage {
     }
 }
 
-impl gpui_kit::EventEmitter<NavigateTo> for DemosTfPage {}
-
 impl Render for DemosTfPage {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.follow_language(window, cx);
-        let body = match &self.mode {
-            Mode::List => self.list(cx).into_any_element(),
-            Mode::Viewer(viewer) => viewer.clone().into_any_element(),
-        };
         div()
             .id(ids::page(Page::DemosTf))
             .test_support()
             .size_full()
-            .child(body)
+            .child(self.list(cx))
     }
 }

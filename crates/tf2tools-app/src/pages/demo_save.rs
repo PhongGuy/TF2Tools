@@ -8,7 +8,6 @@ use gpui_kit::{App, Context, Global, Window};
 use tf2tools_core::{DemoCache, DemoSummary};
 
 use crate::i18n::tr;
-
 use crate::pages::logs_tf::text::{
     demo_down, demo_download_failed, demo_downloaded, demo_file_name, demo_percent, demo_reason,
 };
@@ -41,8 +40,7 @@ pub(crate) fn show_saved_demo<T: 'static>(demo_id: u64, window: &mut Window, cx:
         return;
     }
     cx.default_global::<SavedDemos>().0.remove(&demo_id);
-    let name = path.file_name().unwrap_or_default().to_string_lossy();
-    let name = name.into_owned();
+    let name = file_name(&path);
     toast(
         window,
         cx,
@@ -51,6 +49,14 @@ pub(crate) fn show_saved_demo<T: 'static>(demo_id: u64, window: &mut Window, cx:
         name,
     );
     cx.notify();
+}
+
+// The name a toast gives a saved demo: its file name, without the folder.
+fn file_name(path: &Path) -> String {
+    path.file_name()
+        .unwrap_or_default()
+        .to_string_lossy()
+        .into_owned()
 }
 
 /// Asks where to save `demo`, then saves it through the demo cache on tokio, tracking
@@ -121,9 +127,13 @@ pub(crate) fn save_demo<T: 'static>(
                     cx.default_global::<SavedDemos>()
                         .0
                         .insert(demo_id, path.clone());
-                    let name = path.file_name().unwrap_or_default().to_string_lossy();
-                    let name = name.into_owned();
-                    toast(window, cx, ToastKind::Success, demo_downloaded(), name);
+                    toast(
+                        window,
+                        cx,
+                        ToastKind::Success,
+                        demo_downloaded(),
+                        file_name(&path),
+                    );
                     return;
                 }
                 Ok(Err(error)) => {

@@ -3457,11 +3457,6 @@ pub fn logstf_download(id: u64) -> ElementId {
     keyed("logstf-download", &id.to_string())
 }
 
-/// The open log's View demo button: "logstf-demo-view:<log id>".
-pub fn logstf_demo_view(log_id: u64) -> ElementId {
-    keyed("logstf-demo-view", &log_id.to_string())
-}
-
 /// The open log's Download demo button: "logstf-demo-download:<log id>".
 pub fn logstf_demo_download(log_id: u64) -> ElementId {
     keyed("logstf-demo-download", &log_id.to_string())
@@ -3630,10 +3625,8 @@ pub fn addon_detail_map(index: usize) -> ElementId {
     keyed("addon-detail-map", &index.to_string())
 }
 
-/// The Demos.tf page's list, shown until a demo opens.
+/// The Demos.tf page's list.
 pub const DEMOS_TF_LIST: &str = "demos-tf-list";
-/// The Demos.tf list's "Open demo" button, which opens a demo from the computer.
-pub const DEMOS_TF_OPEN: &str = "demos-tf-open";
 /// The Demos.tf list's scrollbar.
 pub const DEMOS_TF_LIST_SCROLLBAR: &str = "demos-tf-list-scrollbar";
 /// The Demos.tf list's footer line while a page of demos loads.
@@ -3703,11 +3696,6 @@ pub fn demos_tf_row_duration(id: u64) -> ElementId {
     keyed("demos-tf-row-duration", &id.to_string())
 }
 
-/// A Demos.tf row's Watch button, labelled Watch, Private or the download's progress.
-pub fn demos_tf_watch(id: u64) -> ElementId {
-    keyed("demos-tf-watch", &id.to_string())
-}
-
 /// A Demos.tf row's Download button, which saves the demo to a file the player picks.
 pub fn demos_tf_download(id: u64) -> ElementId {
     keyed("demos-tf-download", &id.to_string())
@@ -3717,116 +3705,8 @@ pub fn demos_tf_download(id: u64) -> ElementId {
 pub fn demos_tf_show_file(id: u64) -> ElementId {
     keyed("demos-tf-show-file", &id.to_string())
 }
-/// The Demos.tf header crumb's "Demos.tf" link, which closes the viewer back to the list.
-pub const DEMOS_TF_CRUMB: &str = "demos-tf-crumb";
-/// The Demos.tf header crumb's name of the open demo: its map, or its file until the map is known.
-pub const DEMOS_TF_CRUMB_NAME: &str = "demos-tf-crumb-name";
-/// The Demo Viewer's root, which fills the Demos.tf page while a demo shows.
-pub const DEMO_VIEWER: &str = "demo-viewer";
-/// The Demo Viewer's "Open demo" button.
-pub const DEMO_VIEWER_OPEN: &str = "demo-viewer-open";
-/// The Demo Viewer's status line: the loading or downloading text, or an error.
-pub const DEMO_VIEWER_STATUS: &str = "demo-viewer-status";
 /// The "Preview" badge beside the header title, present only on the Demos.tf page.
-pub const DEMO_VIEWER_PREVIEW_BADGE: &str = "demo-viewer-preview-badge";
-/// The caption in the control bar, naming the demo's map.
-pub const DEMO_VIEWER_CAPTION: &str = "demo-viewer-caption";
-/// The muted hint in the control bar about the 3D view's controls.
-pub const DEMO_VIEWER_HINT: &str = "demo-viewer-hint";
-/// The muted note in the control bar when a demo's players could not be read.
-pub const DEMO_VIEWER_PLAYERS_NOTE: &str = "demo-viewer-players-note";
-/// The Demo Viewer's floating control bar over the page's foot.
-pub const DEMO_VIEWER_BAR: &str = "demo-viewer-bar";
-/// The bar's grip handle, which drags the bar.
-pub const DEMO_VIEWER_BAR_GRIP: &str = "demo-viewer-bar-grip";
-/// The bar's button that minimises it to its grip, or shows it again.
-pub const DEMO_VIEWER_BAR_COLLAPSE: &str = "demo-viewer-bar-collapse";
-/// The Demo Viewer's bar for a missing map's download from serveme.tf.
-pub const DEMO_VIEWER_PROGRESS: &str = "demo-viewer-progress";
-/// The bytes received so far under the Demo Viewer's download bar.
-pub const DEMO_VIEWER_PROGRESS_LABEL: &str = "demo-viewer-progress-label";
-/// The muted line under a failed download's status, saying what went wrong.
-pub const DEMO_VIEWER_STATUS_DETAIL: &str = "demo-viewer-status-detail";
-/// The button that runs a failed map download again.
-pub const DEMO_VIEWER_RETRY: &str = "demo-viewer-retry";
-/// The bar's options button, which opens the viewer's options popover.
-pub const DEMO_VIEWER_OPTIONS: &str = "demo-viewer-options-button";
-/// The options popover itself.
-pub const DEMO_VIEWER_OPTIONS_POPOVER: &str = "demo-viewer-options";
-/// The look sensitivity slider in the options popover.
-pub const DEMO_VIEWER_LOOK_SLIDER: &str = "demo-viewer-look-slider";
-/// The look sensitivity's percent beside its slider.
-pub const DEMO_VIEWER_LOOK_VALUE: &str = "demo-viewer-look-value";
-/// The button that puts the look sensitivity back to 100%.
-pub const DEMO_VIEWER_LOOK_RESET: &str = "demo-viewer-look-reset";
-/// The bar's play button, which says Pause while the demo plays.
-pub const DEMO_VIEWER_PLAY: &str = "demo-viewer-play";
-/// The bar's button that steps playback back one tick.
-pub const DEMO_VIEWER_STEP_BACK: &str = "demo-viewer-step-back";
-/// The bar's button that steps playback forward one tick.
-pub const DEMO_VIEWER_STEP_FORWARD: &str = "demo-viewer-step-forward";
-/// The box around the bar's timeline slider.
-pub const DEMO_VIEWER_TIMELINE: &str = "demo-viewer-timeline";
-/// The playback time beside the timeline, "m:ss / m:ss".
-pub const DEMO_VIEWER_TIME: &str = "demo-viewer-time";
-/// The bar's playback speed button, showing "1×" and named "Playback speed 1×" and so on.
-pub const DEMO_VIEWER_SPEED: &str = "demo-viewer-speed";
-/// The muted note in the bar while the demo's playback is still being read.
-pub const DEMO_VIEWER_READING: &str = "demo-viewer-reading";
-/// The muted note in the bar when playback is cut short or cannot move the players.
-pub const DEMO_VIEWER_PLAYBACK_NOTE: &str = "demo-viewer-playback-note";
-
-/// A round's marker above the timeline, by its place from 0: "demo-viewer-round-marker-<n>".
-pub fn demo_viewer_round_marker(n: usize) -> ElementId {
-    ElementId::Name(format!("demo-viewer-round-marker-{n}").into())
-}
-/// The Demo Viewer's kill feed overlay.
-pub const DEMO_VIEWER_KILLFEED: &str = "demo-viewer-killfeed";
-/// The kill feed's `n`th shown row, oldest first, from 0.
-pub fn demo_viewer_kill(n: usize) -> ElementId {
-    ElementId::Name(format!("demo-viewer-kill-{n}").into())
-}
-/// The killer's name in the feed's `n`th row.
-pub fn demo_viewer_kill_killer(n: usize) -> ElementId {
-    ElementId::Name(format!("demo-viewer-kill-killer-{n}").into())
-}
-/// The assister's name in the feed's `n`th row.
-pub fn demo_viewer_kill_assister(n: usize) -> ElementId {
-    ElementId::Name(format!("demo-viewer-kill-assister-{n}").into())
-}
-/// The victim's name in the feed's `n`th row.
-pub fn demo_viewer_kill_victim(n: usize) -> ElementId {
-    ElementId::Name(format!("demo-viewer-kill-victim-{n}").into())
-}
-/// The painted strip marking every kill above the timeline.
-pub const DEMO_VIEWER_KILL_MARKERS: &str = "demo-viewer-kill-markers";
-/// The kill icon in the feed's `n`th row.
-pub fn demo_viewer_kill_icon(n: usize) -> ElementId {
-    ElementId::Name(format!("demo-viewer-kill-icon-{n}").into())
-}
-
-/// The camera chip's mode button, which cycles free, first person and chase.
-pub const DEMO_VIEWER_CAMERA_MODE: &str = "demo-viewer-camera-mode";
-/// The camera chip's button that follows the previous player.
-pub const DEMO_VIEWER_CAMERA_TARGET_PREV: &str = "demo-viewer-camera-target-prev";
-/// The camera chip's button that follows the next player.
-pub const DEMO_VIEWER_CAMERA_TARGET_NEXT: &str = "demo-viewer-camera-target-next";
-/// The camera chip's target button, naming the followed player and opening the players list.
-pub const DEMO_VIEWER_CAMERA_TARGET: &str = "demo-viewer-camera-target";
-/// The badge on the camera chip while the followed player is dead.
-pub const DEMO_VIEWER_CAMERA_DEAD: &str = "demo-viewer-camera-dead";
-/// The players list the camera chip's target button opens.
-pub const DEMO_VIEWER_PLAYERS: &str = "demo-viewer-players";
-/// The popover that holds the players list, around the camera chip's target button.
-pub const DEMO_VIEWER_PLAYERS_POPOVER: &str = "demo-viewer-players-popover";
-
-/// A players-list row by the player's entity index: "demo-viewer-player-<entity>".
-pub fn demo_viewer_player(entity: u32) -> ElementId {
-    ElementId::Name(format!("demo-viewer-player-{entity}").into())
-}
-
-/// The demo viewer's 3D view, which takes the keyboard when clicked.
-pub const DEMO_VIEWER_VIEWPORT: &str = "demo-viewer-viewport";
+pub const DEMOS_TF_PREVIEW_BADGE: &str = "demos-tf-preview-badge";
 
 /// The "Choose what to install" dialog for an add-on with several parts.
 pub const PAYLOAD_CHECKLIST: &str = "payload-checklist";

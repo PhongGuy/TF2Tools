@@ -16,11 +16,9 @@ pub mod toast;
 pub use header::ring_icon;
 pub use sidebar::icon as nav_icon;
 
-use std::path::PathBuf;
-
 use gpui_kit::component::{ActiveTheme as _, h_flex, v_flex};
 use gpui_kit::{
-    App, AppContext as _, Context, Entity, FocusHandle, InteractiveElement as _, IntoElement,
+    AppContext as _, Context, Entity, FocusHandle, InteractiveElement as _, IntoElement,
     ParentElement as _, Pixels, Render, Styled as _, Subscription, Window, div, px,
 };
 
@@ -36,14 +34,13 @@ use crate::pages::addons::AddonsPage;
 use crate::pages::crosshair_maker::CrosshairMakerPage;
 use crate::pages::crosshair_store::CrosshairStorePage;
 use crate::pages::crosshairs::{AddToProfile, CopyToMaker, CrosshairsPage, EditPainted};
-use crate::pages::demo_viewer::DemoViewerPage;
 use crate::pages::demos_tf::DemosTfPage;
 use crate::pages::graphics::GraphicsPage;
 use crate::pages::hud_maker::HudMakerPage;
 use crate::pages::hud_store::HudStorePage;
 use crate::pages::huds::{EditInHudMaker, HudsPage};
 use crate::pages::logs::LogsPage;
-use crate::pages::logs_tf::{LogsTfPage, ViewDemo};
+use crate::pages::logs_tf::LogsTfPage;
 use crate::pages::maps::MapsPage;
 use crate::pages::profiles::ProfilesPage;
 use crate::pages::profiles::probe::Tf2Probe;
@@ -406,11 +403,6 @@ impl Shell {
         self.shown(Page::DemosTf, self.demos_tf.as_ref())
     }
 
-    /// The Demo Viewer while the Demos.tf page shows a demo.
-    pub fn demo_viewer_page(&self, cx: &App) -> Option<Entity<DemoViewerPage>> {
-        self.demos_tf_page()?.read(cx).viewer().cloned()
-    }
-
     /// The Settings page while it shows.
     pub fn settings_page(&self) -> Option<Entity<SettingsPage>> {
         self.shown(Page::Settings, self.settings.as_ref())
@@ -486,35 +478,6 @@ impl Shell {
             }
         })
         .detach();
-    }
-
-    /// Shows the Demos.tf page with `path` in its viewer, its header Back returning to logs.tf.
-    pub fn view_demo(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
-        // Navigate first so a kept Demos.tf page is unhidden before its viewer opens.
-        self.navigate(Page::DemosTf, cx);
-        let page = self.demos_tf_entity(window, cx);
-        page.update(cx, |page, cx| {
-            page.open_from(path, Page::LogsTf, window, cx)
-        });
-    }
-
-    // The kept Demos.tf page, built on first use with its ask to return to the page a demo
-    // was opened from; the subscription dies with the page.
-    fn demos_tf_entity(
-        &mut self,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Entity<DemosTfPage> {
-        self.demos_tf
-            .get_or_insert_with(|| {
-                let page = cx.new(|cx| DemosTfPage::new(window, cx));
-                cx.subscribe(&page, |shell, _, nav: &NavigateTo, cx| {
-                    shell.navigate(nav.0, cx)
-                })
-                .detach();
-                page
-            })
-            .clone()
     }
 }
 
@@ -679,21 +642,16 @@ impl Render for Shell {
                 .get_or_insert_with(|| cx.new(|cx| MapsPage::new(window, cx)))
                 .clone()
                 .into_any_element(),
-            // The logs.tf View demo asks for the Demos.tf viewer by event; the handler needs
-            // the window to build that page and its viewer.
             Page::LogsTf => self
                 .logs_tf
-                .get_or_insert_with(|| {
-                    let page = cx.new(|cx| LogsTfPage::new(window, cx));
-                    cx.subscribe_in(&page, window, |shell, _, view: &ViewDemo, window, cx| {
-                        shell.view_demo(view.0.clone(), window, cx)
-                    })
-                    .detach();
-                    page
-                })
+                .get_or_insert_with(|| cx.new(|cx| LogsTfPage::new(window, cx)))
                 .clone()
                 .into_any_element(),
-            Page::DemosTf => self.demos_tf_entity(window, cx).into_any_element(),
+            Page::DemosTf => self
+                .demos_tf
+                .get_or_insert_with(|| cx.new(|cx| DemosTfPage::new(window, cx)))
+                .clone()
+                .into_any_element(),
             // The page asks to show another page by event; the subscription dies with the page.
             Page::Addons => self
                 .addons

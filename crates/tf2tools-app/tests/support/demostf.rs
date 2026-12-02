@@ -1,19 +1,17 @@
 //! Shared Demos.tf helpers: a shell on the Demos.tf page over a mock demos.tf, list bodies and
 //! the queries the mock received.
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
 use gpui_kit::{Entity, TestAppContext};
 use serde_json::json;
 use tf2tools_app::pages::demos_tf::DemosTfPage;
 use tf2tools_app::picker::ScriptedPicker;
 use tf2tools_app::shell::route::Page;
-use tf2tools_app::viewer::pointer::{FallbackLock, PointerLockFactory};
 use tf2tools_core::{LogsCache, TrackedPlayer};
 use wiremock::matchers::{method, path, query_param, query_param_is_missing};
 use wiremock::{Mock, ResponseTemplate};
 
-use super::demo_viewer::{StubAnswer, StubHandle, stub_factory};
 use super::logstf::{day_ago, demos_client, sid};
 
 /// One demo of a list body; a private one has no file address.
@@ -119,11 +117,10 @@ pub fn first_queries(server: &super::StoreServer) -> Vec<HashMap<String, String>
 pub struct DemosTf {
     pub s: super::ShellWindow,
     pub page: Entity<DemosTfPage>,
-    pub stubs: Arc<Mutex<Vec<StubHandle>>>,
 }
 
 /// A shell on the Demos.tf page with TF2 found at the env's game, demos.tf at `base`,
-/// `players` (account, name) tracked and stub renderers.
+/// `players` (account, name) tracked.
 pub fn demos_tf_shell(
     cx: &mut TestAppContext,
     env: &super::Env,
@@ -142,7 +139,6 @@ pub fn demos_tf_shell_picking(
     picker: Arc<ScriptedPicker>,
 ) -> DemosTf {
     cx.executor().allow_parking();
-    let (factory, stubs) = stub_factory(StubAnswer::Frames);
     let (base, players) = (base.to_owned(), players.to_vec());
     let s = super::open_shell(
         cx,
@@ -152,9 +148,6 @@ pub fn demos_tf_shell_picking(
         super::no_steam(),
         None,
         move |services| {
-            services.renderers = factory;
-            let fallback: PointerLockFactory = Arc::new(|| Box::new(FallbackLock));
-            services.pointer_lock = fallback;
             let cache = LogsCache::new(services.db.clone());
             for (account, name) in &players {
                 cache
@@ -168,7 +161,7 @@ pub fn demos_tf_shell_picking(
     let page = cx
         .update(|cx| s.shell.read(cx).demos_tf_page())
         .expect("the Demos.tf page");
-    DemosTf { s, page, stubs }
+    DemosTf { s, page }
 }
 
 pub fn shown_ids(cx: &mut TestAppContext, page: &Entity<DemosTfPage>) -> Vec<u64> {

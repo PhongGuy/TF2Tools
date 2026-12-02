@@ -64,7 +64,6 @@ tokio = { version = "1.53", features = ["sync", "fs", "time", "io-util", "rt"] }
 md-5 = "0.11"
 sha2 = "0.11"
 tracing = "0.1"
-log = "0.4"
 # Unix process-group kill for the bounded font commands; the version already locked.
 libc = "0.2.190"
 ttf-parser = { version = "=0.25.1", default-features = false, features = ["std"] }
@@ -88,10 +87,6 @@ rust-embed = { version = "=8.14.0", features = ["debug-embed"] }
 anyhow = "1"
 async-channel = "2.5"
 rodio = { version = "0.23", default-features = false, features = ["playback", "wav", "mp3"] }
-# The demo viewer's own offscreen device; the version gpui-pre-wgpu already locks.
-wgpu = "=30.0.2"
-# Blocks the viewer worker on wgpu's adapter and device futures; already locked.
-pollster = "=1.0.3"
 
 # Dev builds optimised for measuring frame and startup timings.
 [profile.timing]

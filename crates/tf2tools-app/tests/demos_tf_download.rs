@@ -8,11 +8,11 @@ use tf2tools_app::picker::{PickKind, ScriptedPicker};
 use tf2tools_core::DemoCache;
 
 use crate::support;
-use crate::support::demo_viewer::inside;
 use crate::support::demostf::{
     Demo, DemosTf, demo, demos_tf_shell_picking, list_body, mount_before, mount_first, wait_end,
     wait_ids,
 };
+use crate::support::inside;
 use crate::support::logstf::{Gate, mount_held, requests_to};
 
 const FILE: &[u8] = b"a demo file";
@@ -75,11 +75,11 @@ fn download_saves_the_demo_where_the_player_chose(cx: &mut TestAppContext) {
     assert_eq!(s.picker.asked(), [PickKind::Demo]);
     idle(cx, &s);
     let cached = DemoCache::new(s.env.data.demo_cache_dir()).path_for(7);
-    assert!(!cached.exists(), "a save never fills the viewer cache");
+    assert!(!cached.exists(), "a save never fills the demo cache");
 }
 
 #[gpui_kit::test]
-fn a_demo_cached_by_watch_saves_without_a_file_request(cx: &mut TestAppContext) {
+fn a_cached_demo_saves_without_a_file_request(cx: &mut TestAppContext) {
     let target = tempfile::tempdir().unwrap();
     let path = target.path().join("m.dem");
     let s = served(cx, &[demo(7)], vec![path.clone()]);
@@ -162,25 +162,20 @@ fn a_failed_save_says_why_and_writes_nothing(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn download_and_watch_fit_an_800_px_window(cx: &mut TestAppContext) {
+fn download_fits_an_800_px_window(cx: &mut TestAppContext) {
     let s = served(cx, &[demo(7)], Vec::new());
     cx.simulate_window_resize(s.d.s.win, size(px(800.), px(600.)));
     support::settle(cx, s.d.s.win);
     let list = support::bounds_of(cx, s.d.s.win, ids::DEMOS_TF_LIST).unwrap();
     let length = support::bounds_of(cx, s.d.s.win, ids::demos_tf_row_duration(7)).unwrap();
-    for id in [ids::demos_tf_download(7), ids::demos_tf_watch(7)] {
-        let part = support::bounds_of(cx, s.d.s.win, id.clone()).unwrap();
-        assert!(inside(part, list), "{id:?} at {part:?} leaves {list:?}");
-    }
     let download = support::bounds_of(cx, s.d.s.win, ids::demos_tf_download(7)).unwrap();
-    let watch = support::bounds_of(cx, s.d.s.win, ids::demos_tf_watch(7)).unwrap();
+    assert!(
+        inside(download, list),
+        "Download at {download:?} leaves {list:?}"
+    );
     assert!(
         download.left() >= length.right(),
         "Download {download:?} covers Length {length:?}"
-    );
-    assert!(
-        watch.left() >= download.right(),
-        "Watch {watch:?} covers Download {download:?}"
     );
 }
 
@@ -244,11 +239,7 @@ fn show_file_fits_an_800_px_window(cx: &mut TestAppContext) {
     support::settle(cx, s.d.s.win);
     let list = support::bounds_of(cx, s.d.s.win, ids::DEMOS_TF_LIST).unwrap();
     let length = support::bounds_of(cx, s.d.s.win, ids::demos_tf_row_duration(7)).unwrap();
-    let parts = [
-        ids::demos_tf_download(7),
-        ids::demos_tf_show_file(7),
-        ids::demos_tf_watch(7),
-    ];
+    let parts = [ids::demos_tf_download(7), ids::demos_tf_show_file(7)];
     let mut left = length.right();
     for id in parts {
         let part = support::bounds_of(cx, s.d.s.win, id.clone()).unwrap();
