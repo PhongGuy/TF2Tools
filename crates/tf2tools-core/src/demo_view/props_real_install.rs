@@ -1,12 +1,18 @@
 //! Static prop lighting checked against the installed game; run with `--ignored` and
 //! TF2TOOLS_TF2_GAME set to the game folder.
 
+use std::collections::BTreeSet;
+use std::io::Cursor;
 use std::path::PathBuf;
+use std::sync::atomic::AtomicBool;
+use std::time::Instant;
 
 use super::lightmap::rgbexp_to_linear;
 use super::lumps::{LUMP_LIGHTING, LUMP_PAKFILE, MAX_LUMP_BYTES, read_lump};
 use super::materials::MaterialFs;
+use super::model_textures::{GameMaterials, load_model_textures};
 use super::placement::read_placement;
+use super::props::{MapProps, PropInstance, PropLight, PropModel, load_map_props};
 use super::studio::vtx_strip_groups;
 use super::vhv::{MAX_VHV_RECORDS, Vhv, pairs_with, vhv_light};
 
@@ -149,5 +155,222 @@ fn decoded_prop_light_is_as_bright_as_the_lightmap() {
             ratio(chosen_sum)
         );
         assert!((0.35..=1.0).contains(&ratio(chosen_sum)), "{map}");
+    }
+}
+
+/// Plan 1's vhv research entry found records paired with strip groups in every file on both
+/// maps, so the lit share is held at 95%.
+const LIT_SHARE: Option<f64> = Some(0.95);
+const MAX_MISSING_SHARE: f64 = 0.02;
+const MAX_LOAD_MS: f64 = 2000.;
+const MEASURED: [&str; 5] = [
+    "cp_sunshine",
+    "koth_product_final",
+    "cp_process_final",
+    "pl_upward",
+    "koth_ashville_final2",
+];
+
+fn map_path(map: &str) -> PathBuf {
+    tf().join(format!("maps/{map}.bsp"))
+}
+
+fn load_props(map: &str, hdr: bool) -> MapProps {
+    load_map_props(&tf(), &map_path(map), hdr, &AtomicBool::new(false)).unwrap()
+}
+
+fn path_of<'a>(props: &'a MapProps, instance: &PropInstance) -> &'a str {
+    props.models()[instance.model() as usize].path()
+}
+
+fn mib(bytes: u64) -> f64 {
+    bytes as f64 / f64::from(1 << 20)
+}
+
+/// The `.mdl` entries of the map's pakfile, lower case with '/' separators.
+fn pakfile_models(bytes: &[u8]) -> BTreeSet<String> {
+    let pak = read_lump(bytes, LUMP_PAKFILE, 512 << 20).unwrap();
+    let zip = zip::ZipArchive::new(Cursor::new(pak)).unwrap();
+    (0..zip.len())
+        .filter_map(|i| {
+            Some(
+                zip.name_for_index(i)?
+                    .ok()?
+                    .replace('\\', "/")
+                    .to_ascii_lowercase(),
+            )
+        })
+        .filter(|name| name.ends_with(".mdl"))
+        .collect()
+}
+
+#[test]
+#[ignore = "needs a TF2 game folder in TF2TOOLS_TF2_GAME"]
+fn few_placements_miss_their_model() {
+    for map in MAPS {
+        let bytes = std::fs::read(map_path(map)).unwrap();
+        let placed = read_placement(&bytes).unwrap().statics.len();
+        let props = load_props(map, false);
+        let missing = props.missing_models();
+        println!(
+            "{map}: {} models, {} instances, {missing} of {placed} placements missing",
+            props.models().len(),
+            props.instances().len()
+        );
+        assert_eq!(props.instances().len() + missing, placed, "{map}");
+        assert!(
+            missing as f64 <= MAX_MISSING_SHARE * placed as f64,
+            "{map}: {missing} of {placed}"
+        );
+    }
+}
+
+#[test]
+#[ignore = "needs a TF2 game folder in TF2TOOLS_TF2_GAME"]
+fn the_lighthouses_stand_in_the_map_and_their_tops_in_the_sky() {
+    let props = load_props("cp_sunshine", false);
+    let in_sky = |file: &str| -> Vec<bool> {
+        props
+            .instances()
+            .iter()
+            .filter(|i| path_of(&props, i).ends_with(file))
+            .map(PropInstance::in_sky)
+            .collect()
+    };
+    // Only the red lighthouse is a static prop; its base stands in the map, its tops in the sky.
+    assert_eq!(in_sky("/lighthouse_red_bottom.mdl"), [false]);
+    assert_eq!(in_sky("/lighthouse_red_skybox.mdl"), [true]);
+    assert_eq!(in_sky("/lighthouse_top_skybox.mdl"), [true]);
+}
+
+// Every model the map ships in its pakfile and places as a static prop must load; the set is
+// counted from the map itself, so a recompiled map cannot slip past a fixed number.
+#[test]
+#[ignore = "needs a TF2 game folder in TF2TOOLS_TF2_GAME"]
+fn koth_product_finals_pakfile_models_load() {
+    let bytes = std::fs::read(map_path("koth_product_final")).unwrap();
+    let in_pak = pakfile_models(&bytes);
+    let placed: BTreeSet<String> = read_placement(&bytes)
+        .unwrap()
+        .statics
+        .into_iter()
+        .map(|p| p.model)
+        .filter(|m| in_pak.contains(m))
+        .collect();
+    let props = load_props("koth_product_final", false);
+    let loaded: BTreeSet<&str> = props.models().iter().map(PropModel::path).collect();
+    let missing: Vec<&String> = placed
+        .iter()
+        .filter(|m| !loaded.contains(m.as_str()))
+        .collect();
+    println!(
+        "koth_product_final: {} models in the pakfile, {} of them placed, {} loaded, missing {missing:?}",
+        in_pak.len(),
+        placed.len(),
+        placed.len() - missing.len()
+    );
+    assert!(!placed.is_empty(), "the pakfile places no model");
+    assert!(missing.is_empty(), "{missing:?}");
+}
+
+#[test]
+#[ignore = "needs a TF2 game folder in TF2TOOLS_TF2_GAME"]
+fn props_with_a_lighting_file_are_lit_by_it() {
+    for map in MAPS {
+        let (bytes, mut fs) = open(map);
+        let placement = read_placement(&bytes).unwrap();
+        for hdr in [false, true] {
+            let prefix = if hdr { "sp_hdr_" } else { "sp_" };
+            let with_file = placement
+                .statics
+                .iter()
+                .filter(|p| p.vertex_lit && fs.read(&format!("{prefix}{}.vhv", p.index)).is_some())
+                .count();
+            if with_file == 0 {
+                println!("{map} hdr {hdr}: no lighting files");
+                continue;
+            }
+            let props = load_props(map, hdr);
+            let lit = props
+                .instances()
+                .iter()
+                .filter(|i| matches!(i.light(), PropLight::Vertex { .. }))
+                .count();
+            let share = lit as f64 / with_file as f64;
+            let mean = props
+                .lights()
+                .iter()
+                .map(|&c| luminance(vhv_light(c)))
+                .sum::<f64>()
+                / props.lights().len().max(1) as f64;
+            println!(
+                "{map} hdr {hdr}: {lit} of {with_file} lit ({:.1}%), rejected {}, over budget {}, mean decoded light {mean:.4}",
+                share * 100.,
+                props.vhv_rejected(),
+                props.light_over_budget()
+            );
+            assert_eq!(props.light_over_budget(), 0, "{map} hdr {hdr}");
+            let floor = LIT_SHARE.expect("set LIT_SHARE from Plan 1's research entry");
+            assert!(share >= floor, "{map} hdr {hdr}: {share}");
+        }
+    }
+}
+
+#[test]
+#[ignore = "needs TF2TOOLS_TF2_GAME and a release build"]
+fn props_load_within_budget_and_time() {
+    if cfg!(debug_assertions) {
+        panic!("time a release build");
+    }
+    for map in MEASURED {
+        let path = map_path(map);
+        if !path.exists() {
+            println!("{map}: not installed");
+            continue;
+        }
+        let start = Instant::now();
+        let props = load_map_props(&tf(), &path, true, &AtomicBool::new(false)).unwrap();
+        let load_ms = start.elapsed().as_secs_f64() * 1e3;
+        let mesh: u64 = props.models().iter().map(PropModel::gpu_bytes).sum();
+        let light = 4 * props.lights().len() as u64;
+        let mut src = GameMaterials::open_map(&tf(), &path).unwrap();
+        let batch = props.texture_batch();
+        let mut textures = Vec::new();
+        for compressed in [true, false] {
+            let start = Instant::now();
+            let loaded = load_model_textures(
+                &mut src,
+                &batch,
+                MapProps::texture_limits(compressed),
+                &AtomicBool::new(false),
+            )
+            .unwrap();
+            textures.push(format!(
+                "{} {:.1} MiB, {} misses, {:.0} ms",
+                if compressed { "BC" } else { "RGBA8" },
+                mib(loaded.texture_bytes()),
+                loaded.misses(),
+                start.elapsed().as_secs_f64() * 1e3
+            ));
+            assert!(loaded.texture_bytes() <= 48 << 20, "{map}");
+        }
+        println!(
+            "{map}: {} models, {} instances, {} missing, mesh {:.1} MiB, light {:.1} MiB, rejected {}, over budget {}, load {load_ms:.0} ms; textures {}",
+            props.models().len(),
+            props.instances().len(),
+            props.missing_models(),
+            mib(mesh),
+            mib(light),
+            props.vhv_rejected(),
+            props.light_over_budget(),
+            textures.join("; ")
+        );
+        assert!(mesh <= 48 << 20 && light <= 16 << 20, "{map}");
+        if map == "cp_sunshine" {
+            assert!(
+                load_ms <= MAX_LOAD_MS,
+                "cp_sunshine props took {load_ms:.0} ms"
+            );
+        }
     }
 }
