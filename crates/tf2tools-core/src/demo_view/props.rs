@@ -4,10 +4,9 @@ use std::collections::HashMap;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use super::MAX_MAP_BYTES;
-use super::lumps::{LUMP_PAKFILE, read_lump};
 use super::map_textures::{TextureLimits, read_map};
-use super::materials::MaterialFs;
+use super::materials::{MaterialFs, map_fs};
+use super::model_textures::GameMaterials;
 use super::placement::{PlacementError, StaticPlacement, read_placement};
 use super::studio::{
     MAX_FILE_BYTES, MeshGroup, StudioMaterials, StudioProp, VhvLayout, load_prop_with,
@@ -260,7 +259,21 @@ pub fn load_map_props(
     hdr: bool,
     cancel: &AtomicBool,
 ) -> Result<MapProps, MapPropsError> {
+    load_map_props_and_materials(tf_dir, map, hdr, cancel).map(|(props, _)| props)
+}
+
+/// `load_map_props`, also handing back the search path its models were read through (the
+/// map's pakfile, its content folder, the game VPKs), so the props' textures load without
+/// reading the map again. Same errors as `load_map_props`. Unlike `GameMaterials::open_map`, an
+/// empty search path (no pakfile, no VPKs) is not `NoInstall`: its texture loads miss every slot.
+pub fn load_map_props_and_materials(
+    tf_dir: &Path,
+    map: &Path,
+    hdr: bool,
+    cancel: &AtomicBool,
+) -> Result<(MapProps, GameMaterials), MapPropsError> {
     load_map_props_with(tf_dir, map, hdr, cancel, PropLimits::DEFAULT)
+        .map(|(props, fs)| (props, GameMaterials::from_fs(fs)))
 }
 
 pub(crate) fn load_map_props_with(
@@ -269,7 +282,7 @@ pub(crate) fn load_map_props_with(
     hdr: bool,
     cancel: &AtomicBool,
     limits: PropLimits,
-) -> Result<MapProps, MapPropsError> {
+) -> Result<(MapProps, MaterialFs), MapPropsError> {
     let bsp = read_map(map).map_err(|e| match e {
         MapTexturesError::MapUnreadable(s) => MapPropsError::MapUnreadable(s),
         MapTexturesError::Cancelled => MapPropsError::Cancelled,
@@ -281,9 +294,8 @@ pub(crate) fn load_map_props_with(
     if cancelled() {
         return Err(MapPropsError::Cancelled);
     }
-    let pakfile = read_lump(&bsp, LUMP_PAKFILE, MAX_MAP_BYTES as usize).unwrap_or_default();
+    let mut fs = map_fs(tf_dir, map, &bsp);
     drop(bsp);
-    let mut fs = MaterialFs::open(tf_dir, map, pakfile);
 
     // Only the first `max_instances` placements count. Rank their distinct models by how often
     // they are placed, ties to the one placed first, so the caps drop the least-used models.
@@ -365,7 +377,7 @@ pub(crate) fn load_map_props_with(
         cancel,
         read,
     )?;
-    Ok(MapProps {
+    let props = MapProps {
         models,
         missing_models: placement.statics.len() - instances.len(),
         instances,
@@ -374,7 +386,8 @@ pub(crate) fn load_map_props_with(
         ambient: placement.ambient(hdr),
         vhv_rejected: lit.vhv_rejected,
         light_over_budget: lit.light_over_budget,
-    })
+    };
+    Ok((props, fs))
 }
 
 /// The per-vertex light of every instance and what could not be lit.
@@ -566,7 +579,9 @@ mod tests {
     }
 
     fn load(tf: &Path, map: &Path, hdr: bool, limits: PropLimits) -> MapProps {
-        load_map_props_with(tf, map, hdr, &AtomicBool::new(false), limits).unwrap()
+        load_map_props_with(tf, map, hdr, &AtomicBool::new(false), limits)
+            .unwrap()
+            .0
     }
 
     fn paths(props: &MapProps) -> Vec<&str> {
@@ -1073,5 +1088,47 @@ mod tests {
             GameMaterials::open_map(&tf, &tf.join("maps/none.bsp")),
             Err(ModelTexturesError::NoInstall)
         ));
+    }
+
+    #[test]
+    fn the_props_materials_load_their_textures_without_reading_the_map_again() {
+        let tmp = tempfile::tempdir().unwrap();
+        let mut pak = model_files("models/props/a", 7, &seq(3));
+        pak.push((
+            "materials/models/props/crate.vmt".into(),
+            b"VertexLitGeneric { $basetexture models/props/crate }".to_vec(),
+        ));
+        pak.push((
+            "materials/models/props/crate.vtf".into(),
+            dxt1_vtf(4, 4, &[RED_565]),
+        ));
+        let props = vec![PropSpec::at("models/props/a.mdl", [0.; 3])];
+        let (tf, map) = write_map(tmp.path(), props, &pak);
+        let (got, mut src) =
+            load_map_props_and_materials(&tf, &map, false, &AtomicBool::new(false)).unwrap();
+        assert_eq!(
+            got,
+            load_map_props(&tf, &map, false, &AtomicBool::new(false)).unwrap()
+        );
+        // With the map gone, only the pakfile the props load already read can answer.
+        std::fs::remove_file(&map).unwrap();
+        let textures = load_model_textures(
+            &mut src,
+            &got.texture_batch(),
+            MapProps::texture_limits(true),
+            &AtomicBool::new(false),
+        )
+        .unwrap();
+        assert_eq!((textures.textures().len(), textures.misses()), (1, 0));
+        assert_eq!(textures.looks()[0][0].texture(), Some(0));
+    }
+
+    #[test]
+    fn a_map_with_no_pakfile_and_no_game_files_still_hands_back_its_materials() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (tf, map) = write_map(tmp.path(), Vec::new(), &[]);
+        let (got, _src) =
+            load_map_props_and_materials(&tf, &map, false, &AtomicBool::new(false)).unwrap();
+        assert!(got.models().is_empty());
     }
 }
