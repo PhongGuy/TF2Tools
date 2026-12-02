@@ -4186,3 +4186,132 @@ fn looks_held_for_the_old_scene_are_dropped_by_a_new_one() {
     drop(renderer);
     wait_closed(&events);
 }
+
+// A plate draw at `x`, over the centre at x 50, y 32, z 50.
+fn plate_at(x: f32) -> PropDraw {
+    PropDraw {
+        model: 0,
+        matrix: [[1., 0., 0., x], [0., 1., 0., 32.], [0., 0., 1., 50.]],
+        skin: 0,
+    }
+}
+
+// A frame's centre pixel as (r, g, b), with its stats.
+type Shot = ((u8, u8, u8), FrameStats);
+
+// The stats of a frame once the static props have settled, then the centre pixel and stats of each
+// frame in `frames`, once one dynamic plate textured by `skins` has loaded over `opts`'s map.
+fn dynamic_centres(
+    textures: TextureLoader,
+    opts: BspOptions,
+    skins: impl Fn(&[(u32, u8)], TextureLimits) -> Result<ModelSkins, String> + Send + Sync + 'static,
+    frames: &[Arc<[PropDraw]>],
+) -> (FrameStats, Vec<Shot>) {
+    let (props, _) = dynamic_prop_loader(|_, _| Ok(one_plate([0.; 3], [1.; 3])), skins);
+    let (renderer, events) = with_props(textures, props, opts);
+    // The static off-screen plate settles first, so later frames differ from this one only by the dynamic pack.
+    prop_stages(&events);
+    let baseline = stats_of_frame(&renderer, &events, 1);
+    let (models, looks) = plate_looks();
+    renderer.load_dynamic_props(models, looks);
+    assert!(dynamic_loaded(&events), "the dynamic plate uploads");
+    let mut centres = Vec::new();
+    for (seq, props) in (2..).zip(frames) {
+        renderer.draw(prop_request(seq, Arc::clone(props)));
+        loop {
+            if let RenderEvent::Frame {
+                image,
+                seq: got,
+                stats,
+            } = next_event(&events, "the frame")
+                && got == seq
+            {
+                let bytes = image.as_bytes(0).expect("one frame");
+                let at = (24 * 64 + 32) * 4;
+                centres.push(((bytes[at + 2], bytes[at + 1], bytes[at]), stats));
+                break;
+            }
+        }
+    }
+    drop(renderer);
+    wait_closed(&events);
+    (baseline, centres)
+}
+
+#[test]
+fn a_dynamic_prop_draws_where_the_demo_has_it_and_more_props_grow_the_buffer() {
+    let _turn = one_at_a_time();
+    let blue = skins_of(
+        vec![solid([0, 0, 255, 255])],
+        look(Some(0), Surface::Opaque, false),
+    );
+    let four: Arc<[PropDraw]> = Arc::from([
+        plate_at(-900.),
+        plate_at(-700.),
+        plate_at(-500.),
+        plate_at(50.),
+    ]);
+    let frames: Vec<Arc<[PropDraw]>> = vec![
+        Arc::from([]),
+        Arc::from([plate_at(50.)]),
+        Arc::from([plate_at(-900.)]),
+        Arc::clone(&four),
+        Arc::clone(&four),
+    ];
+    let (baseline, shots) = dynamic_centres(no_map_textures(), world_only(), blue, &frames);
+    let c: Vec<(u8, u8, u8)> = shots.iter().map(|(centre, _)| *centre).collect();
+    let (r, g, b) = c[1];
+    assert!(
+        b > r.saturating_add(40) && b > g.saturating_add(40),
+        "the plate covers the centre: {:?}",
+        c[1]
+    );
+    assert_eq!(c[2], c[0], "moved away, the centre shows the floor again");
+    assert_eq!(
+        c[3], c[1],
+        "the fourth instance, past the first buffer, draws"
+    );
+    // A paused frame hands the same `Arc` again: it draws the same and rewrites nothing.
+    assert!(Arc::ptr_eq(&frames[3], &frames[4]));
+    assert_eq!(c[4], c[3]);
+    assert_eq!((shots[3].1.prop_rewrites, shots[4].1.prop_rewrites), (1, 0));
+    // Against the static props alone, the dynamic pack's one batch adds no draw while empty (frame 0)
+    // and one draw when shown, and its upload adds to the prop bytes.
+    let draws: Vec<u32> = (shots.iter())
+        .map(|(_, s)| s.prop_draws - baseline.prop_draws)
+        .collect();
+    assert_eq!(
+        draws,
+        [0, 1, 1, 1, 1],
+        "an empty dynamic batch issues no draw"
+    );
+    assert!(
+        shots[0].1.prop_bytes > baseline.prop_bytes,
+        "the dynamic pack counts in prop_bytes"
+    );
+    assert!(
+        shots[3].1.prop_bytes >= shots[0].1.prop_bytes,
+        "a grown instance buffer never shrinks the count"
+    );
+}
+
+#[test]
+fn a_translucent_dynamic_prop_draws_over_the_maps_glass() {
+    let _turn = one_at_a_time();
+    // Grey floor, red glass at z 1, a half-green plate at z 50: drawn after the glass, green lies on
+    // top; left out of the translucent list, the centre shows only the red glass over grey. The
+    // centre plate is the second instance, so the list the upload made cannot draw it by chance.
+    let glass = two_layer([128, 128, 128, 255], [255, 0, 0, 128], Surface::Translucent);
+    let green = skins_of(
+        vec![solid([0, 255, 0, 128])],
+        look(Some(0), Surface::Translucent, false),
+    );
+    let (_, shots) = dynamic_centres(
+        glass,
+        blue_on_top(),
+        green,
+        &[Arc::from([plate_at(-900.), plate_at(50.)])],
+    );
+    let (r, g, b) = shots[0].0;
+    assert!(g > r && r > b, "{:?}", (r, g, b));
+}

@@ -80,6 +80,8 @@ pub struct FrameStats {
     pub prop_texture_bytes: u64,
     /// Instanced prop draw calls this frame.
     pub prop_draws: u32,
+    /// 1 when this frame rewrote the demo's prop instances, else 0.
+    pub prop_rewrites: u32,
     /// Loads of the demo's own props started since the renderer spawned.
     pub dynamic_loads: u32,
 }

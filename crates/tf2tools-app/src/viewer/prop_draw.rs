@@ -550,6 +550,8 @@ pub(crate) struct GpuProps {
     pub(crate) vertices: wgpu::Buffer,
     pub(crate) indices: wgpu::Buffer,
     pub(crate) instances: wgpu::Buffer,
+    /// Bytes the instance buffer holds room for.
+    instance_capacity: u64,
     pub(crate) models: Vec<Option<PackedModel>>,
     /// The world's batches then the sky's, in `PropPack::skin_batch` order.
     pub(crate) batches: Vec<PropBatch>,
@@ -647,11 +649,13 @@ impl GpuProps {
                 &pack.index_bytes,
                 wgpu::BufferUsages::INDEX,
             ),
+            // Writable, so the demo's props can rewrite their instances every frame.
             instances: buffer(
                 "viewer prop instances",
                 &pack.instance_bytes,
-                wgpu::BufferUsages::VERTEX,
+                wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
             ),
+            instance_capacity: pack.instance_bytes.len() as u64,
             group,
             bytes: pack.gpu_bytes(),
             models: pack.models,
@@ -718,20 +722,60 @@ impl GpuProps {
                     .collect()
             })
             .collect::<Vec<Vec<GroupLook>>>();
-        // Blended groups draw one instance at a time, so each placed copy is listed for sorting.
-        self.translucent = [Vec::new(), Vec::new()];
-        for (b, (batch, row)) in self.batches.iter().zip(&looks).enumerate() {
-            let set = usize::from(b >= self.sky_from);
-            for (g, _) in (row.iter().enumerate()).filter(|(_, l)| l.pass == PropPass::Blended) {
-                (self.translucent[set]).extend(batch.instances.clone().map(|i| (i, b, g)));
-            }
-        }
         self.skins = Some(PropSkins {
             _textures: textures,
             materials,
             looks,
             bytes: skins.bytes(),
         });
+        self.list_translucent();
+    }
+
+    /// Replaces the instance records, batch ranges and origins of a world-only pack (growing the
+    /// instance buffer to the next power of two when it is too small), keeps `sky_from` at
+    /// `batches.len()`, and rebuilds the `PropSet::World` translucent list from the new ranges.
+    pub(crate) fn set_instances(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        batches: Vec<PropBatch>,
+        bytes: &[u8],
+        origins: Vec<[f32; 3]>,
+    ) {
+        let needed = bytes.len() as u64;
+        if needed > self.instance_capacity {
+            let capacity = needed.next_power_of_two();
+            self.instances = device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("viewer prop instances"),
+                size: capacity,
+                usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            });
+            self.bytes = self.bytes - self.instance_capacity + capacity;
+            self.instance_capacity = capacity;
+        }
+        if needed > 0 {
+            queue.write_buffer(&self.instances, 0, bytes);
+        }
+        self.sky_from = batches.len();
+        self.batches = batches;
+        self.origins = origins;
+        self.list_translucent();
+    }
+
+    // Lists every placed copy of each blended group for sorting, as blended groups draw one
+    // instance at a time; with no skins applied nothing blends.
+    fn list_translucent(&mut self) {
+        self.translucent = [Vec::new(), Vec::new()];
+        let Some(skins) = self.skins.as_ref() else {
+            return;
+        };
+        for (b, (batch, row)) in self.batches.iter().zip(&skins.looks).enumerate() {
+            let set = usize::from(b >= self.sky_from);
+            for (g, _) in (row.iter().enumerate()).filter(|(_, l)| l.pass == PropPass::Blended) {
+                (self.translucent[set]).extend(batch.instances.clone().map(|i| (i, b, g)));
+            }
+        }
     }
 
     // The pipeline and material group of a batch's model group, with the group's index for
@@ -791,6 +835,10 @@ impl GpuProps {
             let mut piped = false;
             for b in self.span(set) {
                 let batch = &self.batches[b];
+                // A look the demo does not show this tick costs no call.
+                if batch.instances.is_empty() {
+                    continue;
+                }
                 let Some(model) = (self.models.get(batch.model as usize)).and_then(Option::as_ref)
                 else {
                     continue;

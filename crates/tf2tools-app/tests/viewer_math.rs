@@ -15,6 +15,7 @@ use tf2tools_app::viewer::math::{
     SKY_CUBE_HALF, SKY_FACE_CORNERS, centred_view_proj, sky_cube_vertices, sky_view_proj,
     translated,
 };
+use tf2tools_app::viewer::prop_pack::{NO_LIGHT, PROP_INSTANCE_BYTES, PropBatch};
 use tf2tools_core::{
     AnimSlots, DemoSnapshot, DemoTestShot, DemoTracks, MoverPose, ProjectileKind, SnapshotPlayer,
     Team, TfClass, load_map_mesh,
@@ -936,4 +937,72 @@ fn dynamic_slots_find_each_asked_model_by_path() {
         [Some(1), None, Some(0)]
     );
     assert_eq!(math::dynamic_slots(&asked, &[]), [None, None, None]);
+}
+
+#[test]
+fn dynamic_batches_follow_the_packs_looks_and_drop_the_rest() {
+    let m = |x: f32| [[1., 0., 0., x], [0., 1., 0., 0.], [0., 0., 1., 0.]];
+    let draws = [
+        PropDraw {
+            model: 2,
+            matrix: m(1.),
+            skin: 0,
+        },
+        PropDraw {
+            model: 0,
+            matrix: m(2.),
+            skin: 1,
+        },
+        PropDraw {
+            model: 1,
+            matrix: m(3.),
+            skin: 0,
+        },
+        PropDraw {
+            model: 0,
+            matrix: m(4.),
+            skin: 1,
+        },
+        PropDraw {
+            model: 0,
+            matrix: m(5.),
+            skin: 7,
+        },
+        PropDraw {
+            model: 9,
+            matrix: m(6.),
+            skin: 0,
+        },
+    ];
+    // Tracks model 0 is pack model 5, model 1 never loaded, model 2 is pack model 3.
+    let slots = [Some(5), None, Some(3)];
+    let (batches, bytes, origins) =
+        math::dynamic_batches(&draws, &slots, &[(3, 0), (5, 1), (5, 2)]);
+    assert_eq!(
+        batches,
+        [
+            PropBatch {
+                model: 3,
+                skin: 0,
+                instances: 0..1
+            },
+            PropBatch {
+                model: 5,
+                skin: 1,
+                instances: 1..3
+            },
+            PropBatch {
+                model: 5,
+                skin: 2,
+                instances: 3..3
+            },
+        ]
+    );
+    assert_eq!(origins, [[1., 0., 0.], [2., 0., 0.], [4., 0., 0.]]);
+    assert_eq!(bytes.len(), 3 * PROP_INSTANCE_BYTES);
+    let float = |at: usize| f32::from_ne_bytes(bytes[at..at + 4].try_into().unwrap());
+    let base = |k: usize| u32::from_ne_bytes(bytes[k * 64 + 48..k * 64 + 52].try_into().unwrap());
+    assert_eq!((float(12), float(64 + 12), float(128 + 12)), (1., 2., 4.));
+    assert_eq!([base(0), base(1), base(2)], [NO_LIGHT; 3]);
+    assert!((0..3).all(|k| bytes[k * 64 + 52..k * 64 + 64].iter().all(|b| *b == 0)));
 }

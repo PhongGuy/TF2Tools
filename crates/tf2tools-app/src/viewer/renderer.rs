@@ -22,8 +22,8 @@ use super::map_draw::{
     MapLayouts, MapPipelines, MapScene, TextureLoader, TextureLoads, core_textures,
 };
 use super::math::{
-    eye_of, mover_vertices, padded_row_bytes, player_box_vertices, projectile_vertices,
-    sky_view_proj, unpad_rows,
+    dynamic_batches, eye_of, mover_vertices, padded_row_bytes, player_box_vertices,
+    projectile_vertices, sky_view_proj, unpad_rows,
 };
 use super::model_cache::texture_side;
 use super::prop_draw::{
@@ -38,8 +38,8 @@ use super::skin_draw::{
 use super::sky_draw::{SkyCube, SkyLoader, SkyLoads, core_sky};
 use super::viewmodel::{GpuArms, ViewRig, ViewmodelPass};
 use super::{
-    DrawRequest, FrameStats, PlayerBox, PlayerDraw, ProjectileShot, RenderEvent, RendererError,
-    RendererFactory, SceneRenderer, skin,
+    DrawRequest, FrameStats, PlayerBox, PlayerDraw, ProjectileShot, PropDraw, RenderEvent,
+    RendererError, RendererFactory, SceneRenderer, skin,
 };
 
 pub(crate) const COLOR_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Bgra8UnormSrgb;
@@ -1004,6 +1004,7 @@ struct Pending {
     model_cache_bytes: u64,
     model_texture_bytes: u64,
     prop_draws: u32,
+    prop_rewrites: u32,
     dynamic_loads: u32,
 }
 
@@ -1091,6 +1092,8 @@ struct Gpu {
     // The demo's own props once uploaded, and each tracks model's slot in them.
     dynamic_props: Option<GpuProps>,
     dynamic_slots: Vec<Option<u32>>,
+    // The props list last written into the demo's props, so a paused frame rewrites nothing.
+    dynamic_written: Option<Arc<[PropDraw]>>,
     prop_pipelines: PropPipelines,
     // Whether the device took BC texture compression, which sets the texture load's limits.
     bc: bool,
@@ -1297,6 +1300,7 @@ impl Gpu {
             dynamic,
             dynamic_props: None,
             dynamic_slots: Vec::new(),
+            dynamic_written: None,
             prop_pipelines,
             bc,
             skins,
@@ -1342,6 +1346,7 @@ impl Gpu {
             mut dynamic,
             dynamic_props,
             dynamic_slots: _,
+            dynamic_written: _,
             prop_pipelines,
             bc: _,
             mut skins,
@@ -1451,6 +1456,23 @@ impl Gpu {
     fn drop_dynamic_props(&mut self) {
         self.dynamic_props = None;
         self.dynamic_slots.clear();
+        self.dynamic_written = None;
+    }
+
+    // Writes the tick's props into the demo's props, batched by the pack's own looks; returns 1
+    // when it wrote. The list last written, or no demo props uploaded, writes nothing.
+    fn set_dynamic_props(&mut self, draws: &Arc<[PropDraw]>) -> u32 {
+        let Some(props) = self.dynamic_props.as_mut() else {
+            return 0;
+        };
+        if (self.dynamic_written.as_ref()).is_some_and(|last| Arc::ptr_eq(last, draws)) {
+            return 0;
+        }
+        let looks: Vec<(u32, u8)> = (props.batches.iter()).map(|b| (b.model, b.skin)).collect();
+        let (batches, bytes, origins) = dynamic_batches(draws, &self.dynamic_slots, &looks);
+        props.set_instances(&self.device, &self.queue, batches, &bytes, origins);
+        self.dynamic_written = Some(Arc::clone(draws));
+        1
     }
 
     // Uploads the newest dynamic load's props and textures; a stale answer is dropped unseen,
@@ -1485,6 +1507,8 @@ impl Gpu {
                     }
                 }
                 self.dynamic_slots = slots;
+                // The load's instances all stand at the origin, so the next draw always rewrites.
+                self.dynamic_written = None;
                 self.dynamic_props.is_some()
             }
             Err(error) => {
@@ -1996,6 +2020,7 @@ impl Gpu {
         let boxes = Arc::clone(&self.posed.boxes);
         self.set_players(&boxes, &request.projectiles);
         self.set_movers(&request.movers);
+        let prop_rewrites = self.set_dynamic_props(&request.props);
         let Some(targets) = self.targets.as_ref() else {
             return Err(Some(RendererError::Device("no render target".into())));
         };
@@ -2111,6 +2136,12 @@ impl Gpu {
                 let (frame, flat) = (&self.bind_group, &self.flat_group);
                 prop_draws += props.draw(&mut pass, pipelines, frame, flat, PropSet::World);
             }
+            // The demo's props stand in the world only, never in the 3D sky.
+            if let Some(props) = &self.dynamic_props {
+                let pipelines = &self.prop_pipelines;
+                let (frame, flat) = (&self.bind_group, &self.flat_group);
+                prop_draws += props.draw(&mut pass, pipelines, frame, flat, PropSet::World);
+            }
             // Doors and lifts draw untextured, from their own posed buffer.
             if let Some(vertices) = (self.movers.buffer.as_ref()).filter(|_| self.movers.count > 0)
             {
@@ -2199,6 +2230,14 @@ impl Gpu {
                 prop_draws +=
                     props.draw_blended(&mut pass, pipelines, frame, flat, PropSet::World, eye);
             }
+            // The demo's translucent props sort among themselves, after the map's own props.
+            if let Some(props) = &mut self.dynamic_props {
+                let (pipelines, frame) = (&self.prop_pipelines, &self.bind_group);
+                let eye = eye_of(request.view_proj);
+                let flat = &self.flat_group;
+                prop_draws +=
+                    props.draw_blended(&mut pass, pipelines, frame, flat, PropSet::World, eye);
+            }
         }
         // Over everything the world drew, translucent surfaces included; the arms and weapon
         // take their team's row (0 RED, 1 BLU) of their first-person sets, flat until those arrive.
@@ -2263,6 +2302,7 @@ impl Gpu {
             model_cache_bytes: models.weapons.cache_bytes(),
             model_texture_bytes: models.weapons.texture_bytes(),
             prop_draws,
+            prop_rewrites,
             dynamic_loads: self.dynamic.started(),
         })
     }
@@ -2311,11 +2351,15 @@ impl Gpu {
             skin_bytes: self.player_skins.as_ref().map_or(0, |skins| skins.bytes),
             model_cache_bytes: frame.model_cache_bytes,
             model_texture_bytes: frame.model_texture_bytes,
-            prop_bytes: self.props.as_ref().map_or(0, |props| props.bytes),
-            prop_texture_bytes: (self.props.as_ref())
-                .and_then(|props| props.skins.as_ref())
-                .map_or(0, |skins| skins.bytes),
+            prop_bytes: (self.props.iter().chain(&self.dynamic_props))
+                .map(|props| props.bytes)
+                .sum(),
+            prop_texture_bytes: (self.props.iter().chain(&self.dynamic_props))
+                .filter_map(|props| props.skins.as_ref())
+                .map(|skins| skins.bytes)
+                .sum(),
             prop_draws: frame.prop_draws,
+            prop_rewrites: frame.prop_rewrites,
             dynamic_loads: frame.dynamic_loads,
         };
         if super::stats::enabled() {
