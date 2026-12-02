@@ -185,9 +185,17 @@ const KIND_UNLIT: u32 = 4;
 // The shader with the Rust surface kinds declared as WGSL constants, so the two never drift.
 fn map_shader() -> String {
     format!(
-        "const KIND_WATER: u32 = {KIND_WATER}u;\nconst KIND_UNLIT: u32 = {KIND_UNLIT}u;\n{MAP_SHADER}"
+        "const KIND_WATER: u32 = {KIND_WATER}u;\nconst KIND_UNLIT: u32 = {KIND_UNLIT}u;\n{WORLD_SHADE}{MAP_SHADER}"
     )
 }
+
+/// How the world turns a surface's linear albedo and light into its colour; the map and the
+/// props both end in it, so a prop sits in the same light as the wall beside it.
+pub(crate) const WORLD_SHADE: &str = r"
+fn world_shade(albedo: vec3<f32>, light: vec3<f32>) -> vec3<f32> {
+    return albedo * light;
+}
+";
 
 // The map's look: each texel of the base texture (water: its tint at half alpha) times either
 // the flat two-sided shade the viewer always drew or, once a lightmap arrives, its baked linear
@@ -235,7 +243,7 @@ fn shade(in: Out) -> vec4<f32> {
     let plain = vec3<f32>(0.35 + 0.65 * abs(dot(normalize(in.normal), u.light.xyz)));
     var light = select(plain, baked, lit.x != 0u);
     light = select(light, vec3<f32>(1.0), look.kind.x == KIND_UNLIT);
-    return vec4<f32>(albedo.rgb * light, albedo.a);
+    return vec4<f32>(world_shade(albedo.rgb, light), albedo.a);
 }
 
 @fragment

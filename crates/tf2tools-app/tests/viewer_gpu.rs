@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex, mpsc};
 use std::time::{Duration, Instant};
 
 use crate::support::demo_view_fixtures::{BspOptions, bsp};
-use crate::support::fake_props::{no_skins, one_plate, prop_loader};
+use crate::support::fake_props::{no_skins, one_plate, plate, prop_at, prop_loader};
 use crate::support::fake_rig::{
     Asked, FakeModels, FakeRig, SCATTERGUN, every_skin, fake_loader, items, look, pose_input,
     rig_loader, skin_loader, solid_texture, view_input, view_input_with,
@@ -17,7 +17,7 @@ use tf2tools_app::viewer::held::{ModelCaps, WEAPON_CACHE_BYTES};
 use tf2tools_app::viewer::map_draw::{TextureLoader, core_textures};
 use tf2tools_app::viewer::model_cache::MODEL_TEXTURE_POOL;
 use tf2tools_app::viewer::prop_draw::{PropLoader, core_props};
-use tf2tools_app::viewer::prop_pack::PropScene;
+use tf2tools_app::viewer::prop_pack::{PropGroup, PropScene};
 use tf2tools_app::viewer::renderer::join_render_workers;
 use tf2tools_app::viewer::rig::core_models;
 use tf2tools_app::viewer::rig::{ModelLoader, RigLoader, core_rigs};
@@ -3069,4 +3069,107 @@ fn props_for_an_older_scene_are_dropped_and_their_load_cancelled() {
     );
     drop(renderer);
     wait_closed(&events);
+}
+
+fn bgra(b: u8, g: u8, r: u8) -> u32 {
+    u32::from_le_bytes([b, g, r, 255])
+}
+
+// Whether `channel` (0 r, 1 g, 2 b) is lit and the other two stay dark.
+fn only(channel: usize, (r, g, b): (u8, u8, u8)) -> bool {
+    let c = [r, g, b];
+    c[channel] > 100 && (0..3).filter(|&i| i != channel).all(|i| c[i] < 30)
+}
+
+// The centre pixel and stats over the plain floor once `scene`'s props loaded without textures.
+fn flat_prop_centre(scene: PropScene) -> ((u8, u8, u8), FrameStats) {
+    let (props, _) = prop_loader(move |_| Ok(scene.clone()), no_skins);
+    let (renderer, events) = with_props(no_map_textures(), props, world_only());
+    assert_eq!(
+        prop_stages(&events),
+        [Stage::Props(true), Stage::PropTextures(false)],
+        "the props load, then their textures fail"
+    );
+    let frame = frame_of(&renderer, &events, Arc::from([]), 1, &mut Vec::new());
+    drop(renderer);
+    wait_closed(&events);
+    frame
+}
+
+#[test]
+fn a_prop_draws_over_the_floor_in_the_ambient_light() {
+    let _turn = one_at_a_time();
+    let (centre, stats) = flat_prop_centre(one_plate([50., 32., 50.], [0., 0., 1.]));
+    assert!(only(2, centre), "{centre:?}");
+    assert_eq!(stats.prop_draws, 1);
+}
+
+#[test]
+fn each_instance_reads_its_own_vertex_light() {
+    let _turn = one_at_a_time();
+    // Model 1 sits second in the shared vertex buffer, under the camera, lit green from light 0;
+    // model 0 stands off the view, lit red from light 4. Reading model 1's light at its buffer
+    // position instead of its own vertex index would show red.
+    let scene = PropScene {
+        models: vec![plate(true), plate(true)],
+        instances: vec![
+            prop_at(0, [5000., 0., 0.], Some(4)),
+            prop_at(1, [50., 32., 50.], Some(0)),
+        ],
+        lights: [vec![bgra(0, 255, 0); 4], vec![bgra(0, 0, 255); 4]].concat(),
+        ..PropScene::default()
+    };
+    let (centre, stats) = flat_prop_centre(scene);
+    assert!(only(1, centre), "{centre:?}");
+    assert_eq!(stats.prop_draws, 2);
+}
+
+#[test]
+fn a_prop_in_the_3d_sky_is_not_drawn_at_its_own_spot() {
+    let _turn = one_at_a_time();
+    let mut scene = one_plate([50., 32., 50.], [0., 0., 1.]);
+    scene.instances[0].in_sky = true;
+    let (centre, stats) = flat_prop_centre(scene);
+    assert!(is_floor(centre), "{centre:?}");
+    assert_eq!(stats.prop_draws, 0);
+}
+
+#[test]
+fn the_floor_hides_a_prop_under_it() {
+    let _turn = one_at_a_time();
+    let (centre, _) = flat_prop_centre(one_plate([50., 32., -50.], [0., 0., 1.]));
+    assert!(is_floor(centre), "{centre:?}");
+}
+
+#[test]
+fn a_frame_draws_once_per_model_skin_and_group() {
+    let _turn = one_at_a_time();
+    let mut split = plate(true);
+    split.groups = vec![
+        PropGroup {
+            first: 0,
+            count: 3,
+            material: 0,
+        },
+        PropGroup {
+            first: 3,
+            count: 3,
+            material: 1,
+        },
+    ];
+    let mut other_skin = prop_at(0, [5000., 0., 0.], None);
+    other_skin.skin = 1;
+    let scene = PropScene {
+        models: vec![split, plate(true)],
+        instances: vec![
+            prop_at(0, [5000., 0., 0.], None),
+            prop_at(0, [6000., 0., 0.], None),
+            other_skin,
+            prop_at(1, [7000., 0., 0.], None),
+        ],
+        ambient: [1.; 3],
+        ..PropScene::default()
+    };
+    // (model 0, skin 0) and (model 0, skin 1) draw two groups each, model 1 one.
+    assert_eq!(flat_prop_centre(scene).1.prop_draws, 5);
 }

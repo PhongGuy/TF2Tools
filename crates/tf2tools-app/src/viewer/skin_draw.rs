@@ -197,11 +197,11 @@ impl SkinLoads {
 }
 
 /// Material kinds as the skinned shader reads them; water and unlit draw opaque on a model.
-const KIND_OPAQUE: u32 = 0;
-const KIND_ALPHA_TEST: u32 = 1;
-const KIND_TRANSLUCENT: u32 = 2;
+pub(crate) const KIND_OPAQUE: u32 = 0;
+pub(crate) const KIND_ALPHA_TEST: u32 = 1;
+pub(crate) const KIND_TRANSLUCENT: u32 = 2;
 /// An untextured group: the team or palette colour, lit two-sided.
-const KIND_FLAT: u32 = 5;
+pub(crate) const KIND_FLAT: u32 = 5;
 
 // Skinned models: each vertex blends up to three bones of its palette block, whose bones already
 // hold the world transform. A textured group is half-Lambert lit; the flat kind keeps the palette
