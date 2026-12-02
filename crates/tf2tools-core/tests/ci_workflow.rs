@@ -140,3 +140,48 @@ fn every_job_that_runs_the_suite_installs_a_software_vulkan_driver() {
         );
     }
 }
+
+/// The workflow's trigger block: the lines from `on:` up to the next top-level key.
+fn triggers(text: &str) -> String {
+    text.lines()
+        .skip_while(|l| *l != "on:")
+        .skip(1)
+        .take_while(|l| l.is_empty() || l.starts_with(' '))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+#[test]
+fn the_required_checks_run_on_every_push_and_pr() {
+    // A required check whose workflow a path filter skips leaves a PR waiting on it forever.
+    let on = triggers(&ci());
+    assert!(
+        on.contains("  push:") && on.contains("  pull_request:"),
+        "{on}"
+    );
+    assert!(
+        !on.contains("paths"),
+        "ci.yml must not filter by path:\n{on}"
+    );
+    for name in ["gate", "windows", "zizmor"] {
+        job(&ci(), name);
+    }
+}
+
+#[test]
+fn the_dependency_audit_runs_daily_and_by_hand() {
+    let audit =
+        std::fs::read_to_string(repo().join(".github/workflows/audit.yml")).expect("audit.yml");
+    let on = triggers(&audit);
+    let cron = on
+        .lines()
+        .find_map(|l| l.trim().strip_prefix("- cron: "))
+        .expect("a schedule");
+    let fields: Vec<&str> = cron.trim_matches('"').split_whitespace().collect();
+    assert_eq!(
+        fields[2..],
+        ["*", "*", "*"],
+        "audit must run every day: {cron}"
+    );
+    assert!(on.contains("  workflow_dispatch:"), "{on}");
+}
