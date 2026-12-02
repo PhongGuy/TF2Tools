@@ -21,6 +21,7 @@ mod props;
 #[cfg(test)]
 mod props_real_install;
 mod ray_grid;
+mod sky;
 mod snapshot;
 mod studio;
 #[cfg(test)]
@@ -49,6 +50,7 @@ pub use playback::{PlaybackEvent, read_demo_playback, read_demo_tracks};
 pub use props::{
     MapProps, PropInstance, PropLight, PropModel, load_map_props, load_map_props_and_materials,
 };
+pub use sky::{SKY_BUDGET_BYTES, SKY_FACES, SkyBox, load_sky_box};
 pub use snapshot::{DemoSnapshot, MAX_SNAPSHOT_BYTES, SnapshotPlayer, read_demo_snapshot};
 pub use studio::{
     AnimInput, AnimSlot, Animation, ArmsRig, AutoLayer, BoneMatrix, BoneMerge, BonePose, ClassRig,

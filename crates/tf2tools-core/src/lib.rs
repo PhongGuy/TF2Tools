@@ -59,12 +59,13 @@ pub use demo_view::{
     MapMesh, MapProps, MapTexture, MapTextures, MaterialLook, MaterialRange, MeshGroup,
     ModelTextures, MoveState, Movement, MoverPart, MoverPose, PlaybackClock, PlaybackEvent,
     PlayerId, PoseParam, ProjectileKind, ProjectileView, PropInstance, PropLight, PropModel,
-    PropView, RigBone, RigMesh, Sequence, Skeleton, SkyCamera, SnapshotPlayer, SpectatorCamera,
-    StudioMaterials, StudioPak, Surface, TargetLife, TexelFormat, TextureLimits, TrackCut,
-    ViewAction, ViewEvent, ViewInput, WeaponModel, WeaponModels, load_map_file,
-    load_map_file_capped, load_map_mesh, load_map_props, load_map_props_and_materials,
-    load_map_textures, load_map_textures_capped, load_model_textures, read_demo_header,
-    read_demo_playback, read_demo_snapshot, read_demo_tracks, vhv_light,
+    PropView, RigBone, RigMesh, SKY_BUDGET_BYTES, SKY_FACES, Sequence, Skeleton, SkyBox, SkyCamera,
+    SnapshotPlayer, SpectatorCamera, StudioMaterials, StudioPak, Surface, TargetLife, TexelFormat,
+    TextureLimits, TrackCut, ViewAction, ViewEvent, ViewInput, WeaponModel, WeaponModels,
+    load_map_file, load_map_file_capped, load_map_mesh, load_map_props,
+    load_map_props_and_materials, load_map_textures, load_map_textures_capped, load_model_textures,
+    load_sky_box, read_demo_header, read_demo_playback, read_demo_snapshot, read_demo_tracks,
+    vhv_light,
 };
 // The logs page already owns `TrackedPlayer` at the root, so the demo one is renamed here.
 pub use demo_view::TrackedPlayer as DemoTrackedPlayer;
@@ -87,9 +88,9 @@ pub use error::{
     PaintError, PlayerInputError, PngReadError, PngWriteError, PresetError, PreviewError,
     ProfileError, QueryError, RecipeError, ReinstallError, RemoveMastercomfigError, ResolveError,
     RestoreMastercomfigError, RigLoadError, SchemaError, SettingPicturesError, SettingsError,
-    StorageError, SyncError, TakeOverError, UpdateApplyError, UpdateCheckError, UpdateCopyError,
-    UpdateDownloadError, VpkError, VtfError, WavError, WeaponIconsError, WeaponModelsError,
-    WeaponNamesError,
+    SkyBoxError, StorageError, SyncError, TakeOverError, UpdateApplyError, UpdateCheckError,
+    UpdateCopyError, UpdateDownloadError, VpkError, VtfError, WavError, WeaponIconsError,
+    WeaponModelsError, WeaponNamesError,
 };
 pub use fonts::{
     FontCheck, FontHost, FontHostError, FontInstallReport, FontIssue, FontSkipReason, HudFont,
