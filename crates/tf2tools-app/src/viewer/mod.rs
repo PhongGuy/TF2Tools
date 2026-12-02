@@ -17,6 +17,7 @@ pub mod map_draw;
 pub mod math;
 pub mod model_cache;
 pub mod pointer;
+pub mod prop_pack;
 pub mod renderer;
 pub mod rig;
 pub mod skin;
