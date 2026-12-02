@@ -1,11 +1,14 @@
 //! The prop packer and the real prop source: layout, batching, light ranges and what each skips.
 
+use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
+use std::time::Instant;
 
 use tf2tools_app::viewer::prop_draw::core_props;
 use tf2tools_app::viewer::prop_pack::{
-    MAX_PROP_INSTANCES, MAX_PROP_MODELS, NO_LIGHT, PROP_INSTANCE_BYTES, PROP_VERTEX_BYTES,
-    PropBatch, PropGroup, PropMesh, PropPack, PropPlace, PropScene,
+    MAX_PROP_INSTANCES, MAX_PROP_MODELS, NO_LIGHT, PROP_INSTANCE_BYTES, PROP_LIGHT_BUDGET,
+    PROP_MESH_BUDGET, PROP_VERTEX_BYTES, PropBatch, PropGroup, PropMesh, PropPack, PropPlace,
+    PropScene,
 };
 use tf2tools_core::load_map_mesh;
 
@@ -246,4 +249,36 @@ fn a_folder_without_the_map_gives_no_props() {
     let mesh = load_map_mesh(&bsp(&BspOptions::default())).unwrap();
     let mut source = core_props()(dir.path(), &dir.path().join("maps/none.bsp"));
     assert!(source.props(&mesh, &AtomicBool::new(false)).is_err());
+}
+
+#[test]
+#[ignore = "needs TF2TOOLS_TF2_GAME; run with --release"]
+fn cp_sunshine_props_pack_whole_within_budget() {
+    let tf =
+        PathBuf::from(std::env::var("TF2TOOLS_TF2_GAME").expect("TF2TOOLS_TF2_GAME")).join("tf");
+    let map = tf.join("maps/cp_sunshine.bsp");
+    let mesh = tf2tools_core::load_map_file(&map).expect("the map");
+    let mut source = core_props()(&tf, &map);
+    let started = Instant::now();
+    let scene = source
+        .props(&mesh, &AtomicBool::new(false))
+        .expect("the props");
+    let took = started.elapsed();
+    let pack = PropPack::new(&scene);
+    let in_sky = scene.instances.iter().filter(|p| p.in_sky).count();
+    println!(
+        "cp_sunshine props in {took:?}: {} models, {} instances, {} in the sky, {} skipped, mesh {} B, light {} B, {} draws",
+        scene.models.len(),
+        scene.instances.len(),
+        pack.sky,
+        pack.skipped,
+        pack.mesh_bytes(),
+        pack.light_bytes(),
+        pack.draws()
+    );
+    // Core's output already keeps within the caps, so the app's conversion and pack drop nothing.
+    assert_eq!(pack.skipped, 0);
+    assert_eq!(pack.sky, in_sky);
+    assert!(pack.sky > 0);
+    assert!(pack.mesh_bytes() <= PROP_MESH_BUDGET && pack.light_bytes() <= PROP_LIGHT_BUDGET);
 }
