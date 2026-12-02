@@ -58,4 +58,5 @@ pub use tracks::{
     MAX_TRACK_SAMPLES, MoverPose, PlayerId, ProjectileKind, ProjectileView, TrackCut,
     TrackedPlayer,
 };
+pub use vhv::vhv_light;
 pub use weapon_models::{ItemTables, WeaponModels};

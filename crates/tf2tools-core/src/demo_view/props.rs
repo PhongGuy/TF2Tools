@@ -8,10 +8,11 @@ use super::MAX_MAP_BYTES;
 use super::lumps::{LUMP_PAKFILE, read_lump};
 use super::map_textures::read_map;
 use super::materials::MaterialFs;
-use super::placement::{PlacementError, read_placement};
+use super::placement::{PlacementError, StaticPlacement, read_placement};
 use super::studio::{
     MAX_FILE_BYTES, MeshGroup, StudioMaterials, StudioProp, VhvLayout, load_prop_with,
 };
+use super::vhv::{Vhv, map_colours};
 use crate::error::{MapPropsError, MapTexturesError};
 
 /// One model's LOD0 default-body mesh, rigid, and its materials.
@@ -204,6 +205,10 @@ pub(crate) struct PropLimits {
     pub(crate) max_instances: usize,
     /// GPU bytes plus light layout bytes the loaded models may hold.
     pub(crate) mesh_bytes: u64,
+    /// Bytes of per-vertex light the placements may hold, 4 per vertex.
+    pub(crate) light_bytes: u64,
+    /// `.vhv` bytes read across the map, rejected files included.
+    pub(crate) vhv_read_bytes: u64,
 }
 
 impl PropLimits {
@@ -211,11 +216,12 @@ impl PropLimits {
         max_models: 512,
         max_instances: 16_384,
         mesh_bytes: 48 << 20,
+        light_bytes: 16 << 20,
+        vhv_read_bytes: 64 << 20,
     };
 }
 
 /// What a loaded model's `.vhv` files are checked and mapped against.
-#[expect(dead_code, reason = "read by the prop lighting, Plan 2 Task 5")]
 struct LightSource {
     checksum: u32,
     layout: Option<VhvLayout>,
@@ -299,28 +305,118 @@ pub(crate) fn load_map_props_with(
         models.push(model);
     }
 
-    let instances: Vec<PropInstance> = counted
+    let (placed, mut instances): (Vec<&StaticPlacement>, Vec<PropInstance>) = counted
         .iter()
         .filter_map(|prop| {
-            Some(PropInstance {
+            let instance = PropInstance {
                 model: *loaded.get(prop.model.as_str())?,
                 origin: prop.origin,
                 angles: prop.angles,
                 skin: prop.skin,
                 light: PropLight::Ambient,
                 in_sky: prop.in_sky,
-            })
+            };
+            Some((prop, instance))
         })
-        .collect();
+        .unzip();
+    let read = &mut |name: &str| fs.read_capped(name, MAX_FILE_BYTES);
+    let lit = light_instances(
+        &placed,
+        &mut instances,
+        &models,
+        &sources,
+        hdr,
+        limits,
+        cancel,
+        read,
+    )?;
     Ok(MapProps {
         models,
         missing_models: placement.statics.len() - instances.len(),
         instances,
-        lights: Vec::new(),
+        lights: lit.lights,
         ambient: placement.ambient(hdr),
+        vhv_rejected: lit.vhv_rejected,
+        light_over_budget: lit.light_over_budget,
+    })
+}
+
+/// The per-vertex light of every instance and what could not be lit.
+struct Lit {
+    lights: Vec<u32>,
+    vhv_rejected: usize,
+    light_over_budget: usize,
+}
+
+/// Lights each instance (paired with its placement) from its placement's `.vhv` for the mode,
+/// read through `read`. Once the light budget or the read cap is spent, every later vertex-lit
+/// placement stays on the ambient unread and is counted; `cancel` is checked per instance.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "one call site; the inputs are the load's own locals"
+)]
+fn light_instances(
+    placed: &[&StaticPlacement],
+    instances: &mut [PropInstance],
+    models: &[PropModel],
+    sources: &[LightSource],
+    hdr: bool,
+    limits: PropLimits,
+    cancel: &AtomicBool,
+    read: &mut dyn FnMut(&str) -> Option<Vec<u8>>,
+) -> Result<Lit, MapPropsError> {
+    let mut lit = Lit {
+        lights: Vec::new(),
         vhv_rejected: 0,
         light_over_budget: 0,
-    })
+    };
+    let mut read_bytes = 0u64;
+    let mut spent = false;
+    for (prop, instance) in placed.iter().zip(instances) {
+        if cancel.load(Ordering::Relaxed) {
+            return Err(MapPropsError::Cancelled);
+        }
+        if !prop.vertex_lit {
+            continue;
+        }
+        if spent || read_bytes >= limits.vhv_read_bytes {
+            lit.light_over_budget += 1;
+            continue;
+        }
+        let name = if hdr {
+            format!("sp_hdr_{}.vhv", prop.index)
+        } else {
+            format!("sp_{}.vhv", prop.index)
+        };
+        let Some(bytes) = read(&name) else {
+            continue;
+        };
+        read_bytes += bytes.len() as u64;
+
+        // The file must match the model's build and pair with its strip groups before its
+        // colours can be placed on the LOD0 vertices.
+        let at = instance.model as usize;
+        let vertex_count = models[at].vertex_count();
+        let source = &sources[at];
+        let colours = source.layout.as_ref().and_then(|layout| {
+            let vhv = Vhv::parse(&bytes, source.checksum).ok()?;
+            map_colours(&vhv, &layout.groups, &layout.lod0, vertex_count)
+        });
+        let Some(colours) = colours else {
+            lit.vhv_rejected += 1;
+            continue;
+        };
+        if 4 * (lit.lights.len() + vertex_count) as u64 > limits.light_bytes {
+            spent = true;
+            lit.light_over_budget += 1;
+            continue;
+        }
+        instance.light = PropLight::Vertex {
+            first: lit.lights.len() as u32,
+        };
+        lit.lights.extend(colours);
+    }
+    Ok(lit)
 }
 
 #[cfg(test)]
@@ -334,7 +430,23 @@ mod tests {
     use crate::demo_view::studio::fixture::{
         BoneSpec, GroupSpec, MdlSpec, MeshSpec, VertSpec, vtx_bytes, vvd_bytes,
     };
-    use crate::demo_view::test_support::{BspOptions, PropSpec, bsp};
+    use crate::demo_view::test_support::{BspOptions, PropSpec, bsp, vhv_bytes};
+
+    const A: [u8; 4] = [10, 20, 30, 255];
+    const B: [u8; 4] = [40, 50, 60, 255];
+    const C: [u8; 4] = [70, 80, 90, 255];
+
+    fn raw(c: [u8; 4]) -> u32 {
+        u32::from_le_bytes(c)
+    }
+
+    fn vhv(checksum: u32, records: &[(u32, Vec<[u8; 4]>)]) -> Vec<u8> {
+        vhv_bytes(2, checksum, 4, records)
+    }
+
+    fn lights(props: &MapProps) -> Vec<PropLight> {
+        props.instances().iter().map(|i| i.light()).collect()
+    }
 
     fn seq(n: u16) -> Vec<u16> {
         (0..n).collect()
@@ -635,5 +747,202 @@ mod tests {
             ),
             Err(MapPropsError::MapUnreadable(_))
         ));
+    }
+
+    #[test]
+    fn vertex_light_follows_the_strip_group_vertex_order() {
+        let tmp = tempfile::tempdir().unwrap();
+        // Hardware vertex k names mesh vertex [2, 0, 1][k], so colour k lands there.
+        let mut pak = model_files("models/a", 7, &[2, 0, 1]);
+        pak.push(("sp_0.vhv".into(), vhv(7, &[(0, vec![A, B, C])])));
+        pak.push(("sp_2.vhv".into(), vhv(9, &[(0, vec![A, B, C])])));
+        pak.push((
+            "sp_3.vhv".into(),
+            vhv(7, &[(0, vec![A, B, C]), (0, vec![A])]),
+        ));
+        pak.push(("sp_4.vhv".into(), vhv(7, &[(0, vec![A, B, C])])));
+        let mut unlit = PropSpec::at("models/a.mdl", [0.; 3]);
+        unlit.flags = 0x40;
+        let mut props: Vec<PropSpec> = (0..4)
+            .map(|_| PropSpec::at("models/a.mdl", [0.; 3]))
+            .collect();
+        props.push(unlit);
+        let (tf, map) = write_map(tmp.path(), props, &pak);
+        let got = load(&tf, &map, false, PropLimits::DEFAULT);
+        assert_eq!(
+            lights(&got),
+            [
+                PropLight::Vertex { first: 0 },
+                PropLight::Ambient,
+                PropLight::Ambient,
+                PropLight::Ambient,
+                PropLight::Ambient
+            ],
+            "lit, no file, wrong checksum, a record too many, unlit by flag"
+        );
+        assert_eq!(got.lights(), [raw(B), raw(C), raw(A)]);
+        assert_eq!((got.vhv_rejected(), got.light_over_budget()), (2, 0));
+    }
+
+    #[test]
+    fn hdr_reads_only_the_hdr_files() {
+        let tmp = tempfile::tempdir().unwrap();
+        let mut pak = model_files("models/a", 7, &seq(3));
+        pak.push(("sp_0.vhv".into(), vhv(7, &[(0, vec![A, A, A])])));
+        pak.push(("sp_hdr_0.vhv".into(), vhv(7, &[(0, vec![B, B, B])])));
+        pak.push(("sp_1.vhv".into(), vhv(7, &[(0, vec![C, C, C])])));
+        let props = vec![
+            PropSpec::at("models/a.mdl", [0.; 3]),
+            PropSpec::at("models/a.mdl", [0.; 3]),
+        ];
+        let (tf, map) = write_map(tmp.path(), props, &pak);
+        let ldr = load(&tf, &map, false, PropLimits::DEFAULT);
+        assert_eq!(
+            lights(&ldr),
+            [
+                PropLight::Vertex { first: 0 },
+                PropLight::Vertex { first: 3 }
+            ]
+        );
+        assert_eq!(
+            ldr.lights(),
+            [raw(A), raw(A), raw(A), raw(C), raw(C), raw(C)]
+        );
+        let hdr = load(&tf, &map, true, PropLimits::DEFAULT);
+        assert_eq!(
+            lights(&hdr),
+            [PropLight::Vertex { first: 0 }, PropLight::Ambient]
+        );
+        assert_eq!(hdr.lights(), [raw(B), raw(B), raw(B)]);
+        assert_eq!(hdr.vhv_rejected(), 0);
+    }
+
+    #[test]
+    fn past_the_light_budget_the_rest_are_ambient_and_counted() {
+        let tmp = tempfile::tempdir().unwrap();
+        let mut pak = model_files("models/a", 7, &seq(3));
+        pak.push(("sp_0.vhv".into(), vhv(7, &[(0, vec![A, A, A])])));
+        pak.push(("sp_1.vhv".into(), vhv(7, &[(0, vec![B, B, B])])));
+        let mut unlit = PropSpec::at("models/a.mdl", [0.; 3]);
+        unlit.flags = 0x40;
+        let mut props: Vec<PropSpec> = (0..3)
+            .map(|_| PropSpec::at("models/a.mdl", [0.; 3]))
+            .collect();
+        props.push(unlit);
+        let (tf, map) = write_map(tmp.path(), props, &pak);
+        // 12 bytes hold one instance's three colours.
+        let got = load(
+            &tf,
+            &map,
+            false,
+            PropLimits {
+                light_bytes: 12,
+                ..PropLimits::DEFAULT
+            },
+        );
+        assert_eq!(
+            lights(&got),
+            [
+                PropLight::Vertex { first: 0 },
+                PropLight::Ambient,
+                PropLight::Ambient,
+                PropLight::Ambient
+            ]
+        );
+        assert_eq!(got.lights(), [raw(A), raw(A), raw(A)]);
+        // Placements 1 and 2 are counted (2 has no file but is never read); 3 is unlit by flag.
+        assert_eq!((got.light_over_budget(), got.vhv_rejected()), (2, 0));
+    }
+
+    #[test]
+    fn rejected_files_count_toward_the_read_cap() {
+        let tmp = tempfile::tempdir().unwrap();
+        let mut pak = model_files("models/a", 7, &seq(3));
+        let wrong = vhv(9, &[(0, vec![A, A, A])]);
+        let cap = wrong.len() as u64;
+        pak.push(("sp_0.vhv".into(), wrong));
+        pak.push(("sp_1.vhv".into(), vhv(7, &[(0, vec![B, B, B])])));
+        let props = vec![
+            PropSpec::at("models/a.mdl", [0.; 3]),
+            PropSpec::at("models/a.mdl", [0.; 3]),
+        ];
+        let (tf, map) = write_map(tmp.path(), props, &pak);
+        // The rejected file spends the whole read cap, so placement 1 is never read.
+        let got = load(
+            &tf,
+            &map,
+            false,
+            PropLimits {
+                vhv_read_bytes: cap,
+                ..PropLimits::DEFAULT
+            },
+        );
+        assert_eq!(lights(&got), [PropLight::Ambient, PropLight::Ambient]);
+        assert_eq!((got.vhv_rejected(), got.light_over_budget()), (1, 1));
+        let free = load(&tf, &map, false, PropLimits::DEFAULT);
+        assert_eq!(
+            lights(&free),
+            [PropLight::Ambient, PropLight::Vertex { first: 0 }]
+        );
+    }
+
+    #[test]
+    fn a_cancel_while_lighting_stops_before_the_next_instance() {
+        let placed: Vec<StaticPlacement> = (0..2)
+            .map(|index| StaticPlacement {
+                index,
+                model: "models/a.mdl".into(),
+                origin: [0.; 3],
+                angles: [0.; 3],
+                skin: 0,
+                in_sky: false,
+                vertex_lit: true,
+            })
+            .collect();
+        let placed: Vec<&StaticPlacement> = placed.iter().collect();
+        let mut instances = vec![
+            PropInstance {
+                model: 0,
+                origin: [0.; 3],
+                angles: [0.; 3],
+                skin: 0,
+                light: PropLight::Ambient,
+                in_sky: false,
+            };
+            2
+        ];
+        let model = PropModel {
+            path: "models/a.mdl".into(),
+            positions: vec![[0.; 3]; 3],
+            normals: vec![[0.; 3]; 3],
+            uvs: vec![[0.; 2]; 3],
+            indices: vec![0, 1, 2],
+            groups: Vec::new(),
+            materials: StudioMaterials::new(Vec::new(), Vec::new(), Vec::new(), Vec::new()),
+        };
+        let sources = [LightSource {
+            checksum: 7,
+            layout: None,
+        }];
+        // The first read sets the flag, as a cancel arriving mid-lighting would.
+        let cancel = AtomicBool::new(false);
+        let mut reads = Vec::new();
+        let read = &mut |name: &str| {
+            reads.push(name.to_owned());
+            cancel.store(true, Ordering::Relaxed);
+            Some(vhv(7, &[(0, vec![A, A, A])]))
+        };
+        let got = light_instances(
+            &placed,
+            &mut instances,
+            &[model],
+            &sources,
+            false,
+            PropLimits::DEFAULT,
+            &cancel,
+            read,
+        );
+        assert!(matches!(got, Err(MapPropsError::Cancelled)));
+        assert_eq!(reads, ["sp_0.vhv"]);
     }
 }

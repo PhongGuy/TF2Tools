@@ -1,8 +1,4 @@
 //! Static prop vertex lighting (`sp_<index>.vhv`): vrad's baked per-vertex colours.
-#![cfg_attr(
-    not(test),
-    expect(dead_code, reason = "used by the map props loader, Plan 2")
-)]
 
 use super::studio::StripGroupCount;
 
@@ -81,9 +77,9 @@ impl Vhv {
     }
 }
 
-/// One raw colour as linear light: bytes B, G, R, A; (2c / 255)^2.2 per channel. vrad stores
-/// half the gamma-encoded light and the shader doubles it back (Source's overbright of 2).
-pub(crate) fn vhv_light(raw: u32) -> [f32; 3] {
+/// One raw colour from `MapProps::lights()` as linear rgb light, the decode the prop shader must
+/// match: bytes B, G, R, A, and `(2c / 255)^2.2` for each channel (Source's overbright of 2).
+pub fn vhv_light(raw: u32) -> [f32; 3] {
     let [b, g, r, _a] = raw.to_le_bytes();
     [r, g, b].map(|c| (2.0 * f32::from(c) / 255.0).powf(2.2))
 }
