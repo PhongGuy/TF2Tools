@@ -2973,6 +2973,35 @@ fn failing_or_panicking_props_send_one_failure_and_upload_nothing() {
     }
 }
 
+// A reload of the same scene whose props fail drops the props the first load uploaded.
+#[test]
+fn a_failed_reload_of_the_same_scene_clears_its_props() {
+    let _turn = one_at_a_time();
+    let calls = Arc::new(AtomicUsize::new(0));
+    let counted = Arc::clone(&calls);
+    let (props, _) = prop_loader(
+        move |_| {
+            if counted.fetch_add(1, Ordering::SeqCst) == 0 {
+                Ok(one_plate([50., 32., 50.], [1.; 3]))
+            } else {
+                Err("no props".into())
+            }
+        },
+        no_skins,
+    );
+    let (renderer, events) = with_props(no_map_textures(), props, world_only());
+    assert_eq!(
+        prop_stages(&events),
+        [Stage::Props(true), Stage::PropTextures(false)]
+    );
+    assert!(empty_frame_stats(&renderer, &events, 1).prop_bytes > 0);
+    renderer.load_textures(PathBuf::from("/tf"), PathBuf::from("/tf/maps/m.bsp"));
+    assert_eq!(prop_stages(&events), [Stage::Props(false)]);
+    assert_eq!(empty_frame_stats(&renderer, &events, 2).prop_bytes, 0);
+    drop(renderer);
+    wait_closed(&events);
+}
+
 // The real loader on a map path that does not exist still ends in one `PropsLoaded`, so a
 // waiter on that event (the sky tests) never hangs.
 #[test]

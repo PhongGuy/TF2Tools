@@ -46,9 +46,10 @@ fn floats(bytes: &[u8]) -> Vec<f32> {
         .collect()
 }
 
-// Packed instance `i`'s transform rows and light base.
+// Packed instance `i`'s transform rows and light base; its trailing padding must be zero.
 fn instance(pack: &PropPack, i: usize) -> (Vec<f32>, u32) {
     let record = &pack.instance_bytes[i * PROP_INSTANCE_BYTES..(i + 1) * PROP_INSTANCE_BYTES];
+    assert_eq!(record[52..], [0; 12], "instance {i}'s padding");
     (
         floats(&record[..48]),
         u32::from_ne_bytes(record[48..52].try_into().unwrap()),

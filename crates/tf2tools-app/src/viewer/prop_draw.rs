@@ -1,6 +1,7 @@
 //! Where the demo viewer's static props come from: a source per map that reads the props once
 //! and then their textures, so tests can stand in for the game files.
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
@@ -32,10 +33,8 @@ pub trait PropSource: Send {
 /// Opens a source for (tf folder, map file); the real one is `core_props`.
 pub type PropLoader = Arc<dyn Fn(&Path, &Path) -> Box<dyn PropSource> + Send + Sync>;
 
-/// `load_map_props_and_materials` with `hdr = mesh.hdr_lighting()`, converted to a `PropScene`;
-/// its textures through the returned `GameMaterials` and `load_model_textures` over
-/// `texture_batch()`, converted with `ModelSkins::from_core` and reordered to the asked batch
-/// through `PropInstance::looks`. The map's BSP is read once.
+/// The game files' prop loader: props and their textures come from one read of the map's BSP,
+/// with each asked (model, skin) given the looks of the first instance placed with it.
 pub fn core_props() -> PropLoader {
     Arc::new(|tf_dir: &Path, map: &Path| {
         Box::new(CoreProps {
@@ -78,23 +77,36 @@ impl PropSource for CoreProps {
             .map_err(|e| e.to_string())?;
         let mut skins = ModelSkins::from_core(textures);
         let looks = std::mem::take(&mut skins.looks);
-
-        // Core answers one look list per entry of its own batch; hand each asked (model, skin)
-        // the list of the first instance placed with it, empty when none is.
-        skins.looks = batch
+        let placed = props
+            .instances()
             .iter()
-            .map(|&(model, skin)| {
-                props
-                    .instances()
-                    .iter()
-                    .find(|i| i.model() == model && i.skin() == skin)
-                    .and_then(|i| looks.get(i.looks() as usize))
-                    .cloned()
-                    .unwrap_or_default()
-            })
-            .collect();
+            .map(|i| ((i.model(), i.skin()), i.looks()));
+        skins.looks = looks_for_batch(placed, &looks, batch);
         Ok(skins)
     }
+}
+
+// Core answers one look list per entry of its own batch; hand each asked (model, skin) the list
+// of the first instance placed with it, empty when none is. One pass indexes the instances.
+fn looks_for_batch<L: Clone>(
+    placed: impl IntoIterator<Item = ((u32, u8), u32)>,
+    looks: &[Vec<L>],
+    batch: &[(u32, u8)],
+) -> Vec<Vec<L>> {
+    let mut first = HashMap::new();
+    for (key, look) in placed {
+        first.entry(key).or_insert(look);
+    }
+    batch
+        .iter()
+        .map(|key| {
+            first
+                .get(key)
+                .and_then(|&look| looks.get(look as usize))
+                .cloned()
+                .unwrap_or_default()
+        })
+        .collect()
 }
 
 /// The uploaded props: one vertex, index, instance and light buffer shared by every model,
@@ -195,9 +207,11 @@ fn scene_of(props: &MapProps) -> PropScene {
             origin: i.origin(),
             angles: i.angles(),
             skin: i.skin(),
-            light: match i.light() {
-                PropLight::Vertex { first } => Some(first),
-                PropLight::Ambient | _ => None,
+            // Anything but vertex lighting, including variants core adds later, is ambient.
+            light: if let PropLight::Vertex { first } = i.light() {
+                Some(first)
+            } else {
+                None
             },
             in_sky: i.in_sky(),
         })
@@ -210,5 +224,21 @@ fn scene_of(props: &MapProps) -> PropScene {
         missing: props.missing_models(),
         vhv_rejected: props.vhv_rejected(),
         light_over_budget: props.light_over_budget(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::looks_for_batch;
+
+    #[test]
+    fn each_asked_entry_takes_the_first_placed_instances_looks() {
+        let looks = vec![vec!['a'], vec!['b'], vec!['c']];
+        let placed = [((1, 0), 2), ((0, 0), 0), ((1, 0), 1)];
+        let batch = [(0, 0), (1, 0), (2, 0)];
+        assert_eq!(
+            looks_for_batch(placed, &looks, &batch),
+            [vec!['a'], vec!['c'], vec![]]
+        );
     }
 }

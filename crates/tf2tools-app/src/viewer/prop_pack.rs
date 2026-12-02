@@ -13,11 +13,17 @@ pub const PROP_VERTEX_BYTES: usize = 32;
 pub const PROP_INSTANCE_BYTES: usize = 64;
 /// The light base of an instance lit by the map's ambient instead of its own vertex lighting.
 pub const NO_LIGHT: u32 = u32::MAX;
+/// The most bytes a map's packed prop vertices, indices and instances may take on the GPU.
 pub const PROP_MESH_BUDGET: u64 = 48 << 20;
+/// The most bytes a map's prop vertex lighting may take on the GPU.
 pub const PROP_LIGHT_BUDGET: u64 = 16 << 20;
+/// The props' own texture budget, kept apart from the model pool weapons share.
 pub const PROP_TEXTURE_BUDGET: u64 = 48 << 20;
+/// The most distinct prop models a map may pack.
 pub const MAX_PROP_MODELS: usize = 512;
+/// The most prop instances a map may pack.
 pub const MAX_PROP_INSTANCES: usize = 16_384;
+/// The most vertices one prop model may hold, so its indices fit in u16.
 pub const MAX_PROP_VERTICES: usize = 65_536;
 
 /// A run of a model's indices drawn with one material slot.

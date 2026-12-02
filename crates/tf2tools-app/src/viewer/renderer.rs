@@ -1292,7 +1292,9 @@ impl Gpu {
     }
 
     // Starts loading the current scene's textures; with no map to draw there is nothing to do.
+    // A new load drops the props the last one uploaded, so a failed reload leaves none behind.
     fn load_textures(&mut self, tf_dir: PathBuf, map: PathBuf) {
+        self.props = None;
         let Some(mesh) = self.movers.scene.clone().filter(|_| self.map.is_some()) else {
             return;
         };
