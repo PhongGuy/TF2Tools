@@ -80,6 +80,8 @@ pub struct FrameStats {
     pub prop_texture_bytes: u64,
     /// Instanced prop draw calls this frame.
     pub prop_draws: u32,
+    /// Loads of the demo's own props started since the renderer spawned.
+    pub dynamic_loads: u32,
 }
 
 /// What a renderer reports back to the UI.
@@ -106,6 +108,8 @@ pub enum RenderEvent {
     PropsLoaded { loaded: bool },
     /// The props' textures finished loading; `loaded` means the props now draw textured.
     PropTexturesLoaded { loaded: bool },
+    /// The demo's own props answered; `loaded` is whether their models uploaded.
+    DynamicPropsLoaded { loaded: bool },
     /// The map's sky finished loading; `loaded` means it now draws.
     SkyLoaded { loaded: bool },
 }

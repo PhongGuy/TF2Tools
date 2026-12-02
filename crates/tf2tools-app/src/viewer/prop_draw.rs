@@ -1,25 +1,26 @@
-//! Where the demo viewer's static props come from: a source per map that reads the props once
-//! and then their textures, so tests can stand in for the game files.
+//! Where the demo viewer's props come from: a source per map that reads the map's props, or the
+//! demo's own, and then their textures, so tests can stand in for the game files.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, mpsc};
 
 use tf2tools_core::{
     GameMaterials, MapMesh, MapProps, PropLight, TextureLimits, load_map_props_and_materials,
-    load_model_textures,
+    load_model_textures, load_prop_models,
 };
 
 use wgpu::util::DeviceExt as _;
 
 use super::gpu_texture;
-use super::map_draw::{WORLD_SHADE, distance2};
+use super::map_draw::{WORLD_SHADE, distance2, panicked};
+use super::math::dynamic_slots;
 use super::prop_pack::{
     NO_LIGHT, PROP_INSTANCE_BYTES, PROP_VERTEX_BYTES, PackedModel, PropBatch, PropGroup, PropMesh,
     PropPack, PropPlace, PropScene,
 };
-use super::renderer::{COLOR_FORMAT, DEPTH_FORMAT};
+use super::renderer::{COLOR_FORMAT, Command, DEPTH_FORMAT};
 use super::skin_draw::{
     KIND_ALPHA_TEST, KIND_FLAT, KIND_TRANSLUCENT, ModelSkins, SkinLook, surface_kind,
 };
@@ -27,6 +28,15 @@ use super::skin_draw::{
 /// One map's props and their textures; `textures` follows a successful `props`.
 pub trait PropSource: Send {
     fn props(&mut self, mesh: &MapMesh, cancel: &AtomicBool) -> Result<PropScene, String>;
+    /// The demo's own props: one instance per asked (model path, skin), for `textures` to follow.
+    fn dynamic(
+        &mut self,
+        _mesh: &MapMesh,
+        _looks: &[(String, u8)],
+        _cancel: &AtomicBool,
+    ) -> Result<PropScene, String> {
+        Err("no dynamic props".into())
+    }
     /// One look list per `batch` entry, in order.
     fn textures(
         &mut self,
@@ -69,6 +79,24 @@ impl PropSource for CoreProps {
         Ok(scene)
     }
 
+    // The models come without a search path, so the map is opened again for their materials.
+    // Without one the scene still draws, flat, as `textures` then has nothing loaded.
+    fn dynamic(
+        &mut self,
+        mesh: &MapMesh,
+        looks: &[(String, u8)],
+        cancel: &AtomicBool,
+    ) -> Result<PropScene, String> {
+        let props = load_prop_models(&self.tf_dir, &self.map, mesh.hdr_lighting(), looks, cancel)
+            .map_err(|e| e.to_string())?;
+        let scene = scene_of(&props);
+        match GameMaterials::open_map(&self.tf_dir, &self.map) {
+            Ok(materials) => self.loaded = Some((props, materials)),
+            Err(error) => tracing::warn!(%error, "the demo's props draw without textures"),
+        }
+        Ok(scene)
+    }
+
     fn textures(
         &mut self,
         batch: &[(u32, u8)],
@@ -90,6 +118,173 @@ impl PropSource for CoreProps {
         skins.looks = looks_for_batch(placed, &looks, batch);
         Ok(skins)
     }
+}
+
+/// A finished dynamic load: the pack, each tracks model's pack slot, and the textures' answer.
+pub(crate) type DynamicResult =
+    Result<(PropPack, Vec<Option<u32>>, Result<ModelSkins, String>), String>;
+
+// The demo's prop models and the (model, skin) looks it shows.
+type DemoLooks = (Arc<[String]>, Arc<[(u32, u8)]>);
+
+// The files a scene's dynamic props read from, and how far their textures may go.
+struct DynamicFiles {
+    tf_dir: PathBuf,
+    map: PathBuf,
+    mesh: Arc<MapMesh>,
+    limits: TextureLimits,
+}
+
+/// The demo's own props, loaded once both the scene's map files and the demo's looks are in.
+/// Each load runs on its own thread and loops back one `DynamicPropsDone` tagged with its
+/// generation, so an answer a newer scene or load has overtaken is dropped.
+pub(crate) struct DynamicLoads {
+    props: PropLoader,
+    loopback: mpsc::Sender<Command>,
+    looks: Option<DemoLooks>,
+    files: Option<DynamicFiles>,
+    generation: u64,
+    cancel: Arc<AtomicBool>,
+    started: u32,
+}
+
+impl DynamicLoads {
+    pub(crate) fn new(props: PropLoader, loopback: mpsc::Sender<Command>) -> Self {
+        Self {
+            props,
+            loopback,
+            looks: None,
+            files: None,
+            generation: 0,
+            cancel: Arc::new(AtomicBool::new(false)),
+            started: 0,
+        }
+    }
+
+    /// Makes the load in flight stale and tells its source to stop early.
+    pub(crate) fn forget(&mut self) {
+        self.generation += 1;
+        self.cancel.store(true, Ordering::Relaxed);
+    }
+
+    /// A new scene: the load in flight, the looks and the map files all belonged to the old one.
+    pub(crate) fn clear(&mut self) {
+        self.forget();
+        self.looks = None;
+        self.files = None;
+    }
+
+    /// New map files are coming: the load in flight and the old files go, the looks stay.
+    pub(crate) fn forget_files(&mut self) {
+        self.forget();
+        self.files = None;
+    }
+
+    /// Holds the demo's looks, starting a load when the map files are already in.
+    pub(crate) fn set_looks(&mut self, models: Arc<[String]>, looks: Arc<[(u32, u8)]>) {
+        self.looks = Some((models, looks));
+        self.start();
+    }
+
+    /// Holds the scene's map files, starting a load when the looks are already in.
+    pub(crate) fn set_files(
+        &mut self,
+        (tf_dir, map): (PathBuf, PathBuf),
+        mesh: Arc<MapMesh>,
+        limits: TextureLimits,
+    ) {
+        self.files = Some(DynamicFiles {
+            tf_dir,
+            map,
+            mesh,
+            limits,
+        });
+        self.start();
+    }
+
+    /// Whether an answer from `generation` belongs to the newest load.
+    pub(crate) fn is_current(&self, generation: u64) -> bool {
+        generation == self.generation
+    }
+
+    /// How many loads this has started.
+    pub(crate) fn started(&self) -> u32 {
+        self.started
+    }
+
+    // Loads the held looks from the held files on a `viewer-dynamic-props` thread, forgetting
+    // any older load. A cancelled load sends nothing; a missing thread fails at once.
+    fn start(&mut self) {
+        let (Some((models, looks)), Some(files)) = (&self.looks, &self.files) else {
+            return;
+        };
+        let (models, looks) = (Arc::clone(models), Arc::clone(looks));
+        let (tf_dir, map) = (files.tf_dir.clone(), files.map.clone());
+        let (mesh, limits) = (Arc::clone(&files.mesh), files.limits);
+        self.forget();
+        let cancel = Arc::new(AtomicBool::new(false));
+        self.cancel = Arc::clone(&cancel);
+        self.started += 1;
+        let generation = self.generation;
+        let props = Arc::clone(&self.props);
+        let loopback = self.loopback.clone();
+        let spawned = std::thread::Builder::new()
+            .name("viewer-dynamic-props".into())
+            .spawn(move || {
+                let read = DynamicRead {
+                    files: (&tf_dir, &map),
+                    mesh: &mesh,
+                    limits,
+                    cancel: &cancel,
+                };
+                let result =
+                    crate::crash::catching(|| load_dynamic(&props, &read, &models, &looks))
+                        .unwrap_or_else(panicked);
+                if !cancel.load(Ordering::Relaxed) {
+                    let _ = loopback.send(Command::DynamicPropsDone { generation, result });
+                }
+            });
+        if let Err(error) = spawned {
+            let result = Err(format!("no dynamic props thread: {error}"));
+            let _ = self
+                .loopback
+                .send(Command::DynamicPropsDone { generation, result });
+        }
+    }
+}
+
+// Where one dynamic load reads from and how far it may go.
+struct DynamicRead<'a> {
+    files: (&'a Path, &'a Path),
+    mesh: &'a MapMesh,
+    limits: TextureLimits,
+    cancel: &'a AtomicBool,
+}
+
+// Reads and packs the asked looks, maps each tracks model to its loaded model by path, then
+// textures the pack. A textures panic fails only the textures, so the props still draw flat.
+fn load_dynamic(
+    props: &PropLoader,
+    from: &DynamicRead<'_>,
+    models: &[String],
+    looks: &[(u32, u8)],
+) -> DynamicResult {
+    let asked: Vec<(String, u8)> = (looks.iter())
+        .filter_map(|&(model, skin)| Some((models.get(model as usize)?.clone(), skin)))
+        .collect();
+    let mut source = props(from.files.0, from.files.1);
+    let scene = source.dynamic(from.mesh, &asked, from.cancel)?;
+    let loaded: Vec<&str> = scene.models.iter().map(|m| m.path.as_str()).collect();
+    let slots = dynamic_slots(models, &loaded);
+    let pack = PropPack::new(&scene);
+    let batch = pack.skin_batch();
+    let skins = if batch.is_empty() || from.cancel.load(Ordering::Relaxed) {
+        Ok(ModelSkins::default())
+    } else {
+        crate::crash::catching(|| source.textures(&batch, from.limits, from.cancel))
+            .unwrap_or_else(panicked)
+    };
+    Ok((pack, slots, skins))
 }
 
 // Core answers one look list per entry of its own batch; hand each asked (model, skin) the list

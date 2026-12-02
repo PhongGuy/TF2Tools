@@ -590,12 +590,14 @@ impl DemoViewport {
             RenderEvent::ArmsLoaded { loaded: false, .. } => {}
             // Props and their textures change the map like its own textures do.
             RenderEvent::PropsLoaded { loaded: true }
-            | RenderEvent::PropTexturesLoaded { loaded: true } => {
+            | RenderEvent::PropTexturesLoaded { loaded: true }
+            | RenderEvent::DynamicPropsLoaded { loaded: true } => {
                 self.draw();
                 cx.notify();
             }
             RenderEvent::PropsLoaded { loaded: false }
             | RenderEvent::PropTexturesLoaded { loaded: false } => {}
+            RenderEvent::DynamicPropsLoaded { loaded: false } => {}
             // A sky that arrives later replaces the clear colour around the map.
             RenderEvent::SkyLoaded { loaded: true } => {
                 self.draw();

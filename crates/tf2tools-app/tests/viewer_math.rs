@@ -927,3 +927,13 @@ fn prop_draws_carry_each_views_model_index_matrix_and_skin() {
     }
     assert_eq!((draws[0].model, draws[1].model), (0, 1));
 }
+
+#[test]
+fn dynamic_slots_find_each_asked_model_by_path() {
+    let asked = ["models/a.mdl", "models/b.mdl", "models/c.mdl"].map(String::from);
+    assert_eq!(
+        math::dynamic_slots(&asked, &["models/c.mdl", "models/a.mdl"]),
+        [Some(1), None, Some(0)]
+    );
+    assert_eq!(math::dynamic_slots(&asked, &[]), [None, None, None]);
+}

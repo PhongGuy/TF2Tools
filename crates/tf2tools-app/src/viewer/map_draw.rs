@@ -119,7 +119,7 @@ impl TextureLoads {
 }
 
 // A caught panic as the stage's failure.
-fn panicked<T>(payload: Box<dyn std::any::Any + Send>) -> Result<T, String> {
+pub(crate) fn panicked<T>(payload: Box<dyn std::any::Any + Send>) -> Result<T, String> {
     Err(crate::crash::panic_text(payload.as_ref()))
 }
 

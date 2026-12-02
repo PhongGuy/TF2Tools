@@ -26,7 +26,9 @@ use super::math::{
     sky_view_proj, unpad_rows,
 };
 use super::model_cache::texture_side;
-use super::prop_draw::{GpuProps, PropLoader, PropPipelines, PropSet, core_props};
+use super::prop_draw::{
+    DynamicLoads, DynamicResult, GpuProps, PropLoader, PropPipelines, PropSet, core_props,
+};
 use super::prop_pack::PropPack;
 use super::rig::{self, ModelLoader, Rig, RigLoader, core_models, rigs_only};
 use super::skin_draw::{
@@ -163,6 +165,14 @@ pub(crate) enum Command {
     PropTexturesDone {
         generation: u64,
         result: Result<ModelSkins, String>,
+    },
+    LoadDynamicProps {
+        models: Arc<[String]>,
+        looks: Arc<[(u32, u8)]>,
+    },
+    DynamicPropsDone {
+        generation: u64,
+        result: DynamicResult,
     },
     SkyDone {
         generation: u64,
@@ -675,6 +685,7 @@ impl Renderer {
         // The worker holds its own sender for rig, texture and skin results, so `Stop` stays
         // the way it ends.
         let models = Models::new(models, commands.clone(), caps);
+        let dynamic = DynamicLoads::new(Arc::clone(&props), commands.clone());
         let textures = TextureLoads::new(textures, props, commands.clone());
         let skins = SkinLoads::new(skins, commands.clone());
         let sky = SkyLoads::new(sky, commands.clone());
@@ -693,7 +704,14 @@ impl Renderer {
                 }
                 // A panic (wgpu reports validation errors that way) ends the worker as a failure.
                 if let Err(payload) = crate::crash::catching(|| {
-                    run(&inbox, &worker_sender, models, textures, skins, sky)
+                    run(
+                        &inbox,
+                        &worker_sender,
+                        models,
+                        (textures, dynamic),
+                        skins,
+                        sky,
+                    )
                 }) {
                     let error = RendererError::Device(crate::crash::panic_text(payload.as_ref()));
                     let _ = worker_sender.try_send(RenderEvent::Failed(error));
@@ -774,6 +792,10 @@ impl SceneRenderer for Renderer {
         let _ = self.commands.send(Command::LoadTextures { tf_dir, map });
     }
 
+    fn load_dynamic_props(&self, models: Arc<[String]>, looks: Arc<[(u32, u8)]>) {
+        let _ = (self.commands).send(Command::LoadDynamicProps { models, looks });
+    }
+
     fn draw(&self, request: DrawRequest) {
         let _ = self.commands.send(Command::Draw(request));
     }
@@ -828,11 +850,11 @@ fn run(
     inbox: &mpsc::Receiver<Command>,
     events: &async_channel::Sender<RenderEvent>,
     mut models: Models,
-    textures: TextureLoads,
+    (textures, dynamic): (TextureLoads, DynamicLoads),
     skins: SkinLoads,
     sky: SkyLoads,
 ) {
-    let mut gpu = match Gpu::new(textures, skins, sky) {
+    let mut gpu = match Gpu::new(textures, dynamic, skins, sky) {
         Ok(gpu) => gpu,
         Err(error) => {
             let _ = events.try_send(RenderEvent::Failed(error));
@@ -940,6 +962,10 @@ fn step(
             Command::PropTexturesDone { generation, result } => {
                 gpu.prop_textures_done(generation, &result, events);
             }
+            Command::LoadDynamicProps { models, looks } => gpu.load_dynamic_props(models, looks),
+            Command::DynamicPropsDone { generation, result } => {
+                gpu.dynamic_props_done(generation, result, events);
+            }
             Command::SkyDone { generation, result } => gpu.sky_done(generation, result, events),
             Command::Draw(request) => draw = Some(request),
             Command::Stop => return Ok(true),
@@ -978,6 +1004,7 @@ struct Pending {
     model_cache_bytes: u64,
     model_texture_bytes: u64,
     prop_draws: u32,
+    dynamic_loads: u32,
 }
 
 struct Targets {
@@ -1060,6 +1087,10 @@ struct Gpu {
     textures: TextureLoads,
     // The current scene's props once uploaded; `None` until then and when none draw.
     props: Option<GpuProps>,
+    dynamic: DynamicLoads,
+    // The demo's own props once uploaded, and each tracks model's slot in them.
+    dynamic_props: Option<GpuProps>,
+    dynamic_slots: Vec<Option<u32>>,
     prop_pipelines: PropPipelines,
     // Whether the device took BC texture compression, which sets the texture load's limits.
     bc: bool,
@@ -1083,7 +1114,12 @@ struct Gpu {
 }
 
 impl Gpu {
-    fn new(textures: TextureLoads, skins: SkinLoads, sky: SkyLoads) -> Result<Self, RendererError> {
+    fn new(
+        textures: TextureLoads,
+        dynamic: DynamicLoads,
+        skins: SkinLoads,
+        sky: SkyLoads,
+    ) -> Result<Self, RendererError> {
         let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
         // High performance ranks discrete GPUs first and CPU renderers such as lavapipe last.
         let options = wgpu::RequestAdapterOptions {
@@ -1258,6 +1294,9 @@ impl Gpu {
             map: None,
             textures,
             props: None,
+            dynamic,
+            dynamic_props: None,
+            dynamic_slots: Vec::new(),
             prop_pipelines,
             bc,
             skins,
@@ -1300,6 +1339,9 @@ impl Gpu {
             map,
             mut textures,
             props,
+            mut dynamic,
+            dynamic_props,
+            dynamic_slots: _,
             prop_pipelines,
             bc: _,
             mut skins,
@@ -1319,6 +1361,7 @@ impl Gpu {
             next_slot: _,
         } = self;
         textures.forget();
+        dynamic.forget();
         skins.forget();
         sky.forget();
         drop(models);
@@ -1335,6 +1378,7 @@ impl Gpu {
         drop(players);
         drop(movers);
         drop(props);
+        drop(dynamic_props);
         drop(prop_pipelines);
         drop(map);
         drop(bind_group);
@@ -1360,6 +1404,8 @@ impl Gpu {
         self.sky.forget();
         self.sky_cube.clear();
         self.props = None;
+        self.dynamic.clear();
+        self.drop_dynamic_props();
         self.movers.scene = Some(Arc::clone(mesh));
         self.movers.written = None;
         self.map = MapScene::new(&self.device, &self.queue, &self.map_layouts, mesh);
@@ -1372,6 +1418,9 @@ impl Gpu {
         self.props = None;
         self.sky.forget();
         self.sky_cube.clear();
+        // The demo's looks stay held, so its props reload from the new map files.
+        self.dynamic.forget_files();
+        self.drop_dynamic_props();
         let Some(mesh) = self.movers.scene.clone().filter(|_| self.map.is_some()) else {
             return;
         };
@@ -1383,8 +1432,67 @@ impl Gpu {
             let (tf_dir, map) = (tf_dir.clone(), map.clone());
             self.sky.start(tf_dir, map, name.to_owned(), limits);
         }
+        (self.dynamic).set_files(
+            (tf_dir.clone(), map.clone()),
+            Arc::clone(&mesh),
+            prop_limits,
+        );
         self.textures
             .start((tf_dir, map), mesh, limits, prop_limits);
+    }
+
+    // Holds the demo's looks for this scene. Draws never map onto an older load's models, so
+    // its props go first and the demo's props are missing until the new load uploads.
+    fn load_dynamic_props(&mut self, models: Arc<[String]>, looks: Arc<[(u32, u8)]>) {
+        self.drop_dynamic_props();
+        self.dynamic.set_looks(models, looks);
+    }
+
+    fn drop_dynamic_props(&mut self) {
+        self.dynamic_props = None;
+        self.dynamic_slots.clear();
+    }
+
+    // Uploads the newest dynamic load's props and textures; a stale answer is dropped unseen,
+    // and a failure leaves the demo's props undrawn with one warning.
+    fn dynamic_props_done(
+        &mut self,
+        generation: u64,
+        result: DynamicResult,
+        events: &async_channel::Sender<RenderEvent>,
+    ) {
+        if !self.dynamic.is_current(generation) {
+            return;
+        }
+        let loaded = match result {
+            Ok((pack, slots, skins)) => {
+                tracing::info!(
+                    models = pack.models.iter().flatten().count(),
+                    invalid = pack.models.iter().filter(|m| m.is_none()).count(),
+                    batches = pack.batches.len(),
+                    bytes = pack.gpu_bytes(),
+                    "the demo viewer loaded the demo's props"
+                );
+                self.dynamic_props = GpuProps::upload(&self.device, &self.prop_pipelines, pack);
+                match (skins, self.dynamic_props.as_mut()) {
+                    (Ok(skins), Some(props)) => {
+                        let (layout, sampler) = (&self.skin_layout, &self.skin_sampler);
+                        props.apply_skins(&self.device, &self.queue, layout, sampler, &skins);
+                    }
+                    (Ok(_), None) => {}
+                    (Err(error), _) => {
+                        tracing::warn!(%error, "the demo viewer draws the demo's props flat");
+                    }
+                }
+                self.dynamic_slots = slots;
+                self.dynamic_props.is_some()
+            }
+            Err(error) => {
+                tracing::warn!(%error, "the demo viewer draws no props of the demo's own");
+                false
+            }
+        };
+        let _ = events.try_send(RenderEvent::DynamicPropsLoaded { loaded });
     }
 
     // Keeps the newest load's sky for the sky pass; a stale result is dropped unseen, and a
@@ -2155,6 +2263,7 @@ impl Gpu {
             model_cache_bytes: models.weapons.cache_bytes(),
             model_texture_bytes: models.weapons.texture_bytes(),
             prop_draws,
+            dynamic_loads: self.dynamic.started(),
         })
     }
 
@@ -2207,6 +2316,7 @@ impl Gpu {
                 .and_then(|props| props.skins.as_ref())
                 .map_or(0, |skins| skins.bytes),
             prop_draws: frame.prop_draws,
+            dynamic_loads: frame.dynamic_loads,
         };
         if super::stats::enabled() {
             tracing::info!(

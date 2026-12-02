@@ -8,7 +8,10 @@ use std::sync::{Arc, Mutex, mpsc};
 use std::time::{Duration, Instant};
 
 use crate::support::demo_view_fixtures::{BspOptions, Split, bsp};
-use crate::support::fake_props::{no_skins, one_plate, plate, prop_at, prop_loader};
+use crate::support::demo_viewer::DynamicLoad;
+use crate::support::fake_props::{
+    dynamic_prop_loader, no_skins, one_plate, plate, prop_at, prop_loader,
+};
 use crate::support::fake_rig::{
     Asked, FakeModels, FakeRig, SCATTERGUN, every_skin, fake_loader, items, look, pose_input,
     rig_loader, skin_loader, solid_texture, view_input, view_input_with,
@@ -3995,6 +3998,191 @@ fn props_whose_models_never_loaded_draw_nothing() {
     );
     let without = centre(2, Arc::from([]));
     assert_eq!(with, without);
+    drop(renderer);
+    wait_closed(&events);
+}
+
+// A renderer showing the synthetic floors with props from `props`; its map files not yet given.
+fn scene_only(props: PropLoader) -> (Renderer, async_channel::Receiver<RenderEvent>) {
+    let renderer = Renderer::spawn_with_props(no_map_textures(), props);
+    let events = renderer.events();
+    assert!(
+        matches!(next_event(&events, "the device"), RenderEvent::Ready),
+        "this machine has no usable GPU adapter"
+    );
+    renderer.load_scene(Arc::new(load_map_mesh(&bsp(&world_only())).unwrap()));
+    (renderer, events)
+}
+
+fn give_map_files(renderer: &Renderer) {
+    renderer.load_textures(PathBuf::from("/tf"), PathBuf::from("/tf/maps/m.bsp"));
+}
+
+fn plate_looks() -> DynamicLoad {
+    (
+        Arc::from(vec!["models/plate.mdl".to_owned()]),
+        Arc::from(vec![(0, 0)]),
+    )
+}
+
+// The dynamic props' answer, skipping every other event.
+fn dynamic_loaded(events: &async_channel::Receiver<RenderEvent>) -> bool {
+    loop {
+        if let RenderEvent::DynamicPropsLoaded { loaded } = next_event(events, "the dynamic props")
+        {
+            return loaded;
+        }
+    }
+}
+
+// Every dynamic answer that arrives before frame `seq`, which this asks for.
+fn dynamic_answers_before_frame(
+    renderer: &Renderer,
+    events: &async_channel::Receiver<RenderEvent>,
+    seq: u64,
+) -> Vec<bool> {
+    renderer.draw(prop_request(seq, Arc::from([])));
+    let mut seen = Vec::new();
+    loop {
+        match next_event(events, "the frame") {
+            RenderEvent::Frame { seq: got, .. } if got == seq => return seen,
+            RenderEvent::DynamicPropsLoaded { loaded } => seen.push(loaded),
+            _ => {}
+        }
+    }
+}
+
+// The stats of frame `seq`, which this asks for after every command already sent.
+fn stats_of_frame(
+    renderer: &Renderer,
+    events: &async_channel::Receiver<RenderEvent>,
+    seq: u64,
+) -> FrameStats {
+    renderer.draw(prop_request(seq, Arc::from([])));
+    loop {
+        if let RenderEvent::Frame {
+            seq: got, stats, ..
+        } = next_event(events, "the frame")
+            && got == seq
+        {
+            return stats;
+        }
+    }
+}
+
+// Polls `done` every 5 ms for at most ten seconds.
+fn within_ten_seconds(what: &str, done: impl Fn() -> bool) {
+    let until = Instant::now() + Duration::from_secs(10);
+    while !done() {
+        assert!(Instant::now() < until, "{what}");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+#[test]
+fn dynamic_props_load_once_both_the_map_files_and_the_looks_are_in() {
+    let _turn = one_at_a_time();
+    let plate_ask = vec![("models/plate.mdl".to_owned(), 0)];
+    // Looks first: held until the map files arrive.
+    let (props, asks) = dynamic_prop_loader(|_, _| Ok(one_plate([0.; 3], [1.; 3])), no_skins);
+    let (renderer, events) = scene_only(props);
+    let (models, looks) = plate_looks();
+    renderer.load_dynamic_props(models, looks);
+    assert!(dynamic_answers_before_frame(&renderer, &events, 1).is_empty());
+    assert!(asks.lock().unwrap().dynamic.is_empty(), "no map files yet");
+    give_map_files(&renderer);
+    assert!(dynamic_loaded(&events));
+    assert_eq!(
+        asks.lock().unwrap().dynamic,
+        std::slice::from_ref(&plate_ask)
+    );
+    drop(renderer);
+    wait_closed(&events);
+    // Map files first: the looks start the load.
+    let (props, asks) = dynamic_prop_loader(|_, _| Ok(one_plate([0.; 3], [1.; 3])), no_skins);
+    let (renderer, events) = scene_only(props);
+    give_map_files(&renderer);
+    let (models, looks) = plate_looks();
+    renderer.load_dynamic_props(models, looks);
+    assert!(dynamic_loaded(&events));
+    assert_eq!(asks.lock().unwrap().dynamic, [plate_ask]);
+    drop(renderer);
+    wait_closed(&events);
+}
+
+#[test]
+fn failing_or_panicking_dynamic_props_answer_not_loaded() {
+    let _turn = one_at_a_time();
+    let failing = dynamic_prop_loader(|_, _| Err("no models".into()), no_skins).0;
+    let panicking = dynamic_prop_loader(
+        |_, _| -> Result<PropScene, String> { panic!("a broken prop") },
+        no_skins,
+    )
+    .0;
+    for props in [failing, panicking] {
+        let (renderer, events) = scene_only(props);
+        give_map_files(&renderer);
+        let (models, looks) = plate_looks();
+        renderer.load_dynamic_props(models, looks);
+        assert!(!dynamic_loaded(&events));
+        drop(renderer);
+        wait_closed(&events);
+    }
+}
+
+#[test]
+fn a_new_scene_cancels_the_dynamic_load_and_drops_its_answer() {
+    let _turn = one_at_a_time();
+    let cancelled = Arc::new(AtomicBool::new(false));
+    let seen = Arc::clone(&cancelled);
+    let (props, asks) = dynamic_prop_loader(
+        move |_, cancel| {
+            // Hold the load until the renderer cancels it, for at most ten seconds.
+            let until = Instant::now() + Duration::from_secs(10);
+            while !cancel.load(Ordering::Relaxed) && Instant::now() < until {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            seen.store(cancel.load(Ordering::Relaxed), Ordering::Relaxed);
+            Ok(one_plate([0.; 3], [1.; 3]))
+        },
+        no_skins,
+    );
+    let (renderer, events) = scene_only(props);
+    give_map_files(&renderer);
+    let (models, looks) = plate_looks();
+    renderer.load_dynamic_props(models, looks);
+    within_ten_seconds("the dynamic load never started", || {
+        !asks.lock().unwrap().dynamic.is_empty()
+    });
+    renderer.load_scene(Arc::new(load_map_mesh(&bsp(&world_only())).unwrap()));
+    within_ten_seconds("load_scene never cancelled the dynamic load", || {
+        cancelled.load(Ordering::Relaxed)
+    });
+    assert!(
+        dynamic_answers_before_frame(&renderer, &events, 1).is_empty(),
+        "the old scene's answer is dropped"
+    );
+    drop(renderer);
+    wait_closed(&events);
+}
+
+#[test]
+fn looks_held_for_the_old_scene_are_dropped_by_a_new_one() {
+    let _turn = one_at_a_time();
+    let (props, asks) = dynamic_prop_loader(|_, _| Ok(one_plate([0.; 3], [1.; 3])), no_skins);
+    let (renderer, events) = scene_only(props);
+    let (models, looks) = plate_looks();
+    renderer.load_dynamic_props(models, looks);
+    renderer.load_scene(Arc::new(load_map_mesh(&bsp(&world_only())).unwrap()));
+    give_map_files(&renderer);
+    // Loads start on the render thread, so a frame drawn after the map files reflects whether one started.
+    prop_stages(&events);
+    assert_eq!(
+        stats_of_frame(&renderer, &events, 1).dynamic_loads,
+        0,
+        "looks held for the old scene must not start a load"
+    );
+    assert!(asks.lock().unwrap().dynamic.is_empty());
     drop(renderer);
     wait_closed(&events);
 }

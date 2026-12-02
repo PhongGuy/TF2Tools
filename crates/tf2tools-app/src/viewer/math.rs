@@ -502,3 +502,11 @@ pub fn prop_draws<'a>(views: impl Iterator<Item = PropView<'a>>) -> Vec<PropDraw
         })
         .collect()
 }
+
+/// For each asked model path, the index of the loaded model with that path, if any.
+pub fn dynamic_slots(asked: &[String], loaded: &[&str]) -> Vec<Option<u32>> {
+    asked
+        .iter()
+        .map(|path| (loaded.iter().position(|l| l == path)).and_then(|i| u32::try_from(i).ok()))
+        .collect()
+}

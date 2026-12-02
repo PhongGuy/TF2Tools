@@ -61,19 +61,23 @@ pub fn one_plate(origin: [f32; 3], ambient: [f32; 3]) -> PropScene {
 /// One texture ask: the batch with its limits' side, budget and compression.
 pub type TextureAsk = (Vec<(u32, u8)>, u32, u64, bool);
 
-/// How often `props` ran, and each texture batch asked for.
+/// How often `props` ran, each texture batch asked for, and every look list `dynamic` was
+/// asked for.
 #[derive(Debug, Default)]
 pub struct PropAsks {
     pub props: usize,
     pub textures: Vec<TextureAsk>,
+    pub dynamic: Vec<Vec<(String, u8)>>,
 }
 
 type Scene = Arc<dyn Fn(&AtomicBool) -> Result<PropScene, String> + Send + Sync>;
 type Skins = Arc<dyn Fn(&[(u32, u8)], TextureLimits) -> Result<ModelSkins, String> + Send + Sync>;
+type Dynamic = Arc<dyn Fn(&[(String, u8)], &AtomicBool) -> Result<PropScene, String> + Send + Sync>;
 
 struct FakeSource {
     scene: Scene,
     skins: Skins,
+    dynamic: Option<Dynamic>,
     asks: Arc<Mutex<PropAsks>>,
 }
 
@@ -81,6 +85,19 @@ impl PropSource for FakeSource {
     fn props(&mut self, _: &MapMesh, cancel: &AtomicBool) -> Result<PropScene, String> {
         self.asks.lock().unwrap().props += 1;
         (self.scene)(cancel)
+    }
+
+    fn dynamic(
+        &mut self,
+        _: &MapMesh,
+        looks: &[(String, u8)],
+        cancel: &AtomicBool,
+    ) -> Result<PropScene, String> {
+        self.asks.lock().unwrap().dynamic.push(looks.to_vec());
+        match &self.dynamic {
+            Some(dynamic) => dynamic(looks, cancel),
+            None => Err("no dynamic props".into()),
+        }
     }
 
     fn textures(
@@ -100,18 +117,37 @@ impl PropSource for FakeSource {
     }
 }
 
-/// A loader whose every source answers `scene` and `skins`.
+/// A loader whose every source answers `scene` and `skins`, and has no dynamic props.
 pub fn prop_loader(
     scene: impl Fn(&AtomicBool) -> Result<PropScene, String> + Send + Sync + 'static,
     skins: impl Fn(&[(u32, u8)], TextureLimits) -> Result<ModelSkins, String> + Send + Sync + 'static,
 ) -> (PropLoader, Arc<Mutex<PropAsks>>) {
+    fake_loader(Arc::new(scene), Arc::new(skins), None)
+}
+
+/// A loader whose map holds one plate far off screen (so the static stages run in full) and
+/// whose dynamic props answer `dynamic`.
+pub fn dynamic_prop_loader(
+    dynamic: impl Fn(&[(String, u8)], &AtomicBool) -> Result<PropScene, String> + Send + Sync + 'static,
+    skins: impl Fn(&[(u32, u8)], TextureLimits) -> Result<ModelSkins, String> + Send + Sync + 'static,
+) -> (PropLoader, Arc<Mutex<PropAsks>>) {
+    let scene: Scene = Arc::new(|_: &AtomicBool| Ok(one_plate([-900., 32., 50.], [1.; 3])));
+    fake_loader(scene, Arc::new(skins), Some(Arc::new(dynamic)))
+}
+
+// Every source the loader opens shares the scripted answers and one record of what was asked.
+fn fake_loader(
+    scene: Scene,
+    skins: Skins,
+    dynamic: Option<Dynamic>,
+) -> (PropLoader, Arc<Mutex<PropAsks>>) {
     let asks = Arc::new(Mutex::new(PropAsks::default()));
-    let (scene, skins): (Scene, Skins) = (Arc::new(scene), Arc::new(skins));
     let recorded = Arc::clone(&asks);
     let loader: PropLoader = Arc::new(move |_: &Path, _: &Path| {
         let source = FakeSource {
             scene: Arc::clone(&scene),
             skins: Arc::clone(&skins),
+            dynamic: dynamic.clone(),
             asks: Arc::clone(&recorded),
         };
         Box::new(source) as Box<dyn PropSource>
