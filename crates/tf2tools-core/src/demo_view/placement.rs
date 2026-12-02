@@ -300,12 +300,37 @@ mod tests {
             "\"classname\" \"sky_camera\"\n\"origin\" \"40 10 5\"\n\"scale\" \"nan\"",
             "\"classname\" \"sky_camera\"\n\"origin\" \"40 10 5\"\n\"scale\" \"1000\"",
             "\"classname\" \"sky_camera\"\n\"origin\" \"40 10 5\"",
+            "\"classname\" \"sky_camera\"\n\"origin\" \"40 NaN 5\"\n\"scale\" \"16\"",
+            "\"classname\" \"sky_camera\"\n\"origin\" \"inf 10 5\"\n\"scale\" \"16\"",
         ] {
             let mut prop = PropSpec::at("models/top.mdl", [40., 0., 0.]);
             prop.leaf_count = 1;
             let got = read_placement(&sky_map(camera, vec![prop], vec![0])).unwrap();
             assert_eq!((got.sky, got.sky_area), (None, None), "{camera}");
             assert!(!got.statics[0].in_sky, "{camera}");
+        }
+    }
+
+    #[test]
+    fn a_valid_sky_camera_after_an_invalid_one_is_taken() {
+        let good = "\"classname\" \"sky_camera\"\n\"origin\" \"40 10 5\"\n\"scale\" \"16\"";
+        for bad in [
+            "\"classname\" \"sky_camera\"\n\"origin\" \"1 2 3\"\n\"scale\" \"0\"",
+            "\"classname\" \"sky_camera\"\n\"origin\" \"1 nan 3\"\n\"scale\" \"8\"",
+        ] {
+            let map = bsp(&BspOptions {
+                entities: vec![bad.into(), good.into()],
+                ..BspOptions::default()
+            });
+            let camera = sky_camera(&vbsp::Bsp::read(&map).unwrap());
+            assert_eq!(
+                camera,
+                Some(SkyCamera {
+                    origin: [40., 10., 5.],
+                    scale: 16.
+                }),
+                "{bad}"
+            );
         }
     }
 

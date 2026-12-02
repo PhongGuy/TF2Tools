@@ -333,8 +333,8 @@ impl MapMesh {
         self.start
     }
 
-    /// Distance along unit `dir` to the nearest world triangle within `max_distance`; None on a miss,
-    /// a bad input (non-finite, |dir| not within 1e-3 of 1, max_distance not > 0) or no grid.
+    /// Distance along unit `dir` to the nearest world triangle within `max_distance`; None on a
+    /// miss, a bad input (non-finite, |dir| not within 1e-3 of 1, max_distance not > 0) or no grid.
     pub fn ray_hit(&self, origin: [f32; 3], dir: [f32; 3], max_distance: f32) -> Option<f32> {
         let finite = origin.iter().chain(&dir).all(|v| v.is_finite()) && max_distance.is_finite();
         let unit =

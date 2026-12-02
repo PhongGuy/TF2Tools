@@ -190,24 +190,23 @@ fn inside_xy(p: [f32; 3], min: [f32; 3], max: [f32; 3]) -> bool {
 #[test]
 #[ignore = "needs a TF2 game folder in TF2TOOLS_TF2_GAME"]
 fn the_installed_maps_split_off_their_3d_skybox() {
-    // (map, sky camera, sky name, fewest sky triangles, largest sky share of all triangles)
+    // (map, sky camera, sky name, sky brush bounds as fewest triangles and largest share of all);
+    // no bounds means a skybox built only from props and tools brushes.
     let maps = [
         (
             "cp_sunshine",
             [-1376., 6840., 138.],
             "sky_tf2_04",
-            300,
-            0.25,
+            Some((300, 0.25)),
         ),
         (
             "koth_product_final",
             [-8192., 0., 238.3],
             "sky_trainyard_01",
-            0,
-            0.0,
+            None,
         ),
     ];
-    for (map, origin, name, floor, share) in maps {
+    for (map, origin, name, brushes) in maps {
         let path = game_tf().join(format!("maps/{map}.bsp"));
         let mesh = load_map_file(&path).unwrap();
         let camera = mesh.sky_camera().expect(map);
@@ -226,10 +225,10 @@ fn the_installed_maps_split_off_their_3d_skybox() {
         );
         assert!(sky_props > 0, "{map}: no prop stands in the skybox");
         // A skybox built only from props and tools brushes draws no brush face of its own.
-        if floor == 0 {
+        let Some((floor, share)) = brushes else {
             assert_eq!(sky, 0, "{map}");
             continue;
-        }
+        };
         assert!(
             sky >= floor && (sky as f64) < share * all as f64,
             "{map}: {sky} of {all}"
@@ -243,7 +242,7 @@ fn the_installed_maps_split_off_their_3d_skybox() {
 
 #[test]
 #[ignore = "needs a TF2 game folder in TF2TOOLS_TF2_GAME"]
-fn the_lighthouse_tops_stand_in_the_skybox_and_the_bottoms_in_the_world() {
+fn the_lighthouse_top_stands_in_the_skybox_and_its_bottom_in_the_world() {
     let path = game_tf().join("maps/cp_sunshine.bsp");
     let (_, _, min, max) = sky_stats(&load_map_file(&path).unwrap());
     let props = load_map_props(&game_tf(), &path, false, &AtomicBool::new(false)).unwrap();
