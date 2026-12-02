@@ -11,18 +11,20 @@ use std::time::{Duration, Instant};
 
 use gpui_kit::RenderImage;
 use tf2tools_core::{
-    AnimInput, MapMesh, MapTextures, MoverPose, TextureLimits, TfClass, WeaponModels,
+    AnimInput, MapMesh, MapTextures, MoverPose, StudioMaterials, Team, TextureLimits, TfClass,
+    WeaponModels,
 };
 use wgpu::util::DeviceExt as _;
 
 use super::gpu_texture;
-use super::held::{GpuHeld, Held, Weapons};
+use super::held::{GpuHeld, Held, ModelCaps, Weapons};
 use super::map_draw::{
     MapLayouts, MapPipelines, MapScene, TextureLoader, TextureLoads, core_textures,
 };
 use super::math::{
     eye_of, mover_vertices, padded_row_bytes, player_box_vertices, projectile_vertices, unpad_rows,
 };
+use super::model_cache::texture_side;
 use super::rig::{self, ModelLoader, Rig, RigLoader, core_models, rigs_only};
 use super::skin_draw::{
     self, GpuSkins, ModelSkins, PLAYER_SKIN_BUDGET, PLAYER_SKIN_SIDE, SkinLoader, SkinLoads,
@@ -144,6 +146,12 @@ pub(crate) enum Command {
         generation: u64,
         result: Result<ModelSkins, String>,
     },
+    ModelTexturesDone {
+        generation: u64,
+        path: String,
+        side: u32,
+        result: Result<ModelSkins, String>,
+    },
     Draw(DrawRequest),
     Stop,
 }
@@ -211,6 +219,22 @@ pub(crate) fn upload_mesh(
     (vertices, indices)
 }
 
+// A class's arms in the cache ledger; never a weapon path, which always starts `models/`.
+fn arms_key(class: TfClass) -> Option<&'static str> {
+    Some(match class {
+        TfClass::Scout => "arms/Scout",
+        TfClass::Soldier => "arms/Soldier",
+        TfClass::Pyro => "arms/Pyro",
+        TfClass::Demoman => "arms/Demoman",
+        TfClass::Heavy => "arms/Heavy",
+        TfClass::Engineer => "arms/Engineer",
+        TfClass::Medic => "arms/Medic",
+        TfClass::Sniper => "arms/Sniper",
+        TfClass::Spy => "arms/Spy",
+        _ => return None,
+    })
+}
+
 fn class_index(class: TfClass) -> Option<usize> {
     TfClass::ALL.iter().position(|c| *c == class)
 }
@@ -220,6 +244,14 @@ enum Want {
     Rig(TfClass),
     Weapon(String),
     Arms(TfClass),
+    /// Both team skins of a model, entry 0 RED and 1 BLU, at the side `limits` caps.
+    Textures {
+        path: String,
+        side: u32,
+        materials: Arc<StudioMaterials>,
+        skins: [u8; 2],
+        limits: TextureLimits,
+    },
 }
 
 // Where models come from, what each class has and the folder's weapons. `epoch` moves whenever a
@@ -230,6 +262,9 @@ struct Models {
     loader: ModelLoader,
     loopback: mpsc::Sender<Command>,
     requests: Option<mpsc::Sender<Want>>,
+    caps: ModelCaps,
+    // Set when the folder changes, so the old folder's texture load stops early.
+    cancel: Arc<AtomicBool>,
     generation: u64,
     folder: Option<PathBuf>,
     slots: [RigSlot; 9],
@@ -239,15 +274,17 @@ struct Models {
 }
 
 impl Models {
-    fn new(loader: ModelLoader, loopback: mpsc::Sender<Command>) -> Self {
+    fn new(loader: ModelLoader, loopback: mpsc::Sender<Command>, caps: ModelCaps) -> Self {
         Self {
             loader,
             loopback,
             requests: None,
+            caps,
+            cancel: Arc::new(AtomicBool::new(false)),
             generation: 0,
             folder: None,
             slots: std::array::from_fn(|_| RigSlot::Unasked),
-            weapons: Weapons::default(),
+            weapons: Weapons::new(caps),
             arms: std::array::from_fn(|_| ArmsSlot::Unasked),
             epoch: 0,
         }
@@ -261,9 +298,12 @@ impl Models {
         self.generation += 1;
         self.epoch += 1;
         self.slots = std::array::from_fn(|_| RigSlot::Unasked);
-        self.weapons = Weapons::default();
+        self.weapons = Weapons::new(self.caps);
         self.arms = std::array::from_fn(|_| ArmsSlot::Unasked);
         self.folder = Some(tf_dir.clone());
+        self.cancel.store(true, Ordering::Relaxed);
+        self.cancel = Arc::new(AtomicBool::new(false));
+        let cancel = Arc::clone(&self.cancel);
         let (requests, wanted) = mpsc::channel::<Want>();
         let (loader, loopback) = (Arc::clone(&self.loader), self.loopback.clone());
         let generation = self.generation;
@@ -291,6 +331,20 @@ impl Models {
                             generation,
                             class,
                             arms: serve_want(&mut source, |source| source.arms(class)),
+                        },
+                        Want::Textures {
+                            path,
+                            side,
+                            materials,
+                            skins,
+                            limits,
+                        } => Command::ModelTexturesDone {
+                            generation,
+                            result: serve_want(&mut source, |source| {
+                                source.textures(&path, &materials, skins, limits, &cancel)
+                            }),
+                            path,
+                            side,
                         },
                     };
                     if loopback.send(done).is_err() {
@@ -393,6 +447,60 @@ impl Models {
         }
     }
 
+    // Asks once for `path`'s set at `side` when the weapon cache wants it.
+    fn want_textures(&mut self, path: &str, skins: [u8; 2], side: u32, limits: TextureLimits) {
+        let Some(materials) = self.weapons.wants_textures(path, side) else {
+            return;
+        };
+        self.ask_textures(path, materials, skins, (side, limits));
+    }
+
+    // Keeps the shown viewmodel in the ledger, so neither its arms nor its weapon can leave
+    // while drawn, and asks once for each one's set at the first-person side. The arms are keyed
+    // `arms/<class>`, never a weapon path, and take skins 0 RED and 1 BLU.
+    fn touch_viewmodel(
+        &mut self,
+        (index, class): (usize, TfClass),
+        weapon: Option<(&str, u32)>,
+        (side, limits): (u32, TextureLimits),
+    ) {
+        if let (Some(key), ArmsSlot::Ready(arms)) = (arms_key(class), &self.arms[index]) {
+            self.weapons.touch_arms(key);
+            let wanted = (self.weapons).wants_arms_textures(key, side, arms.materials.as_ref());
+            if let Some(materials) = wanted {
+                self.ask_textures(key, materials, [0, 1], (side, limits));
+            }
+        }
+        if let Some((path, defindex)) = weapon {
+            self.weapons.touch(path);
+            let skins = self.weapons.skins(defindex, class);
+            self.want_textures(path, skins, side, limits);
+        }
+    }
+
+    // Sends one texture request and notes it pending once sent.
+    fn ask_textures(
+        &mut self,
+        key: &str,
+        materials: Arc<StudioMaterials>,
+        skins: [u8; 2],
+        (side, limits): (u32, TextureLimits),
+    ) {
+        let Some(requests) = &self.requests else {
+            return;
+        };
+        let want = Want::Textures {
+            path: key.to_owned(),
+            side,
+            materials,
+            skins,
+            limits,
+        };
+        if requests.send(want).is_ok() {
+            self.weapons.asked_textures(key, side);
+        }
+    }
+
     fn weapon_done(
         &mut self,
         generation: u64,
@@ -479,6 +587,12 @@ impl Renderer {
         Self::spawn_with_all(models, textures, core_skins())
     }
 
+    /// Starts the worker reading each folder's models through one source `models` opens, with
+    /// the model cache held to `caps`, and the real map textures and player skins.
+    pub fn spawn_with_caps(models: ModelLoader, caps: ModelCaps) -> Self {
+        Self::spawn_with_capped(models, core_textures(), core_skins(), caps)
+    }
+
     /// Starts the worker with `rigs` for class models, the real map textures, and player skins
     /// read through `skins` whenever `load_models` names a folder.
     pub fn spawn_with_skins(rigs: RigLoader, skins: SkinLoader) -> Self {
@@ -486,10 +600,19 @@ impl Renderer {
     }
 
     fn spawn_with_all(models: ModelLoader, textures: TextureLoader, skins: SkinLoader) -> Self {
+        Self::spawn_with_capped(models, textures, skins, ModelCaps::default())
+    }
+
+    fn spawn_with_capped(
+        models: ModelLoader,
+        textures: TextureLoader,
+        skins: SkinLoader,
+        caps: ModelCaps,
+    ) -> Self {
         let (commands, inbox) = mpsc::channel();
         // The worker holds its own sender for rig, texture and skin results, so `Stop` stays
         // the way it ends.
-        let models = Models::new(models, commands.clone());
+        let models = Models::new(models, commands.clone(), caps);
         let textures = TextureLoads::new(textures, commands.clone());
         let skins = SkinLoads::new(skins, commands.clone());
         let (sender, events) = async_channel::unbounded();
@@ -741,6 +864,12 @@ fn step(
             Command::SkinsDone { generation, result } => {
                 gpu.skins_done(generation, result, events);
             }
+            Command::ModelTexturesDone {
+                generation,
+                path,
+                side,
+                result,
+            } => gpu.model_textures_done(models, generation, (&path, side), result, events),
             Command::Draw(request) => draw = Some(request),
             Command::Stop => return Ok(true),
         }
@@ -775,6 +904,8 @@ struct Pending {
     mapped: mpsc::Receiver<Result<(), wgpu::BufferAsyncError>>,
     render: std::time::Duration,
     pose: std::time::Duration,
+    model_cache_bytes: u64,
+    model_texture_bytes: u64,
 }
 
 struct Targets {
@@ -797,8 +928,9 @@ struct Posed {
     boxes: Arc<[PlayerBox]>,
     // Each modelled player's rig slot and input, in palette block order.
     modelled: Vec<(usize, AnimInput)>,
-    // Each held weapon's path and palette block; a path evicted since is skipped when drawing.
-    weapons: Vec<(String, usize)>,
+    // Each held weapon's path, palette block, holder's team and the (RED, BLU) skins its item
+    // names; a path evicted since is skipped when drawing.
+    weapons: Vec<(String, usize, Team, [u8; 2])>,
     palette: Vec<u8>,
 }
 
@@ -1159,6 +1291,28 @@ impl Gpu {
         let _ = events.try_send(RenderEvent::TexturesLoaded { loaded });
     }
 
+    // Uploads the current folder's weapon set when the cache makes room for it; an older
+    // folder's result is dropped unseen.
+    fn model_textures_done(
+        &self,
+        models: &mut Models,
+        generation: u64,
+        (path, side): (&str, u32),
+        result: Result<ModelSkins, String>,
+        events: &async_channel::Sender<RenderEvent>,
+    ) {
+        if generation != models.generation {
+            return;
+        }
+        let upload = |skins: &ModelSkins| {
+            let (device, queue) = (&self.device, &self.queue);
+            GpuSkins::upload(device, queue, &self.skin_layout, &self.skin_sampler, skins)
+        };
+        if models.weapons.textures_done(path, side, result, upload) {
+            let _ = events.try_send(RenderEvent::TexturesLoaded { loaded: true });
+        }
+    }
+
     // A new folder drops the uploaded skins and starts reading its own, cancelling any older
     // read; the batch is fitted to the player skin budget and side.
     fn load_skins(&mut self, tf_dir: PathBuf) {
@@ -1332,7 +1486,10 @@ impl Gpu {
         self.posed.weapons = ready
             .into_iter()
             .zip(blocks)
-            .filter_map(|((_, _, held), block)| Some((held?.0, block?)))
+            .filter_map(|((_, input, held), block)| {
+                let skins = models.weapons.skins(input.weapon()?, input.class());
+                Some((held?.0, block?, input.team(), skins))
+            })
             .collect();
         self.upload_palette(&palette);
         self.posed.palette = palette;
@@ -1484,11 +1641,32 @@ impl Gpu {
     ) -> Result<Pending, Option<RendererError>> {
         self.ensure_targets(request.width, request.height, pending, events)?;
         let mut pose = self.pose_players(&request.players, models);
+        // Every weapon drawn this frame stays cached through it, and asks once for its set.
+        let side = texture_side(false, self.bc);
+        let limits = TextureLimits::new(self.bc)
+            .with_max_side(side)
+            .with_budget(models.caps.textures);
+        models.weapons.begin_frame();
+        for (path, _, _, skins) in &self.posed.weapons {
+            models.weapons.touch(path);
+            models.want_textures(path, *skins, side, limits);
+        }
         // Only a draw with a view adds posing time, so an unchanged world frame still reports none.
         let posing = Instant::now();
         let arms = self.pose_viewmodel(&request, models);
         if request.viewmodel.is_some() {
             pose += posing.elapsed();
+        }
+        // A shown viewmodel stays cached through this frame and asks for its first-person sets.
+        let first_person = texture_side(true, self.bc);
+        let first_limits = TextureLimits::new(self.bc)
+            .with_max_side(first_person)
+            .with_budget(models.caps.textures);
+        let view = request.viewmodel.as_ref();
+        if let Some((index, view)) = arms.zip(view) {
+            let weapon = (self.viewmodel.weapon_path()).zip(view.weapon());
+            let at = (first_person, first_limits);
+            models.touch_viewmodel((index, view.class()), weapon, at);
         }
         let boxes = Arc::clone(&self.posed.boxes);
         self.set_players(&boxes, &request.projectiles);
@@ -1560,70 +1738,53 @@ impl Gpu {
             // After the boxes: one bind per model at its palette block, then per range its
             // material from the player's class and team skin, or the flat group. Opaque ranges
             // first; translucent ones after every opaque model, so they blend over them.
+            // Held weapons follow the bodies in each pass, each at its own grey block with its
+            // holder's entry (0 RED, 1 BLU) of its path's set, flat until that set arrives.
             if let Some(group) = &self.palettes.group {
                 pass.set_bind_group(0, &self.bind_group, &[]);
+                let flat = (&self.flat_group, &self.skin_pipelines);
+                let side = texture_side(false, self.bc);
                 for translucent_pass in [false, true] {
                     for (i, (slot, input)) in self.posed.modelled.iter().enumerate() {
                         let RigSlot::Ready(model) = &models.slots[*slot] else {
                             continue;
                         };
-                        let mesh = model.rig.mesh();
-                        if mesh.ranges().is_empty() {
-                            continue;
-                        }
                         let looks = (self.player_skins.as_ref())
                             .zip(skin_draw::skin_entry(input.class(), input.team()))
                             .and_then(|(skins, entry)| skins.looks.get(entry))
                             .map(Vec::as_slice);
-                        let mut bound = false;
-                        for (range, material) in mesh.ranges().iter().zip(mesh.range_materials()) {
-                            let (pipeline, look, translucent) = skin_draw::look_draw(
-                                looks,
-                                *material,
-                                &self.flat_group,
-                                &self.skin_pipelines,
-                            );
-                            if translucent != translucent_pass {
-                                continue;
-                            }
-                            if !bound {
-                                let offset = skin::palette_offset(i, self.alignment);
-                                pass.set_bind_group(1, group, &[offset]);
-                                pass.set_vertex_buffer(0, model.vertices.slice(..));
-                                let indices = model.indices.slice(..);
-                                pass.set_index_buffer(indices, wgpu::IndexFormat::Uint16);
-                                bound = true;
-                            }
-                            pass.set_pipeline(pipeline);
-                            pass.set_bind_group(2, look, &[]);
-                            pass.draw_indexed(range.clone(), 0, 0..1);
-                        }
+                        let palette = (group, skin::palette_offset(i, self.alignment));
+                        let buffers = (&model.vertices, &model.indices);
+                        let mesh = model.rig.mesh();
+                        draw_ranges(
+                            &mut pass,
+                            mesh,
+                            buffers,
+                            palette,
+                            looks,
+                            flat,
+                            translucent_pass,
+                        );
                     }
-                    if translucent_pass {
-                        break;
-                    }
-                    // Each held weapon at its own grey block, flat and two-sided, between the
-                    // opaque and translucent models.
-                    pass.set_pipeline(&self.skin_pipelines.cull_none);
-                    pass.set_bind_group(2, &self.flat_group, &[]);
-                    for (path, block) in &self.posed.weapons {
+                    for (path, block, team, _) in &self.posed.weapons {
                         let Some(weapon) = models.weapons.peek(path) else {
                             continue;
                         };
-                        let ranges = weapon.mesh().ranges();
-                        if ranges.is_empty() {
-                            continue;
-                        }
-                        pass.set_bind_group(
-                            1,
-                            group,
-                            &[skin::palette_offset(*block, self.alignment)],
+                        let looks = (models.weapons.looks(path, side))
+                            .and_then(|rows| rows.get(usize::from(*team != Team::Red)))
+                            .map(Vec::as_slice);
+                        let palette = (group, skin::palette_offset(*block, self.alignment));
+                        let buffers = (&weapon.vertices, &weapon.indices);
+                        let mesh = weapon.mesh();
+                        draw_ranges(
+                            &mut pass,
+                            mesh,
+                            buffers,
+                            palette,
+                            looks,
+                            flat,
+                            translucent_pass,
                         );
-                        pass.set_vertex_buffer(0, weapon.vertices.slice(..));
-                        pass.set_index_buffer(weapon.indices.slice(..), wgpu::IndexFormat::Uint16);
-                        for range in ranges {
-                            pass.draw_indexed(range.clone(), 0, 0..1);
-                        }
                     }
                 }
             }
@@ -1633,12 +1794,29 @@ impl Gpu {
                 map.draw_blended(&mut pass, &self.map_pipelines, &self.bind_group, eye);
             }
         }
-        // Over everything the world drew, translucent surfaces included.
-        if let Some(ArmsSlot::Ready(arms)) = arms.map(|i| &models.arms[i]) {
+        // Over everything the world drew, translucent surfaces included; the arms and weapon
+        // take their team's row (0 RED, 1 BLU) of their first-person sets, flat until those arrive.
+        let view = request.viewmodel.as_ref();
+        if let Some((ArmsSlot::Ready(arms), view)) = arms.map(|i| &models.arms[i]).zip(view) {
             let views = (&targets.color_view, &targets.depth_view);
-            let weapon = (self.viewmodel.weapon_path()).and_then(|p| models.weapons.peek(p));
-            let skinned = (&self.skin_pipelines.cull_none, &self.flat_group);
-            (self.viewmodel).encode(&mut encoder, views, skinned, (arms, weapon));
+            let row = usize::from(view.team() != Team::Red);
+            let looks = |key: &str| {
+                (models.weapons.looks(key, first_person))
+                    .and_then(|rows| rows.get(row))
+                    .map(Vec::as_slice)
+            };
+            let arms_looks = arms_key(view.class()).and_then(&looks);
+            let path = self.viewmodel.weapon_path();
+            let weapon = path.and_then(|p| models.weapons.peek(p));
+            let weapon_looks = path.and_then(&looks);
+            let flat = (&self.flat_group, &self.skin_pipelines);
+            (self.viewmodel).encode(
+                &mut encoder,
+                views,
+                flat,
+                (arms, arms_looks),
+                (weapon, weapon_looks),
+            );
         }
         let slot = self.next_slot;
         self.next_slot = 1 - slot;
@@ -1676,6 +1854,8 @@ impl Gpu {
             mapped,
             render,
             pose,
+            model_cache_bytes: models.weapons.cache_bytes(),
+            model_texture_bytes: models.weapons.texture_bytes(),
         })
     }
 
@@ -1721,6 +1901,8 @@ impl Gpu {
             image: started.elapsed(),
             pose: frame.pose,
             skin_bytes: self.player_skins.as_ref().map_or(0, |skins| skins.bytes),
+            model_cache_bytes: frame.model_cache_bytes,
+            model_texture_bytes: frame.model_texture_bytes,
         };
         if super::stats::enabled() {
             tracing::info!(
@@ -1740,5 +1922,34 @@ impl Gpu {
                 stats,
             })
             .map_err(|_| None)
+    }
+}
+
+// Draws `mesh`'s ranges of one translucency through `looks`, flat where a look is missing,
+// binding the model at its palette block before its first range.
+pub(crate) fn draw_ranges(
+    pass: &mut wgpu::RenderPass<'_>,
+    mesh: &skin::SkinMesh,
+    (vertices, indices): (&wgpu::Buffer, &wgpu::Buffer),
+    (palette, offset): (&wgpu::BindGroup, u32),
+    looks: Option<&[skin_draw::LookGroup]>,
+    (flat, pipelines): (&wgpu::BindGroup, &SkinPipelines),
+    translucent_pass: bool,
+) {
+    let mut bound = false;
+    for (range, material) in mesh.ranges().iter().zip(mesh.range_materials()) {
+        let (pipeline, look, translucent) = skin_draw::look_draw(looks, *material, flat, pipelines);
+        if translucent != translucent_pass {
+            continue;
+        }
+        if !bound {
+            pass.set_bind_group(1, palette, &[offset]);
+            pass.set_vertex_buffer(0, vertices.slice(..));
+            pass.set_index_buffer(indices.slice(..), wgpu::IndexFormat::Uint16);
+            bound = true;
+        }
+        pass.set_pipeline(pipeline);
+        pass.set_bind_group(2, look, &[]);
+        pass.draw_indexed(range.clone(), 0, 0..1);
     }
 }

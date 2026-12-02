@@ -1,18 +1,40 @@
 //! Held weapons: the seam to a loaded weapon model and its bone merge, the byte-capped cache of
-//! loaded weapon models, the set of paths that failed, and the worker's weapon state.
+//! loaded weapon models, the set of paths that failed, and the worker's weapon state with its
+//! texture sets, all weighed by one model cache ledger.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, OnceLock};
 
-use tf2tools_core::{AnimInput, BoneMatrix, Skeleton, TfClass, WeaponModels};
+use tf2tools_core::{
+    AnimInput, BoneMatrix, Skeleton, StudioMaterials, Team, TfClass, WeaponModels,
+};
 
+use super::model_cache::{CacheLedger, MODEL_TEXTURE_POOL};
 use super::rig::Rig;
 use super::skin::SkinMesh;
+use super::skin_draw::{GpuSkins, LookGroup, ModelSkins};
 
 /// How many bytes of weapon models the cache keeps before it evicts.
 pub const WEAPON_CACHE_BYTES: usize = 32 << 20;
 /// How many failed weapon paths one session remembers.
 pub const MAX_FAILED_WEAPONS: usize = 1024;
+
+/// The model cache's caps: `cache` over mesh and texture bytes together, `textures` over
+/// texture bytes alone. The app always uses the default; tests shrink it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ModelCaps {
+    pub cache: u64,
+    pub textures: u64,
+}
+
+impl Default for ModelCaps {
+    fn default() -> Self {
+        Self {
+            cache: WEAPON_CACHE_BYTES as u64 + MODEL_TEXTURE_POOL,
+            textures: MODEL_TEXTURE_POOL,
+        }
+    }
+}
 
 /// A weapon's bone map onto one parent skeleton.
 pub trait Merge: Send + Sync {
@@ -32,6 +54,10 @@ pub trait Held: Send + Sync {
     fn heap_bytes(&self) -> usize;
     /// GPU upload bytes of its mesh.
     fn gpu_bytes(&self) -> usize;
+    /// Its material table, when its textures can be loaded.
+    fn materials(&self) -> Option<&StudioMaterials> {
+        None
+    }
 }
 
 /// One cached value with its weight, the frame it was last touched and its insertion order.
@@ -173,6 +199,8 @@ pub(crate) struct GpuHeld {
     held: Arc<dyn Held>,
     pub(crate) vertices: wgpu::Buffer,
     pub(crate) indices: wgpu::Buffer,
+    // Cloned once, so each texture request shares it with the loader thread.
+    materials: Option<Arc<StudioMaterials>>,
     // Classes share weapon paths (shotguns) but not skeletons, so each class merges once, on
     // its first pose holding this model.
     merges: [OnceLock<Option<Arc<dyn Merge>>>; 9],
@@ -181,10 +209,12 @@ pub(crate) struct GpuHeld {
 impl GpuHeld {
     pub(crate) fn upload(device: &wgpu::Device, held: Arc<dyn Held>) -> Self {
         let (vertices, indices) = super::renderer::upload_mesh(device, held.mesh());
+        let materials = held.materials().cloned().map(Arc::new);
         Self {
             held,
             vertices,
             indices,
+            materials,
             merges: std::array::from_fn(|_| OnceLock::new()),
         }
     }
@@ -210,13 +240,21 @@ impl GpuHeld {
 }
 
 /// One folder's weapons on the render worker: the table naming each weapon's model, the
-/// uploaded models, the paths being loaded and the paths that failed.
+/// uploaded models and their texture sets, the paths being loaded and the paths that failed.
+/// The ledger decides every eviction, so the cache itself is unbounded.
 pub(crate) struct Weapons {
     table: Option<Arc<WeaponModels>>,
     cache: ByteLru<GpuHeld>,
+    ledger: CacheLedger,
+    /// Uploaded texture sets per path, one per side.
+    sets: HashMap<String, Vec<(u32, GpuSkins)>>,
+    /// Texture sets asked for and not yet back.
+    pending: HashMap<String, Vec<u32>>,
+    /// Paths whose texture failure was logged, so each is logged once.
+    sets_logged: FailedPaths,
     loading: HashSet<String>,
     failed: FailedPaths,
-    /// Moves once per pose, so the cache never evicts a weapon the pose being drawn holds.
+    /// Moves once per pose; the touch stamp for cache lookups. The ledger decides evictions.
     frame: u64,
     /// Whether the full failed set was logged, so it is logged once.
     full_logged: bool,
@@ -224,18 +262,27 @@ pub(crate) struct Weapons {
 
 impl Default for Weapons {
     fn default() -> Self {
+        Self::new(ModelCaps::default())
+    }
+}
+
+impl Weapons {
+    /// An empty folder's weapons whose models and textures fit `caps`.
+    pub(crate) fn new(caps: ModelCaps) -> Self {
         Self {
             table: None,
-            cache: ByteLru::new(WEAPON_CACHE_BYTES),
+            cache: ByteLru::new(usize::MAX),
+            ledger: CacheLedger::new(caps.cache, caps.textures),
+            sets: HashMap::new(),
+            pending: HashMap::new(),
+            sets_logged: FailedPaths::new(MAX_FAILED_WEAPONS),
             loading: HashSet::new(),
             failed: FailedPaths::new(MAX_FAILED_WEAPONS),
             frame: 0,
             full_logged: false,
         }
     }
-}
 
-impl Weapons {
     /// Arms players with `table`'s models from now on.
     pub(crate) fn set_table(&mut self, table: Arc<WeaponModels>) {
         self.table = Some(table);
@@ -302,8 +349,9 @@ impl Weapons {
         match held {
             Ok(gpu) => {
                 let bytes = gpu.held.heap_bytes() + gpu.held.gpu_bytes();
-                // Evicted buffers drop here, on the worker that owns the device.
-                let _evicted = self.cache.insert(path.to_owned(), gpu, bytes, self.frame);
+                self.cache.insert(path.to_owned(), gpu, bytes, self.frame);
+                let evicted = self.ledger.insert_mesh(path, bytes as u64);
+                self.evict(&evicted);
                 true
             }
             Err(error) => {
@@ -312,6 +360,158 @@ impl Weapons {
                 }
                 false
             }
+        }
+    }
+
+    /// The RED and BLU skins `class` holding `defindex` names.
+    pub(crate) fn skins(&self, defindex: u32, class: TfClass) -> [u8; 2] {
+        let Some(table) = &self.table else {
+            return [0, 1];
+        };
+        [Team::Red, Team::Blue].map(|team| table.skin(defindex, class, team))
+    }
+
+    /// Starts a frame for the ledger; models touched after it are not evicted until the next.
+    pub(crate) fn begin_frame(&mut self) {
+        self.ledger.begin_frame();
+    }
+
+    /// Marks `path` drawn this frame.
+    pub(crate) fn touch(&mut self, path: &str) {
+        self.ledger.touch(path);
+    }
+
+    /// The materials to ask `path`'s set at `side` with: a cached model with materials whose
+    /// set is neither loaded, pending nor refused (for room or a failed load).
+    pub(crate) fn wants_textures(&self, path: &str, side: u32) -> Option<Arc<StudioMaterials>> {
+        let held = self.cache.peek(path)?;
+        self.wants(path, side, held.materials.as_ref())
+    }
+
+    /// Puts a class's first-person arms in the ledger under `key` at mesh bytes 0 when absent
+    /// (their mesh lives in the session's arms slots), and marks them drawn this frame.
+    pub(crate) fn touch_arms(&mut self, key: &str) {
+        if !self.ledger.contains(key) {
+            let evicted = self.ledger.insert_mesh(key, 0);
+            self.evict(&evicted);
+        }
+        self.ledger.touch(key);
+    }
+
+    /// `wants_textures` for arms under `key`, whose materials live beside them.
+    pub(crate) fn wants_arms_textures(
+        &self,
+        key: &str,
+        side: u32,
+        materials: Option<&Arc<StudioMaterials>>,
+    ) -> Option<Arc<StudioMaterials>> {
+        if !self.ledger.contains(key) {
+            return None;
+        }
+        self.wants(key, side, materials)
+    }
+
+    // Runs for every drawn model each frame, so it looks things up by `&str` and allocates
+    // nothing until a set is wanted.
+    fn wants(
+        &self,
+        key: &str,
+        side: u32,
+        materials: Option<&Arc<StudioMaterials>>,
+    ) -> Option<Arc<StudioMaterials>> {
+        if self.ledger.has_textures(key, side)
+            || self.ledger.refused(key, side)
+            || has_side(&self.pending, key, side)
+        {
+            return None;
+        }
+        materials.cloned()
+    }
+
+    /// Notes that `path`'s set at `side` was asked for.
+    pub(crate) fn asked_textures(&mut self, path: &str, side: u32) {
+        add_side(&mut self.pending, path, side);
+    }
+
+    /// Settles `path`'s set at `side`: a loaded set the ledger makes room for is uploaded by
+    /// `upload`, evicting older models; a failure is refused in the ledger, so it is not asked
+    /// again while its model stays cached, and logged once per path.
+    /// Returns whether it was uploaded.
+    pub(crate) fn textures_done(
+        &mut self,
+        path: &str,
+        side: u32,
+        result: Result<ModelSkins, String>,
+        upload: impl FnOnce(&ModelSkins) -> GpuSkins,
+    ) -> bool {
+        remove_side(&mut self.pending, path, side);
+        let skins = match result {
+            Ok(skins) => skins,
+            Err(error) => {
+                self.ledger.refuse(path, side);
+                if !self.sets_logged.contains(path) && self.sets_logged.insert(path) {
+                    tracing::warn!(path, %error, "the demo viewer draws this weapon untextured");
+                }
+                return false;
+            }
+        };
+        let Ok(evicted) = self.ledger.add_textures(path, side, skins.bytes()) else {
+            return false;
+        };
+        self.evict(&evicted);
+        let sets = self.sets.entry(path.to_owned()).or_default();
+        sets.retain(|(s, _)| *s != side);
+        sets.push((side, upload(&skins)));
+        true
+    }
+
+    /// The looks of `path`'s set at `side`, one row per batch entry (0 RED, 1 BLU).
+    pub(crate) fn looks(&self, path: &str, side: u32) -> Option<&[Vec<LookGroup>]> {
+        let sets = self.sets.get(path)?;
+        let (_, set) = sets.iter().find(|(s, _)| *s == side)?;
+        Some(&set.looks)
+    }
+
+    /// Mesh and texture bytes the ledger counts.
+    pub(crate) fn cache_bytes(&self) -> u64 {
+        self.ledger.total()
+    }
+
+    /// Texture bytes the ledger counts.
+    pub(crate) fn texture_bytes(&self) -> u64 {
+        self.ledger.texture_total()
+    }
+
+    // Drops what the ledger evicted: each model's buffers and its texture sets, so drawing it
+    // again loads it afresh. GPU objects drop here, on the device's worker.
+    fn evict(&mut self, keys: &[String]) {
+        for key in keys {
+            self.cache.remove(key);
+            self.sets.remove(key);
+        }
+    }
+}
+
+// Texture sides noted per weapon path, looked up by `&str` so a frame's checks allocate nothing.
+fn has_side(sides: &HashMap<String, Vec<u32>>, path: &str, side: u32) -> bool {
+    sides.get(path).is_some_and(|s| s.contains(&side))
+}
+
+fn add_side(sides: &mut HashMap<String, Vec<u32>>, path: &str, side: u32) {
+    match sides.get_mut(path) {
+        Some(s) if s.contains(&side) => {}
+        Some(s) => s.push(side),
+        None => {
+            sides.insert(path.to_owned(), vec![side]);
+        }
+    }
+}
+
+fn remove_side(sides: &mut HashMap<String, Vec<u32>>, path: &str, side: u32) {
+    if let Some(s) = sides.get_mut(path) {
+        s.retain(|&x| x != side);
+        if s.is_empty() {
+            sides.remove(path);
         }
     }
 }

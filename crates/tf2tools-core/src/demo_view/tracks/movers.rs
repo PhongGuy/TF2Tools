@@ -53,7 +53,7 @@ impl MoverPose {
 }
 
 // An angle difference folded into -180..180.
-fn wrap(delta: f32) -> f32 {
+pub(crate) fn wrap(delta: f32) -> f32 {
     (delta + 180.).rem_euclid(360.) - 180.
 }
 
