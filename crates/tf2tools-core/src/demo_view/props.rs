@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use super::MAX_MAP_BYTES;
 use super::lumps::{LUMP_PAKFILE, read_lump};
-use super::map_textures::read_map;
+use super::map_textures::{TextureLimits, read_map};
 use super::materials::MaterialFs;
 use super::placement::{PlacementError, StaticPlacement, read_placement};
 use super::studio::{
@@ -110,6 +110,7 @@ pub struct PropInstance {
     origin: [f32; 3],
     angles: [f32; 3],
     skin: u8,
+    looks: u32,
     light: PropLight,
     in_sky: bool,
 }
@@ -135,6 +136,11 @@ impl PropInstance {
         self.skin
     }
 
+    /// Its entry in `MapProps::texture_batch()`, and so in `ModelTextures::looks()`.
+    pub fn looks(&self) -> u32 {
+        self.looks
+    }
+
     /// How it is lit.
     pub fn light(&self) -> PropLight {
         self.light
@@ -152,6 +158,7 @@ impl PropInstance {
 pub struct MapProps {
     models: Vec<PropModel>,
     instances: Vec<PropInstance>,
+    batch: Vec<(u32, u8)>,
     lights: Vec<u32>,
     ambient: [f32; 3],
     missing_models: usize,
@@ -193,6 +200,22 @@ impl MapProps {
     /// Vertex-lit placements left on the ambient because a light budget ran out.
     pub fn light_over_budget(&self) -> usize {
         self.light_over_budget
+    }
+
+    /// One (materials, skin) per distinct model and skin, the skin clamped to the model's last
+    /// family, in first-use order; pass it to `load_model_textures`.
+    pub fn texture_batch(&self) -> Vec<(&StudioMaterials, u8)> {
+        self.batch
+            .iter()
+            .map(|&(model, skin)| (self.models[model as usize].materials(), skin))
+            .collect()
+    }
+
+    /// The prop texture budget: 48 MiB, starting at 1024 px compressed or 512 raw.
+    pub fn texture_limits(compressed: bool) -> TextureLimits {
+        TextureLimits::new(compressed)
+            .with_budget(48 << 20)
+            .with_max_side(if compressed { 1024 } else { 512 })
     }
 }
 
@@ -305,14 +328,26 @@ pub(crate) fn load_map_props_with(
         models.push(model);
     }
 
+    // Each distinct (model, drawable skin) gets one texture batch entry, numbered by first use;
+    // a skin past the model's families draws its last one, as the engine does.
+    let mut batch: Vec<(u32, u8)> = Vec::new();
+    let mut entry: HashMap<(u32, u8), u32> = HashMap::new();
     let (placed, mut instances): (Vec<&StaticPlacement>, Vec<PropInstance>) = counted
         .iter()
         .filter_map(|prop| {
+            let model = *loaded.get(prop.model.as_str())?;
+            let families = models[model as usize].materials().family_count();
+            let skin = usize::from(prop.skin).min(families.saturating_sub(1)) as u8;
+            let looks = *entry.entry((model, skin)).or_insert_with(|| {
+                batch.push((model, skin));
+                batch.len() as u32 - 1
+            });
             let instance = PropInstance {
-                model: *loaded.get(prop.model.as_str())?,
+                model,
                 origin: prop.origin,
                 angles: prop.angles,
                 skin: prop.skin,
+                looks,
                 light: PropLight::Ambient,
                 in_sky: prop.in_sky,
             };
@@ -334,6 +369,7 @@ pub(crate) fn load_map_props_with(
         models,
         missing_models: placement.statics.len() - instances.len(),
         instances,
+        batch,
         lights: lit.lights,
         ambient: placement.ambient(hdr),
         vhv_rejected: lit.vhv_rejected,
@@ -426,11 +462,13 @@ mod tests {
     use std::sync::atomic::AtomicBool;
 
     use super::*;
+    use crate::demo_view::model_textures::{GameMaterials, load_model_textures};
     use crate::demo_view::placement::DEFAULT_AMBIENT;
     use crate::demo_view::studio::fixture::{
         BoneSpec, GroupSpec, MdlSpec, MeshSpec, VertSpec, vtx_bytes, vvd_bytes,
     };
-    use crate::demo_view::test_support::{BspOptions, PropSpec, bsp, vhv_bytes};
+    use crate::demo_view::test_support::{BspOptions, PropSpec, RED_565, bsp, dxt1_vtf, vhv_bytes};
+    use crate::error::ModelTexturesError;
 
     const A: [u8; 4] = [10, 20, 30, 255];
     const B: [u8; 4] = [40, 50, 60, 255];
@@ -906,6 +944,7 @@ mod tests {
                 origin: [0.; 3],
                 angles: [0.; 3],
                 skin: 0,
+                looks: 0,
                 light: PropLight::Ambient,
                 in_sky: false,
             };
@@ -944,5 +983,74 @@ mod tests {
         );
         assert!(matches!(got, Err(MapPropsError::Cancelled)));
         assert_eq!(reads, ["sp_0.vhv"]);
+    }
+
+    #[test]
+    fn prop_textures_load_through_the_maps_pakfile() {
+        let tmp = tempfile::tempdir().unwrap();
+        let mut pak = model_files("models/props/a", 7, &seq(3));
+        pak.push((
+            "materials/models/props/crate.vmt".into(),
+            b"VertexLitGeneric { $basetexture models/props/crate }".to_vec(),
+        ));
+        pak.push((
+            "materials/models/props/crate.vtf".into(),
+            dxt1_vtf(4, 4, &[RED_565]),
+        ));
+        let props: Vec<PropSpec> = [0, 1, 0, 9]
+            .into_iter()
+            .map(|skin| {
+                let mut p = PropSpec::at("models/props/a.mdl", [0.; 3]);
+                p.skin = skin;
+                p
+            })
+            .collect();
+        let (tf, map) = write_map(tmp.path(), props, &pak);
+        let got = load_map_props(&tf, &map, false, &AtomicBool::new(false)).unwrap();
+        let looks: Vec<u32> = got.instances().iter().map(PropInstance::looks).collect();
+        assert_eq!(looks, [0, 1, 0, 1], "skin 9 takes the last of two families");
+        assert_eq!(got.instances()[3].skin(), 9);
+        let batch = got.texture_batch();
+        assert_eq!(
+            batch.iter().map(|(_, skin)| *skin).collect::<Vec<_>>(),
+            [0, 1]
+        );
+        let mut src = GameMaterials::open_map(&tf, &map).unwrap();
+        let textures = load_model_textures(
+            &mut src,
+            &batch,
+            MapProps::texture_limits(true),
+            &AtomicBool::new(false),
+        )
+        .unwrap();
+        assert_eq!((textures.textures().len(), textures.misses()), (1, 0));
+        for entry in textures.looks() {
+            assert_eq!(entry[0].texture(), Some(0));
+        }
+    }
+
+    #[test]
+    fn texture_limits_start_at_1024_compressed_and_512_raw_within_48_mib() {
+        let bc = MapProps::texture_limits(true);
+        let raw = MapProps::texture_limits(false);
+        assert_eq!(
+            (bc.max_side(), bc.budget_bytes(), bc.compressed()),
+            (1024, 48 << 20, true)
+        );
+        assert_eq!(
+            (raw.max_side(), raw.budget_bytes(), raw.compressed()),
+            (512, 48 << 20, false)
+        );
+    }
+
+    #[test]
+    fn a_map_source_with_nothing_to_read_is_no_install() {
+        let tmp = tempfile::tempdir().unwrap();
+        let tf = tmp.path().join("tf");
+        std::fs::create_dir_all(tf.join("maps")).unwrap();
+        assert!(matches!(
+            GameMaterials::open_map(&tf, &tf.join("maps/none.bsp")),
+            Err(ModelTexturesError::NoInstall)
+        ));
     }
 }

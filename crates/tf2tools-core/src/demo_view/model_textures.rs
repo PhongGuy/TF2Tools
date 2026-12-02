@@ -6,8 +6,10 @@ use std::fmt;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use super::MAX_MAP_BYTES;
+use super::lumps::{LUMP_PAKFILE, read_lump};
 use super::map_textures::{
-    MAX_RETAINED_SOURCE_BYTES, MapTexture, MaterialLook, Retained, TextureLimits, caps,
+    MAX_RETAINED_SOURCE_BYTES, MapTexture, MaterialLook, Retained, TextureLimits, caps, read_map,
 };
 use super::materials::{MaterialFs, Resolved, Surface, resolve_model};
 use super::studio::StudioMaterials;
@@ -25,6 +27,21 @@ impl GameMaterials {
     /// `tf_dir`; fails with `NoInstall` when none of the four opens.
     pub fn open(tf_dir: &Path) -> Result<GameMaterials, ModelTexturesError> {
         let fs = MaterialFs::game(tf_dir);
+        if fs.is_empty() {
+            return Err(ModelTexturesError::NoInstall);
+        }
+        Ok(GameMaterials { fs })
+    }
+
+    /// The search path a map's props read: the pakfile of `map`, its own content folder, then
+    /// the game VPKs under `tf_dir`. A map that cannot be read gives the VPKs alone; fails with
+    /// `NoInstall` when nothing opens.
+    pub fn open_map(tf_dir: &Path, map: &Path) -> Result<GameMaterials, ModelTexturesError> {
+        let pakfile = read_map(map)
+            .ok()
+            .and_then(|bsp| read_lump(&bsp, LUMP_PAKFILE, MAX_MAP_BYTES as usize).ok())
+            .unwrap_or_default();
+        let fs = MaterialFs::open(tf_dir, map, pakfile);
         if fs.is_empty() {
             return Err(ModelTexturesError::NoInstall);
         }
