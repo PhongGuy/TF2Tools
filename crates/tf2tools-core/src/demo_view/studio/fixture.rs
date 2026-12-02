@@ -198,7 +198,7 @@ impl BoneSpec {
     }
 }
 
-/// A v48 MDL as `bytes` lays it out.
+/// An MDL as `bytes` lays it out, in the v48 layout every version 44 to 48 shares.
 pub(crate) struct MdlSpec {
     pub(crate) version: i32,
     pub(crate) checksum: i32,

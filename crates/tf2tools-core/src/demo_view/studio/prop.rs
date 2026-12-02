@@ -82,7 +82,13 @@ mod tests {
     /// A six-vertex prop on slot 0 of two: LOD 0 has one strip group whose hardware vertices are
     /// `lod0`, its first six drawn as two triangles; LOD 1 one group of three.
     fn files(lod0: Vec<u16>) -> HashMap<String, Vec<u8>> {
+        files_at(48, lod0)
+    }
+
+    /// `files` with the MDL written at `version`.
+    fn files_at(version: i32, lod0: Vec<u16>) -> HashMap<String, Vec<u8>> {
         let mdl = MdlSpec {
+            version,
             checksum: 11,
             bones: vec![BoneSpec::new("root", -1, [0.; 3])],
             textures: vec!["crate", "unused"],
@@ -145,6 +151,32 @@ mod tests {
         );
         let counts: Vec<(u32, u32)> = layout.groups.iter().map(|g| (g.lod, g.verts)).collect();
         assert_eq!(counts, [(0, 6), (1, 3)]);
+    }
+
+    #[test]
+    fn older_studio_versions_load_the_same_prop_as_v48() {
+        let v48 = load(&files(vec![5, 4, 3, 2, 1, 0])).unwrap();
+        for version in [44, 45, 47] {
+            let old = load(&files_at(version, vec![5, 4, 3, 2, 1, 0]))
+                .unwrap_or_else(|e| panic!("v{version}: {e:?}"));
+            assert_eq!(old.mesh, v48.mesh, "v{version} mesh");
+            assert_eq!(old.materials, v48.materials, "v{version} materials");
+            assert_eq!(old.layout, v48.layout, "v{version} layout");
+        }
+    }
+
+    #[test]
+    fn a_v44_prop_gathers_its_lod0_vertices_through_vvd_fixups() {
+        // The VVD holds eight vertices; the fixup table picks the last six as LOD 0.
+        let mut f = files_at(44, vec![0, 1, 2, 3, 4, 5]);
+        let verts: Vec<VertSpec> = (0..8).map(|i| VertSpec::at(i as f32)).collect();
+        f.insert(
+            format!("{STEM}.vvd"),
+            vvd_bytes(11, 6, &verts, &[(0, 2, 6)]),
+        );
+        let prop = load(&f).unwrap();
+        let xs: Vec<f32> = prop.mesh.positions.iter().map(|p| p[0]).collect();
+        assert_eq!(xs, [2., 3., 4., 5., 6., 7.]);
     }
 
     #[test]
