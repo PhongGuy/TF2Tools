@@ -94,8 +94,10 @@ pub struct PropPack {
     pub ambient: [f32; 3],
     /// One per scene model; `None` when invalid.
     pub models: Vec<Option<PackedModel>>,
-    /// Sorted by (model, skin), instances contiguous.
+    /// The world's instances, sorted by (model, skin), instances contiguous.
     pub batches: Vec<PropBatch>,
+    /// The 3D sky's instances, sorted the same way and packed after every world instance.
+    pub sky_batches: Vec<PropBatch>,
     /// The origin of each packed instance.
     pub origins: Vec<[f32; 3]>,
     pub sky: usize,
@@ -105,12 +107,12 @@ pub struct PropPack {
 impl PropPack {
     /// Packs every valid model back to back (indices model-local u16, the index bytes padded
     /// to a multiple of 4) and every drawable instance, stably sorted by (model, skin).
-    /// A model is invalid when its position, normal and uv counts differ, it has more than
-    /// MAX_PROP_VERTICES vertices, its index count is not a multiple of 3, an index names a
-    /// vertex past its own, a group runs past its indices or its count is not a multiple of 3,
-    /// or it lies past MAX_PROP_MODELS. Instances in the sky count in `sky`; instances of a
-    /// missing or invalid model, or past MAX_PROP_INSTANCES, count in `skipped`. A light whose
-    /// range `first..first + vertices` passes `lights` becomes NO_LIGHT.
+    /// A model is invalid when its attribute counts differ, it passes MAX_PROP_VERTICES or
+    /// MAX_PROP_MODELS, or its indices or groups are not whole triangles within range.
+    ///
+    /// In-sky instances pack into `sky_batches` after the world's and count in `sky`; instances
+    /// of a missing or invalid model, or past the shared instance cap, count in `skipped`.
+    /// A light whose range passes `lights` becomes NO_LIGHT.
     pub fn new(scene: &PropScene) -> PropPack {
         let mut pack = PropPack {
             lights: scene.lights.clone(),
@@ -139,45 +141,37 @@ impl PropPack {
             pack.index_bytes.push(0);
         }
 
-        // Keep the first drawable instances up to the cap, then order them by (model, skin);
-        // the sort is stable, so instances of a batch keep their map order.
-        let mut drawable = Vec::new();
+        // Keep the first drawable instances up to the cap, world and sky alike, then order each
+        // by (model, skin); the sort is stable, so instances of a batch keep their map order.
+        let (mut world, mut sky) = (Vec::new(), Vec::new());
         for place in &scene.instances {
             let packed = pack
                 .models
                 .get(place.model as usize)
                 .and_then(Option::as_ref);
-            if place.in_sky {
-                pack.sky += 1;
-            } else if packed.is_none() || drawable.len() == MAX_PROP_INSTANCES {
+            pack.sky += usize::from(place.in_sky);
+            if packed.is_none() || world.len() + sky.len() == MAX_PROP_INSTANCES {
                 pack.skipped += 1;
+            } else if place.in_sky {
+                sky.push(place);
             } else {
-                drawable.push(place);
+                world.push(place);
             }
         }
-        drawable.sort_by_key(|place| (place.model, place.skin));
+        world.sort_by_key(|place| (place.model, place.skin));
+        sky.sort_by_key(|place| (place.model, place.skin));
 
-        for (i, place) in drawable.iter().enumerate() {
-            let vertex_count = scene.models[place.model as usize].positions.len() as u64;
-            write_instance(&mut pack, place, vertex_count);
-            let i = i as u32;
-            match pack.batches.last_mut() {
-                Some(batch) if (batch.model, batch.skin) == (place.model, place.skin) => {
-                    batch.instances.end = i + 1;
-                }
-                _ => pack.batches.push(PropBatch {
-                    model: place.model,
-                    skin: place.skin,
-                    instances: i..i + 1,
-                }),
-            }
-        }
+        // The sky's run follows the world's in the one instance buffer.
+        pack.batches = pack_run(&mut pack, scene, &world);
+        pack.sky_batches = pack_run(&mut pack, scene, &sky);
         pack
     }
 
-    /// (model, skin) of each batch, in batch order: the prop texture batch.
+    /// (model, skin) of each world batch, then of each sky batch: the prop texture batch.
     pub fn skin_batch(&self) -> Vec<(u32, u8)> {
-        self.batches.iter().map(|b| (b.model, b.skin)).collect()
+        (self.batches.iter().chain(&self.sky_batches))
+            .map(|b| (b.model, b.skin))
+            .collect()
     }
 
     /// Vertex plus index bytes.
@@ -195,14 +189,34 @@ impl PropPack {
         self.mesh_bytes() + self.light_bytes() + self.instance_bytes.len() as u64
     }
 
-    /// One per group of each batch's model.
+    /// One per group of each world and sky batch's model.
     pub fn draws(&self) -> usize {
-        self.batches
-            .iter()
+        (self.batches.iter().chain(&self.sky_batches))
             .filter_map(|b| self.models.get(b.model as usize)?.as_ref())
             .map(|m| m.groups.len())
             .sum()
     }
+}
+
+// Writes `places` after the instances already packed, one batch per (model, skin) run.
+fn pack_run(pack: &mut PropPack, scene: &PropScene, places: &[&PropPlace]) -> Vec<PropBatch> {
+    let mut batches: Vec<PropBatch> = Vec::new();
+    for place in places {
+        let i = pack.origins.len() as u32;
+        let vertex_count = scene.models[place.model as usize].positions.len() as u64;
+        write_instance(pack, place, vertex_count);
+        match batches.last_mut() {
+            Some(batch) if (batch.model, batch.skin) == (place.model, place.skin) => {
+                batch.instances.end = i + 1;
+            }
+            _ => batches.push(PropBatch {
+                model: place.model,
+                skin: place.skin,
+                instances: i..i + 1,
+            }),
+        }
+    }
+    batches
 }
 
 // A model is drawable only when every index and group stays inside its own data.

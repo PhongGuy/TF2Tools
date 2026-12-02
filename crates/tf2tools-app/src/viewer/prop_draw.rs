@@ -356,17 +356,28 @@ pub(crate) struct GpuProps {
     pub(crate) indices: wgpu::Buffer,
     pub(crate) instances: wgpu::Buffer,
     pub(crate) models: Vec<Option<PackedModel>>,
+    /// The world's batches then the sky's, in `PropPack::skin_batch` order.
     pub(crate) batches: Vec<PropBatch>,
+    /// Where the sky's batches start in `batches`.
+    sky_from: usize,
     /// Each instance's origin, in instance order, for sorting the translucent draws.
     pub(crate) origins: Vec<[f32; 3]>,
-    /// (instance, batch, group) of every blended group drawn, re-sorted far to near each frame.
-    translucent: Vec<(u32, usize, usize)>,
+    /// (instance, batch, group) of every blended group drawn, world then sky, each re-sorted
+    /// far to near from its own eye every frame.
+    translucent: [Vec<(u32, usize, usize)>; 2],
     /// The light and ambient buffers, bound as the pipelines' group 1, which keeps them alive.
     pub(crate) group: wgpu::BindGroup,
     /// `PropPack::gpu_bytes` of what was uploaded.
     pub(crate) bytes: u64,
     /// The applied textures; until then every group draws flat.
     pub(crate) skins: Option<PropSkins>,
+}
+
+/// Which of the props a draw takes: those standing in the world or those in the 3D sky.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum PropSet {
+    World = 0,
+    Sky = 1,
 }
 
 /// A model group's applied look: its material group, `None` drawing flat, and its pipeline.
@@ -387,14 +398,14 @@ pub(crate) struct PropSkins {
 }
 
 impl GpuProps {
-    /// Uploads `pack`'s buffers; `None` when it has no batches to draw. The light buffer holds
-    /// at least one entry, as a storage binding may not be empty.
+    /// Uploads `pack`'s buffers; `None` when it has neither world nor sky batches to draw.
+    /// The light buffer holds at least one entry, as a storage binding may not be empty.
     pub(crate) fn upload(
         device: &wgpu::Device,
         pipelines: &PropPipelines,
         pack: PropPack,
     ) -> Option<Self> {
-        if pack.batches.is_empty() {
+        if pack.batches.is_empty() && pack.sky_batches.is_empty() {
             return None;
         }
         let buffer = |label: &str, contents: &[u8], usage: wgpu::BufferUsages| {
@@ -449,9 +460,10 @@ impl GpuProps {
             group,
             bytes: pack.gpu_bytes(),
             models: pack.models,
-            batches: pack.batches,
+            sky_from: pack.batches.len(),
+            batches: [pack.batches, pack.sky_batches].concat(),
             origins: pack.origins,
-            translucent: Vec::new(),
+            translucent: [Vec::new(), Vec::new()],
             skins: None,
         })
     }
@@ -512,10 +524,11 @@ impl GpuProps {
             })
             .collect::<Vec<Vec<GroupLook>>>();
         // Blended groups draw one instance at a time, so each placed copy is listed for sorting.
-        self.translucent.clear();
+        self.translucent = [Vec::new(), Vec::new()];
         for (b, (batch, row)) in self.batches.iter().zip(&looks).enumerate() {
+            let set = usize::from(b >= self.sky_from);
             for (g, _) in (row.iter().enumerate()).filter(|(_, l)| l.pass == PropPass::Blended) {
-                (self.translucent).extend(batch.instances.clone().map(|i| (i, b, g)));
+                (self.translucent[set]).extend(batch.instances.clone().map(|i| (i, b, g)));
             }
         }
         self.skins = Some(PropSkins {
@@ -545,7 +558,20 @@ impl GpuProps {
             .unwrap_or((PropPass::CullNone, None, flat))
     }
 
-    /// Draws the opaque groups, one instanced call per (model, skin, group), cull-back ones
+    /// Whether `set` has any batch to draw.
+    pub(crate) fn has(&self, set: PropSet) -> bool {
+        !self.batches[self.span(set)].is_empty()
+    }
+
+    // The indices in `batches` of `set`'s batches.
+    fn span(&self, set: PropSet) -> std::ops::Range<usize> {
+        match set {
+            PropSet::World => 0..self.sky_from,
+            PropSet::Sky => self.sky_from..self.batches.len(),
+        }
+    }
+
+    /// Draws `set`'s opaque groups, one instanced call per (model, skin, group), cull-back ones
     /// first, and returns the calls made. Each model reads a vertex slice from its own start, so
     /// `vertex_index` stays model-local and indexes its instances' `.vhv` range; empty groups
     /// draw nothing and blended groups are left for the translucent pass.
@@ -555,6 +581,7 @@ impl GpuProps {
         pipelines: &PropPipelines,
         frame: &wgpu::BindGroup,
         flat: &wgpu::BindGroup,
+        set: PropSet,
     ) -> u32 {
         let mut draws = 0;
         let passes = [
@@ -567,7 +594,8 @@ impl GpuProps {
         let mut bound: Option<Option<u32>> = None;
         for (wanted, pipeline) in passes {
             let mut piped = false;
-            for (b, batch) in self.batches.iter().enumerate() {
+            for b in self.span(set) {
+                let batch = &self.batches[b];
                 let Some(model) = (self.models.get(batch.model as usize)).and_then(Option::as_ref)
                 else {
                     continue;
@@ -607,24 +635,41 @@ impl GpuProps {
         draws
     }
 
-    /// Draws the blended groups after the map's own, each instance alone and far to near from
-    /// `eye` so nearer glass blends over farther, and returns the calls made.
+    /// Draws `set`'s blended groups after the map's own, each instance alone and far to near
+    /// from `eye` so nearer glass blends over farther, and returns the calls made.
     pub(crate) fn draw_blended(
         &mut self,
         pass: &mut wgpu::RenderPass<'_>,
         pipelines: &PropPipelines,
         frame: &wgpu::BindGroup,
         flat: &wgpu::BindGroup,
+        set: PropSet,
         eye: [f32; 3],
     ) -> u32 {
-        if self.translucent.is_empty() {
+        let mut translucent = std::mem::take(&mut self.translucent[set as usize]);
+        let draws = self.blended(&mut translucent, pass, pipelines, frame, flat, eye);
+        self.translucent[set as usize] = translucent;
+        draws
+    }
+
+    // The listed blended instances, re-sorted far to near from `eye` before drawing.
+    fn blended(
+        &self,
+        translucent: &mut [(u32, usize, usize)],
+        pass: &mut wgpu::RenderPass<'_>,
+        pipelines: &PropPipelines,
+        frame: &wgpu::BindGroup,
+        flat: &wgpu::BindGroup,
+        eye: [f32; 3],
+    ) -> u32 {
+        if translucent.is_empty() {
             return 0;
         }
         let origins = &self.origins;
         let far = |&(i, _, _): &(u32, usize, usize)| {
             (origins.get(i as usize)).map_or(0., |&origin| distance2(origin, eye))
         };
-        (self.translucent).sort_unstable_by(|a, b| far(b).total_cmp(&far(a)));
+        translucent.sort_unstable_by(|a, b| far(b).total_cmp(&far(a)));
         pass.set_pipeline(&pipelines.blended);
         pass.set_bind_group(0, frame, &[]);
         pass.set_bind_group(1, &self.group, &[]);
@@ -634,7 +679,7 @@ impl GpuProps {
         // Neighbours in depth order often share a model or material, so each rebinds on change.
         let mut sliced: Option<u32> = None;
         let mut bound: Option<Option<u32>> = None;
-        for &(i, b, g) in &self.translucent {
+        for &(i, b, g) in translucent.iter() {
             let Some((model_index, model)) = (self.batches.get(b)).and_then(|batch| {
                 let model = self.models.get(batch.model as usize)?.as_ref()?;
                 Some((batch.model, model))

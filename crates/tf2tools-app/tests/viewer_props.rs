@@ -14,6 +14,7 @@ use tf2tools_app::viewer::skin_draw::SkinLook;
 use tf2tools_core::{Surface, load_map_mesh};
 
 use crate::support::demo_view_fixtures::{BspOptions, bsp};
+use crate::support::fake_props::{plate, prop_at};
 
 fn tri(material: usize) -> PropMesh {
     PropMesh {
@@ -171,7 +172,7 @@ fn a_light_range_past_the_lights_falls_back_to_the_ambient() {
 }
 
 #[test]
-fn sky_props_and_props_of_missing_or_broken_models_are_left_out_and_counted() {
+fn sky_props_stay_out_of_world_batches_and_broken_models_are_left_out_and_counted() {
     let mut short_normals = tri(0);
     short_normals.normals.pop();
     let mut index_past = tri(0);
@@ -325,4 +326,52 @@ fn each_look_picks_its_kind_and_pipeline() {
         prop_look(Some(&look(Some(0), Surface::Unlit, false)), &[true]),
         picked(0, PropPass::CullBack)
     );
+}
+
+#[test]
+fn sky_instances_pack_after_the_world_in_their_own_batches() {
+    let mut sky = prop_at(0, [1., 2., 3.], None);
+    sky.in_sky = true;
+    let scene = PropScene {
+        models: vec![plate(true)],
+        instances: vec![sky, prop_at(0, [4., 5., 6.], None)],
+        ..PropScene::default()
+    };
+    let pack = PropPack::new(&scene);
+    assert_eq!(
+        pack.batches,
+        [PropBatch {
+            model: 0,
+            skin: 0,
+            instances: 0..1
+        }]
+    );
+    assert_eq!(
+        pack.sky_batches,
+        [PropBatch {
+            model: 0,
+            skin: 0,
+            instances: 1..2
+        }]
+    );
+    assert_eq!(pack.origins, [[4., 5., 6.], [1., 2., 3.]]);
+    assert_eq!(pack.sky, 1);
+    assert_eq!(pack.skin_batch(), [(0, 0), (0, 0)]);
+}
+
+#[test]
+fn sky_instances_share_the_instance_cap_in_scene_order() {
+    let mut sky = place(0, 0, [0.; 3]);
+    sky.in_sky = true;
+    let mut instances = vec![place(0, 0, [0.; 3]); MAX_PROP_INSTANCES];
+    instances.push(sky);
+    let scene = PropScene {
+        models: vec![tri(0)],
+        instances,
+        ..PropScene::default()
+    };
+    let pack = PropPack::new(&scene);
+    assert!(pack.sky_batches.is_empty(), "{:?}", pack.sky_batches);
+    assert_eq!((pack.sky, pack.skipped), (1, 1));
+    assert_eq!(pack.origins.len(), MAX_PROP_INSTANCES);
 }

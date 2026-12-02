@@ -80,7 +80,8 @@ fn bench_size(mesh: &Arc<MapMesh>, width: u32, height: u32, frames: u64) -> Resu
             | RenderEvent::TexturesLoaded { .. }
             | RenderEvent::ArmsLoaded { .. }
             | RenderEvent::PropsLoaded { .. }
-            | RenderEvent::PropTexturesLoaded { .. },
+            | RenderEvent::PropTexturesLoaded { .. }
+            | RenderEvent::SkyLoaded { .. },
         )
         | Err(_) => {
             return Err("the renderer did not start".into());
@@ -130,7 +131,8 @@ fn bench_size(mesh: &Arc<MapMesh>, width: u32, height: u32, frames: u64) -> Resu
                 | RenderEvent::TexturesLoaded { .. }
                 | RenderEvent::ArmsLoaded { .. }
                 | RenderEvent::PropsLoaded { .. }
-                | RenderEvent::PropTexturesLoaded { .. },
+                | RenderEvent::PropTexturesLoaded { .. }
+                | RenderEvent::SkyLoaded { .. },
             ) => {}
             Ok(RenderEvent::Failed(error)) => return Err(error.to_string()),
             Err(_) => return Err("the renderer stopped early".into()),

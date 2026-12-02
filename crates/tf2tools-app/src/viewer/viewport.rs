@@ -582,6 +582,12 @@ impl DemoViewport {
             }
             RenderEvent::PropsLoaded { loaded: false }
             | RenderEvent::PropTexturesLoaded { loaded: false } => {}
+            // A sky that arrives later replaces the clear colour around the map.
+            RenderEvent::SkyLoaded { loaded: true } => {
+                self.draw();
+                cx.notify();
+            }
+            RenderEvent::SkyLoaded { loaded: false } => {}
         }
     }
 

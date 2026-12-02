@@ -11,8 +11,8 @@ use std::time::{Duration, Instant};
 
 use gpui_kit::RenderImage;
 use tf2tools_core::{
-    AnimInput, MapMesh, MapProps, MapTextures, MoverPose, StudioMaterials, Team, TextureLimits,
-    TfClass, WeaponModels,
+    AnimInput, MapMesh, MapProps, MapTextures, MoverPose, SkyBox, StudioMaterials, Team,
+    TextureLimits, TfClass, WeaponModels,
 };
 use wgpu::util::DeviceExt as _;
 
@@ -22,16 +22,18 @@ use super::map_draw::{
     MapLayouts, MapPipelines, MapScene, TextureLoader, TextureLoads, core_textures,
 };
 use super::math::{
-    eye_of, mover_vertices, padded_row_bytes, player_box_vertices, projectile_vertices, unpad_rows,
+    eye_of, mover_vertices, padded_row_bytes, player_box_vertices, projectile_vertices,
+    sky_view_proj, unpad_rows,
 };
 use super::model_cache::texture_side;
-use super::prop_draw::{GpuProps, PropLoader, PropPipelines, core_props};
+use super::prop_draw::{GpuProps, PropLoader, PropPipelines, PropSet, core_props};
 use super::prop_pack::PropPack;
 use super::rig::{self, ModelLoader, Rig, RigLoader, core_models, rigs_only};
 use super::skin_draw::{
     self, GpuSkins, ModelSkins, PLAYER_SKIN_BUDGET, PLAYER_SKIN_SIDE, SkinLoader, SkinLoads,
     SkinPipelines, core_skins,
 };
+use super::sky_draw::{SkyCube, SkyLoader, SkyLoads, core_sky};
 use super::viewmodel::{GpuArms, ViewRig, ViewmodelPass};
 use super::{
     DrawRequest, FrameStats, PlayerBox, PlayerDraw, ProjectileShot, RenderEvent, RendererError,
@@ -161,6 +163,10 @@ pub(crate) enum Command {
     PropTexturesDone {
         generation: u64,
         result: Result<ModelSkins, String>,
+    },
+    SkyDone {
+        generation: u64,
+        result: Result<SkyBox, String>,
     },
     Draw(DrawRequest),
     Stop,
@@ -578,7 +584,13 @@ pub struct Renderer {
 impl Renderer {
     /// Starts the worker with the real rigs and weapons; its first event is `Ready` or `Failed`.
     pub fn spawn() -> Self {
-        Self::spawn_with_all(core_models(), core_textures(), core_skins(), core_props())
+        Self::spawn_with_all(
+            core_models(),
+            core_textures(),
+            core_skins(),
+            core_props(),
+            core_sky(),
+        )
     }
 
     /// Starts the worker, reading class rigs through `rigs` once `load_models` names a folder.
@@ -594,19 +606,32 @@ impl Renderer {
     /// Starts the worker reading each folder's models through one source `models` opens, and
     /// map textures through `textures`.
     pub fn spawn_with_models(models: ModelLoader, textures: TextureLoader) -> Self {
-        Self::spawn_with_all(models, textures, core_skins(), core_props())
+        Self::spawn_with_all(models, textures, core_skins(), core_props(), core_sky())
     }
 
     /// Starts the worker reading each folder's models through one source `models` opens, with
     /// the model cache held to `caps`, and the real map textures and player skins.
     pub fn spawn_with_caps(models: ModelLoader, caps: ModelCaps) -> Self {
-        Self::spawn_with_capped(models, core_textures(), core_skins(), core_props(), caps)
+        Self::spawn_with_capped(
+            models,
+            core_textures(),
+            core_skins(),
+            core_props(),
+            core_sky(),
+            caps,
+        )
     }
 
     /// Starts the worker with `rigs` for class models, the real map textures, and player skins
     /// read through `skins` whenever `load_models` names a folder.
     pub fn spawn_with_skins(rigs: RigLoader, skins: SkinLoader) -> Self {
-        Self::spawn_with_all(rigs_only(rigs), core_textures(), skins, core_props())
+        Self::spawn_with_all(
+            rigs_only(rigs),
+            core_textures(),
+            skins,
+            core_props(),
+            core_sky(),
+        )
     }
 
     /// Starts the worker with the real class models and player skins, map textures through
@@ -617,8 +642,15 @@ impl Renderer {
             textures,
             core_skins(),
             props,
+            core_sky(),
             ModelCaps::default(),
         )
+    }
+
+    /// Starts the worker with the real class models and player skins, map textures through
+    /// `textures`, the map's props through `props` and its sky through `sky`.
+    pub fn spawn_with_sky(textures: TextureLoader, props: PropLoader, sky: SkyLoader) -> Self {
+        Self::spawn_with_all(core_models(), textures, core_skins(), props, sky)
     }
 
     fn spawn_with_all(
@@ -626,8 +658,9 @@ impl Renderer {
         textures: TextureLoader,
         skins: SkinLoader,
         props: PropLoader,
+        sky: SkyLoader,
     ) -> Self {
-        Self::spawn_with_capped(models, textures, skins, props, ModelCaps::default())
+        Self::spawn_with_capped(models, textures, skins, props, sky, ModelCaps::default())
     }
 
     fn spawn_with_capped(
@@ -635,6 +668,7 @@ impl Renderer {
         textures: TextureLoader,
         skins: SkinLoader,
         props: PropLoader,
+        sky: SkyLoader,
         caps: ModelCaps,
     ) -> Self {
         let (commands, inbox) = mpsc::channel();
@@ -643,6 +677,7 @@ impl Renderer {
         let models = Models::new(models, commands.clone(), caps);
         let textures = TextureLoads::new(textures, props, commands.clone());
         let skins = SkinLoads::new(skins, commands.clone());
+        let sky = SkyLoads::new(sky, commands.clone());
         let (sender, events) = async_channel::unbounded();
         let worker_sender = sender.clone();
         let id = NEXT_WORKER.fetch_add(1, Ordering::Relaxed);
@@ -657,9 +692,9 @@ impl Renderer {
                     return;
                 }
                 // A panic (wgpu reports validation errors that way) ends the worker as a failure.
-                if let Err(payload) =
-                    crate::crash::catching(|| run(&inbox, &worker_sender, models, textures, skins))
-                {
+                if let Err(payload) = crate::crash::catching(|| {
+                    run(&inbox, &worker_sender, models, textures, skins, sky)
+                }) {
                     let error = RendererError::Device(crate::crash::panic_text(payload.as_ref()));
                     let _ = worker_sender.try_send(RenderEvent::Failed(error));
                 }
@@ -795,8 +830,9 @@ fn run(
     mut models: Models,
     textures: TextureLoads,
     skins: SkinLoads,
+    sky: SkyLoads,
 ) {
-    let mut gpu = match Gpu::new(textures, skins) {
+    let mut gpu = match Gpu::new(textures, skins, sky) {
         Ok(gpu) => gpu,
         Err(error) => {
             let _ = events.try_send(RenderEvent::Failed(error));
@@ -904,6 +940,7 @@ fn step(
             Command::PropTexturesDone { generation, result } => {
                 gpu.prop_textures_done(generation, &result, events);
             }
+            Command::SkyDone { generation, result } => gpu.sky_done(generation, result, events),
             Command::Draw(request) => draw = Some(request),
             Command::Stop => return Ok(true),
         }
@@ -1013,6 +1050,9 @@ struct Gpu {
     map_pipelines: MapPipelines,
     uniforms: wgpu::Buffer,
     bind_group: wgpu::BindGroup,
+    // The sky pass's own copy of the frame uniforms.
+    sky_uniforms: wgpu::Buffer,
+    sky_group: wgpu::BindGroup,
     palette_layout: wgpu::BindGroupLayout,
     // The device's uniform offset alignment, which sets the palette stride.
     alignment: u32,
@@ -1024,6 +1064,9 @@ struct Gpu {
     // Whether the device took BC texture compression, which sets the texture load's limits.
     bc: bool,
     skins: SkinLoads,
+    sky: SkyLoads,
+    // The current scene's 2D sky, ready once its faces load.
+    sky_cube: SkyCube,
     skin_layout: wgpu::BindGroupLayout,
     skin_sampler: wgpu::Sampler,
     // The white texel behind `flat_group`, which every untextured model range draws with.
@@ -1040,7 +1083,7 @@ struct Gpu {
 }
 
 impl Gpu {
-    fn new(textures: TextureLoads, skins: SkinLoads) -> Result<Self, RendererError> {
+    fn new(textures: TextureLoads, skins: SkinLoads, sky: SkyLoads) -> Result<Self, RendererError> {
         let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
         // High performance ranks discrete GPUs first and CPU renderers such as lavapipe last.
         let options = wgpu::RequestAdapterOptions {
@@ -1086,14 +1129,24 @@ impl Gpu {
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
-        let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("viewer"),
-            layout: &layout,
-            entries: &[wgpu::BindGroupEntry {
-                binding: 0,
-                resource: uniforms.as_entire_binding(),
-            }],
+        let frame_group = |label, buffer: &wgpu::Buffer| {
+            device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some(label),
+                layout: &layout,
+                entries: &[wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: buffer.as_entire_binding(),
+                }],
+            })
+        };
+        let bind_group = frame_group("viewer", &uniforms);
+        let sky_uniforms = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("viewer sky uniforms"),
+            size: UNIFORM_BYTES,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
         });
+        let sky_group = frame_group("viewer sky", &sky_uniforms);
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("viewer"),
             bind_group_layouts: &[Some(&layout)],
@@ -1183,6 +1236,7 @@ impl Gpu {
         let prop_pipelines = PropPipelines::new(&device, &layout, &skin_layout);
         let alignment = device.limits().min_uniform_buffer_offset_alignment;
         let viewmodel = ViewmodelPass::new(&device, &layout, &palette_layout, alignment);
+        let sky_cube = SkyCube::new(&device, &layout);
         let map_layouts = MapLayouts::new(&device);
         let map_pipelines = MapPipelines::new(&device, &layout, &map_layouts);
         Ok(Self {
@@ -1197,6 +1251,8 @@ impl Gpu {
             map_pipelines,
             uniforms,
             bind_group,
+            sky_uniforms,
+            sky_group,
             palette_layout,
             alignment,
             map: None,
@@ -1205,6 +1261,8 @@ impl Gpu {
             prop_pipelines,
             bc,
             skins,
+            sky,
+            sky_cube,
             skin_layout,
             skin_sampler,
             flat_texel,
@@ -1235,6 +1293,8 @@ impl Gpu {
             map_pipelines,
             uniforms,
             bind_group,
+            sky_uniforms,
+            sky_group,
             palette_layout,
             alignment: _,
             map,
@@ -1243,6 +1303,8 @@ impl Gpu {
             prop_pipelines,
             bc: _,
             mut skins,
+            mut sky,
+            sky_cube,
             skin_layout,
             skin_sampler,
             flat_texel,
@@ -1258,7 +1320,9 @@ impl Gpu {
         } = self;
         textures.forget();
         skins.forget();
+        sky.forget();
         drop(models);
+        drop(sky_cube);
         drop(player_skins);
         drop(flat_group);
         drop(flat_texel);
@@ -1274,8 +1338,10 @@ impl Gpu {
         drop(prop_pipelines);
         drop(map);
         drop(bind_group);
+        drop(sky_group);
         drop(palette_layout);
         drop(uniforms);
+        drop(sky_uniforms);
         drop(map_pipelines);
         drop(map_layouts);
         drop(skin_pipelines);
@@ -1291,6 +1357,8 @@ impl Gpu {
     // moving parts are posed on the next draw.
     fn load_scene(&mut self, mesh: &Arc<MapMesh>) {
         self.textures.forget();
+        self.sky.forget();
+        self.sky_cube.clear();
         self.props = None;
         self.movers.scene = Some(Arc::clone(mesh));
         self.movers.written = None;
@@ -1298,17 +1366,53 @@ impl Gpu {
     }
 
     // Starts loading the current scene's textures; with no map to draw there is nothing to do.
-    // A new load drops the props the last one uploaded, so a failed reload leaves none behind.
+    // A new load drops the props and the sky the last one uploaded, and forgets its sky load,
+    // so a failed reload leaves neither behind.
     fn load_textures(&mut self, tf_dir: PathBuf, map: PathBuf) {
         self.props = None;
+        self.sky.forget();
+        self.sky_cube.clear();
         let Some(mesh) = self.movers.scene.clone().filter(|_| self.map.is_some()) else {
             return;
         };
         let limits = TextureLimits::new(self.bc);
         // Props hold their own texture budget, never the model pool weapons share.
         let prop_limits = MapProps::texture_limits(self.bc);
+        // The sky loads on its own thread so a slow one never holds up the props.
+        if let Some(name) = mesh.sky_name() {
+            let (tf_dir, map) = (tf_dir.clone(), map.clone());
+            self.sky.start(tf_dir, map, name.to_owned(), limits);
+        }
         self.textures
             .start((tf_dir, map), mesh, limits, prop_limits);
+    }
+
+    // Keeps the newest load's sky for the sky pass; a stale result is dropped unseen, and a
+    // failure, or a sky with no map left to draw around, keeps the clear colour with one warning.
+    fn sky_done(
+        &mut self,
+        generation: u64,
+        result: Result<SkyBox, String>,
+        events: &async_channel::Sender<RenderEvent>,
+    ) {
+        if !self.sky.is_current(generation) {
+            return;
+        }
+        let loaded = match result {
+            Ok(sky) if self.map.is_some() => {
+                self.sky_cube.apply(&self.device, &self.queue, &sky);
+                true
+            }
+            Ok(_) => {
+                tracing::warn!("the demo viewer dropped a sky with no map to draw around");
+                false
+            }
+            Err(error) => {
+                tracing::warn!(%error, "the demo viewer draws the map without its sky");
+                false
+            }
+        };
+        let _ = events.try_send(RenderEvent::SkyLoaded { loaded });
     }
 
     // Uploads the newest load's props; a stale result is dropped unseen, and a failure leaves
@@ -1793,16 +1897,28 @@ impl Gpu {
             let len = (x * x + y * y + z * z).sqrt();
             [x / len, y / len, z / len, 0.0]
         };
-        let mut uniform = Vec::with_capacity(UNIFORM_BYTES as usize);
-        for value in request.view_proj.iter().flatten().chain(&light) {
-            uniform.extend_from_slice(&value.to_ne_bytes());
-        }
-        self.queue.write_buffer(&self.uniforms, 0, &uniform);
+        self.queue
+            .write_buffer(&self.uniforms, 0, &uniform_bytes(request.view_proj, light));
         let mut encoder = self.device.create_command_encoder(&Default::default());
         let mut prop_draws = 0;
-        {
+        // The sky draws first: the 2D cube whenever its faces are in, then the 3D skybox's faces
+        // and props from its sky camera, so the world covers both; the world pass then keeps
+        // its colour and starts depth afresh. In-sky props with no camera draw nowhere.
+        let camera = (self.movers.scene.as_ref()).and_then(|mesh| mesh.sky_camera());
+        let sky_faces = self.map.as_ref().is_some_and(MapScene::has_sky);
+        let sky_props = (self.props.as_ref()).is_some_and(|props| props.has(PropSet::Sky));
+        let skybox = camera.filter(|_| self.map.is_some() && (sky_faces || sky_props));
+        let cube = self.sky_cube.ready();
+        if cube || skybox.is_some() {
+            if cube {
+                self.sky_cube.prepare(&self.queue, request.view_proj);
+            }
+            if let Some(camera) = skybox {
+                let sky_proj = sky_view_proj(request.view_proj, camera.origin(), camera.scale());
+                (self.queue).write_buffer(&self.sky_uniforms, 0, &uniform_bytes(sky_proj, light));
+            }
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("viewer"),
+                label: Some("viewer sky"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                     view: &targets.color_view,
                     depth_slice: None,
@@ -1824,13 +1940,68 @@ impl Gpu {
                 occlusion_query_set: None,
                 multiview_mask: None,
             });
+            if cube {
+                self.sky_cube.draw(&mut pass);
+            }
+            if let (Some(camera), Some(map)) = (skybox, &mut self.map) {
+                let (origin, scale) = (camera.origin(), camera.scale());
+                let eye = eye_of(request.view_proj);
+                let sky_eye = [0, 1, 2].map(|i| origin[i] + eye[i] / scale);
+                let (pipelines, frame, flat) =
+                    (&self.prop_pipelines, &self.sky_group, &self.flat_group);
+                map.draw_sky_opaque(&mut pass, &self.map_pipelines, frame);
+                if let Some(props) = &self.props {
+                    prop_draws += props.draw(&mut pass, pipelines, frame, flat, PropSet::Sky);
+                }
+                map.draw_sky_blended(&mut pass, &self.map_pipelines, frame, sky_eye);
+                if let Some(props) = &mut self.props {
+                    prop_draws += props.draw_blended(
+                        &mut pass,
+                        pipelines,
+                        frame,
+                        flat,
+                        PropSet::Sky,
+                        sky_eye,
+                    );
+                }
+            }
+        }
+        let world_colour = match cube || skybox.is_some() {
+            true => wgpu::LoadOp::Load,
+            false => wgpu::LoadOp::Clear(CLEAR),
+        };
+        {
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("viewer"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &targets.color_view,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: world_colour,
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                    view: &targets.depth_view,
+                    depth_ops: Some(wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(1.0),
+                        store: wgpu::StoreOp::Discard,
+                    }),
+                    stencil_ops: None,
+                }),
+                timestamp_writes: None,
+                occlusion_query_set: None,
+                multiview_mask: None,
+            });
             if let Some(map) = &self.map {
                 map.draw_opaque(&mut pass, &self.map_pipelines, &self.bind_group);
             }
             // Props stand in the world's depth, so walls hide them and they hide what follows.
             if let Some(props) = &self.props {
                 let pipelines = &self.prop_pipelines;
-                prop_draws = props.draw(&mut pass, pipelines, &self.bind_group, &self.flat_group);
+                let (frame, flat) = (&self.bind_group, &self.flat_group);
+                prop_draws += props.draw(&mut pass, pipelines, frame, flat, PropSet::World);
             }
             // Doors and lifts draw untextured, from their own posed buffer.
             if let Some(vertices) = (self.movers.buffer.as_ref()).filter(|_| self.movers.count > 0)
@@ -1916,8 +2087,9 @@ impl Gpu {
             if let Some(props) = &mut self.props {
                 let (pipelines, frame) = (&self.prop_pipelines, &self.bind_group);
                 let eye = eye_of(request.view_proj);
+                let flat = &self.flat_group;
                 prop_draws +=
-                    props.draw_blended(&mut pass, pipelines, frame, &self.flat_group, eye);
+                    props.draw_blended(&mut pass, pipelines, frame, flat, PropSet::World, eye);
             }
         }
         // Over everything the world drew, translucent surfaces included; the arms and weapon
@@ -2084,4 +2256,17 @@ pub(crate) fn draw_ranges(
         pass.set_bind_group(2, look, &[]);
         pass.draw_indexed(range.clone(), 0, 0..1);
     }
+}
+
+/// One frame uniform: column-major `view_proj` then `light`, in native byte order.
+pub(crate) fn uniform_bytes(
+    view_proj: [[f32; 4]; 4],
+    light: [f32; 4],
+) -> [u8; UNIFORM_BYTES as usize] {
+    let mut bytes = [0u8; UNIFORM_BYTES as usize];
+    let values = view_proj.iter().flatten().chain(&light);
+    for (chunk, value) in bytes.as_chunks_mut::<4>().0.iter_mut().zip(values) {
+        chunk.copy_from_slice(&value.to_ne_bytes());
+    }
+    bytes
 }

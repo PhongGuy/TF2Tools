@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 use std::time::{Duration, Instant};
 
-use crate::support::demo_view_fixtures::{BspOptions, bsp};
+use crate::support::demo_view_fixtures::{BspOptions, Split, bsp};
 use crate::support::fake_props::{no_skins, one_plate, plate, prop_at, prop_loader};
 use crate::support::fake_rig::{
     Asked, FakeModels, FakeRig, SCATTERGUN, every_skin, fake_loader, items, look, pose_input,
@@ -25,10 +25,12 @@ use tf2tools_app::viewer::renderer::join_render_workers;
 use tf2tools_app::viewer::rig::core_models;
 use tf2tools_app::viewer::rig::{ModelLoader, RigLoader, core_rigs};
 use tf2tools_app::viewer::skin_draw::{ModelSkins, SkinLoader, SkinLook};
+use tf2tools_app::viewer::sky_draw::SkyLoader;
 use tf2tools_app::viewer::stats::percentiles;
 use tf2tools_app::viewer::{DrawRequest, RenderEvent, Renderer, SceneRenderer, math};
 use tf2tools_app::viewer::{FrameStats, PlayerBox, PlayerDraw, ProjectileShot};
 use tf2tools_core::ItemTables;
+use tf2tools_core::SkyBox;
 use tf2tools_core::load_map_mesh;
 use tf2tools_core::{AnimSlots, MoverPose, Team, Tf2Install, TfClass, ViewInput, read_demo_tracks};
 use tf2tools_core::{
@@ -3496,4 +3498,439 @@ fn cp_sunshine_props_fit_their_budgets_and_the_frame_gate() {
 #[ignore = "needs TF2TOOLS_TF2_GAME and a release build"]
 fn koth_product_final_props_fit_their_budgets_and_the_frame_gate() {
     real_props_gate("koth_product_final");
+}
+
+// Plane x = 90 makes blue brush *1 (true spot x 36..100, y 0..64, z 0) the 3D skybox and the
+// grey floor (x 0..64) the world. From the sky camera at (98, 0, 1), scale 16, the brush shows
+// at x -992..32, y 0..1024, z -16.
+fn skybox_map(camera: bool) -> BspOptions {
+    let sky = "\"classname\" \"sky_camera\"\n\"origin\" \"98 0 1\"\n\"scale\" \"16\"";
+    BspOptions {
+        split: Some(Split { back_solid: false }),
+        split_dist: 90.0,
+        brush_blue: true,
+        entities: if camera {
+            vec![sky.to_owned()]
+        } else {
+            Vec::new()
+        },
+        ..BspOptions::default()
+    }
+}
+
+// The centre pixel of one 64x48 frame from `eye` at `yaw`, `pitch`, as (r, g, b).
+fn centre_from(
+    renderer: &Renderer,
+    events: &async_channel::Receiver<RenderEvent>,
+    seq: u64,
+    eye: [f32; 3],
+    (yaw, pitch): (f32, f32),
+) -> (u8, u8, u8) {
+    renderer.draw(DrawRequest {
+        width: 64,
+        height: 48,
+        view_proj: math::view_proj(eye, yaw, pitch, 64. / 48.),
+        seq,
+        players: Arc::from([]),
+        projectiles: Arc::from([]),
+        movers: Arc::from([]),
+        viewmodel: None,
+    });
+    loop {
+        if let RenderEvent::Frame {
+            image, seq: got, ..
+        } = next_event(events, "the frame")
+            && got == seq
+        {
+            let bytes = image.as_bytes(0).expect("one frame");
+            let at = (24 * 64 + 32) * 4;
+            return (bytes[at + 2], bytes[at + 1], bytes[at]);
+        }
+    }
+}
+
+const DOWN: (f32, f32) = (0., 89.);
+
+// `is_blue` (b > r) already exists in this file; the sky checks need clear blue.
+fn is_sky_blue((r, g, b): (u8, u8, u8)) -> bool {
+    b > r.saturating_add(40) && b > g.saturating_add(40)
+}
+
+// `is_grey` already exists in this file for another check; this one is the lit floor.
+fn is_floor_grey((r, g, b): (u8, u8, u8)) -> bool {
+    r > 120 && r.abs_diff(g) < 8 && g.abs_diff(b) < 8
+}
+
+#[test]
+fn the_3d_skybox_draws_scaled_from_the_sky_camera_behind_the_world() {
+    let _turn = one_at_a_time();
+    let (renderer, events) = ready_with_map(skybox_map(true));
+    let true_spot = centre_from(&renderer, &events, 1, [80., 30., 300.], DOWN);
+    assert!(
+        !is_sky_blue(true_spot),
+        "the brush still stands at its true spot: {true_spot:?}"
+    );
+    let scaled = centre_from(&renderer, &events, 2, [-512., 512., 3000.], DOWN);
+    assert!(is_sky_blue(scaled), "no scaled skybox: {scaled:?}");
+    // The scaled brush lies under the floor here but is nearer in sky depth; the world wins
+    // only because depth is cleared after the sky.
+    let over_floor = centre_from(&renderer, &events, 3, [0., 32., 1000.], DOWN);
+    assert!(is_floor_grey(over_floor), "{over_floor:?}");
+    drop(renderer);
+    wait_closed(&events);
+}
+
+#[test]
+fn without_a_sky_camera_the_brush_draws_where_it_stands() {
+    let _turn = one_at_a_time();
+    let (renderer, events) = ready_with_map(skybox_map(false));
+    assert!(is_sky_blue(centre_from(
+        &renderer,
+        &events,
+        1,
+        [80., 30., 300.],
+        DOWN
+    )));
+    assert!(!is_sky_blue(centre_from(
+        &renderer,
+        &events,
+        2,
+        [-512., 512., 3000.],
+        DOWN
+    )));
+    drop(renderer);
+    wait_closed(&events);
+}
+
+fn sky_loader(make: impl Fn(&str) -> Result<SkyBox, String> + Send + Sync + 'static) -> SkyLoader {
+    Arc::new(
+        move |_tf: &Path, _map: &Path, name: &str, _l: TextureLimits, _c: &AtomicBool| make(name),
+    )
+}
+
+// rt red, lf green, bk blue, ft yellow, up magenta, dn cyan.
+fn six_colours() -> SkyBox {
+    let c = [
+        [255, 0, 0],
+        [0, 255, 0],
+        [0, 0, 255],
+        [255, 255, 0],
+        [255, 0, 255],
+        [0, 255, 255],
+    ];
+    SkyBox::new(c.map(|[r, g, b]| Some(solid([r, g, b, 255]))))
+}
+
+fn with_sky(
+    loader: SkyLoader,
+    opts: BspOptions,
+) -> (Renderer, async_channel::Receiver<RenderEvent>) {
+    let renderer = Renderer::spawn_with_sky(core_textures(), core_props(), loader);
+    let events = renderer.events();
+    assert!(
+        matches!(next_event(&events, "the device"), RenderEvent::Ready),
+        "no usable GPU adapter"
+    );
+    renderer.load_scene(Arc::new(load_map_mesh(&bsp(&opts)).unwrap()));
+    (renderer, events)
+}
+
+// Skips the texture and prop events the core loaders send for the fake paths.
+fn wait_sky(events: &async_channel::Receiver<RenderEvent>) -> bool {
+    loop {
+        if let RenderEvent::SkyLoaded { loaded } = next_event(events, "the sky") {
+            return loaded;
+        }
+    }
+}
+
+fn named_sky() -> BspOptions {
+    BspOptions {
+        sky_name: Some("sky_test"),
+        ..BspOptions::default()
+    }
+}
+
+fn ask_textures(renderer: &Renderer) {
+    renderer.load_textures(PathBuf::from("/tf"), PathBuf::from("/tf/maps/m.bsp"));
+}
+
+#[test]
+fn a_named_map_asks_for_its_sky_and_reports_it() {
+    let _turn = one_at_a_time();
+    let names = Arc::new(Mutex::new(Vec::new()));
+    let seen = Arc::clone(&names);
+    let loader = sky_loader(move |name| {
+        seen.lock().unwrap().push(name.to_owned());
+        Ok(six_colours())
+    });
+    let (renderer, events) = with_sky(loader, named_sky());
+    ask_textures(&renderer);
+    assert!(wait_sky(&events));
+    assert_eq!(*names.lock().unwrap(), ["sky_test"]);
+    drop(renderer);
+    wait_closed(&events);
+}
+
+#[test]
+fn a_failing_or_panicking_sky_loader_reports_failure() {
+    let _turn = one_at_a_time();
+    for loader in [
+        sky_loader(|_| Err("no sky".into())),
+        sky_loader(|_| panic!("a broken sky")),
+    ] {
+        let (renderer, events) = with_sky(loader, named_sky());
+        ask_textures(&renderer);
+        assert!(!wait_sky(&events));
+        drop(renderer);
+        wait_closed(&events);
+    }
+}
+
+#[test]
+fn a_map_without_a_sky_name_never_asks() {
+    let _turn = one_at_a_time();
+    let calls = Arc::new(Mutex::new(0usize));
+    let counted = Arc::clone(&calls);
+    let loader = sky_loader(move |_| {
+        *counted.lock().unwrap() += 1;
+        Ok(six_colours())
+    });
+    let (renderer, events) = with_sky(loader, BspOptions::default());
+    ask_textures(&renderer);
+    // `TexturesLoaded` has three senders; `PropsLoaded` is the last word of the textures thread.
+    loop {
+        match next_event(&events, "the props") {
+            RenderEvent::PropsLoaded { .. } => break,
+            RenderEvent::SkyLoaded { .. } => panic!("an unnamed map reported a sky"),
+            _ => {}
+        }
+    }
+    std::thread::sleep(Duration::from_millis(200));
+    assert_eq!(*calls.lock().unwrap(), 0);
+    drop(renderer);
+    wait_closed(&events);
+}
+
+#[test]
+fn a_sky_that_arrives_after_a_new_scene_is_dropped() {
+    let _turn = one_at_a_time();
+    let loader = sky_loader(|_| {
+        std::thread::sleep(Duration::from_millis(300));
+        Ok(six_colours())
+    });
+    let (renderer, events) = with_sky(loader, named_sky());
+    ask_textures(&renderer);
+    renderer.load_scene(Arc::new(load_map_mesh(&bsp(&named_sky())).unwrap()));
+    std::thread::sleep(Duration::from_millis(600));
+    while let Ok(event) = events.try_recv() {
+        assert!(
+            !matches!(event, RenderEvent::SkyLoaded { .. }),
+            "a stale sky was reported"
+        );
+    }
+    drop(renderer);
+    wait_closed(&events);
+}
+
+const OPEN_AIR: [f32; 3] = [500., 500., 200.];
+
+fn near_colour((r, g, b): (u8, u8, u8), want: [u8; 3]) -> bool {
+    r.abs_diff(want[0]) < 30 && g.abs_diff(want[1]) < 30 && b.abs_diff(want[2]) < 30
+}
+
+#[test]
+fn each_direction_shows_its_sky_face_without_a_sky_camera() {
+    let _turn = one_at_a_time();
+    // `named_sky` has no sky camera: the 2D sky draws all the same.
+    let (renderer, events) = with_sky(sky_loader(|_| Ok(six_colours())), named_sky());
+    let before = centre_from(&renderer, &events, 1, OPEN_AIR, (0., 0.));
+    assert!(
+        !near_colour(before, [255, 0, 0]),
+        "a sky before any load: {before:?}"
+    );
+    ask_textures(&renderer);
+    assert!(wait_sky(&events));
+    let views = [
+        ((0., 0.), [255, 0, 0]),
+        ((180., 0.), [0, 255, 0]),
+        ((90., 0.), [0, 0, 255]),
+        ((270., 0.), [255, 255, 0]),
+        ((0., -89.), [255, 0, 255]),
+        ((0., 89.), [0, 255, 255]),
+    ];
+    for (seq, (view, want)) in (2..).zip(views) {
+        let got = centre_from(&renderer, &events, seq, OPEN_AIR, view);
+        assert!(near_colour(got, want), "{view:?}: {got:?}, want {want:?}");
+    }
+    drop(renderer);
+    wait_closed(&events);
+}
+
+#[test]
+fn a_missing_face_is_grey_and_a_failed_sky_keeps_the_clear_colour() {
+    let _turn = one_at_a_time();
+    let mut faces = six_colours().faces().clone();
+    faces[0] = None;
+    let (renderer, events) = with_sky(
+        sky_loader(move |_| Ok(SkyBox::new(faces.clone()))),
+        named_sky(),
+    );
+    ask_textures(&renderer);
+    assert!(wait_sky(&events));
+    assert!(near_colour(
+        centre_from(&renderer, &events, 1, OPEN_AIR, (0., 0.)),
+        [128, 128, 128]
+    ));
+    drop(renderer);
+    wait_closed(&events);
+    let (renderer, events) = with_sky(sky_loader(|_| Err("no sky".into())), named_sky());
+    let clear = centre_from(&renderer, &events, 1, OPEN_AIR, (0., 0.));
+    ask_textures(&renderer);
+    assert!(!wait_sky(&events));
+    assert_eq!(
+        centre_from(&renderer, &events, 2, OPEN_AIR, (0., 0.)),
+        clear
+    );
+    drop(renderer);
+    wait_closed(&events);
+}
+
+#[test]
+fn a_new_scene_drops_the_cube() {
+    let _turn = one_at_a_time();
+    let (renderer, events) = with_sky(sky_loader(|_| Ok(six_colours())), named_sky());
+    let clear = centre_from(&renderer, &events, 1, OPEN_AIR, (0., 0.));
+    ask_textures(&renderer);
+    assert!(wait_sky(&events));
+    renderer.load_scene(Arc::new(
+        load_map_mesh(&bsp(&BspOptions::default())).unwrap(),
+    ));
+    assert_eq!(
+        centre_from(&renderer, &events, 2, OPEN_AIR, (0., 0.)),
+        clear
+    );
+    drop(renderer);
+    wait_closed(&events);
+}
+
+#[test]
+fn a_reload_whose_sky_fails_leaves_no_sky_drawn() {
+    let _turn = one_at_a_time();
+    let calls = Arc::new(AtomicUsize::new(0));
+    let counted = Arc::clone(&calls);
+    let loader = sky_loader(move |_| match counted.fetch_add(1, Ordering::SeqCst) {
+        0 => Ok(six_colours()),
+        _ => Err("no sky".into()),
+    });
+    let (renderer, events) = with_sky(loader, named_sky());
+    let clear = centre_from(&renderer, &events, 1, OPEN_AIR, (0., 0.));
+    ask_textures(&renderer);
+    assert!(wait_sky(&events));
+    let red = centre_from(&renderer, &events, 2, OPEN_AIR, (0., 0.));
+    assert!(near_colour(red, [255, 0, 0]), "{red:?}");
+    ask_textures(&renderer);
+    assert!(!wait_sky(&events));
+    assert_eq!(
+        centre_from(&renderer, &events, 3, OPEN_AIR, (0., 0.)),
+        clear
+    );
+    drop(renderer);
+    wait_closed(&events);
+}
+
+// A red 48x48 plate at (60, 30, 2), in or out of the 3D sky, on `opts`'s map, loaded flat.
+fn plate_on(in_sky: bool, opts: BspOptions) -> (Renderer, async_channel::Receiver<RenderEvent>) {
+    let mut scene = one_plate([60., 30., 2.], [1., 0., 0.]);
+    scene.instances[0].in_sky = in_sky;
+    let (props, _) = prop_loader(move |_| Ok(scene.clone()), no_skins);
+    let (renderer, events) = with_props(no_map_textures(), props, opts);
+    assert_eq!(
+        prop_stages(&events),
+        [Stage::Props(true), Stage::PropTextures(false)],
+        "the plate loads, then its textures fail"
+    );
+    (renderer, events)
+}
+
+// In the sky (camera (98, 0, 1), scale 16) the plate shows at
+// 16 * ((60, 30, 2) - (98, 0, 1)) = (-608, 480, 16), 768 units wide, above the scaled blue
+// brush. At pitch 89 the centre ray lands about 0.0175 x height ahead in x.
+fn plate_renderer(in_sky: bool) -> (Renderer, async_channel::Receiver<RenderEvent>) {
+    plate_on(in_sky, skybox_map(true))
+}
+
+const PLATE_SPOT: [f32; 3] = [55., 30., 300.];
+const PLATE_SCALED: [f32; 3] = [-660., 480., 3000.];
+
+#[test]
+fn a_skybox_prop_draws_scaled_with_the_skybox_and_not_where_it_stands() {
+    let _turn = one_at_a_time();
+    let (renderer, events) = plate_renderer(true);
+    let sky_at_spot = centre_from(&renderer, &events, 1, PLATE_SPOT, DOWN);
+    let sky_scaled = centre_from(&renderer, &events, 2, PLATE_SCALED, DOWN);
+    drop(renderer);
+    wait_closed(&events);
+    let (renderer, events) = plate_renderer(false);
+    let world_at_spot = centre_from(&renderer, &events, 1, PLATE_SPOT, DOWN);
+    let world_scaled = centre_from(&renderer, &events, 2, PLATE_SCALED, DOWN);
+    drop(renderer);
+    wait_closed(&events);
+    assert!(
+        only(0, world_at_spot) && !only(0, sky_at_spot),
+        "{world_at_spot:?} {sky_at_spot:?}"
+    );
+    assert!(
+        only(0, sky_scaled) && !only(0, world_scaled),
+        "{sky_scaled:?} {world_scaled:?}"
+    );
+}
+
+// Core keeps a sky camera whose area would take every face from the mesh, yet still flags the
+// props there as in the sky; with no camera to draw them from, they draw nowhere.
+#[test]
+fn a_skybox_prop_draws_nothing_when_the_mesh_has_no_sky_camera() {
+    let _turn = one_at_a_time();
+    let every_face_in_the_sky = BspOptions {
+        split_dist: -10.0,
+        ..skybox_map(true)
+    };
+    let mesh = load_map_mesh(&bsp(&every_face_in_the_sky)).unwrap();
+    assert!(mesh.sky_camera().is_none(), "the guard kept the sky camera");
+    let (renderer, events) = plate_on(true, every_face_in_the_sky);
+    let at_spot = centre_from(&renderer, &events, 1, PLATE_SPOT, DOWN);
+    let scaled = centre_from(&renderer, &events, 2, PLATE_SCALED, DOWN);
+    let stats = empty_frame_stats(&renderer, &events, 3);
+    drop(renderer);
+    wait_closed(&events);
+    assert!(
+        !only(0, at_spot) && !only(0, scaled),
+        "{at_spot:?} {scaled:?}"
+    );
+    assert_eq!(stats.prop_draws, 0);
+}
+
+// A skybox drawn only by props, with no brush face of its own, still gets its sky pass. The
+// camera at (120, 0, 1) stands alone past the split at x 110, so the plate shows scaled at
+// 16 * ((60, 30, 2) - (120, 0, 1)) = (-960, 480, 16).
+#[test]
+fn a_skybox_of_props_alone_still_draws() {
+    let _turn = one_at_a_time();
+    let props_only = BspOptions {
+        split_dist: 110.0,
+        entities: vec![
+            "\"classname\" \"sky_camera\"\n\"origin\" \"120 0 1\"\n\"scale\" \"16\"".to_owned(),
+        ],
+        ..skybox_map(false)
+    };
+    let mesh = load_map_mesh(&bsp(&props_only)).unwrap();
+    assert!(
+        mesh.sky_camera().is_some() && mesh.sky_ranges().is_empty(),
+        "the fixture needs a camera with no sky faces"
+    );
+    let (renderer, events) = plate_on(true, props_only);
+    let scaled = centre_from(&renderer, &events, 1, [-1012., 480., 3000.], DOWN);
+    drop(renderer);
+    wait_closed(&events);
+    assert!(only(0, scaled), "{scaled:?}");
 }

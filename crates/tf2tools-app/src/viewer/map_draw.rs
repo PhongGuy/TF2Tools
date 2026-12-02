@@ -7,7 +7,9 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, mpsc};
 
-use tf2tools_core::{Lightmap, MapMesh, MapTextures, Surface, TextureLimits, load_map_textures};
+use tf2tools_core::{
+    Lightmap, MapMesh, MapTextures, MaterialRange, Surface, TextureLimits, load_map_textures,
+};
 use wgpu::util::DeviceExt as _;
 
 use super::gpu_texture;
@@ -441,15 +443,53 @@ struct MapRange {
     centroid: [f32; 3],
 }
 
+// One list of ranges drawn together: the world's, or the 3D skybox's.
+#[derive(Default)]
+struct RangeList {
+    ranges: Vec<MapRange>,
+    // Indices of the translucent and water ranges, re-sorted far to near in place each frame.
+    blended: Vec<usize>,
+}
+
+impl RangeList {
+    // Keeps only whole ranges inside the buffer's `count` vertices, since one past it would
+    // fail validation.
+    fn new(mesh: &MapMesh, ranges: &[MaterialRange], count: u32) -> Self {
+        let ranges = (ranges.iter())
+            .filter_map(|range| {
+                let end = range.first_vertex().checked_add(range.vertex_count())?;
+                (range.vertex_count() > 0 && end <= count).then(|| MapRange {
+                    material: range.material() as usize,
+                    vertices: range.first_vertex()..end,
+                    centroid: centroid(
+                        &mesh.positions()[range.first_vertex() as usize..end as usize],
+                    ),
+                })
+            })
+            .collect();
+        RangeList {
+            ranges,
+            blended: Vec::new(),
+        }
+    }
+
+    fn collect_blended(&mut self, materials: &[Material]) {
+        let ranges = &self.ranges;
+        self.blended = (0..ranges.len())
+            .filter(|&i| (materials.get(ranges[i].material)).is_some_and(|m| is_blended(m.surface)))
+            .collect();
+    }
+}
+
 /// The map on the GPU: one vertex buffer of [position, normal, uv, lightmap uv] (40 bytes),
-/// one bind group per material, the lightmap bind group, and the ranges to draw.
+/// one bind group per material, the lightmap bind group, and the world's and the 3D skybox's
+/// ranges to draw.
 pub(crate) struct MapScene {
     vertices: wgpu::Buffer,
     materials: Vec<Material>,
     lightmap: wgpu::BindGroup,
-    ranges: Vec<MapRange>,
-    // Indices of the translucent and water ranges, re-sorted far to near in place each frame.
-    blended: Vec<usize>,
+    world: RangeList,
+    sky: RangeList,
 }
 
 impl MapScene {
@@ -502,27 +542,12 @@ impl MapScene {
             RGB9E5_WHITE.to_ne_bytes(),
         );
         let lightmap = layouts.lightmap_group(device, &white, false);
-        // A range past the buffer would fail validation, so only whole ones inside it draw.
-        let ranges = mesh
-            .ranges()
-            .iter()
-            .filter_map(|range| {
-                let end = range.first_vertex().checked_add(range.vertex_count())?;
-                (range.vertex_count() > 0 && end <= count).then(|| MapRange {
-                    material: range.material() as usize,
-                    vertices: range.first_vertex()..end,
-                    centroid: centroid(
-                        &mesh.positions()[range.first_vertex() as usize..end as usize],
-                    ),
-                })
-            })
-            .collect();
         Some(MapScene {
             vertices,
             materials,
             lightmap,
-            ranges,
-            blended: Vec::new(),
+            world: RangeList::new(mesh, mesh.ranges(), count),
+            sky: RangeList::new(mesh, mesh.sky_ranges(), count),
         })
     }
 
@@ -554,12 +579,8 @@ impl MapScene {
             material.surface = look.surface();
             material.group = layouts.material_group(device, texture, material.surface);
         }
-        let materials = &self.materials;
-        self.blended = (0..self.ranges.len())
-            .filter(|&i| {
-                (materials.get(self.ranges[i].material)).is_some_and(|m| is_blended(m.surface))
-            })
-            .collect();
+        self.world.collect_blended(&self.materials);
+        self.sky.collect_blended(&self.materials);
         if let Some(lightmap) = textures.lightmap() {
             match upload_lightmap(device, queue, lightmap) {
                 Some(texture) => {
@@ -580,17 +601,7 @@ impl MapScene {
         pipelines: &MapPipelines,
         frame: &wgpu::BindGroup,
     ) {
-        self.bind(pass, frame);
-        for (pipeline, alpha_test) in [(&pipelines.opaque, false), (&pipelines.alpha_test, true)] {
-            pass.set_pipeline(pipeline);
-            for (range, material) in self.drawn() {
-                let tested = matches!(material.surface, Surface::AlphaTest);
-                if tested == alpha_test && !is_blended(material.surface) {
-                    pass.set_bind_group(2, &material.group, &[]);
-                    pass.draw(range.vertices.clone(), 0..1);
-                }
-            }
-        }
+        self.opaque(&self.world, pass, pipelines, frame);
     }
 
     /// Translucent and water ranges, far to near from `eye`, depth write off. `render` calls it
@@ -602,17 +613,79 @@ impl MapScene {
         frame: &wgpu::BindGroup,
         eye: [f32; 3],
     ) {
-        if self.blended.is_empty() {
+        let mut world = std::mem::take(&mut self.world);
+        self.blended(&mut world, pass, pipelines, frame, eye);
+        self.world = world;
+    }
+
+    /// Whether the mesh has sky ranges to draw.
+    pub(crate) fn has_sky(&self) -> bool {
+        !self.sky.ranges.is_empty()
+    }
+
+    /// The sky's opaque and alpha-test ranges, with `frame` as group 0.
+    pub(crate) fn draw_sky_opaque(
+        &self,
+        pass: &mut wgpu::RenderPass<'_>,
+        pipelines: &MapPipelines,
+        frame: &wgpu::BindGroup,
+    ) {
+        self.opaque(&self.sky, pass, pipelines, frame);
+    }
+
+    /// The sky's blended ranges, far to near from `eye` (sky space), with `frame` as group 0.
+    pub(crate) fn draw_sky_blended(
+        &mut self,
+        pass: &mut wgpu::RenderPass<'_>,
+        pipelines: &MapPipelines,
+        frame: &wgpu::BindGroup,
+        eye: [f32; 3],
+    ) {
+        let mut sky = std::mem::take(&mut self.sky);
+        self.blended(&mut sky, pass, pipelines, frame, eye);
+        self.sky = sky;
+    }
+
+    fn opaque(
+        &self,
+        list: &RangeList,
+        pass: &mut wgpu::RenderPass<'_>,
+        pipelines: &MapPipelines,
+        frame: &wgpu::BindGroup,
+    ) {
+        self.bind(pass, frame);
+        for (pipeline, alpha_test) in [(&pipelines.opaque, false), (&pipelines.alpha_test, true)] {
+            pass.set_pipeline(pipeline);
+            for (range, material) in self.drawn(list) {
+                let tested = matches!(material.surface, Surface::AlphaTest);
+                if tested == alpha_test && !is_blended(material.surface) {
+                    pass.set_bind_group(2, &material.group, &[]);
+                    pass.draw(range.vertices.clone(), 0..1);
+                }
+            }
+        }
+    }
+
+    // The list's blended ranges, re-sorted far to near from `eye` before drawing.
+    fn blended(
+        &self,
+        list: &mut RangeList,
+        pass: &mut wgpu::RenderPass<'_>,
+        pipelines: &MapPipelines,
+        frame: &wgpu::BindGroup,
+        eye: [f32; 3],
+    ) {
+        if list.blended.is_empty() {
             return;
         }
-        let ranges = &self.ranges;
+        let ranges = &list.ranges;
         let far = |i: &usize| distance2(ranges[*i].centroid, eye);
-        self.blended
+        list.blended
             .sort_unstable_by(|a, b| far(b).total_cmp(&far(a)));
         self.bind(pass, frame);
         pass.set_pipeline(&pipelines.translucent);
-        for &i in &self.blended {
-            let range = &self.ranges[i];
+        for &i in &list.blended {
+            let range = &list.ranges[i];
             pass.set_bind_group(2, &self.materials[range.material].group, &[]);
             pass.draw(range.vertices.clone(), 0..1);
         }
@@ -624,9 +697,12 @@ impl MapScene {
         pass.set_vertex_buffer(0, self.vertices.slice(..));
     }
 
-    // Each range with its material; a range naming no material is skipped.
-    fn drawn(&self) -> impl Iterator<Item = (&MapRange, &Material)> {
-        (self.ranges.iter()).filter_map(|range| Some((range, self.materials.get(range.material)?)))
+    // Each of the list's ranges with its material; a range naming no material is skipped.
+    fn drawn<'a>(
+        &'a self,
+        list: &'a RangeList,
+    ) -> impl Iterator<Item = (&'a MapRange, &'a Material)> {
+        (list.ranges.iter()).filter_map(|range| Some((range, self.materials.get(range.material)?)))
     }
 }
 
