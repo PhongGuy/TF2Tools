@@ -11,8 +11,8 @@ use std::time::{Duration, Instant};
 
 use gpui_kit::RenderImage;
 use tf2tools_core::{
-    AnimInput, MapMesh, MapProps, MapTextures, MoverPose, StudioMaterials, Team, TextureLimits,
-    TfClass, WeaponModels,
+    AnimInput, MapMesh, MapProps, MapTextures, MoverPose, SkyBox, StudioMaterials, Team,
+    TextureLimits, TfClass, WeaponModels,
 };
 use wgpu::util::DeviceExt as _;
 
@@ -33,6 +33,7 @@ use super::skin_draw::{
     self, GpuSkins, ModelSkins, PLAYER_SKIN_BUDGET, PLAYER_SKIN_SIDE, SkinLoader, SkinLoads,
     SkinPipelines, core_skins,
 };
+use super::sky_draw::{SkyLoader, SkyLoads, core_sky};
 use super::viewmodel::{GpuArms, ViewRig, ViewmodelPass};
 use super::{
     DrawRequest, FrameStats, PlayerBox, PlayerDraw, ProjectileShot, RenderEvent, RendererError,
@@ -162,6 +163,10 @@ pub(crate) enum Command {
     PropTexturesDone {
         generation: u64,
         result: Result<ModelSkins, String>,
+    },
+    SkyDone {
+        generation: u64,
+        result: Result<SkyBox, String>,
     },
     Draw(DrawRequest),
     Stop,
@@ -579,7 +584,13 @@ pub struct Renderer {
 impl Renderer {
     /// Starts the worker with the real rigs and weapons; its first event is `Ready` or `Failed`.
     pub fn spawn() -> Self {
-        Self::spawn_with_all(core_models(), core_textures(), core_skins(), core_props())
+        Self::spawn_with_all(
+            core_models(),
+            core_textures(),
+            core_skins(),
+            core_props(),
+            core_sky(),
+        )
     }
 
     /// Starts the worker, reading class rigs through `rigs` once `load_models` names a folder.
@@ -595,19 +606,32 @@ impl Renderer {
     /// Starts the worker reading each folder's models through one source `models` opens, and
     /// map textures through `textures`.
     pub fn spawn_with_models(models: ModelLoader, textures: TextureLoader) -> Self {
-        Self::spawn_with_all(models, textures, core_skins(), core_props())
+        Self::spawn_with_all(models, textures, core_skins(), core_props(), core_sky())
     }
 
     /// Starts the worker reading each folder's models through one source `models` opens, with
     /// the model cache held to `caps`, and the real map textures and player skins.
     pub fn spawn_with_caps(models: ModelLoader, caps: ModelCaps) -> Self {
-        Self::spawn_with_capped(models, core_textures(), core_skins(), core_props(), caps)
+        Self::spawn_with_capped(
+            models,
+            core_textures(),
+            core_skins(),
+            core_props(),
+            core_sky(),
+            caps,
+        )
     }
 
     /// Starts the worker with `rigs` for class models, the real map textures, and player skins
     /// read through `skins` whenever `load_models` names a folder.
     pub fn spawn_with_skins(rigs: RigLoader, skins: SkinLoader) -> Self {
-        Self::spawn_with_all(rigs_only(rigs), core_textures(), skins, core_props())
+        Self::spawn_with_all(
+            rigs_only(rigs),
+            core_textures(),
+            skins,
+            core_props(),
+            core_sky(),
+        )
     }
 
     /// Starts the worker with the real class models and player skins, map textures through
@@ -618,8 +642,15 @@ impl Renderer {
             textures,
             core_skins(),
             props,
+            core_sky(),
             ModelCaps::default(),
         )
+    }
+
+    /// Starts the worker with the real class models and player skins, map textures through
+    /// `textures`, the map's props through `props` and its sky through `sky`.
+    pub fn spawn_with_sky(textures: TextureLoader, props: PropLoader, sky: SkyLoader) -> Self {
+        Self::spawn_with_all(core_models(), textures, core_skins(), props, sky)
     }
 
     fn spawn_with_all(
@@ -627,8 +658,9 @@ impl Renderer {
         textures: TextureLoader,
         skins: SkinLoader,
         props: PropLoader,
+        sky: SkyLoader,
     ) -> Self {
-        Self::spawn_with_capped(models, textures, skins, props, ModelCaps::default())
+        Self::spawn_with_capped(models, textures, skins, props, sky, ModelCaps::default())
     }
 
     fn spawn_with_capped(
@@ -636,6 +668,7 @@ impl Renderer {
         textures: TextureLoader,
         skins: SkinLoader,
         props: PropLoader,
+        sky: SkyLoader,
         caps: ModelCaps,
     ) -> Self {
         let (commands, inbox) = mpsc::channel();
@@ -644,6 +677,7 @@ impl Renderer {
         let models = Models::new(models, commands.clone(), caps);
         let textures = TextureLoads::new(textures, props, commands.clone());
         let skins = SkinLoads::new(skins, commands.clone());
+        let sky = SkyLoads::new(sky, commands.clone());
         let (sender, events) = async_channel::unbounded();
         let worker_sender = sender.clone();
         let id = NEXT_WORKER.fetch_add(1, Ordering::Relaxed);
@@ -658,9 +692,9 @@ impl Renderer {
                     return;
                 }
                 // A panic (wgpu reports validation errors that way) ends the worker as a failure.
-                if let Err(payload) =
-                    crate::crash::catching(|| run(&inbox, &worker_sender, models, textures, skins))
-                {
+                if let Err(payload) = crate::crash::catching(|| {
+                    run(&inbox, &worker_sender, models, textures, skins, sky)
+                }) {
                     let error = RendererError::Device(crate::crash::panic_text(payload.as_ref()));
                     let _ = worker_sender.try_send(RenderEvent::Failed(error));
                 }
@@ -796,8 +830,9 @@ fn run(
     mut models: Models,
     textures: TextureLoads,
     skins: SkinLoads,
+    sky: SkyLoads,
 ) {
-    let mut gpu = match Gpu::new(textures, skins) {
+    let mut gpu = match Gpu::new(textures, skins, sky) {
         Ok(gpu) => gpu,
         Err(error) => {
             let _ = events.try_send(RenderEvent::Failed(error));
@@ -905,6 +940,7 @@ fn step(
             Command::PropTexturesDone { generation, result } => {
                 gpu.prop_textures_done(generation, &result, events);
             }
+            Command::SkyDone { generation, result } => gpu.sky_done(generation, result, events),
             Command::Draw(request) => draw = Some(request),
             Command::Stop => return Ok(true),
         }
@@ -1029,6 +1065,9 @@ struct Gpu {
     // Whether the device took BC texture compression, which sets the texture load's limits.
     bc: bool,
     skins: SkinLoads,
+    sky: SkyLoads,
+    // The current scene's sky faces once loaded, kept for the sky pass to upload.
+    sky_box: Option<SkyBox>,
     skin_layout: wgpu::BindGroupLayout,
     skin_sampler: wgpu::Sampler,
     // The white texel behind `flat_group`, which every untextured model range draws with.
@@ -1045,7 +1084,7 @@ struct Gpu {
 }
 
 impl Gpu {
-    fn new(textures: TextureLoads, skins: SkinLoads) -> Result<Self, RendererError> {
+    fn new(textures: TextureLoads, skins: SkinLoads, sky: SkyLoads) -> Result<Self, RendererError> {
         let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
         // High performance ranks discrete GPUs first and CPU renderers such as lavapipe last.
         let options = wgpu::RequestAdapterOptions {
@@ -1223,6 +1262,8 @@ impl Gpu {
             prop_pipelines,
             bc,
             skins,
+            sky,
+            sky_box: None,
             skin_layout,
             skin_sampler,
             flat_texel,
@@ -1264,6 +1305,8 @@ impl Gpu {
             prop_pipelines,
             bc: _,
             mut skins,
+            mut sky,
+            sky_box,
             skin_layout,
             skin_sampler,
             flat_texel,
@@ -1279,7 +1322,9 @@ impl Gpu {
         } = self;
         textures.forget();
         skins.forget();
+        sky.forget();
         drop(models);
+        drop(sky_box);
         drop(player_skins);
         drop(flat_group);
         drop(flat_texel);
@@ -1315,6 +1360,8 @@ impl Gpu {
     // moving parts are posed on the next draw.
     fn load_scene(&mut self, mesh: &Arc<MapMesh>) {
         self.textures.forget();
+        self.sky.forget();
+        self.sky_box = None;
         self.props = None;
         self.movers.scene = Some(Arc::clone(mesh));
         self.movers.written = None;
@@ -1331,8 +1378,41 @@ impl Gpu {
         let limits = TextureLimits::new(self.bc);
         // Props hold their own texture budget, never the model pool weapons share.
         let prop_limits = MapProps::texture_limits(self.bc);
+        // The sky loads on its own thread so a slow one never holds up the props.
+        if let Some(name) = mesh.sky_name() {
+            let (tf_dir, map) = (tf_dir.clone(), map.clone());
+            self.sky.start(tf_dir, map, name.to_owned(), limits);
+        }
         self.textures
             .start((tf_dir, map), mesh, limits, prop_limits);
+    }
+
+    // Keeps the newest load's sky for the sky pass; a stale result is dropped unseen, and a
+    // failure, or a sky with no map left to draw around, keeps the clear colour with one warning.
+    fn sky_done(
+        &mut self,
+        generation: u64,
+        result: Result<SkyBox, String>,
+        events: &async_channel::Sender<RenderEvent>,
+    ) {
+        if !self.sky.is_current(generation) {
+            return;
+        }
+        let loaded = match result {
+            Ok(sky) if self.map.is_some() => {
+                self.sky_box = Some(sky);
+                true
+            }
+            Ok(_) => {
+                tracing::warn!("the demo viewer dropped a sky with no map to draw around");
+                false
+            }
+            Err(error) => {
+                tracing::warn!(%error, "the demo viewer draws the map without its sky");
+                false
+            }
+        };
+        let _ = events.try_send(RenderEvent::SkyLoaded { loaded });
     }
 
     // Uploads the newest load's props; a stale result is dropped unseen, and a failure leaves

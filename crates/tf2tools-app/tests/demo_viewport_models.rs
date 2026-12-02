@@ -234,3 +234,21 @@ fn loaded_props_and_their_textures_ask_for_a_fresh_frame_and_failures_do_not(
         );
     }
 }
+
+#[gpui_kit::test]
+fn a_loaded_sky_asks_for_a_fresh_frame_and_a_failed_one_does_not(cx: &mut TestAppContext) {
+    let (win, viewport, stub) = viewport_window(cx, StubAnswer::Frames);
+    cx.update(|cx| viewport.update(cx, |v, cx| v.set_tracks(walker(), cx)));
+    support::settle(cx, win);
+    let before = stub.draws().len();
+    stub.events
+        .try_send(RenderEvent::SkyLoaded { loaded: false })
+        .unwrap();
+    support::settle(cx, win);
+    assert_eq!(stub.draws().len(), before, "a failed sky asked for a frame");
+    stub.events
+        .try_send(RenderEvent::SkyLoaded { loaded: true })
+        .unwrap();
+    support::settle(cx, win);
+    assert!(stub.draws().len() > before, "no frame after the sky loaded");
+}

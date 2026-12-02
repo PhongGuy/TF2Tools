@@ -23,6 +23,7 @@ pub mod renderer;
 pub mod rig;
 pub mod skin;
 pub mod skin_draw;
+pub mod sky_draw;
 pub mod stats;
 pub mod viewmodel;
 pub mod viewport;
@@ -95,6 +96,8 @@ pub enum RenderEvent {
     PropsLoaded { loaded: bool },
     /// The props' textures finished loading; `loaded` means the props now draw textured.
     PropTexturesLoaded { loaded: bool },
+    /// The map's sky finished loading; `loaded` means it now draws.
+    SkyLoaded { loaded: bool },
 }
 
 /// Why a renderer stopped.

@@ -25,10 +25,12 @@ use tf2tools_app::viewer::renderer::join_render_workers;
 use tf2tools_app::viewer::rig::core_models;
 use tf2tools_app::viewer::rig::{ModelLoader, RigLoader, core_rigs};
 use tf2tools_app::viewer::skin_draw::{ModelSkins, SkinLoader, SkinLook};
+use tf2tools_app::viewer::sky_draw::SkyLoader;
 use tf2tools_app::viewer::stats::percentiles;
 use tf2tools_app::viewer::{DrawRequest, RenderEvent, Renderer, SceneRenderer, math};
 use tf2tools_app::viewer::{FrameStats, PlayerBox, PlayerDraw, ProjectileShot};
 use tf2tools_core::ItemTables;
+use tf2tools_core::SkyBox;
 use tf2tools_core::load_map_mesh;
 use tf2tools_core::{AnimSlots, MoverPose, Team, Tf2Install, TfClass, ViewInput, read_demo_tracks};
 use tf2tools_core::{
@@ -3596,6 +3598,137 @@ fn without_a_sky_camera_the_brush_draws_where_it_stands() {
         [-512., 512., 3000.],
         DOWN
     )));
+    drop(renderer);
+    wait_closed(&events);
+}
+
+fn sky_loader(make: impl Fn(&str) -> Result<SkyBox, String> + Send + Sync + 'static) -> SkyLoader {
+    Arc::new(
+        move |_tf: &Path, _map: &Path, name: &str, _l: TextureLimits, _c: &AtomicBool| make(name),
+    )
+}
+
+// rt red, lf green, bk blue, ft yellow, up magenta, dn cyan.
+fn six_colours() -> SkyBox {
+    let c = [
+        [255, 0, 0],
+        [0, 255, 0],
+        [0, 0, 255],
+        [255, 255, 0],
+        [255, 0, 255],
+        [0, 255, 255],
+    ];
+    SkyBox::new(c.map(|[r, g, b]| Some(solid([r, g, b, 255]))))
+}
+
+fn with_sky(
+    loader: SkyLoader,
+    opts: BspOptions,
+) -> (Renderer, async_channel::Receiver<RenderEvent>) {
+    let renderer = Renderer::spawn_with_sky(core_textures(), core_props(), loader);
+    let events = renderer.events();
+    assert!(
+        matches!(next_event(&events, "the device"), RenderEvent::Ready),
+        "no usable GPU adapter"
+    );
+    renderer.load_scene(Arc::new(load_map_mesh(&bsp(&opts)).unwrap()));
+    (renderer, events)
+}
+
+// Skips the texture and prop events the core loaders send for the fake paths.
+fn wait_sky(events: &async_channel::Receiver<RenderEvent>) -> bool {
+    loop {
+        if let RenderEvent::SkyLoaded { loaded } = next_event(events, "the sky") {
+            return loaded;
+        }
+    }
+}
+
+fn named_sky() -> BspOptions {
+    BspOptions {
+        sky_name: Some("sky_test"),
+        ..BspOptions::default()
+    }
+}
+
+fn ask_textures(renderer: &Renderer) {
+    renderer.load_textures(PathBuf::from("/tf"), PathBuf::from("/tf/maps/m.bsp"));
+}
+
+#[test]
+fn a_named_map_asks_for_its_sky_and_reports_it() {
+    let _turn = one_at_a_time();
+    let names = Arc::new(Mutex::new(Vec::new()));
+    let seen = Arc::clone(&names);
+    let loader = sky_loader(move |name| {
+        seen.lock().unwrap().push(name.to_owned());
+        Ok(six_colours())
+    });
+    let (renderer, events) = with_sky(loader, named_sky());
+    ask_textures(&renderer);
+    assert!(wait_sky(&events));
+    assert_eq!(*names.lock().unwrap(), ["sky_test"]);
+    drop(renderer);
+    wait_closed(&events);
+}
+
+#[test]
+fn a_failing_or_panicking_sky_loader_reports_failure() {
+    let _turn = one_at_a_time();
+    for loader in [
+        sky_loader(|_| Err("no sky".into())),
+        sky_loader(|_| panic!("a broken sky")),
+    ] {
+        let (renderer, events) = with_sky(loader, named_sky());
+        ask_textures(&renderer);
+        assert!(!wait_sky(&events));
+        drop(renderer);
+        wait_closed(&events);
+    }
+}
+
+#[test]
+fn a_map_without_a_sky_name_never_asks() {
+    let _turn = one_at_a_time();
+    let calls = Arc::new(Mutex::new(0usize));
+    let counted = Arc::clone(&calls);
+    let loader = sky_loader(move |_| {
+        *counted.lock().unwrap() += 1;
+        Ok(six_colours())
+    });
+    let (renderer, events) = with_sky(loader, BspOptions::default());
+    ask_textures(&renderer);
+    // `TexturesLoaded` has three senders; `PropsLoaded` is the last word of the textures thread.
+    loop {
+        match next_event(&events, "the props") {
+            RenderEvent::PropsLoaded { .. } => break,
+            RenderEvent::SkyLoaded { .. } => panic!("an unnamed map reported a sky"),
+            _ => {}
+        }
+    }
+    std::thread::sleep(Duration::from_millis(200));
+    assert_eq!(*calls.lock().unwrap(), 0);
+    drop(renderer);
+    wait_closed(&events);
+}
+
+#[test]
+fn a_sky_that_arrives_after_a_new_scene_is_dropped() {
+    let _turn = one_at_a_time();
+    let loader = sky_loader(|_| {
+        std::thread::sleep(Duration::from_millis(300));
+        Ok(six_colours())
+    });
+    let (renderer, events) = with_sky(loader, named_sky());
+    ask_textures(&renderer);
+    renderer.load_scene(Arc::new(load_map_mesh(&bsp(&named_sky())).unwrap()));
+    std::thread::sleep(Duration::from_millis(600));
+    while let Ok(event) = events.try_recv() {
+        assert!(
+            !matches!(event, RenderEvent::SkyLoaded { .. }),
+            "a stale sky was reported"
+        );
+    }
     drop(renderer);
     wait_closed(&events);
 }
