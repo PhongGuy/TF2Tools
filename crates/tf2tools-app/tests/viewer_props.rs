@@ -4,13 +4,14 @@ use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
 use std::time::Instant;
 
-use tf2tools_app::viewer::prop_draw::core_props;
+use tf2tools_app::viewer::prop_draw::{PropLook, PropPass, core_props, prop_look};
 use tf2tools_app::viewer::prop_pack::{
     MAX_PROP_INSTANCES, MAX_PROP_MODELS, NO_LIGHT, PROP_INSTANCE_BYTES, PROP_LIGHT_BUDGET,
     PROP_MESH_BUDGET, PROP_VERTEX_BYTES, PropBatch, PropGroup, PropMesh, PropPack, PropPlace,
     PropScene,
 };
-use tf2tools_core::load_map_mesh;
+use tf2tools_app::viewer::skin_draw::SkinLook;
+use tf2tools_core::{Surface, load_map_mesh};
 
 use crate::support::demo_view_fixtures::{BspOptions, bsp};
 
@@ -281,4 +282,47 @@ fn cp_sunshine_props_pack_whole_within_budget() {
     assert_eq!(pack.sky, in_sky);
     assert!(pack.sky > 0);
     assert!(pack.mesh_bytes() <= PROP_MESH_BUDGET && pack.light_bytes() <= PROP_LIGHT_BUDGET);
+}
+
+#[test]
+fn each_look_picks_its_kind_and_pipeline() {
+    let look = |texture, surface, two_sided| SkinLook {
+        texture,
+        surface,
+        two_sided,
+    };
+    let picked = |kind, pass| PropLook { kind, pass };
+    assert_eq!(prop_look(None, &[true]), picked(5, PropPass::CullNone));
+    assert_eq!(
+        prop_look(Some(&look(None, Surface::Opaque, false)), &[true]),
+        picked(5, PropPass::CullNone)
+    );
+    assert_eq!(
+        prop_look(Some(&look(Some(1), Surface::Opaque, false)), &[true]),
+        picked(5, PropPass::CullNone)
+    );
+    assert_eq!(
+        prop_look(Some(&look(Some(0), Surface::Opaque, false)), &[false]),
+        picked(5, PropPass::CullNone)
+    );
+    assert_eq!(
+        prop_look(Some(&look(Some(0), Surface::Opaque, false)), &[true]),
+        picked(0, PropPass::CullBack)
+    );
+    assert_eq!(
+        prop_look(Some(&look(Some(0), Surface::Opaque, true)), &[true]),
+        picked(0, PropPass::CullNone)
+    );
+    assert_eq!(
+        prop_look(Some(&look(Some(0), Surface::AlphaTest, false)), &[true]),
+        picked(1, PropPass::CullBack)
+    );
+    assert_eq!(
+        prop_look(Some(&look(Some(0), Surface::Translucent, false)), &[true]),
+        picked(2, PropPass::Blended)
+    );
+    assert_eq!(
+        prop_look(Some(&look(Some(0), Surface::Unlit, false)), &[true]),
+        picked(0, PropPass::CullBack)
+    );
 }

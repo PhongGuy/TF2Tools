@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex, mpsc};
 use std::time::{Duration, Instant};
 
 use crate::support::demo_view_fixtures::{BspOptions, bsp};
-use crate::support::fake_props::{no_skins, one_plate, prop_loader};
+use crate::support::fake_props::{no_skins, one_plate, plate, prop_at, prop_loader};
 use crate::support::fake_rig::{
     Asked, FakeModels, FakeRig, SCATTERGUN, every_skin, fake_loader, items, look, pose_input,
     rig_loader, skin_loader, solid_texture, view_input, view_input_with,
@@ -17,11 +17,15 @@ use tf2tools_app::viewer::held::{ModelCaps, WEAPON_CACHE_BYTES};
 use tf2tools_app::viewer::map_draw::{TextureLoader, core_textures};
 use tf2tools_app::viewer::model_cache::MODEL_TEXTURE_POOL;
 use tf2tools_app::viewer::prop_draw::{PropLoader, core_props};
-use tf2tools_app::viewer::prop_pack::PropScene;
+use tf2tools_app::viewer::prop_pack::{
+    MAX_PROP_INSTANCES, PROP_INSTANCE_BYTES, PROP_LIGHT_BUDGET, PROP_MESH_BUDGET,
+    PROP_TEXTURE_BUDGET, PropGroup, PropPlace, PropScene,
+};
 use tf2tools_app::viewer::renderer::join_render_workers;
 use tf2tools_app::viewer::rig::core_models;
 use tf2tools_app::viewer::rig::{ModelLoader, RigLoader, core_rigs};
-use tf2tools_app::viewer::skin_draw::{ModelSkins, SkinLoader};
+use tf2tools_app::viewer::skin_draw::{ModelSkins, SkinLoader, SkinLook};
+use tf2tools_app::viewer::stats::percentiles;
 use tf2tools_app::viewer::{DrawRequest, RenderEvent, Renderer, SceneRenderer, math};
 use tf2tools_app::viewer::{FrameStats, PlayerBox, PlayerDraw, ProjectileShot};
 use tf2tools_core::ItemTables;
@@ -3069,4 +3073,427 @@ fn props_for_an_older_scene_are_dropped_and_their_load_cancelled() {
     );
     drop(renderer);
     wait_closed(&events);
+}
+
+fn bgra(b: u8, g: u8, r: u8) -> u32 {
+    u32::from_le_bytes([b, g, r, 255])
+}
+
+// Whether `channel` (0 r, 1 g, 2 b) is lit and the other two stay dark.
+fn only(channel: usize, (r, g, b): (u8, u8, u8)) -> bool {
+    let c = [r, g, b];
+    c[channel] > 100 && (0..3).filter(|&i| i != channel).all(|i| c[i] < 30)
+}
+
+// The centre pixel and stats over the plain floor once `scene`'s props loaded without textures.
+fn flat_prop_centre(scene: PropScene) -> ((u8, u8, u8), FrameStats) {
+    let (props, _) = prop_loader(move |_| Ok(scene.clone()), no_skins);
+    let (renderer, events) = with_props(no_map_textures(), props, world_only());
+    assert_eq!(
+        prop_stages(&events),
+        [Stage::Props(true), Stage::PropTextures(false)],
+        "the props load, then their textures fail"
+    );
+    let frame = frame_of(&renderer, &events, Arc::from([]), 1, &mut Vec::new());
+    drop(renderer);
+    wait_closed(&events);
+    frame
+}
+
+#[test]
+fn a_prop_draws_over_the_floor_in_the_ambient_light() {
+    let _turn = one_at_a_time();
+    let (centre, stats) = flat_prop_centre(one_plate([50., 32., 50.], [0., 0., 1.]));
+    assert!(only(2, centre), "{centre:?}");
+    assert_eq!(stats.prop_draws, 1);
+}
+
+#[test]
+fn each_instance_reads_its_own_vertex_light() {
+    let _turn = one_at_a_time();
+    // Model 1 sits second in the shared vertex buffer, under the camera, lit green from light 0;
+    // model 0 stands off the view, lit red from light 4. Reading model 1's light at its buffer
+    // position instead of its own vertex index would show red.
+    let scene = PropScene {
+        models: vec![plate(true), plate(true)],
+        instances: vec![
+            prop_at(0, [5000., 0., 0.], Some(4)),
+            prop_at(1, [50., 32., 50.], Some(0)),
+        ],
+        lights: [vec![bgra(0, 255, 0); 4], vec![bgra(0, 0, 255); 4]].concat(),
+        ..PropScene::default()
+    };
+    let (centre, stats) = flat_prop_centre(scene);
+    assert!(only(1, centre), "{centre:?}");
+    assert_eq!(stats.prop_draws, 2);
+}
+
+#[test]
+fn a_prop_in_the_3d_sky_is_not_drawn_at_its_own_spot() {
+    let _turn = one_at_a_time();
+    let mut scene = one_plate([50., 32., 50.], [0., 0., 1.]);
+    scene.instances[0].in_sky = true;
+    let (centre, stats) = flat_prop_centre(scene);
+    assert!(is_floor(centre), "{centre:?}");
+    assert_eq!(stats.prop_draws, 0);
+}
+
+#[test]
+fn the_floor_hides_a_prop_under_it() {
+    let _turn = one_at_a_time();
+    let (centre, _) = flat_prop_centre(one_plate([50., 32., -50.], [0., 0., 1.]));
+    assert!(is_floor(centre), "{centre:?}");
+}
+
+#[test]
+fn a_frame_draws_once_per_model_skin_and_group() {
+    let _turn = one_at_a_time();
+    let mut split = plate(true);
+    split.groups = vec![
+        PropGroup {
+            first: 0,
+            count: 3,
+            material: 0,
+        },
+        PropGroup {
+            first: 3,
+            count: 3,
+            material: 1,
+        },
+    ];
+    let mut other_skin = prop_at(0, [5000., 0., 0.], None);
+    other_skin.skin = 1;
+    let scene = PropScene {
+        models: vec![split, plate(true)],
+        instances: vec![
+            prop_at(0, [5000., 0., 0.], None),
+            prop_at(0, [6000., 0., 0.], None),
+            other_skin,
+            prop_at(1, [7000., 0., 0.], None),
+        ],
+        ambient: [1.; 3],
+        ..PropScene::default()
+    };
+    // (model 0, skin 0) and (model 0, skin 1) draw two groups each, model 1 one.
+    assert_eq!(flat_prop_centre(scene).1.prop_draws, 5);
+}
+
+// A lit world whose every material is white and whose lightmap holds `word` everywhere.
+fn white_world(word: u32) -> TextureLoader {
+    texture_loader(move |mesh, _, _| {
+        let side = mesh.lightmap_layout().expect("a lit map").side();
+        let looks = mesh
+            .materials()
+            .iter()
+            .map(|_| MaterialLook::new(Some(0), Surface::Opaque))
+            .collect();
+        let lightmap = Lightmap::new(side, vec![word; (side * side) as usize]);
+        Ok(MapTextures::new(
+            vec![solid([255; 4])],
+            looks,
+            Some(lightmap),
+            0,
+        ))
+    })
+}
+
+// Prop textures of `textures` with `look` for every batch entry.
+fn skins_of(
+    textures: Vec<MapTexture>,
+    look: SkinLook,
+) -> impl Fn(&[(u32, u8)], TextureLimits) -> Result<ModelSkins, String> + Send + Sync + 'static {
+    move |batch, _| {
+        Ok(ModelSkins {
+            textures: textures.clone(),
+            looks: vec![vec![look]; batch.len()],
+        })
+    }
+}
+
+// The centre pixel, stats and stages once `scene`'s props and their textures from `skins` have
+// answered, over `opts`'s map textured by `textures`.
+fn textured_prop_centre(
+    textures: TextureLoader,
+    opts: BspOptions,
+    scene: PropScene,
+    skins: impl Fn(&[(u32, u8)], TextureLimits) -> Result<ModelSkins, String> + Send + Sync + 'static,
+) -> ((u8, u8, u8), FrameStats, Vec<Stage>) {
+    let (props, _) = prop_loader(move |_| Ok(scene.clone()), skins);
+    let (renderer, events) = with_props(textures, props, opts);
+    let stages = prop_stages(&events);
+    let (centre, stats) = frame_of(&renderer, &events, Arc::from([]), 1, &mut Vec::new());
+    drop(renderer);
+    wait_closed(&events);
+    (centre, stats, stages)
+}
+
+fn close((a, b, c): (u8, u8, u8), (x, y, z): (u8, u8, u8), within: u8) -> bool {
+    a.abs_diff(x) <= within && b.abs_diff(y) <= within && c.abs_diff(z) <= within
+}
+
+#[test]
+fn a_textured_prop_matches_the_world_under_the_same_light() {
+    let _turn = one_at_a_time();
+    let white = || skins_of(vec![solid([255; 4])], look(Some(0), Surface::Opaque, false));
+    let (floor, _, _) = textured_prop_centre(
+        white_world(GREY_QUARTER),
+        lit_opts(),
+        PropScene::default(),
+        white(),
+    );
+    let (prop, stats, stages) = textured_prop_centre(
+        white_world(GREY_QUARTER),
+        lit_opts(),
+        one_plate([50., 32., 50.], [0.25; 3]),
+        white(),
+    );
+    assert_eq!(stages.last(), Some(&Stage::PropTextures(true)));
+    assert!(close(floor, prop, 4), "floor {floor:?} prop {prop:?}");
+    assert_eq!(stats.prop_texture_bytes, 84);
+}
+
+#[test]
+fn vertex_light_decodes_as_core_reads_it() {
+    let _turn = one_at_a_time();
+    let raw = bgra(40, 90, 200);
+    let white = || skins_of(vec![solid([255; 4])], look(Some(0), Surface::Opaque, false));
+    let mut lit = one_plate([50., 32., 50.], [0.; 3]);
+    lit.instances[0].light = Some(0);
+    lit.lights = vec![raw; 4];
+    let (by_vertex, _, _) = textured_prop_centre(no_map_textures(), world_only(), lit, white());
+    let ambient = one_plate([50., 32., 50.], tf2tools_core::vhv_light(raw));
+    let (by_ambient, _, _) =
+        textured_prop_centre(no_map_textures(), world_only(), ambient, white());
+    assert!(by_vertex.0 > 60, "no light: {by_vertex:?}");
+    assert!(
+        close(by_vertex, by_ambient, 3),
+        "vertex {by_vertex:?} ambient {by_ambient:?}"
+    );
+}
+
+#[test]
+fn alpha_test_cuts_out_and_back_faces_cull_unless_two_sided() {
+    let _turn = one_at_a_time();
+    let up = one_plate([50., 32., 50.], [1.; 3]);
+    let mut down = up.clone();
+    down.models[0] = plate(false);
+    let green = |alpha, surface, two_sided| {
+        skins_of(
+            vec![solid([0, 255, 0, alpha])],
+            look(Some(0), surface, two_sided),
+        )
+    };
+    let centre = |scene: &PropScene, skins| {
+        textured_prop_centre(no_map_textures(), world_only(), scene.clone(), skins).0
+    };
+    assert!(
+        is_floor(centre(&up, green(0, Surface::AlphaTest, false))),
+        "the cut-out drew"
+    );
+    assert!(
+        only(1, centre(&up, green(255, Surface::Opaque, false))),
+        "the front face did not draw"
+    );
+    assert!(
+        is_floor(centre(&down, green(255, Surface::Opaque, false))),
+        "a back face drew"
+    );
+    assert!(
+        only(1, centre(&down, green(255, Surface::Opaque, true))),
+        "a two-sided back face was culled"
+    );
+}
+
+#[test]
+fn a_group_without_a_texture_draws_flat_and_a_textured_one_shows_its_texture() {
+    let _turn = one_at_a_time();
+    let untextured = skins_of(vec![], look(None, Surface::Opaque, false));
+    let green_light = one_plate([50., 32., 50.], [0., 1., 0.]);
+    assert!(only(
+        1,
+        textured_prop_centre(no_map_textures(), world_only(), green_light, untextured).0
+    ));
+    let red = skins_of(
+        vec![solid([255, 0, 0, 255])],
+        look(Some(0), Surface::Opaque, false),
+    );
+    let white_light = one_plate([50., 32., 50.], [1.; 3]);
+    assert!(only(
+        0,
+        textured_prop_centre(no_map_textures(), world_only(), white_light, red).0
+    ));
+}
+
+#[test]
+fn failing_or_panicking_prop_textures_keep_the_flat_props() {
+    let _turn = one_at_a_time();
+    let blue = || one_plate([50., 32., 50.], [0., 0., 1.]);
+    let (centre, stats, stages) =
+        textured_prop_centre(no_map_textures(), world_only(), blue(), no_skins);
+    assert_eq!(stages.last(), Some(&Stage::PropTextures(false)));
+    assert!(only(2, centre), "{centre:?}");
+    assert_eq!(stats.prop_texture_bytes, 0);
+    let panicking = |_: &[(u32, u8)], _: TextureLimits| -> Result<ModelSkins, String> {
+        panic!("a broken prop texture")
+    };
+    let (centre, _, stages) =
+        textured_prop_centre(no_map_textures(), world_only(), blue(), panicking);
+    assert_eq!(stages.last(), Some(&Stage::PropTextures(false)));
+    assert!(only(2, centre), "{centre:?}");
+}
+
+#[test]
+fn a_translucent_prop_draws_over_the_maps_glass() {
+    let _turn = one_at_a_time();
+    // Grey floor, red glass at z 1, a half-green prop at z 50: drawn after the glass, green lies
+    // on top; drawn before it, the glass would tint the prop red.
+    let glass = two_layer([128, 128, 128, 255], [255, 0, 0, 128], Surface::Translucent);
+    let skins = skins_of(
+        vec![solid([0, 255, 0, 128])],
+        look(Some(0), Surface::Translucent, false),
+    );
+    let ((r, g, b), stats, _) = textured_prop_centre(
+        glass,
+        blue_on_top(),
+        one_plate([50., 32., 50.], [1.; 3]),
+        skins,
+    );
+    assert!(g > r && r > b, "{:?}", (r, g, b));
+    assert_eq!(stats.prop_draws, 1);
+}
+
+#[test]
+fn translucent_props_draw_far_to_near() {
+    let _turn = one_at_a_time();
+    // The near blue plate (skin 0) comes first in batch order; only sorting draws the far green
+    // one (skin 1) first, leaving blue on top.
+    let near = prop_at(0, [50., 32., 80.], None);
+    let far = PropPlace {
+        skin: 1,
+        ..prop_at(0, [50., 32., 50.], None)
+    };
+    let scene = PropScene {
+        models: vec![plate(true)],
+        instances: vec![near, far],
+        ambient: [1.; 3],
+        ..PropScene::default()
+    };
+    let skins = |batch: &[(u32, u8)], _: TextureLimits| -> Result<ModelSkins, String> {
+        let looks = batch
+            .iter()
+            .map(|&(_, skin)| vec![look(Some(u32::from(skin)), Surface::Translucent, false)])
+            .collect();
+        Ok(ModelSkins {
+            textures: vec![solid([0, 0, 255, 128]), solid([0, 255, 0, 128])],
+            looks,
+        })
+    };
+    let ((_, g, b), _, _) = textured_prop_centre(no_map_textures(), world_only(), scene, skins);
+    assert!(b > g.saturating_add(20), "{:?}", (g, b));
+}
+
+// A real map's props through the real renderer, gating byte budgets and frame times.
+fn real_props_gate(name: &str) {
+    let _turn = one_at_a_time();
+    let tf =
+        PathBuf::from(std::env::var("TF2TOOLS_TF2_GAME").expect("TF2TOOLS_TF2_GAME")).join("tf");
+    let map = tf.join(format!("maps/{name}.bsp"));
+    let mesh = Arc::new(tf2tools_core::load_map_file(&map).unwrap());
+    let renderer = Renderer::spawn();
+    let events = renderer.events();
+    assert!(
+        matches!(next_event(&events, "the device"), RenderEvent::Ready),
+        "this machine has no usable GPU adapter"
+    );
+    renderer.load_scene(Arc::clone(&mesh));
+    let start = Instant::now();
+    renderer.load_textures(tf, map);
+    // Only the prop events are read: `TexturesLoaded` has three senders.
+    let mut props_at = None;
+    loop {
+        match next_event(&events, "the props") {
+            RenderEvent::PropsLoaded { loaded } => {
+                assert!(loaded, "{name}: the props failed");
+                props_at = Some(start.elapsed());
+            }
+            RenderEvent::PropTexturesLoaded { loaded } => {
+                assert!(loaded, "{name}: the prop textures failed");
+                break;
+            }
+            _ => {}
+        }
+    }
+    let props_at = props_at.expect("the props answered before their textures");
+    let prop_textures_took = start.elapsed() - props_at;
+    let (eye, _, _) = math::start_camera(&mesh, None);
+    let (mut renders, mut totals, mut last) = (Vec::new(), Vec::new(), FrameStats::default());
+    for i in 0..600u64 {
+        renderer.draw(DrawRequest {
+            width: 1920,
+            height: 1080,
+            view_proj: math::view_proj(eye, i as f32 * 0.6, 10., 1920. / 1080.),
+            seq: i + 1,
+            players: Arc::from([]),
+            projectiles: Arc::from([]),
+            movers: Arc::from([]),
+            viewmodel: None,
+        });
+        let stats = loop {
+            if let RenderEvent::Frame { seq, stats, .. } = next_event(&events, "a frame")
+                && seq == i + 1
+            {
+                break stats;
+            }
+        };
+        renders.push(stats.render);
+        totals.push(stats.render + stats.readback);
+        last = stats;
+    }
+    let (render, total) = (
+        percentiles(&mut renders).unwrap(),
+        percentiles(&mut totals).unwrap(),
+    );
+    println!(
+        "{name}: props at {props_at:?} after the load, their textures {prop_textures_took:?} later; {} draws, {} B props, {} B prop textures; \
+         render p50 {:?} p99 {:?}; render+readback p50 {:?} p99 {:?} max {:?} (gate 6.9 ms p99)",
+        last.prop_draws,
+        last.prop_bytes,
+        last.prop_texture_bytes,
+        render.p50,
+        render.p99,
+        total.p50,
+        total.p99,
+        total.max
+    );
+    let instances = (MAX_PROP_INSTANCES * PROP_INSTANCE_BYTES) as u64;
+    assert!(
+        last.prop_bytes <= PROP_MESH_BUDGET + PROP_LIGHT_BUDGET + instances,
+        "{} B",
+        last.prop_bytes
+    );
+    assert!(
+        last.prop_texture_bytes <= PROP_TEXTURE_BUDGET,
+        "{} B",
+        last.prop_texture_bytes
+    );
+    assert!(last.prop_draws > 0, "{name}: no prop was drawn");
+    assert!(
+        total.p99 <= Duration::from_micros(6900),
+        "render+readback p99 {:?}",
+        total.p99
+    );
+    drop(renderer);
+    wait_closed(&events);
+}
+
+#[test]
+#[ignore = "needs TF2TOOLS_TF2_GAME and a release build"]
+fn cp_sunshine_props_fit_their_budgets_and_the_frame_gate() {
+    real_props_gate("cp_sunshine");
+}
+
+#[test]
+#[ignore = "needs TF2TOOLS_TF2_GAME and a release build"]
+fn koth_product_final_props_fit_their_budgets_and_the_frame_gate() {
+    real_props_gate("koth_product_final");
 }

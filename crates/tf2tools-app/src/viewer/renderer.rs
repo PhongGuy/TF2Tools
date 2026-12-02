@@ -25,7 +25,7 @@ use super::math::{
     eye_of, mover_vertices, padded_row_bytes, player_box_vertices, projectile_vertices, unpad_rows,
 };
 use super::model_cache::texture_side;
-use super::prop_draw::{GpuProps, PropLoader, core_props};
+use super::prop_draw::{GpuProps, PropLoader, PropPipelines, core_props};
 use super::prop_pack::PropPack;
 use super::rig::{self, ModelLoader, Rig, RigLoader, core_models, rigs_only};
 use super::skin_draw::{
@@ -940,6 +940,7 @@ struct Pending {
     pose: std::time::Duration,
     model_cache_bytes: u64,
     model_texture_bytes: u64,
+    prop_draws: u32,
 }
 
 struct Targets {
@@ -1019,6 +1020,7 @@ struct Gpu {
     textures: TextureLoads,
     // The current scene's props once uploaded; `None` until then and when none draw.
     props: Option<GpuProps>,
+    prop_pipelines: PropPipelines,
     // Whether the device took BC texture compression, which sets the texture load's limits.
     bc: bool,
     skins: SkinLoads,
@@ -1178,6 +1180,7 @@ impl Gpu {
         let (flat_texel, flat_group) =
             skin_draw::flat_group(&device, &queue, &skin_layout, &skin_sampler);
         let skin_pipelines = SkinPipelines::new(&device, &layout, &palette_layout, &skin_layout);
+        let prop_pipelines = PropPipelines::new(&device, &layout, &skin_layout);
         let alignment = device.limits().min_uniform_buffer_offset_alignment;
         let viewmodel = ViewmodelPass::new(&device, &layout, &palette_layout, alignment);
         let map_layouts = MapLayouts::new(&device);
@@ -1199,6 +1202,7 @@ impl Gpu {
             map: None,
             textures,
             props: None,
+            prop_pipelines,
             bc,
             skins,
             skin_layout,
@@ -1236,6 +1240,7 @@ impl Gpu {
             map,
             mut textures,
             props,
+            prop_pipelines,
             bc: _,
             mut skins,
             skin_layout,
@@ -1266,6 +1271,7 @@ impl Gpu {
         drop(players);
         drop(movers);
         drop(props);
+        drop(prop_pipelines);
         drop(map);
         drop(bind_group);
         drop(palette_layout);
@@ -1330,7 +1336,7 @@ impl Gpu {
                     bytes = pack.gpu_bytes(),
                     "the demo viewer loaded the map's props"
                 );
-                self.props = GpuProps::upload(&self.device, pack);
+                self.props = GpuProps::upload(&self.device, &self.prop_pipelines, pack);
                 true
             }
             Err(error) => {
@@ -1341,9 +1347,10 @@ impl Gpu {
         let _ = events.try_send(RenderEvent::PropsLoaded { loaded });
     }
 
-    // Answers the newest load's prop textures; they count as loaded only on props that drew.
+    // Textures the newest load's props; they count as loaded only on props that drew, and a
+    // failure keeps the flat props with one warning.
     fn prop_textures_done(
-        &self,
+        &mut self,
         generation: u64,
         result: &Result<ModelSkins, String>,
         events: &async_channel::Sender<RenderEvent>,
@@ -1351,10 +1358,18 @@ impl Gpu {
         if !self.textures.is_current(generation) {
             return;
         }
-        if let Err(error) = result {
-            tracing::warn!(%error, "the demo viewer draws the props without textures");
-        }
-        let loaded = result.is_ok() && self.props.is_some();
+        let loaded = match (result, self.props.as_mut()) {
+            (Ok(skins), Some(props)) => {
+                let (layout, sampler) = (&self.skin_layout, &self.skin_sampler);
+                props.apply_skins(&self.device, &self.queue, layout, sampler, skins);
+                true
+            }
+            (Ok(_), None) => false,
+            (Err(error), _) => {
+                tracing::warn!(%error, "the demo viewer draws the props without textures");
+                false
+            }
+        };
         let _ = events.try_send(RenderEvent::PropTexturesLoaded { loaded });
     }
 
@@ -1784,6 +1799,7 @@ impl Gpu {
         }
         self.queue.write_buffer(&self.uniforms, 0, &uniform);
         let mut encoder = self.device.create_command_encoder(&Default::default());
+        let mut prop_draws = 0;
         {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("viewer"),
@@ -1810,6 +1826,11 @@ impl Gpu {
             });
             if let Some(map) = &self.map {
                 map.draw_opaque(&mut pass, &self.map_pipelines, &self.bind_group);
+            }
+            // Props stand in the world's depth, so walls hide them and they hide what follows.
+            if let Some(props) = &self.props {
+                let pipelines = &self.prop_pipelines;
+                prop_draws = props.draw(&mut pass, pipelines, &self.bind_group, &self.flat_group);
             }
             // Doors and lifts draw untextured, from their own posed buffer.
             if let Some(vertices) = (self.movers.buffer.as_ref()).filter(|_| self.movers.count > 0)
@@ -1891,6 +1912,13 @@ impl Gpu {
                 let eye = eye_of(request.view_proj);
                 map.draw_blended(&mut pass, &self.map_pipelines, &self.bind_group, eye);
             }
+            // Translucent props last of all, so they blend over the map's glass too.
+            if let Some(props) = &mut self.props {
+                let (pipelines, frame) = (&self.prop_pipelines, &self.bind_group);
+                let eye = eye_of(request.view_proj);
+                prop_draws +=
+                    props.draw_blended(&mut pass, pipelines, frame, &self.flat_group, eye);
+            }
         }
         // Over everything the world drew, translucent surfaces included; the arms and weapon
         // take their team's row (0 RED, 1 BLU) of their first-person sets, flat until those arrive.
@@ -1954,6 +1982,7 @@ impl Gpu {
             pose,
             model_cache_bytes: models.weapons.cache_bytes(),
             model_texture_bytes: models.weapons.texture_bytes(),
+            prop_draws,
         })
     }
 
@@ -2002,6 +2031,10 @@ impl Gpu {
             model_cache_bytes: frame.model_cache_bytes,
             model_texture_bytes: frame.model_texture_bytes,
             prop_bytes: self.props.as_ref().map_or(0, |props| props.bytes),
+            prop_texture_bytes: (self.props.as_ref())
+                .and_then(|props| props.skins.as_ref())
+                .map_or(0, |skins| skins.bytes),
+            prop_draws: frame.prop_draws,
         };
         if super::stats::enabled() {
             tracing::info!(

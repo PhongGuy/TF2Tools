@@ -65,6 +65,10 @@ pub struct FrameStats {
     pub model_texture_bytes: u64,
     /// Mesh, light and instance bytes of the uploaded props.
     pub prop_bytes: u64,
+    /// Texture bytes of the props' applied skins.
+    pub prop_texture_bytes: u64,
+    /// Instanced prop draw calls this frame.
+    pub prop_draws: u32,
 }
 
 /// What a renderer reports back to the UI.
