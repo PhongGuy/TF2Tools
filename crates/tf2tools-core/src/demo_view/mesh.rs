@@ -776,11 +776,20 @@ fn light_tile(
     })
 }
 
-// Packs the white tile and every lit face's tile; None with no lit face or no side that fits.
-fn layout(mut tiles: Vec<LightTile>) -> Option<LightmapLayout> {
-    if tiles.is_empty() {
+// Packs the white tile and every lit face's tile, world first; None with no lit face or when
+// even the world's tiles fit no side. Movers' tiles that push past every side are left out, so
+// their faces sample the white tile while the world stays lit.
+fn layout(world: Vec<LightTile>, movers: Vec<LightTile>) -> Option<LightmapLayout> {
+    if world.is_empty() && movers.is_empty() {
         return None;
     }
+    let mut all = world.clone();
+    all.extend(movers);
+    pack_tiles(all).or_else(|| pack_tiles(world).filter(|l| !l.tiles.is_empty()))
+}
+
+// Places the white tile and `tiles` in the smallest side that holds them.
+fn pack_tiles(mut tiles: Vec<LightTile>) -> Option<LightmapLayout> {
     let mut sizes = vec![(2, 2)];
     sizes.extend(tiles.iter().map(|t| (t.width, t.height)));
     let (side, at) = pack(&sizes)?;
@@ -850,7 +859,8 @@ fn build(bytes: &[u8], max_triangles: usize) -> Result<MapMesh, MapMeshError> {
     // Each face keeps whether it is sky and the index of its lightmap tile, if lit, to place its
     // luxels once packed.
     let mut faces: Vec<(bool, u32, Option<usize>, Vec<Corner>)> = Vec::new();
-    let mut tiles: Vec<LightTile> = Vec::new();
+    // World tiles and movers' tiles are kept apart so the atlas can drop the movers' alone.
+    let (mut tiles, mut mover_tiles): (Vec<LightTile>, Vec<LightTile>) = (Vec::new(), Vec::new());
     // A moving part holds its faces until the atlas exists, then becomes vertices and ranges.
     let mut movers: Vec<(MoverPart, Vec<HeldFace>)> = Vec::new();
     let mut triangles = 0;
@@ -932,8 +942,13 @@ fn build(bytes: &[u8], max_triangles: usize) -> Result<MapMesh, MapMeshError> {
             let tile = index
                 .and_then(|i| light_tile(&face, i, faces_hdr.as_deref()))
                 .map(|t| {
-                    tiles.push(t);
-                    tiles.len() - 1
+                    let list = if part.is_some() {
+                        &mut mover_tiles
+                    } else {
+                        &mut tiles
+                    };
+                    list.push(t);
+                    list.len() - 1
                 });
             // A mover's face is textured and lit like the world's but never sky, so it skips
             // the probe and stays out of `faces`.
@@ -958,16 +973,18 @@ fn build(bytes: &[u8], max_triangles: usize) -> Result<MapMesh, MapMeshError> {
         }
     };
     faces.sort_by_key(|(sky, material, _, _)| (*sky, *material));
-    let lightmap = layout(tiles);
+    let world_tiles = tiles.len();
+    let lightmap = layout(tiles, mover_tiles);
 
     // A lit face's luxel lands at its texel centre inside its tile; an unlit face samples the
-    // white tile's centre; with no atlas the value is never read.
+    // white tile's centre, as does a mover whose tile was left out; with no atlas the value is
+    // never read.
     let place = |tile: Option<usize>, [s, t]: [f32; 2]| -> [f32; 2] {
         let Some(layout) = &lightmap else {
             return [0.0; 2];
         };
         let side = layout.side as f32;
-        match tile.map(|i| &layout.tiles[i]) {
+        match tile.and_then(|i| layout.tiles.get(i)) {
             Some(tile) => [
                 (tile.x as f32 + s + 0.5) / side,
                 (tile.y as f32 + t + 0.5) / side,
@@ -997,7 +1014,8 @@ fn build(bytes: &[u8], max_triangles: usize) -> Result<MapMesh, MapMeshError> {
                     part.positions.push(p);
                     part.normals.push(n);
                     part.uvs.push(uv);
-                    part.lightmap_uvs.push(place(tile, luxel));
+                    part.lightmap_uvs
+                        .push(place(tile.map(|i| world_tiles + i), luxel));
                 }
             }
             part
@@ -1269,6 +1287,28 @@ mod tests {
         let (_, at) = pack(&[(3, 3), (5, 5)]).unwrap();
         assert_eq!(at.len(), 2);
         assert_ne!(at[0], at[1]);
+    }
+
+    #[test]
+    fn door_tiles_that_overflow_the_atlas_leave_the_world_lit() {
+        let tile = |face| LightTile {
+            x: 0,
+            y: 0,
+            width: 257,
+            height: 257,
+            face,
+            offset: 0,
+            styles: 1,
+            bumped: false,
+        };
+        let world: Vec<LightTile> = (0..9).map(tile).collect();
+        let doors: Vec<LightTile> = (9..80).map(tile).collect();
+        let fitted = layout(world.clone(), doors[..2].to_vec()).unwrap();
+        assert_eq!(fitted.tiles().len(), 11);
+        let fallback = layout(world, doors).unwrap();
+        assert_eq!(fallback.side(), 1024);
+        assert_eq!(fallback.tiles().len(), 9);
+        assert!(fallback.tiles().iter().all(|t| t.face < 9));
     }
 
     #[test]

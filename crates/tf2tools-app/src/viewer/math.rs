@@ -473,10 +473,9 @@ pub fn projectile_vertices(shot: &ProjectileShot) -> [BoxVertex; 24] {
     out
 }
 
-/// Every moving part of `mesh` in map coordinates as map vertices `[position 3, normal 3, uv 2,
-/// lightmap uv 2]`, in part order: each placed by its pose in `poses`, or by its rest pose when
-/// it has none there. Poses are sorted by model, as `movers_at` returns them; poses for models
-/// without a part are ignored, normals turn with the rotation only and UVs pass through.
+/// Every moving part of `mesh` as map vertices in part order, each placed by its pose in
+/// `poses` (sorted by model, as `movers_at` returns them) or else its rest pose. Poses without
+/// a part are ignored; normals turn with the rotation only and UVs pass through.
 pub fn mover_vertices(mesh: &MapMesh, poses: &[MoverPose]) -> Vec<[f32; 10]> {
     let total = mesh.movers().iter().map(|p| p.positions().len()).sum();
     let mut out = Vec::with_capacity(total);

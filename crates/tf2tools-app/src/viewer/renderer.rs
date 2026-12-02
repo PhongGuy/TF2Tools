@@ -1044,7 +1044,8 @@ struct Movers {
     written: Option<Arc<[MoverPose]>>,
     // Each part's material ranges within the posed vertices, set with the scene.
     ranges: Vec<(u32, std::ops::Range<u32>)>,
-    // The posed vertices as bytes, kept so a moving door costs no byte allocation per frame.
+    // The posed vertices as bytes, reused so new poses refill it rather than allocate a byte
+    // buffer; posing the vertices themselves still allocates.
     bytes: Vec<u8>,
 }
 
