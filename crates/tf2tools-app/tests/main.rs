@@ -304,6 +304,7 @@ mod viewer_gpu;
 mod viewer_held;
 mod viewer_math;
 mod viewer_model_cache;
+mod viewer_props;
 mod viewer_rig;
 mod viewer_skin;
 mod viewer_stats;

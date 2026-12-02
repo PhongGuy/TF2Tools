@@ -6,6 +6,8 @@ use std::collections::HashMap;
 use std::io::{Cursor, Read as _};
 use std::path::{Path, PathBuf};
 
+use super::MAX_MAP_BYTES;
+use super::lumps::{LUMP_PAKFILE, read_lump};
 use crate::fonts::Platform;
 use crate::fonts::keyvalues::{self, KvPair, KvValue};
 use crate::panic_mark::catching;
@@ -161,6 +163,13 @@ impl MaterialFs {
                 .flatten()
         })
     }
+}
+
+/// The search path of `map` built from its BSP bytes: its pakfile lump, its content folder and
+/// the game VPKs under `tf_dir`. An unreadable pakfile lump is an empty pakfile.
+pub(crate) fn map_fs(tf_dir: &Path, map: &Path, bsp: &[u8]) -> MaterialFs {
+    let pakfile = read_lump(bsp, LUMP_PAKFILE, MAX_MAP_BYTES as usize).unwrap_or_default();
+    MaterialFs::open(tf_dir, map, pakfile)
 }
 
 // The tf2 VPKs inside `tf_dir`, then the hl2 ones in its sibling `hl2`, each that opens.

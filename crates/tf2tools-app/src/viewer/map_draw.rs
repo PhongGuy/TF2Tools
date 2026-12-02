@@ -11,7 +11,10 @@ use tf2tools_core::{Lightmap, MapMesh, MapTextures, Surface, TextureLimits, load
 use wgpu::util::DeviceExt as _;
 
 use super::gpu_texture;
+use super::prop_draw::PropLoader;
+use super::prop_pack::PropPack;
 use super::renderer::{COLOR_FORMAT, Command, DEPTH_FORMAT};
+use super::skin_draw::ModelSkins;
 
 /// Loads one map's textures; the real one is `tf2tools_core::load_map_textures`, tests fake it.
 /// Blocking; the error is the log line.
@@ -28,20 +31,26 @@ pub fn core_textures() -> TextureLoader {
     })
 }
 
-/// The texture loads of one worker. Each load runs on its own thread and loops its result back
-/// as `Command::TexturesDone` tagged with the generation it started under, so a result that a
-/// newer scene or load has overtaken is dropped.
+/// The texture loads of one worker. Each load runs on its own thread: the map's textures, then
+/// its props, then the props' textures, each looped back as a command tagged with the generation
+/// it started under, so a result that a newer scene or load has overtaken is dropped.
 pub(crate) struct TextureLoads {
     loader: TextureLoader,
+    props: PropLoader,
     loopback: mpsc::Sender<Command>,
     generation: u64,
     cancel: Arc<AtomicBool>,
 }
 
 impl TextureLoads {
-    pub(crate) fn new(loader: TextureLoader, loopback: mpsc::Sender<Command>) -> Self {
+    pub(crate) fn new(
+        loader: TextureLoader,
+        props: PropLoader,
+        loopback: mpsc::Sender<Command>,
+    ) -> Self {
         Self {
             loader,
+            props,
             loopback,
             generation: 0,
             cancel: Arc::new(AtomicBool::new(false)),
@@ -54,33 +63,50 @@ impl TextureLoads {
         self.cancel.store(true, Ordering::Relaxed);
     }
 
-    /// Starts loading `mesh`'s textures on a `viewer-textures` thread, forgetting any older load.
+    /// Starts loading `mesh`'s textures on a `viewer-textures` thread, forgetting any older load;
+    /// its props follow, their textures held to `prop_limits`.
     pub(crate) fn start(
         &mut self,
-        tf_dir: PathBuf,
-        map: PathBuf,
+        (tf_dir, map): (PathBuf, PathBuf),
         mesh: Arc<MapMesh>,
         limits: TextureLimits,
+        prop_limits: TextureLimits,
     ) {
         self.forget();
         let cancel = Arc::new(AtomicBool::new(false));
         self.cancel = Arc::clone(&cancel);
         let generation = self.generation;
-        let (loader, loopback) = (Arc::clone(&self.loader), self.loopback.clone());
+        let (loader, props) = (Arc::clone(&self.loader), Arc::clone(&self.props));
+        let loopback = self.loopback.clone();
         let spawned = std::thread::Builder::new()
             .name("viewer-textures".into())
             .spawn(move || {
                 let result =
                     crate::crash::catching(|| loader(&tf_dir, &map, &mesh, limits, &cancel))
-                        .unwrap_or_else(|payload| Err(crate::crash::panic_text(payload.as_ref())));
+                        .unwrap_or_else(panicked);
                 let _ = loopback.send(Command::TexturesDone { generation, result });
+                if cancel.load(Ordering::Relaxed) {
+                    return;
+                }
+                let from = PropRead {
+                    files: (&tf_dir, &map),
+                    mesh: &mesh,
+                    limits: prop_limits,
+                    cancel: &cancel,
+                };
+                load_props(&props, &from, generation, &loopback);
             });
-        // Without a thread the load fails at once, so the viewer still hears that it is over.
+        // Without a thread both loads fail at once, so the viewer still hears that they are over.
         if let Err(error) = spawned {
-            let result = Err(format!("no texture thread: {error}"));
+            let error = format!("no texture thread: {error}");
+            let result = Err(error.clone());
             let _ = self
                 .loopback
                 .send(Command::TexturesDone { generation, result });
+            let result = Err(error);
+            let _ = self
+                .loopback
+                .send(Command::PropsDone { generation, result });
         }
     }
 
@@ -88,6 +114,59 @@ impl TextureLoads {
     pub(crate) fn is_current(&self, generation: u64) -> bool {
         generation == self.generation
     }
+}
+
+// A caught panic as the stage's failure.
+fn panicked<T>(payload: Box<dyn std::any::Any + Send>) -> Result<T, String> {
+    Err(crate::crash::panic_text(payload.as_ref()))
+}
+
+// Where one prop load reads from and how far it may go.
+struct PropRead<'a> {
+    files: (&'a Path, &'a Path),
+    mesh: &'a MapMesh,
+    limits: TextureLimits,
+    cancel: &'a AtomicBool,
+}
+
+// The props stage of a texture load: the scene is read and packed here, off the worker, and
+// always answered by one `PropsDone`; a packed scene is then answered by one `PropTexturesDone`,
+// without asking the source when nothing draws. A panic anywhere becomes that stage's failure.
+fn load_props(
+    props: &PropLoader,
+    from: &PropRead<'_>,
+    generation: u64,
+    loopback: &mpsc::Sender<Command>,
+) {
+    let read = crate::crash::catching(|| {
+        let mut source = props(from.files.0, from.files.1);
+        let scene = source.props(from.mesh, from.cancel)?;
+        Ok((source, PropPack::new(&scene)))
+    })
+    .unwrap_or_else(panicked);
+    let (mut source, pack) = match read {
+        Ok(read) => read,
+        Err(error) => {
+            let result = Err(error);
+            let _ = loopback.send(Command::PropsDone { generation, result });
+            return;
+        }
+    };
+    let batch = pack.skin_batch();
+    let _ = loopback.send(Command::PropsDone {
+        generation,
+        result: Ok(pack),
+    });
+    if from.cancel.load(Ordering::Relaxed) {
+        return;
+    }
+    let result = if batch.is_empty() {
+        Ok(ModelSkins::default())
+    } else {
+        crate::crash::catching(|| source.textures(&batch, from.limits, from.cancel))
+            .unwrap_or_else(panicked)
+    };
+    let _ = loopback.send(Command::PropTexturesDone { generation, result });
 }
 
 /// `[position; 3, normal; 3, uv; 2, lightmap uv; 2]` as f32.

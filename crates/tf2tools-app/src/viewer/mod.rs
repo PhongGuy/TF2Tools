@@ -17,6 +17,8 @@ pub mod map_draw;
 pub mod math;
 pub mod model_cache;
 pub mod pointer;
+pub mod prop_draw;
+pub mod prop_pack;
 pub mod renderer;
 pub mod rig;
 pub mod skin;
@@ -61,6 +63,8 @@ pub struct FrameStats {
     pub model_cache_bytes: u64,
     /// Texture bytes the model cache holds.
     pub model_texture_bytes: u64,
+    /// Mesh, light and instance bytes of the uploaded props.
+    pub prop_bytes: u64,
 }
 
 /// What a renderer reports back to the UI.
@@ -83,6 +87,10 @@ pub enum RenderEvent {
     TexturesLoaded { loaded: bool },
     /// A class's first-person arms finished loading; `loaded` means first person now shows them.
     ArmsLoaded { class: TfClass, loaded: bool },
+    /// The map's props finished loading; `loaded` means they now draw.
+    PropsLoaded { loaded: bool },
+    /// The props' textures finished loading; `loaded` means the props now draw textured.
+    PropTexturesLoaded { loaded: bool },
 }
 
 /// Why a renderer stopped.

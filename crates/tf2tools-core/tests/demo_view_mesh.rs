@@ -705,3 +705,20 @@ fn a_door_with_rendermode_10_is_not_a_mover() {
     assert!(mesh.movers().is_empty());
     assert_eq!(mesh.triangle_count(), 2);
 }
+
+#[test]
+fn only_an_hdr_only_map_says_its_lighting_is_hdr() {
+    let ldr = mesh(BspOptions {
+        lit: true,
+        lighting: Some(vec![255; 100]),
+        ..BspOptions::default()
+    });
+    assert!(!ldr.hdr_lighting());
+    assert!(
+        mesh(BspOptions {
+            hdr_only: true,
+            ..BspOptions::default()
+        })
+        .hdr_lighting()
+    );
+}

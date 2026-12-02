@@ -237,6 +237,7 @@ pub struct MapMesh {
     start: Option<([f32; 3], f32)>,
     grid: Option<RayGrid>,
     movers: Vec<MoverPart>,
+    hdr: bool,
 }
 
 impl MapMesh {
@@ -328,6 +329,11 @@ impl MapMesh {
         self.grid.as_ref().map_or(0, RayGrid::heap_bytes)
     }
 
+    /// Whether its lighting came from the HDR faces lump, as an HDR-only compile's does.
+    pub fn hdr_lighting(&self) -> bool {
+        self.hdr
+    }
+
     /// A mesh over bare positions with zero normals, no start and its grid built.
     #[cfg(test)]
     pub(crate) fn from_positions(positions: Vec<[f32; 3]>) -> MapMesh {
@@ -342,6 +348,7 @@ impl MapMesh {
             positions,
             start: None,
             movers: Vec::new(),
+            hdr: false,
         }
     }
 }
@@ -884,6 +891,7 @@ fn build(bsp: &[u8], max_triangles: usize) -> Result<MapMesh, MapMeshError> {
         start,
         grid,
         movers,
+        hdr: faces_hdr.is_some(),
     })
 }
 
@@ -997,6 +1005,7 @@ mod tests {
             positions: p,
             start: None,
             movers: Vec::new(),
+            hdr: false,
         };
         assert_eq!(mesh.grid_bytes(), 0);
         assert_eq!(mesh.ray_hit([500., -500., 50.], [0., 0., -1.], 96.), None);

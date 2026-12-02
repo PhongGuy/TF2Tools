@@ -204,3 +204,33 @@ fn arms_that_load_ask_for_a_fresh_frame_and_failed_ones_do_not(cx: &mut TestAppC
     support::settle(cx, win);
     assert_eq!(stub.draws().len(), after, "failed arms asked for a frame");
 }
+
+#[gpui_kit::test]
+fn loaded_props_and_their_textures_ask_for_a_fresh_frame_and_failures_do_not(
+    cx: &mut TestAppContext,
+) {
+    let (win, viewport, stub) = viewport_window(cx, StubAnswer::Frames);
+    cx.update(|cx| viewport.update(cx, |v, cx| v.set_tracks(walker(), cx)));
+    support::settle(cx, win);
+    for failed in [
+        RenderEvent::PropsLoaded { loaded: false },
+        RenderEvent::PropTexturesLoaded { loaded: false },
+    ] {
+        let before = stub.draws().len();
+        stub.events.try_send(failed).unwrap();
+        support::settle(cx, win);
+        assert_eq!(stub.draws().len(), before);
+    }
+    for loaded in [
+        RenderEvent::PropsLoaded { loaded: true },
+        RenderEvent::PropTexturesLoaded { loaded: true },
+    ] {
+        let before = stub.draws().len();
+        stub.events.try_send(loaded).unwrap();
+        support::settle(cx, win);
+        assert!(
+            stub.draws().len() > before,
+            "no frame after a prop stage loaded"
+        );
+    }
+}
