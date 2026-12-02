@@ -256,8 +256,8 @@ pub(crate) fn load_map_props_with(
     drop(bsp);
     let mut fs = MaterialFs::open(tf_dir, map, pakfile);
 
-    // Only the first placements count. Rank their distinct models by how often they are
-    // placed, ties to the one placed first, so the caps drop the least-used models.
+    // Only the first `max_instances` placements count. Rank their distinct models by how often
+    // they are placed, ties to the one placed first, so the caps drop the least-used models.
     let counted = &placement.statics[..placement.statics.len().min(limits.max_instances)];
     let mut ranked: Vec<(&str, usize, usize)> = Vec::new();
     let mut slot: HashMap<&str, usize> = HashMap::new();
@@ -492,6 +492,17 @@ mod tests {
         );
         assert!(paths(&layout).is_empty());
         assert_eq!((layout.instances().len(), layout.missing_models()), (0, 6));
+        // Exactly a's charge fits.
+        let exact = load(
+            &tf,
+            &map,
+            false,
+            PropLimits {
+                mesh_bytes: 248,
+                ..PropLimits::DEFAULT
+            },
+        );
+        assert_eq!(paths(&exact), ["models/a.mdl"]);
 
         // Only the first four placements count (c, b, a, b), so b ranks first, then c before a.
         let four = load(

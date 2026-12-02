@@ -15,7 +15,8 @@ pub(crate) struct VhvLayout {
 }
 
 impl VhvLayout {
-    /// Bytes the layout holds as the budget counts them: 4 per LOD0 hardware vertex, 20 per strip group.
+    /// Bytes the layout holds as the budget counts them: 4 per LOD0 hardware vertex, 20 per
+    /// strip group.
     pub(crate) fn bytes(&self) -> u64 {
         let vertices: usize = self.lod0.iter().map(Vec::len).sum();
         4 * vertices as u64 + 20 * self.groups.len() as u64
@@ -166,7 +167,10 @@ mod tests {
             panic!("hostile bytes")
         });
         assert!(
-            matches!(&panicked, Err(RigLoadError::Malformed { file, .. }) if *file == format!("{STEM}.mdl")),
+            matches!(
+                &panicked,
+                Err(RigLoadError::Malformed { file, .. }) if *file == format!("{STEM}.mdl")
+            ),
             "{panicked:?}"
         );
         let mut asked = 0;
