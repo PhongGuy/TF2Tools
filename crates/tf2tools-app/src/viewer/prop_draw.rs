@@ -10,7 +10,11 @@ use tf2tools_core::{
     load_model_textures,
 };
 
-use super::prop_pack::{PropGroup, PropMesh, PropPlace, PropScene};
+use wgpu::util::DeviceExt as _;
+
+use super::prop_pack::{
+    PackedModel, PropBatch, PropGroup, PropMesh, PropPack, PropPlace, PropScene,
+};
 use super::skin_draw::ModelSkins;
 
 /// One map's props and their textures; `textures` follows a successful `props`.
@@ -90,6 +94,72 @@ impl PropSource for CoreProps {
             })
             .collect();
         Ok(skins)
+    }
+}
+
+/// The uploaded props: one vertex, index, instance and light buffer shared by every model,
+/// plus the map's ambient, and what the draws need to walk them.
+#[expect(dead_code, reason = "held for the prop draws, which do not exist yet")]
+pub(crate) struct GpuProps {
+    pub(crate) vertices: wgpu::Buffer,
+    pub(crate) indices: wgpu::Buffer,
+    pub(crate) instances: wgpu::Buffer,
+    pub(crate) lights: wgpu::Buffer,
+    pub(crate) ambient: wgpu::Buffer,
+    pub(crate) models: Vec<Option<PackedModel>>,
+    pub(crate) batches: Vec<PropBatch>,
+    pub(crate) origins: Vec<[f32; 3]>,
+    /// `PropPack::gpu_bytes` of what was uploaded.
+    pub(crate) bytes: u64,
+}
+
+impl GpuProps {
+    /// Uploads `pack`'s buffers; `None` when it has no batches to draw. The light buffer holds
+    /// at least one entry, as a storage binding may not be empty.
+    pub(crate) fn upload(device: &wgpu::Device, pack: PropPack) -> Option<Self> {
+        if pack.batches.is_empty() {
+            return None;
+        }
+        let buffer = |label: &str, contents: &[u8], usage: wgpu::BufferUsages| {
+            device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some(label),
+                contents,
+                usage,
+            })
+        };
+        let mut lights: Vec<u8> = pack.lights.iter().flat_map(|l| l.to_ne_bytes()).collect();
+        if lights.is_empty() {
+            lights.extend_from_slice(&[0; 4]);
+        }
+        let ambient: Vec<u8> = pack
+            .ambient
+            .iter()
+            .chain(&[0.])
+            .flat_map(|v| v.to_ne_bytes())
+            .collect();
+        Some(Self {
+            vertices: buffer(
+                "viewer prop vertices",
+                &pack.vertex_bytes,
+                wgpu::BufferUsages::VERTEX,
+            ),
+            indices: buffer(
+                "viewer prop indices",
+                &pack.index_bytes,
+                wgpu::BufferUsages::INDEX,
+            ),
+            instances: buffer(
+                "viewer prop instances",
+                &pack.instance_bytes,
+                wgpu::BufferUsages::VERTEX,
+            ),
+            lights: buffer("viewer prop lights", &lights, wgpu::BufferUsages::STORAGE),
+            ambient: buffer("viewer prop ambient", &ambient, wgpu::BufferUsages::UNIFORM),
+            bytes: pack.gpu_bytes(),
+            models: pack.models,
+            batches: pack.batches,
+            origins: pack.origins,
+        })
     }
 }
 

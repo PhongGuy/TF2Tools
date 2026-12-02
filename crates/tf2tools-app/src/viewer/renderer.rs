@@ -11,8 +11,8 @@ use std::time::{Duration, Instant};
 
 use gpui_kit::RenderImage;
 use tf2tools_core::{
-    AnimInput, MapMesh, MapTextures, MoverPose, StudioMaterials, Team, TextureLimits, TfClass,
-    WeaponModels,
+    AnimInput, MapMesh, MapProps, MapTextures, MoverPose, StudioMaterials, Team, TextureLimits,
+    TfClass, WeaponModels,
 };
 use wgpu::util::DeviceExt as _;
 
@@ -25,6 +25,8 @@ use super::math::{
     eye_of, mover_vertices, padded_row_bytes, player_box_vertices, projectile_vertices, unpad_rows,
 };
 use super::model_cache::texture_side;
+use super::prop_draw::{GpuProps, PropLoader, core_props};
+use super::prop_pack::PropPack;
 use super::rig::{self, ModelLoader, Rig, RigLoader, core_models, rigs_only};
 use super::skin_draw::{
     self, GpuSkins, ModelSkins, PLAYER_SKIN_BUDGET, PLAYER_SKIN_SIDE, SkinLoader, SkinLoads,
@@ -150,6 +152,14 @@ pub(crate) enum Command {
         generation: u64,
         path: String,
         side: u32,
+        result: Result<ModelSkins, String>,
+    },
+    PropsDone {
+        generation: u64,
+        result: Result<PropPack, String>,
+    },
+    PropTexturesDone {
+        generation: u64,
         result: Result<ModelSkins, String>,
     },
     Draw(DrawRequest),
@@ -568,7 +578,7 @@ pub struct Renderer {
 impl Renderer {
     /// Starts the worker with the real rigs and weapons; its first event is `Ready` or `Failed`.
     pub fn spawn() -> Self {
-        Self::spawn_with_all(core_models(), core_textures(), core_skins())
+        Self::spawn_with_all(core_models(), core_textures(), core_skins(), core_props())
     }
 
     /// Starts the worker, reading class rigs through `rigs` once `load_models` names a folder.
@@ -584,36 +594,54 @@ impl Renderer {
     /// Starts the worker reading each folder's models through one source `models` opens, and
     /// map textures through `textures`.
     pub fn spawn_with_models(models: ModelLoader, textures: TextureLoader) -> Self {
-        Self::spawn_with_all(models, textures, core_skins())
+        Self::spawn_with_all(models, textures, core_skins(), core_props())
     }
 
     /// Starts the worker reading each folder's models through one source `models` opens, with
     /// the model cache held to `caps`, and the real map textures and player skins.
     pub fn spawn_with_caps(models: ModelLoader, caps: ModelCaps) -> Self {
-        Self::spawn_with_capped(models, core_textures(), core_skins(), caps)
+        Self::spawn_with_capped(models, core_textures(), core_skins(), core_props(), caps)
     }
 
     /// Starts the worker with `rigs` for class models, the real map textures, and player skins
     /// read through `skins` whenever `load_models` names a folder.
     pub fn spawn_with_skins(rigs: RigLoader, skins: SkinLoader) -> Self {
-        Self::spawn_with_all(rigs_only(rigs), core_textures(), skins)
+        Self::spawn_with_all(rigs_only(rigs), core_textures(), skins, core_props())
     }
 
-    fn spawn_with_all(models: ModelLoader, textures: TextureLoader, skins: SkinLoader) -> Self {
-        Self::spawn_with_capped(models, textures, skins, ModelCaps::default())
+    /// Starts the worker with the real class models and player skins, map textures through
+    /// `textures` and the map's props through `props`.
+    pub fn spawn_with_props(textures: TextureLoader, props: PropLoader) -> Self {
+        Self::spawn_with_capped(
+            core_models(),
+            textures,
+            core_skins(),
+            props,
+            ModelCaps::default(),
+        )
+    }
+
+    fn spawn_with_all(
+        models: ModelLoader,
+        textures: TextureLoader,
+        skins: SkinLoader,
+        props: PropLoader,
+    ) -> Self {
+        Self::spawn_with_capped(models, textures, skins, props, ModelCaps::default())
     }
 
     fn spawn_with_capped(
         models: ModelLoader,
         textures: TextureLoader,
         skins: SkinLoader,
+        props: PropLoader,
         caps: ModelCaps,
     ) -> Self {
         let (commands, inbox) = mpsc::channel();
         // The worker holds its own sender for rig, texture and skin results, so `Stop` stays
         // the way it ends.
         let models = Models::new(models, commands.clone(), caps);
-        let textures = TextureLoads::new(textures, commands.clone());
+        let textures = TextureLoads::new(textures, props, commands.clone());
         let skins = SkinLoads::new(skins, commands.clone());
         let (sender, events) = async_channel::unbounded();
         let worker_sender = sender.clone();
@@ -870,6 +898,12 @@ fn step(
                 side,
                 result,
             } => gpu.model_textures_done(models, generation, (&path, side), result, events),
+            Command::PropsDone { generation, result } => {
+                gpu.props_done(generation, result, events);
+            }
+            Command::PropTexturesDone { generation, result } => {
+                gpu.prop_textures_done(generation, &result, events);
+            }
             Command::Draw(request) => draw = Some(request),
             Command::Stop => return Ok(true),
         }
@@ -983,6 +1017,8 @@ struct Gpu {
     alignment: u32,
     map: Option<MapScene>,
     textures: TextureLoads,
+    // The current scene's props once uploaded; `None` until then and when none draw.
+    props: Option<GpuProps>,
     // Whether the device took BC texture compression, which sets the texture load's limits.
     bc: bool,
     skins: SkinLoads,
@@ -1162,6 +1198,7 @@ impl Gpu {
             alignment,
             map: None,
             textures,
+            props: None,
             bc,
             skins,
             skin_layout,
@@ -1198,6 +1235,7 @@ impl Gpu {
             alignment: _,
             map,
             mut textures,
+            props,
             bc: _,
             mut skins,
             skin_layout,
@@ -1227,6 +1265,7 @@ impl Gpu {
         drop(viewmodel);
         drop(players);
         drop(movers);
+        drop(props);
         drop(map);
         drop(bind_group);
         drop(palette_layout);
@@ -1246,6 +1285,7 @@ impl Gpu {
     // moving parts are posed on the next draw.
     fn load_scene(&mut self, mesh: &Arc<MapMesh>) {
         self.textures.forget();
+        self.props = None;
         self.movers.scene = Some(Arc::clone(mesh));
         self.movers.written = None;
         self.map = MapScene::new(&self.device, &self.queue, &self.map_layouts, mesh);
@@ -1257,7 +1297,63 @@ impl Gpu {
             return;
         };
         let limits = TextureLimits::new(self.bc);
-        self.textures.start(tf_dir, map, mesh, limits);
+        // Props hold their own texture budget, never the model pool weapons share.
+        let prop_limits = MapProps::texture_limits(self.bc);
+        self.textures
+            .start((tf_dir, map), mesh, limits, prop_limits);
+    }
+
+    // Uploads the newest load's props; a stale result is dropped unseen, and a failure leaves
+    // the map without props with one warning.
+    fn props_done(
+        &mut self,
+        generation: u64,
+        result: Result<PropPack, String>,
+        events: &async_channel::Sender<RenderEvent>,
+    ) {
+        if !self.textures.is_current(generation) {
+            return;
+        }
+        let loaded = match result {
+            Ok(pack) => {
+                tracing::info!(
+                    models = pack.models.iter().flatten().count(),
+                    invalid = pack.models.iter().filter(|m| m.is_none()).count(),
+                    batches = pack.batches.len(),
+                    instances = pack.origins.len(),
+                    sky = pack.sky,
+                    skipped = pack.skipped,
+                    lights = pack.lights.len(),
+                    draws = pack.draws(),
+                    bytes = pack.gpu_bytes(),
+                    "the demo viewer loaded the map's props"
+                );
+                self.props = GpuProps::upload(&self.device, pack);
+                true
+            }
+            Err(error) => {
+                tracing::warn!(%error, "the demo viewer draws the map without props");
+                false
+            }
+        };
+        let _ = events.try_send(RenderEvent::PropsLoaded { loaded });
+    }
+
+    // Answers the newest load's prop textures; they count as loaded only on props that drew.
+    fn prop_textures_done(
+        &self,
+        generation: u64,
+        result: &Result<ModelSkins, String>,
+        events: &async_channel::Sender<RenderEvent>,
+    ) {
+        if !self.textures.is_current(generation) {
+            return;
+        }
+        if let Err(error) = result {
+            tracing::warn!(%error, "the demo viewer draws the props without textures");
+        }
+        let loaded = result.is_ok() && self.props.is_some();
+        let _ = events.try_send(RenderEvent::PropTexturesLoaded { loaded });
     }
 
     // Uploads the newest load's textures; a stale result is dropped unseen, and a failure keeps
@@ -1903,6 +1999,7 @@ impl Gpu {
             skin_bytes: self.player_skins.as_ref().map_or(0, |skins| skins.bytes),
             model_cache_bytes: frame.model_cache_bytes,
             model_texture_bytes: frame.model_texture_bytes,
+            prop_bytes: self.props.as_ref().map_or(0, |props| props.bytes),
         };
         if super::stats::enabled() {
             tracing::info!(

@@ -3,11 +3,12 @@
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 use std::time::{Duration, Instant};
 
 use crate::support::demo_view_fixtures::{BspOptions, bsp};
+use crate::support::fake_props::{no_skins, one_plate, prop_loader};
 use crate::support::fake_rig::{
     Asked, FakeModels, FakeRig, SCATTERGUN, every_skin, fake_loader, items, look, pose_input,
     rig_loader, skin_loader, solid_texture, view_input, view_input_with,
@@ -15,6 +16,8 @@ use crate::support::fake_rig::{
 use tf2tools_app::viewer::held::{ModelCaps, WEAPON_CACHE_BYTES};
 use tf2tools_app::viewer::map_draw::{TextureLoader, core_textures};
 use tf2tools_app::viewer::model_cache::MODEL_TEXTURE_POOL;
+use tf2tools_app::viewer::prop_draw::{PropLoader, core_props};
+use tf2tools_app::viewer::prop_pack::PropScene;
 use tf2tools_app::viewer::renderer::join_render_workers;
 use tf2tools_app::viewer::rig::core_models;
 use tf2tools_app::viewer::rig::{ModelLoader, RigLoader, core_rigs};
@@ -1191,8 +1194,13 @@ fn a_box_behind_a_translucent_surface_still_shows() {
         movers: Arc::from([]),
         viewmodel: None,
     });
-    let RenderEvent::Frame { image, .. } = next_event(&events, "the frame") else {
-        panic!("expected a frame");
+    // The props' answer to the texture load may still be on its way.
+    let image = loop {
+        match next_event(&events, "the frame") {
+            RenderEvent::Frame { image, .. } => break image,
+            RenderEvent::PropsLoaded { .. } | RenderEvent::PropTexturesLoaded { .. } => {}
+            _ => panic!("expected a frame"),
+        }
     };
     let bytes = image.as_bytes(0).expect("one frame");
     let at = (24 * 64 + 32) * 4;
@@ -2848,6 +2856,187 @@ fn the_koth_demo_keeps_model_textures_within_their_gates() {
     assert!(
         peak.skin_bytes + peak.model_texture_bytes <= 64 << 20,
         "model textures over 64 MiB"
+    );
+    drop(renderer);
+    wait_closed(&events);
+}
+
+fn no_map_textures() -> TextureLoader {
+    texture_loader(|_, _, _| Err("no map textures".into()))
+}
+
+// A renderer showing `opts`'s map, its textures from `textures` and props from `props`, asked for.
+fn with_props(
+    textures: TextureLoader,
+    props: PropLoader,
+    opts: BspOptions,
+) -> (Renderer, async_channel::Receiver<RenderEvent>) {
+    let renderer = Renderer::spawn_with_props(textures, props);
+    let events = renderer.events();
+    assert!(
+        matches!(next_event(&events, "the device"), RenderEvent::Ready),
+        "this machine has no usable GPU adapter"
+    );
+    renderer.load_scene(Arc::new(load_map_mesh(&bsp(&opts)).unwrap()));
+    renderer.load_textures(PathBuf::from("/tf"), PathBuf::from("/tf/maps/m.bsp"));
+    (renderer, events)
+}
+
+#[derive(Debug, Clone, PartialEq)]
+enum Stage {
+    Props(bool),
+    PropTextures(bool),
+}
+
+// The prop events in arrival order, up to the prop textures' answer (or a props failure).
+// `TexturesLoaded` is skipped: map textures, weapon textures and player skins all send it.
+fn prop_stages(events: &async_channel::Receiver<RenderEvent>) -> Vec<Stage> {
+    let mut seen = Vec::new();
+    loop {
+        match next_event(events, "the prop stages") {
+            RenderEvent::PropsLoaded { loaded } => {
+                seen.push(Stage::Props(loaded));
+                if !loaded {
+                    return seen;
+                }
+            }
+            RenderEvent::PropTexturesLoaded { loaded } => {
+                seen.push(Stage::PropTextures(loaded));
+                return seen;
+            }
+            _ => {}
+        }
+    }
+}
+
+fn empty_frame_stats(
+    renderer: &Renderer,
+    events: &async_channel::Receiver<RenderEvent>,
+    seq: u64,
+) -> FrameStats {
+    frame_of(renderer, events, Arc::from([]), seq, &mut Vec::new()).1
+}
+
+#[test]
+fn props_load_after_the_map_textures_then_their_textures_at_their_limits() {
+    let _turn = one_at_a_time();
+    // Both loaders note when they run, so the order is read from them, not from events.
+    let order = Arc::new(Mutex::new(Vec::new()));
+    let (by_textures, by_props) = (Arc::clone(&order), Arc::clone(&order));
+    let textures = texture_loader(move |_, _, _| {
+        by_textures.lock().unwrap().push("textures");
+        Err("no map textures".into())
+    });
+    let (props, asks) = prop_loader(
+        move |_| {
+            by_props.lock().unwrap().push("props");
+            Ok(one_plate([50., 32., 50.], [1.; 3]))
+        },
+        no_skins,
+    );
+    let (renderer, events) = with_props(textures, props, world_only());
+    assert_eq!(
+        prop_stages(&events),
+        [Stage::Props(true), Stage::PropTextures(false)]
+    );
+    assert_eq!(*order.lock().unwrap(), ["textures", "props"]);
+    // One plate: 4 vertices of 32 B, 6 u16 indices (12 B), one 64 B instance, no lights.
+    assert_eq!(
+        empty_frame_stats(&renderer, &events, 1).prop_bytes,
+        4 * 32 + 12 + 64
+    );
+    drop(renderer);
+    wait_closed(&events);
+    let asks = asks.lock().unwrap();
+    assert_eq!(asks.props, 1);
+    let (batch, side, budget, compressed) = asks.textures[0].clone();
+    assert_eq!(batch, [(0, 0)]);
+    assert_eq!(budget, 48 << 20);
+    assert_eq!(side, if compressed { 1024 } else { 512 });
+}
+
+#[test]
+fn failing_or_panicking_props_send_one_failure_and_upload_nothing() {
+    let _turn = one_at_a_time();
+    let failing = prop_loader(|_| Err("no props".into()), no_skins).0;
+    let panicking = prop_loader(
+        |_: &AtomicBool| -> Result<PropScene, String> { panic!("a broken prop") },
+        no_skins,
+    )
+    .0;
+    for props in [failing, panicking] {
+        let (renderer, events) = with_props(no_map_textures(), props, world_only());
+        assert_eq!(prop_stages(&events), [Stage::Props(false)]);
+        assert_eq!(empty_frame_stats(&renderer, &events, 1).prop_bytes, 0);
+        drop(renderer);
+        wait_closed(&events);
+    }
+}
+
+// The real loader on a map path that does not exist still ends in one `PropsLoaded`, so a
+// waiter on that event (the sky tests) never hangs.
+#[test]
+fn the_real_loader_on_a_missing_map_still_reports_its_props_failed() {
+    let _turn = one_at_a_time();
+    let (renderer, events) = with_props(no_map_textures(), core_props(), world_only());
+    assert_eq!(prop_stages(&events), [Stage::Props(false)]);
+    assert_eq!(empty_frame_stats(&renderer, &events, 1).prop_bytes, 0);
+    drop(renderer);
+    wait_closed(&events);
+}
+
+#[test]
+fn props_for_an_older_scene_are_dropped_and_their_load_cancelled() {
+    let _turn = one_at_a_time();
+    let (calls, saw_cancel) = (
+        Arc::new(AtomicUsize::new(0)),
+        Arc::new(AtomicBool::new(false)),
+    );
+    let (counted, seen) = (Arc::clone(&calls), Arc::clone(&saw_cancel));
+    // The first load waits for its cancel and then answers a plate; the second answers nothing.
+    let (props, _) = prop_loader(
+        move |cancel| {
+            if counted.fetch_add(1, Ordering::SeqCst) == 0 {
+                let deadline = Instant::now() + Duration::from_secs(10);
+                while !cancel.load(Ordering::Relaxed) && Instant::now() < deadline {
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+                seen.store(cancel.load(Ordering::Relaxed), Ordering::Relaxed);
+                return Ok(one_plate([50., 32., 50.], [1.; 3]));
+            }
+            Ok(PropScene::default())
+        },
+        no_skins,
+    );
+    let (renderer, events) = with_props(no_map_textures(), props, world_only());
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while calls.load(Ordering::SeqCst) == 0 {
+        assert!(
+            Instant::now() < deadline,
+            "the first props load never started"
+        );
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    renderer.load_scene(Arc::new(load_map_mesh(&bsp(&world_only())).unwrap()));
+    renderer.load_textures(PathBuf::from("/tf"), PathBuf::from("/tf/maps/m.bsp"));
+    // The stale load sends no props event; the new one answers an empty scene.
+    assert_eq!(
+        prop_stages(&events),
+        [Stage::Props(true), Stage::PropTextures(false)]
+    );
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !saw_cancel.load(Ordering::Relaxed) {
+        assert!(
+            Instant::now() < deadline,
+            "the old props load was never cancelled"
+        );
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    std::thread::sleep(Duration::from_millis(100));
+    assert_eq!(
+        empty_frame_stats(&renderer, &events, 1).prop_bytes,
+        0,
+        "stale props were uploaded"
     );
     drop(renderer);
     wait_closed(&events);

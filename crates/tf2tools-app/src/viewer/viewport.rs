@@ -574,6 +574,14 @@ impl DemoViewport {
                 cx.notify();
             }
             RenderEvent::ArmsLoaded { loaded: false, .. } => {}
+            // Props and their textures change the map like its own textures do.
+            RenderEvent::PropsLoaded { loaded: true }
+            | RenderEvent::PropTexturesLoaded { loaded: true } => {
+                self.draw();
+                cx.notify();
+            }
+            RenderEvent::PropsLoaded { loaded: false }
+            | RenderEvent::PropTexturesLoaded { loaded: false } => {}
         }
     }
 
