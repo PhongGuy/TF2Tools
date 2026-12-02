@@ -1280,7 +1280,7 @@ checksum = "af491d569909a7e4dee0ad7db7f5341fef5c614d5b8ec8cf765732aba3cff681"
 dependencies = [
  "serde",
  "termcolor",
- "unicode-width 0.2.2",
+ "unicode-width 0.1.14",
 ]
 
 [[package]]
@@ -3095,8 +3095,8 @@ dependencies = [
 
 [[package]]
 name = "gpui-pilot-host"
-version = "0.11.0"
-source = "git+https://github.com/PhongGuy/gpui-pilot?tag=v0.11.0#5bddbdbec6c6806d3aaa265c7003f5318af87b42"
+version = "0.12.0"
+source = "git+https://github.com/PhongGuy/gpui-pilot?tag=v0.12.0#a8e52d563e56bc53ece5f5db16346eb37fb42fd9"
 dependencies = [
  "anyhow",
  "async-task",
@@ -3110,8 +3110,8 @@ dependencies = [
 
 [[package]]
 name = "gpui-pilot-protocol"
-version = "0.11.0"
-source = "git+https://github.com/PhongGuy/gpui-pilot?tag=v0.11.0#5bddbdbec6c6806d3aaa265c7003f5318af87b42"
+version = "0.12.0"
+source = "git+https://github.com/PhongGuy/gpui-pilot?tag=v0.12.0#a8e52d563e56bc53ece5f5db16346eb37fb42fd9"
 dependencies = [
  "serde",
  "serde_json",
@@ -3940,7 +3940,7 @@ dependencies = [
  "js-sys",
  "log",
  "wasm-bindgen",
- "windows-core 0.57.0",
+ "windows-core 0.62.2",
 ]
 
 [[package]]
@@ -9541,7 +9541,7 @@ version = "0.1.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22"
 dependencies = [
- "windows-sys 0.48.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

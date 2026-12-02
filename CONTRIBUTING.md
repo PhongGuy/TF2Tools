@@ -85,10 +85,10 @@ The pilot then starts the app exactly as the installed app starts: your normal l
 
 ## Pilot QA
 
-The pilot crate (`tools/tf2tools-pilot`) runs the app under [gpui-pilot](https://github.com/PhongGuy/gpui-pilot) v0.1.0 against a seeded offline library. Install the matching server with:
+The pilot crate (`tools/tf2tools-pilot`) runs the app under [gpui-pilot](https://github.com/PhongGuy/gpui-pilot) v0.12.0 against a seeded offline library. Install the matching server with:
 
 ```bash
-cargo install --locked --git https://github.com/PhongGuy/gpui-pilot --tag v0.1.0 gpui-pilot
+cargo install --locked --git https://github.com/PhongGuy/gpui-pilot --tag v0.12.0 gpui-pilot
 ```
 
 Its launch reads these variables:
