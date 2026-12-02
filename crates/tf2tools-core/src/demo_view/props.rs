@@ -131,7 +131,7 @@ impl PropInstance {
         self.angles
     }
 
-    /// The skin family it is drawn with, as placed.
+    /// The skin index as placed; `looks()` carries the family actually drawn.
     pub fn skin(&self) -> u8 {
         self.skin
     }

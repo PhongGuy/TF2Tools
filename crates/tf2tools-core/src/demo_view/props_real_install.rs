@@ -7,6 +7,7 @@ use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
 use std::time::Instant;
 
+use super::MAX_MAP_BYTES;
 use super::lightmap::rgbexp_to_linear;
 use super::lumps::{LUMP_LIGHTING, LUMP_PAKFILE, MAX_LUMP_BYTES, read_lump};
 use super::materials::MaterialFs;
@@ -26,7 +27,7 @@ fn tf() -> PathBuf {
 fn open(map: &str) -> (Vec<u8>, MaterialFs) {
     let path = tf().join(format!("maps/{map}.bsp"));
     let bytes = std::fs::read(&path).unwrap();
-    let pak = read_lump(&bytes, LUMP_PAKFILE, 512 << 20).unwrap();
+    let pak = read_lump(&bytes, LUMP_PAKFILE, MAX_MAP_BYTES as usize).unwrap();
     let fs = MaterialFs::open(&tf(), &path, pak);
     (bytes, fs)
 }
@@ -159,7 +160,7 @@ fn decoded_prop_light_is_as_bright_as_the_lightmap() {
 }
 
 /// Floor for the share of placed instances that get .vhv vertex lighting.
-const LIT_SHARE: Option<f64> = Some(0.95);
+const LIT_SHARE: f64 = 0.95;
 const MAX_MISSING_SHARE: f64 = 0.02;
 const MAX_LOAD_MS: f64 = 2000.;
 const MEASURED: [&str; 5] = [
@@ -188,7 +189,7 @@ fn mib(bytes: u64) -> f64 {
 
 /// The `.mdl` entries of the map's pakfile, lower case with '/' separators.
 fn pakfile_models(bytes: &[u8]) -> BTreeSet<String> {
-    let pak = read_lump(bytes, LUMP_PAKFILE, 512 << 20).unwrap();
+    let pak = read_lump(bytes, LUMP_PAKFILE, MAX_MAP_BYTES as usize).unwrap();
     let zip = zip::ZipArchive::new(Cursor::new(pak)).unwrap();
     (0..zip.len())
         .filter_map(|i| {
@@ -309,8 +310,7 @@ fn props_with_a_lighting_file_are_lit_by_it() {
                 props.light_over_budget()
             );
             assert_eq!(props.light_over_budget(), 0, "{map} hdr {hdr}");
-            let floor = LIT_SHARE.expect("set LIT_SHARE from Plan 1's research entry");
-            assert!(share >= floor, "{map} hdr {hdr}: {share}");
+            assert!(share >= LIT_SHARE, "{map} hdr {hdr}: {share}");
         }
     }
 }
