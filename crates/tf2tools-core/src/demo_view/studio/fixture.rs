@@ -198,7 +198,7 @@ impl BoneSpec {
     }
 }
 
-/// A v48 MDL as `bytes` lays it out.
+/// An MDL as `bytes` lays it out, in the v48 layout every version 44 to 48 shares.
 pub(crate) struct MdlSpec {
     pub(crate) version: i32,
     pub(crate) checksum: i32,
@@ -545,33 +545,72 @@ pub(crate) fn vtx_bytes(checksum: i32, parts: &[Option<Vec<Vec<GroupSpec>>>]) ->
         b.set_i32(lod, meshes.len() as i32);
         b.set_rel(lod + 4, lod, mesh0);
         for (m, groups) in meshes.iter().enumerate() {
-            let mh = mesh0 + 9 * m;
-            let g0 = b.zeros(25 * groups.len());
-            b.set_i32(mh, groups.len() as i32);
-            b.set_rel(mh + 4, mh, g0);
-            for (g, group) in groups.iter().enumerate() {
-                let gh = g0 + 25 * g;
-                let verts = b.zeros(9 * group.verts.len());
-                for (i, v) in group.verts.iter().enumerate() {
-                    b.0[verts + 9 * i + 4..verts + 9 * i + 6].copy_from_slice(&v.to_le_bytes());
+            write_groups(&mut b, mesh0 + 9 * m, groups);
+        }
+    }
+    b.0
+}
+
+/// Writes `groups` as the strip-group table of the VTX mesh header at `mh`.
+fn write_groups(b: &mut Blob, mh: usize, groups: &[GroupSpec]) {
+    let g0 = b.zeros(25 * groups.len());
+    b.set_i32(mh, groups.len() as i32);
+    b.set_rel(mh + 4, mh, g0);
+    for (g, group) in groups.iter().enumerate() {
+        let gh = g0 + 25 * g;
+        let verts = b.zeros(9 * group.verts.len());
+        for (i, v) in group.verts.iter().enumerate() {
+            b.0[verts + 9 * i + 4..verts + 9 * i + 6].copy_from_slice(&v.to_le_bytes());
+        }
+        let indices = b.zeros(2 * group.indices.len());
+        for (i, v) in group.indices.iter().enumerate() {
+            b.0[indices + 2 * i..indices + 2 * i + 2].copy_from_slice(&v.to_le_bytes());
+        }
+        let strips = b.zeros(27 * group.strips.len());
+        for (s, (offset, count, flags)) in group.strips.iter().enumerate() {
+            let sh = strips + 27 * s;
+            b.set_i32(sh, *count);
+            b.set_i32(sh + 4, *offset);
+            b.0[sh + 18] = *flags;
+        }
+        b.set_i32(gh, group.verts.len() as i32);
+        b.set_rel(gh + 4, gh, verts);
+        b.set_i32(gh + 8, group.indices.len() as i32);
+        b.set_rel(gh + 12, gh, indices);
+        b.set_i32(gh + 16, group.strips.len() as i32);
+        b.set_rel(gh + 20, gh, strips);
+    }
+}
+
+/// A version-7 VTX of any shape: per body part its models, per model its LODs, per LOD its
+/// meshes, each a list of strip groups.
+pub(crate) fn vtx_tree(checksum: i32, parts: &[Vec<Vec<Vec<Vec<GroupSpec>>>>]) -> Vec<u8> {
+    let mut b = Blob::new();
+    b.zeros(36);
+    b.set_i32(0, 7);
+    b.set_i32(16, checksum);
+    b.set_i32(20, 1);
+    let part0 = b.zeros(8 * parts.len());
+    b.set_i32(28, parts.len() as i32);
+    b.set_i32(32, part0 as i32);
+    for (p, models) in parts.iter().enumerate() {
+        let ph = part0 + 8 * p;
+        let model0 = b.zeros(8 * models.len());
+        b.set_i32(ph, models.len() as i32);
+        b.set_rel(ph + 4, ph, model0);
+        for (m, lods) in models.iter().enumerate() {
+            let mh = model0 + 8 * m;
+            let lod0 = b.zeros(12 * lods.len());
+            b.set_i32(mh, lods.len() as i32);
+            b.set_rel(mh + 4, mh, lod0);
+            for (l, meshes) in lods.iter().enumerate() {
+                let lh = lod0 + 12 * l;
+                let mesh0 = b.zeros(9 * meshes.len());
+                b.set_i32(lh, meshes.len() as i32);
+                b.set_rel(lh + 4, lh, mesh0);
+                for (k, groups) in meshes.iter().enumerate() {
+                    write_groups(&mut b, mesh0 + 9 * k, groups);
                 }
-                let indices = b.zeros(2 * group.indices.len());
-                for (i, v) in group.indices.iter().enumerate() {
-                    b.0[indices + 2 * i..indices + 2 * i + 2].copy_from_slice(&v.to_le_bytes());
-                }
-                let strips = b.zeros(27 * group.strips.len());
-                for (s, (offset, count, flags)) in group.strips.iter().enumerate() {
-                    let sh = strips + 27 * s;
-                    b.set_i32(sh, *count);
-                    b.set_i32(sh + 4, *offset);
-                    b.0[sh + 18] = *flags;
-                }
-                b.set_i32(gh, group.verts.len() as i32);
-                b.set_rel(gh + 4, gh, verts);
-                b.set_i32(gh + 8, group.indices.len() as i32);
-                b.set_rel(gh + 12, gh, indices);
-                b.set_i32(gh + 16, group.strips.len() as i32);
-                b.set_rel(gh + 20, gh, strips);
             }
         }
     }

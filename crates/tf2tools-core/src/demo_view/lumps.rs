@@ -1,10 +1,6 @@
 //! Raw lump reads from a map BSP, decoding Valve's LZMA-compressed lumps.
 
 pub(crate) const LUMP_LIGHTING: usize = 8;
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "used by the map props loader, Plan 2")
-)]
 pub(crate) const LUMP_LEAFS: usize = 10;
 pub(crate) const LUMP_PAKFILE: usize = 40;
 pub(crate) const LUMP_LIGHTING_HDR: usize = 53;
@@ -63,10 +59,6 @@ pub(crate) fn lump_len(bsp: &[u8], index: usize) -> Option<usize> {
 }
 
 /// Lump `index`'s version field from the header; None when the index or header is out of range.
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "used by the map props loader, Plan 2")
-)]
 pub(crate) fn lump_version(bsp: &[u8], index: usize) -> Option<i32> {
     (index < LUMP_COUNT && bsp.len() >= HEADER_BYTES)
         .then(|| read_u32(bsp, 8 + index * 16 + 8) as i32)

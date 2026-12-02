@@ -386,7 +386,7 @@ pub fn load_map_textures_capped(
 }
 
 // The whole map file, refused past the mesh's cap or when it is not a BSP.
-fn read_map(map: &Path) -> Result<Vec<u8>, MapTexturesError> {
+pub(crate) fn read_map(map: &Path) -> Result<Vec<u8>, MapTexturesError> {
     let unreadable = |e: std::io::Error| MapTexturesError::MapUnreadable(e.to_string());
     if std::fs::metadata(map).map_err(unreadable)?.len() > MAX_MAP_BYTES {
         return Err(MapTexturesError::MapUnreadable(

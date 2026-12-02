@@ -1,8 +1,4 @@
 //! Where a map's static props stand, which of them sit in the 3D skybox, and the map's ambient.
-#![cfg_attr(
-    not(test),
-    expect(dead_code, reason = "used by the map props loader, Plan 2")
-)]
 
 use vbsp::StaticPropLumpFlags;
 
@@ -36,7 +32,9 @@ pub(crate) struct SkyCamera {
 #[derive(Debug)]
 pub(crate) struct MapPlacement {
     pub(crate) statics: Vec<StaticPlacement>,
+    #[cfg_attr(not(test), expect(dead_code, reason = "the sky pass, Plan 4"))]
     pub(crate) sky: Option<SkyCamera>,
+    #[cfg_attr(not(test), expect(dead_code, reason = "the sky pass, Plan 4"))]
     pub(crate) sky_area: Option<u16>,
     ldr_ambient: [f32; 3],
     hdr_ambient: Option<[f32; 3]>,

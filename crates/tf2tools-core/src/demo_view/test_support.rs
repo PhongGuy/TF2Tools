@@ -86,3 +86,42 @@ pub(crate) fn jump_rows() -> Vec<(u32, Vec<TickRow>)> {
         })
         .collect()
 }
+
+/// A `.vhv`: 40-byte header, 28-byte records, colours from byte 512 on, 4 bytes each.
+pub(crate) fn vhv_bytes(
+    version: u32,
+    checksum: u32,
+    vertex_size: u32,
+    records: &[(u32, Vec<[u8; 4]>)],
+) -> Vec<u8> {
+    let mut out = Vec::new();
+    let total: usize = records.iter().map(|(_, c)| c.len()).sum();
+    for v in [
+        version,
+        checksum,
+        4,
+        vertex_size,
+        total as u32,
+        records.len() as u32,
+        0,
+        0,
+        0,
+        0,
+    ] {
+        out.extend_from_slice(&v.to_le_bytes());
+    }
+    let mut offset = 512u32;
+    for (lod, colours) in records {
+        for v in [*lod, colours.len() as u32, offset, 0, 0, 0, 0] {
+            out.extend_from_slice(&v.to_le_bytes());
+        }
+        offset += 4 * colours.len() as u32;
+    }
+    out.resize(512, 0);
+    for (_, colours) in records {
+        for c in colours {
+            out.extend_from_slice(c);
+        }
+    }
+    out
+}

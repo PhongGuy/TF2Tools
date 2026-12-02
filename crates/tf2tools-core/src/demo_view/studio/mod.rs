@@ -32,11 +32,12 @@ mod bone_merge;
 mod bytes;
 mod files;
 #[cfg(test)]
-mod fixture;
+pub(crate) mod fixture;
 mod mdl;
 mod merge;
 mod mesh;
 pub(crate) mod pose;
+mod prop;
 #[cfg(test)]
 mod real_install;
 mod skins;
@@ -59,12 +60,9 @@ pub use bone_merge::BoneMerge;
 pub use files::StudioPak;
 pub use mesh::{MeshGroup, RigMesh};
 pub use pose::{AnimInput, AnimSlot, BoneMatrix, MoveState, ViewAction, ViewEvent, ViewInput};
+pub(crate) use prop::{StudioProp, VhvLayout, load_prop_with};
 pub use skins::StudioMaterials;
-#[cfg_attr(
-    not(test),
-    expect(unused_imports, reason = "used by the map props loader, Plan 2")
-)]
-pub(crate) use strip_groups::{StripGroupCount, vtx_strip_groups};
+pub(crate) use strip_groups::{StripGroupCount, lod0_group_vertices, vtx_strip_groups};
 pub use types::{AutoLayer, PoseParam, RigBone, Sequence, Skeleton};
 pub use weapon::WeaponModel;
 
@@ -260,13 +258,16 @@ pub(crate) fn load_rig(base: &str, read: &mut ReadFile<'_>) -> Result<RigParts, 
 /// Reads the base model's three files, then each include the pak holds, and builds the parts.
 fn read_parts(base: &str, read: &mut ReadFile<'_>) -> Result<RigParts, RigLoadError> {
     let (base_file, vvd, vtx) = read_base(base, read)?;
+    base_file.require_animated()?;
 
     // Includes of includes are not followed; a listed include the pak lacks is skipped.
     let mut files = Vec::with_capacity(1 + base_file.includes.len());
     for include in &base_file.includes {
         check_model_path(base, include, "the include")?;
         if let Some(data) = read(include)? {
-            files.push(MdlFile::parse(include, data)?);
+            let file = MdlFile::parse(include, data)?;
+            file.require_animated()?;
+            files.push(file);
         }
     }
     let mesh = read_mesh(&base_file, &vvd, &vtx)?;
@@ -448,6 +449,20 @@ mod tests {
             RigLoadError,
         > { panic!("hostile bytes") });
         assert!(matches!(result, Err(RigLoadError::Malformed { .. })));
+    }
+
+    #[test]
+    fn a_rig_older_than_v48_is_refused() {
+        let mut files = game();
+        let mut old = files["models/player/scout.mdl"].clone();
+        old[4..8].copy_from_slice(&44i32.to_le_bytes());
+        files.insert("models/player/scout.mdl".to_owned(), old);
+        let result = load(&files);
+        assert!(
+            matches!(&result, Err(RigLoadError::Malformed { what, .. }) if what.contains("v48 only")),
+            "{:?}",
+            result.err()
+        );
     }
 
     #[test]

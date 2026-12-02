@@ -71,6 +71,7 @@ pub(crate) fn load_weapon_with(
     // and a held weapon takes its pose from the body it is merged onto.
     let mut load = || {
         let (file, vvd, vtx) = read_base(path, read)?;
+        file.require_animated()?;
         let mesh = read_mesh(&file, &vvd, &vtx)?;
         Ok(WeaponModel {
             path: path.to_owned(),
@@ -191,6 +192,19 @@ mod tests {
             load(&bat(bones), &mut Vec::new()),
             Err(RigLoadError::Malformed { .. })
         ));
+    }
+
+    #[test]
+    fn a_weapon_older_than_v48_is_refused() {
+        let mut files = bat(two_bones());
+        let mdl = files.get_mut(&format!("{BAT}.mdl")).unwrap();
+        mdl[4..8].copy_from_slice(&44i32.to_le_bytes());
+        let result = load(&files, &mut Vec::new());
+        assert!(
+            matches!(&result, Err(RigLoadError::Malformed { what, .. }) if what.contains("v48 only")),
+            "{:?}",
+            result.err()
+        );
     }
 
     #[test]

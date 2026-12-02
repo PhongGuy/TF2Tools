@@ -7,9 +7,12 @@ use crate::demo_view::studio::skins::{StudioMaterials, read_skins};
 use crate::demo_view::studio::{MAX_BONES, MAX_INCLUDES, MAX_TABLE};
 use crate::error::RigLoadError;
 
-/// The only MDL version read; every TF2 class model is this one.
-const VERSION: i32 = 48;
-/// Size of the v48 header.
+/// The MDL versions read. Every field read sits at the same offset from v44 to v48, so one
+/// reader serves them all.
+const VERSIONS: std::ops::RangeInclusive<i32> = 44..=48;
+/// The oldest version rigs and weapons accept: animations were only proven on v48.
+const ANIMATED_VERSION: i32 = 48;
+/// Size of the header, the same from v44 to v48.
 const HEADER_BYTES: usize = 408;
 const BONE_BYTES: usize = 216;
 const POSE_BYTES: usize = 20;
@@ -104,6 +107,7 @@ pub(crate) struct MdlFile {
     pub(crate) path: String,
     pub(crate) data: Vec<u8>,
     pub(crate) checksum: i32,
+    pub(crate) version: i32,
     pub(crate) bones: Vec<MdlBone>,
     pub(crate) pose_params: Vec<PoseDesc>,
     /// Include model paths, lower case with '/' separators.
@@ -118,8 +122,8 @@ pub(crate) struct MdlFile {
 }
 
 impl MdlFile {
-    /// Parses a v48 MDL's header, bones, pose parameters, includes, animation names, textures,
-    /// material folders, skin families, each body part's default model and the sequences.
+    /// Parses a v44 to v48 MDL's header, bones, pose parameters, includes, animation names,
+    /// textures, material folders, skin families, each body part's default model and the sequences.
     /// Errors are `Malformed` for a bad header, table or parent and `TooLarge` over a cap.
     pub(crate) fn parse(path: &str, data: Vec<u8>) -> Result<MdlFile, RigLoadError> {
         let b = Bytes::new(path, &data);
@@ -127,8 +131,8 @@ impl MdlFile {
             return Err(b.malformed("not a studio model header"));
         }
         let version = b.i32(4)?;
-        if version != VERSION {
-            return Err(b.malformed(format!("version {version} is not {VERSION}")));
+        if !VERSIONS.contains(&version) {
+            return Err(b.malformed(format!("version {version} is not 44 to 48")));
         }
         let length = b.i32(76)?;
         if usize::try_from(length).map_or(true, |l| !(HEADER_BYTES..=b.len()).contains(&l)) {
@@ -176,6 +180,7 @@ impl MdlFile {
         Ok(MdlFile {
             path: path.to_owned(),
             checksum,
+            version,
             bones,
             pose_params,
             includes,
@@ -185,6 +190,17 @@ impl MdlFile {
             seqs,
             data,
         })
+    }
+
+    /// Refuses a file older than v48 as Malformed, for loaders that pose or animate it.
+    pub(crate) fn require_animated(&self) -> Result<(), RigLoadError> {
+        if self.version < ANIMATED_VERSION {
+            return Err(self.bytes().malformed(format!(
+                "version {}: animations read v48 only",
+                self.version
+            )));
+        }
+        Ok(())
     }
 
     /// A reader over this file's bytes, for its animation descriptors.
@@ -526,7 +542,14 @@ mod tests {
         let good = spec().bytes();
         assert!(is_malformed(parse(good[..100].to_vec())), "short header");
         assert!(is_malformed(parse(patched(good.clone(), 0, 0))), "not IDST");
-        assert!(is_malformed(parse(patched(good.clone(), 4, 44))), "version");
+        assert!(
+            is_malformed(parse(patched(good.clone(), 4, 43))),
+            "version 43"
+        );
+        assert!(
+            is_malformed(parse(patched(good.clone(), 4, 49))),
+            "version 49"
+        );
         assert!(
             is_malformed(parse(patched(good.clone(), 76, good.len() as i32 + 1))),
             "length past the file"
@@ -544,6 +567,14 @@ mod tests {
             is_malformed(parse(patched(good.clone(), bone_at + 216 + 4, 1))),
             "a bone is its own parent"
         );
+    }
+
+    #[test]
+    fn versions_44_to_48_parse_and_keep_their_version() {
+        for version in 44..=48 {
+            let file = parse(MdlSpec { version, ..spec() }.bytes()).unwrap();
+            assert_eq!(file.version, version);
+        }
     }
 
     #[test]

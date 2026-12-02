@@ -113,44 +113,47 @@ impl MaterialFs {
 
     /// A file by game path (already `clean`), at most `MAX_MATERIAL_FILE` bytes.
     pub(crate) fn read(&mut self, path: &str) -> Option<Vec<u8>> {
-        self.read_pak(path)
-            .or_else(|| self.read_loose(path))
-            .or_else(|| self.read_vpk(path))
+        self.read_capped(path, MAX_MATERIAL_FILE)
     }
 
-    fn read_pak(&mut self, path: &str) -> Option<Vec<u8>> {
+    /// A file by game path (already `clean`) from the first source holding it whose declared
+    /// size is at most `cap` (and `MAX_MATERIAL_FILE`); a larger entry is refused before it is
+    /// read.
+    pub(crate) fn read_capped(&mut self, path: &str, cap: u64) -> Option<Vec<u8>> {
+        let cap = cap.min(MAX_MATERIAL_FILE);
+        self.read_pak(path, cap)
+            .or_else(|| self.read_loose(path, cap))
+            .or_else(|| self.read_vpk(path, cap))
+    }
+
+    fn read_pak(&mut self, path: &str, cap: u64) -> Option<Vec<u8>> {
         let (archive, index) = self.pak.as_mut()?;
         let at = *index.get(path)?;
         catching(|| {
             let entry = archive.by_index(at).ok()?;
-            if entry.size() > MAX_MATERIAL_FILE {
+            if entry.size() > cap {
                 return None;
             }
             let mut bytes = Vec::new();
-            entry
-                .take(MAX_MATERIAL_FILE + 1)
-                .read_to_end(&mut bytes)
-                .ok()?;
-            (bytes.len() as u64 <= MAX_MATERIAL_FILE).then_some(bytes)
+            entry.take(cap + 1).read_to_end(&mut bytes).ok()?;
+            (bytes.len() as u64 <= cap).then_some(bytes)
         })
         .ok()
         .flatten()
     }
 
-    fn read_loose(&self, path: &str) -> Option<Vec<u8>> {
+    fn read_loose(&self, path: &str, cap: u64) -> Option<Vec<u8>> {
         let root = self.loose.as_deref()?;
         let file = keyvalues::resolve_ci(root, root, path)?;
-        crate::fonts::read_regular_capped(&file, MAX_MATERIAL_FILE)
-            .ok()
-            .flatten()
+        crate::fonts::read_regular_capped(&file, cap).ok().flatten()
     }
 
-    fn read_vpk(&self, path: &str) -> Option<Vec<u8>> {
+    fn read_vpk(&self, path: &str, cap: u64) -> Option<Vec<u8>> {
         self.vpks.iter().find_map(|(vpk_path, pak)| {
             let entry = pak.tree.get(path)?;
             let declared =
                 u64::from(entry.dir_entry.preload_length) + u64::from(entry.dir_entry.file_length);
-            if declared > MAX_MATERIAL_FILE {
+            if declared > cap {
                 return None;
             }
             catching(|| crate::pak::read_entry(vpk_path, path, entry).ok())
@@ -381,6 +384,26 @@ mod tests {
         assert_eq!(clean("/etc/passwd"), None);
         assert_eq!(clean("C:/x"), None);
         assert_eq!(clean(""), None);
+    }
+
+    #[test]
+    fn a_capped_read_refuses_a_larger_file() {
+        let big = vec![7u8; 100];
+        let (_tmp, mut fs) = fs_with(
+            &[("models/a.mdl", big.as_slice())],
+            &[("models/b.mdl", big.as_slice())],
+        );
+        assert_eq!(fs.read_capped("models/a.mdl", 99), None, "pakfile");
+        assert_eq!(
+            fs.read_capped("models/a.mdl", 100).map(|b| b.len()),
+            Some(100)
+        );
+        assert_eq!(fs.read_capped("models/b.mdl", 99), None, "content folder");
+        assert_eq!(
+            fs.read_capped("models/b.mdl", 100).map(|b| b.len()),
+            Some(100)
+        );
+        assert_eq!(fs.read("models/a.mdl").map(|b| b.len()), Some(100));
     }
 
     #[test]

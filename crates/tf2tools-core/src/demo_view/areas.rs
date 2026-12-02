@@ -2,10 +2,6 @@
 //!
 //! vbsp sorts its leaf copy by cluster, so node children (raw leaf indices) cannot index it;
 //! the areas are read from lump 10 itself, at the lump's own version.
-#![cfg_attr(
-    not(test),
-    expect(dead_code, reason = "used by the map props loader, Plan 2")
-)]
 
 use super::lumps::{LUMP_LEAFS, MAX_LUMP_BYTES, lump_version, read_lump};
 

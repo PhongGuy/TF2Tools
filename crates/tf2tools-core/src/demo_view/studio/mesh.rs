@@ -248,6 +248,27 @@ impl RigMesh {
     pub(crate) fn heap_bytes(&self) -> usize {
         self.gpu_bytes() + size_of_val(self.groups.as_slice())
     }
+
+    /// This mesh with its bone data dropped, for a model that is never posed.
+    pub(crate) fn into_rigid(self) -> RigidMesh {
+        RigidMesh {
+            positions: self.positions,
+            normals: self.normals,
+            uvs: self.uvs,
+            indices: self.indices,
+            groups: self.groups,
+        }
+    }
+}
+
+/// A mesh without its bone data.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct RigidMesh {
+    pub(crate) positions: Vec<[f32; 3]>,
+    pub(crate) normals: Vec<[f32; 3]>,
+    pub(crate) uvs: Vec<[f32; 2]>,
+    pub(crate) indices: Vec<u16>,
+    pub(crate) groups: Vec<MeshGroup>,
 }
 
 /// A run of a mesh's triangles drawn with one material.

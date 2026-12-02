@@ -1,8 +1,4 @@
 //! Static prop vertex lighting (`sp_<index>.vhv`): vrad's baked per-vertex colours.
-#![cfg_attr(
-    not(test),
-    expect(dead_code, reason = "used by the map props loader, Plan 2")
-)]
 
 use super::studio::StripGroupCount;
 
@@ -81,9 +77,9 @@ impl Vhv {
     }
 }
 
-/// One raw colour as linear light: bytes B, G, R, A; (2c / 255)^2.2 per channel. vrad stores
-/// half the gamma-encoded light and the shader doubles it back (Source's overbright of 2).
-pub(crate) fn vhv_light(raw: u32) -> [f32; 3] {
+/// One raw colour from `MapProps::lights()` as linear rgb light, the decode the prop shader must
+/// match: bytes B, G, R, A, and `(2c / 255)^2.2` for each channel (Source's overbright of 2).
+pub fn vhv_light(raw: u32) -> [f32; 3] {
     let [b, g, r, _a] = raw.to_le_bytes();
     [r, g, b].map(|c| (2.0 * f32::from(c) / 255.0).powf(2.2))
 }
@@ -99,6 +95,42 @@ pub(crate) fn pairs_with(vhv: &Vhv, groups: &[StripGroupCount]) -> bool {
             .all(|(r, g)| r.lod == g.lod && r.colours.len() == g.verts as usize)
 }
 
+/// One raw colour per LOD0 vertex, or None. The records must pair with `groups`; each record
+/// of a model 0, LOD 0 group takes the next list of `lod0` in order, which must be as long as
+/// the record. Colour k goes to vertex `list[k]`; the first colour a vertex gets wins; vertices
+/// no record names hold 0. None when the pairing fails, `lod0` has too few or too many lists,
+/// or a vertex is at or past `vertex_count`.
+pub(crate) fn map_colours(
+    vhv: &Vhv,
+    groups: &[StripGroupCount],
+    lod0: &[Vec<u32>],
+    vertex_count: usize,
+) -> Option<Vec<u32>> {
+    if !pairs_with(vhv, groups) {
+        return None;
+    }
+    let mut out = vec![0u32; vertex_count];
+    let mut named = vec![false; vertex_count];
+    let mut lists = lod0.iter();
+    for (record, group) in vhv.records.iter().zip(groups) {
+        if group.model != 0 || group.lod != 0 {
+            continue;
+        }
+        let list = lists.next()?;
+        if list.len() != record.colours.len() {
+            return None;
+        }
+        for (&colour, &vertex) in record.colours.iter().zip(list) {
+            let v = usize::try_from(vertex).ok().filter(|&v| v < vertex_count)?;
+            if !named[v] {
+                named[v] = true;
+                out[v] = colour;
+            }
+        }
+    }
+    lists.next().is_none().then_some(out)
+}
+
 fn u32_at(bytes: &[u8], at: usize) -> Result<u32, VhvError> {
     bytes
         .get(at..at + 4)
@@ -107,47 +139,9 @@ fn u32_at(bytes: &[u8], at: usize) -> Result<u32, VhvError> {
 }
 
 #[cfg(test)]
-pub(crate) mod tests {
+mod tests {
     use super::*;
-
-    /// A `.vhv`: 40-byte header, 28-byte records, colours from byte 512 on, 4 bytes each.
-    pub(crate) fn vhv_bytes(
-        version: u32,
-        checksum: u32,
-        vertex_size: u32,
-        records: &[(u32, Vec<[u8; 4]>)],
-    ) -> Vec<u8> {
-        let mut out = Vec::new();
-        let total: usize = records.iter().map(|(_, c)| c.len()).sum();
-        for v in [
-            version,
-            checksum,
-            4,
-            vertex_size,
-            total as u32,
-            records.len() as u32,
-            0,
-            0,
-            0,
-            0,
-        ] {
-            out.extend_from_slice(&v.to_le_bytes());
-        }
-        let mut offset = 512u32;
-        for (lod, colours) in records {
-            for v in [*lod, colours.len() as u32, offset, 0, 0, 0, 0] {
-                out.extend_from_slice(&v.to_le_bytes());
-            }
-            offset += 4 * colours.len() as u32;
-        }
-        out.resize(512, 0);
-        for (_, colours) in records {
-            for c in colours {
-                out.extend_from_slice(c);
-            }
-        }
-        out
-    }
+    use crate::demo_view::test_support::vhv_bytes;
 
     #[test]
     fn records_keep_their_lod_and_colours_in_file_order() {
@@ -267,5 +261,83 @@ pub(crate) mod tests {
         assert!(!pairs_with(&vhv, &[sg(0, 3)]), "count");
         assert!(!pairs_with(&vhv, &[sg(0, 3), sg(1, 3)]), "verts");
         assert!(!pairs_with(&vhv, &[sg(0, 3), sg(0, 2)]), "lod");
+    }
+
+    fn tree() -> (Vec<StripGroupCount>, Vec<Vec<u32>>, Vhv) {
+        let sg = |model, lod, verts| StripGroupCount {
+            part: 0,
+            model,
+            lod,
+            mesh: 0,
+            verts,
+        };
+        let groups = vec![
+            sg(0, 0, 3),
+            sg(0, 0, 2),
+            sg(0, 0, 2),
+            sg(0, 1, 3),
+            sg(1, 0, 3),
+            sg(0, 0, 3),
+        ];
+        let lod0 = vec![vec![2, 0, 1], vec![3, 4], vec![4, 5], vec![10, 9, 11]];
+        let rec = |lod, colours: &[u32]| VhvRecord {
+            lod,
+            colours: colours.to_vec(),
+        };
+        let vhv = Vhv {
+            records: vec![
+                rec(0, &[10, 11, 12]),
+                rec(0, &[20, 21]),
+                rec(0, &[30, 31]),
+                rec(1, &[40, 41, 42]),
+                rec(0, &[60, 61, 62]),
+                rec(0, &[70, 71, 72]),
+            ],
+        };
+        (groups, lod0, vhv)
+    }
+
+    #[test]
+    fn colours_land_on_the_vertex_each_lod0_hardware_vertex_names() {
+        let (groups, lod0, vhv) = tree();
+        // LOD 1 and model 1 records are skipped; vertex 4 keeps the first colour it got (21, not
+        // 30); model 1's vertices 6..9 are never named.
+        assert_eq!(
+            map_colours(&vhv, &groups, &lod0, 12),
+            Some(vec![11, 12, 10, 20, 21, 31, 0, 0, 0, 71, 70, 72])
+        );
+    }
+
+    #[test]
+    fn records_that_do_not_pair_or_fit_map_to_nothing() {
+        let (groups, lod0, vhv) = tree();
+        let short = Vhv {
+            records: vhv.records[..5].to_vec(),
+        };
+        assert_eq!(
+            map_colours(&short, &groups, &lod0, 12),
+            None,
+            "a record short"
+        );
+        assert_eq!(
+            map_colours(&vhv, &groups, &lod0[..3], 12),
+            None,
+            "a list short"
+        );
+        let mut extra = lod0.clone();
+        extra.push(vec![0]);
+        assert_eq!(map_colours(&vhv, &groups, &extra, 12), None, "a list over");
+        let mut wrong = lod0.clone();
+        wrong[1] = vec![3];
+        assert_eq!(
+            map_colours(&vhv, &groups, &wrong, 12),
+            None,
+            "a list shorter than its record"
+        );
+        assert_eq!(
+            map_colours(&vhv, &groups, &lod0, 11),
+            None,
+            "a vertex past LOD 0"
+        );
     }
 }

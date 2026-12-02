@@ -1,11 +1,8 @@
 //! A count-only walk of a VTX: every strip group in the order vrad bakes `.vhv` records.
-#![cfg_attr(
-    not(test),
-    expect(dead_code, reason = "used by the map props loader, Plan 2")
-)]
 
-use super::MAX_TABLE;
 use super::bytes::Bytes;
+use super::mdl::MdlFile;
+use super::{MAX_TABLE, MAX_VERTICES};
 use crate::error::RigLoadError;
 
 // VTX layout, mirroring the sizes `mesh.rs` reads.
@@ -16,6 +13,9 @@ const VTX_MODEL_BYTES: usize = 8;
 const VTX_LOD_BYTES: usize = 12;
 const VTX_MESH_BYTES: usize = 9;
 const VTX_GROUP_BYTES: usize = 25;
+const VTX_VERTEX_BYTES: usize = 9;
+/// Most hardware vertices one model's LOD 0 groups may hold in all.
+const MAX_HARDWARE_VERTICES: usize = 8 * MAX_VERTICES;
 
 /// One strip group's place in the VTX tree and its vertex count.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -90,10 +90,98 @@ pub(crate) fn vtx_strip_groups(vtx: &[u8]) -> Result<Vec<StripGroupCount>, RigLo
     Ok(out)
 }
 
+/// For each strip group of model 0, LOD 0 of every body part, in vrad's order, the LOD0
+/// vertex (`model_vertex + vertex_offset + origMeshVertID`) each of its hardware vertices
+/// names. A VTX mesh count unlike the MDL's, an origMeshVertID past its mesh or a vertex at or
+/// past `vertex_count` is Malformed; more than MAX_TABLE groups or MAX_VERTICES * 8 hardware
+/// vertices in all is TooLarge. The caller has already read the model from these VTX bytes,
+/// which checks their checksum against the MDL's.
+pub(crate) fn lod0_group_vertices(
+    mdl: &MdlFile,
+    vtx: &[u8],
+    vertex_count: usize,
+) -> Result<Vec<Vec<u32>>, RigLoadError> {
+    let b = Bytes::new("vtx", vtx);
+    if b.len() < VTX_HEADER_BYTES {
+        return Err(b.malformed("not a strip file header"));
+    }
+    let version = b.i32(0)?;
+    if version != VTX_VERSION {
+        return Err(b.malformed(format!("version {version} is not {VTX_VERSION}")));
+    }
+
+    // Only the parts the MDL has a default model for are walked, down VTX model 0 and LOD 0;
+    // a VTX part with neither has nothing vrad lit. Group and vertex tables are capped by
+    // what is left of their running totals before they are read, so aliasing cannot multiply.
+    let parts = b.table(0, b.i32(32)?, b.i32(28)?, VTX_PART_BYTES, MAX_TABLE)?;
+    let mut out: Vec<Vec<u32>> = Vec::new();
+    let mut hardware = 0usize;
+    for (p, part) in mdl.parts.iter().enumerate() {
+        let Some(part) = part else { continue };
+        if p >= parts.count {
+            return Err(b.malformed(format!("body part {p} is missing")));
+        }
+        let at = parts.at(p);
+        let models = b.table(at, b.i32(at + 4)?, b.i32(at)?, VTX_MODEL_BYTES, MAX_TABLE)?;
+        if models.count == 0 {
+            continue;
+        }
+        let at = models.at(0);
+        let lods = b.table(at, b.i32(at + 4)?, b.i32(at)?, VTX_LOD_BYTES, MAX_TABLE)?;
+        if lods.count == 0 {
+            continue;
+        }
+        let at = lods.at(0);
+        let meshes = b.table(at, b.i32(at + 4)?, b.i32(at)?, VTX_MESH_BYTES, MAX_TABLE)?;
+        if meshes.count != part.meshes.len() {
+            return Err(b.malformed(format!(
+                "body part {p} has {} meshes where the model has {}",
+                meshes.count,
+                part.meshes.len()
+            )));
+        }
+        for (k, desc) in part.meshes.iter().enumerate() {
+            let at = meshes.at(k);
+            let left = MAX_TABLE - out.len();
+            let groups = b.table(at, b.i32(at + 4)?, b.i32(at)?, VTX_GROUP_BYTES, left)?;
+            let first = part.model_vertex.saturating_add(desc.vertex_offset);
+            for g in 0..groups.count {
+                let at = groups.at(g);
+                let left = MAX_HARDWARE_VERTICES - hardware;
+                let verts = b.table(at, b.i32(at + 4)?, b.i32(at)?, VTX_VERTEX_BYTES, left)?;
+                hardware += verts.count;
+                let list = (0..verts.count)
+                    .map(|i| {
+                        let orig = usize::from(b.u16(verts.at(i) + 4)?);
+                        if orig >= desc.vertex_count {
+                            return Err(b.malformed(format!(
+                                "body part {p} mesh {k} names vertex {orig} of {}",
+                                desc.vertex_count
+                            )));
+                        }
+                        first
+                            .checked_add(orig)
+                            .filter(|&v| v < vertex_count)
+                            .and_then(|v| u32::try_from(v).ok())
+                            .ok_or_else(|| {
+                                b.malformed(format!("body part {p} mesh {k} runs past LOD 0"))
+                            })
+                    })
+                    .collect::<Result<_, _>>()?;
+                out.push(list);
+            }
+        }
+    }
+    Ok(out)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::demo_view::studio::fixture::Blob;
+    use crate::demo_view::studio::fixture::{
+        Blob, BoneSpec, GroupSpec, MdlSpec, MeshSpec, vtx_tree,
+    };
+    use crate::demo_view::studio::mdl::MdlFile;
 
     /// A version-7 VTX holding only counts: parts -> models -> LODs -> meshes -> strip group
     /// vertex counts. Group vertex and index tables are left empty (offset 0).
@@ -198,5 +286,110 @@ mod tests {
             vtx_strip_groups(&vtx),
             Err(RigLoadError::TooLarge { .. })
         ));
+    }
+
+    fn mesh(vertex_offset: i32, vertex_count: i32) -> MeshSpec {
+        MeshSpec {
+            material: 0,
+            vertex_offset,
+            vertex_count,
+            material_type: 0,
+        }
+    }
+
+    fn group(verts: Vec<u16>) -> GroupSpec {
+        GroupSpec::list(verts, Vec::new())
+    }
+
+    /// Part 0: model 0 at vertex 0 with meshes of 3 (offset 0) and 3 (offset 3), model 1 at
+    /// vertex 6 with one mesh of 3. Part 1: model 0 at vertex 9 with one mesh of 3. 12 vertices.
+    fn tree_mdl() -> MdlFile {
+        let spec = MdlSpec {
+            bones: vec![BoneSpec::new("root", -1, [0.; 3])],
+            textures: vec!["a"],
+            skin0: vec![0],
+            parts: vec![
+                vec![
+                    (0, vec![mesh(0, 3), mesh(3, 3)]),
+                    (6 * 48, vec![mesh(0, 3)]),
+                ],
+                vec![(9 * 48, vec![mesh(0, 3)])],
+            ],
+            ..MdlSpec::new()
+        };
+        MdlFile::parse("models/props/tree.mdl", spec.bytes()).unwrap()
+    }
+
+    /// `tree_mdl`'s VTX: part 0 model 0 has LOD 0 (mesh 0: one group; mesh 1: two groups that
+    /// both name mesh vertex 1) and LOD 1; part 0 model 1 one LOD; part 1 one group, `part1`.
+    fn tree_vtx(part1: Vec<u16>) -> Vec<u8> {
+        vtx_tree(
+            7,
+            &[
+                vec![
+                    vec![
+                        vec![
+                            vec![group(vec![2, 0, 1])],
+                            vec![group(vec![0, 1]), group(vec![1, 2])],
+                        ],
+                        vec![vec![group(vec![0, 1, 2])], vec![group(vec![0, 1, 2])]],
+                    ],
+                    vec![vec![vec![group(vec![0, 1, 2])]]],
+                ],
+                vec![vec![vec![vec![group(part1)]]]],
+            ],
+        )
+    }
+
+    #[test]
+    fn lod0_groups_name_the_model_vertex_each_hardware_vertex_comes_from() {
+        let got = lod0_group_vertices(&tree_mdl(), &tree_vtx(vec![1, 0, 2]), 12).unwrap();
+        assert_eq!(
+            got,
+            [vec![2, 0, 1], vec![3, 4], vec![4, 5], vec![10, 9, 11]]
+        );
+        let counts: Vec<(u32, u32, u32)> = vtx_strip_groups(&tree_vtx(vec![1, 0, 2]))
+            .unwrap()
+            .iter()
+            .map(|g| (g.model, g.lod, g.verts))
+            .collect();
+        assert_eq!(
+            counts,
+            [
+                (0, 0, 3),
+                (0, 0, 2),
+                (0, 0, 2),
+                (0, 1, 3),
+                (0, 1, 3),
+                (1, 0, 3),
+                (0, 0, 3)
+            ]
+        );
+    }
+
+    #[test]
+    fn a_hardware_vertex_past_its_mesh_or_lod0_is_malformed() {
+        assert!(
+            lod0_group_vertices(&tree_mdl(), &tree_vtx(vec![1, 0, 3]), 12)
+                .is_err_and(|e| matches!(e, RigLoadError::Malformed { .. })),
+            "past its mesh"
+        );
+        assert!(
+            lod0_group_vertices(&tree_mdl(), &tree_vtx(vec![1, 0, 2]), 11)
+                .is_err_and(|e| matches!(e, RigLoadError::Malformed { .. })),
+            "past LOD 0"
+        );
+        let one_mesh = vtx_tree(
+            7,
+            &[
+                vec![vec![vec![vec![group(vec![0])]]]],
+                vec![vec![vec![vec![group(vec![0])]]]],
+            ],
+        );
+        assert!(
+            lod0_group_vertices(&tree_mdl(), &one_mesh, 12)
+                .is_err_and(|e| matches!(e, RigLoadError::Malformed { .. })),
+            "mesh count unlike the model's"
+        );
     }
 }
