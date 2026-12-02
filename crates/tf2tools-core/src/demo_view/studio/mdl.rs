@@ -8,8 +8,9 @@ use crate::demo_view::studio::{MAX_BONES, MAX_INCLUDES, MAX_TABLE};
 use crate::error::RigLoadError;
 
 /// The MDL versions read. Every field read sits at the same offset from v44 to v48, so one
-/// reader serves them all; animations were only proven on v48, every TF2 class model's version.
+/// reader serves them all.
 const VERSIONS: std::ops::RangeInclusive<i32> = 44..=48;
+/// The oldest version rigs and weapons accept: animations were only proven on v48.
 const ANIMATED_VERSION: i32 = 48;
 /// Size of the header, the same from v44 to v48.
 const HEADER_BYTES: usize = 408;
@@ -121,8 +122,8 @@ pub(crate) struct MdlFile {
 }
 
 impl MdlFile {
-    /// Parses a v44 to v48 MDL's header, bones, pose parameters, includes, animation names, textures,
-    /// material folders, skin families, each body part's default model and the sequences.
+    /// Parses a v44 to v48 MDL's header, bones, pose parameters, includes, animation names,
+    /// textures, material folders, skin families, each body part's default model and the sequences.
     /// Errors are `Malformed` for a bad header, table or parent and `TooLarge` over a cap.
     pub(crate) fn parse(path: &str, data: Vec<u8>) -> Result<MdlFile, RigLoadError> {
         let b = Bytes::new(path, &data);

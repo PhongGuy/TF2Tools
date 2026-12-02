@@ -158,8 +158,7 @@ fn decoded_prop_light_is_as_bright_as_the_lightmap() {
     }
 }
 
-/// Plan 1's vhv research entry found records paired with strip groups in every file on both
-/// maps, so the lit share is held at 95%.
+/// Floor for the share of placed instances that get .vhv vertex lighting.
 const LIT_SHARE: Option<f64> = Some(0.95);
 const MAX_MISSING_SHARE: f64 = 0.02;
 const MAX_LOAD_MS: f64 = 2000.;
@@ -322,12 +321,18 @@ fn props_load_within_budget_and_time() {
     if cfg!(debug_assertions) {
         panic!("time a release build");
     }
+    assert!(
+        map_path("cp_sunshine").exists(),
+        "the time gate needs cp_sunshine"
+    );
     for map in MEASURED {
         let path = map_path(map);
         if !path.exists() {
             println!("{map}: not installed");
             continue;
         }
+        // A warm-up load first, so the gate times the code and not a cold disk cache.
+        load_map_props(&tf(), &path, true, &AtomicBool::new(false)).unwrap();
         let start = Instant::now();
         let props = load_map_props(&tf(), &path, true, &AtomicBool::new(false)).unwrap();
         let load_ms = start.elapsed().as_secs_f64() * 1e3;
