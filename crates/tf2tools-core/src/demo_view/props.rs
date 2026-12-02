@@ -253,7 +253,7 @@ struct LightSource {
 /// Every static prop of `map` (BSP bytes, pakfile, `.vhv` files) with models read from its
 /// pakfile, content folder and the game VPKs under `tf_dir`. Blocking. A model or `.vhv` that
 /// fails is counted, never an error; `MapUnreadable` when the map cannot be read, `Cancelled`
-/// when `cancel` is set before the load or between models and placements.
+/// when `cancel` is set before the load, between models, or while placements are being lit.
 pub fn load_map_props(
     tf_dir: &Path,
     map: &Path,
@@ -432,8 +432,10 @@ fn light_instances(
         // The file must match the model's build and pair with its strip groups before its
         // colours can be placed on the LOD0 vertices.
         let at = instance.model as usize;
-        let vertex_count = models[at].vertex_count();
-        let source = &sources[at];
+        let (Some(model), Some(source)) = (models.get(at), sources.get(at)) else {
+            continue;
+        };
+        let vertex_count = model.vertex_count();
         let colours = source.layout.as_ref().and_then(|layout| {
             let vhv = Vhv::parse(&bytes, source.checksum).ok()?;
             map_colours(&vhv, &layout.groups, &layout.lod0, vertex_count)
@@ -823,6 +825,24 @@ mod tests {
     }
 
     #[test]
+    fn a_light_file_is_named_by_its_sprp_index_not_its_instance_position() {
+        let tmp = tempfile::tempdir().unwrap();
+        let mut pak = model_files("models/a", 7, &seq(3));
+        pak.push(("sp_0.vhv".into(), vhv(7, &[(0, vec![A, A, A])])));
+        pak.push(("sp_1.vhv".into(), vhv(7, &[(0, vec![B, B, B])])));
+        // Placement 0's model is missing, so instance 0 is placement 1 and must read sp_1.
+        let props = vec![
+            PropSpec::at("models/missing.mdl", [0.; 3]),
+            PropSpec::at("models/a.mdl", [0.; 3]),
+        ];
+        let (tf, map) = write_map(tmp.path(), props, &pak);
+        let got = load(&tf, &map, false, PropLimits::DEFAULT);
+        assert_eq!(lights(&got), [PropLight::Vertex { first: 0 }]);
+        assert_eq!(got.lights(), [raw(B), raw(B), raw(B)]);
+        assert_eq!(got.missing_models(), 1);
+    }
+
+    #[test]
     fn hdr_reads_only_the_hdr_files() {
         let tmp = tempfile::tempdir().unwrap();
         let mut pak = model_files("models/a", 7, &seq(3));
@@ -997,7 +1017,7 @@ mod tests {
             "materials/models/props/crate.vtf".into(),
             dxt1_vtf(4, 4, &[RED_565]),
         ));
-        let props: Vec<PropSpec> = [0, 1, 0, 9]
+        let props: Vec<PropSpec> = [0, 1, 0, 8]
             .into_iter()
             .map(|skin| {
                 let mut p = PropSpec::at("models/props/a.mdl", [0.; 3]);
@@ -1008,8 +1028,8 @@ mod tests {
         let (tf, map) = write_map(tmp.path(), props, &pak);
         let got = load_map_props(&tf, &map, false, &AtomicBool::new(false)).unwrap();
         let looks: Vec<u32> = got.instances().iter().map(PropInstance::looks).collect();
-        assert_eq!(looks, [0, 1, 0, 1], "skin 9 takes the last of two families");
-        assert_eq!(got.instances()[3].skin(), 9);
+        assert_eq!(looks, [0, 1, 0, 1], "skin 8 takes the last of two families");
+        assert_eq!(got.instances()[3].skin(), 8);
         let batch = got.texture_batch();
         assert_eq!(
             batch.iter().map(|(_, skin)| *skin).collect::<Vec<_>>(),
@@ -1024,6 +1044,7 @@ mod tests {
         )
         .unwrap();
         assert_eq!((textures.textures().len(), textures.misses()), (1, 0));
+        assert_eq!(textures.looks().len(), 2);
         for entry in textures.looks() {
             assert_eq!(entry[0].texture(), Some(0));
         }
