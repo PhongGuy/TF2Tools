@@ -5,7 +5,7 @@ use std::path::Path;
 
 use super::areas::MapAreas;
 use super::lumps::{LUMP_FACES_HDR, LUMP_LIGHTING, MAX_LUMP_BYTES, lump_len, read_lump};
-use super::placement::SkyCamera;
+use super::placement::{SkyCamera, sky_camera};
 use super::ray_grid::{CELL, MAX_GRID_ENTRIES, RayGrid};
 use super::tracks::MoverPose;
 use crate::error::MapMeshError;
@@ -225,7 +225,8 @@ impl LightmapLayout {
 }
 
 /// A map as a triangle list with one flat normal and one texture UV per vertex, ordered by
-/// material so each material's triangles form one range.
+/// material so each material's triangles form one range. The 3D skybox's faces follow the
+/// world's in the same buffers, under their own ranges.
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub struct MapMesh {
@@ -236,6 +237,10 @@ pub struct MapMesh {
     lightmap: Option<LightmapLayout>,
     materials: Vec<MapMaterial>,
     ranges: Vec<MaterialRange>,
+    sky_ranges: Vec<MaterialRange>,
+    world_end: usize,
+    sky_camera: Option<SkyCamera>,
+    sky_name: Option<String>,
     start: Option<([f32; 3], f32)>,
     grid: Option<RayGrid>,
     movers: Vec<MoverPart>,
@@ -273,9 +278,25 @@ impl MapMesh {
         &self.materials
     }
 
-    /// Contiguous vertex ranges sorted by material, together covering every vertex.
+    /// The world's contiguous vertex ranges sorted by material; with [`Self::sky_ranges`] they
+    /// cover every vertex.
     pub fn ranges(&self) -> &[MaterialRange] {
         &self.ranges
+    }
+
+    /// Ranges of the faces in the sky camera's area, by material, after every world range.
+    pub fn sky_ranges(&self) -> &[MaterialRange] {
+        &self.sky_ranges
+    }
+
+    /// The sky camera, when the map has a valid one standing in an area; None draws no 3D sky.
+    pub fn sky_camera(&self) -> Option<SkyCamera> {
+        self.sky_camera
+    }
+
+    /// Worldspawn's sky name, cleaned as `sky_name_of` does.
+    pub fn sky_name(&self) -> Option<&str> {
+        self.sky_name.as_deref()
     }
 
     /// The moving brush models, by ascending model number; none of them is in [`Self::positions`].
@@ -294,11 +315,11 @@ impl MapMesh {
         self.positions.len() / 3
     }
 
-    /// The `(min, max)` corners over every position.
+    /// The `(min, max)` corners over every world position; the 3D skybox is left out.
     pub fn bounds(&self) -> ([f32; 3], [f32; 3]) {
         let mut min = [f32::INFINITY; 3];
         let mut max = [f32::NEG_INFINITY; 3];
-        for p in &self.positions {
+        for p in &self.positions[..self.world_end] {
             for i in 0..3 {
                 min[i] = min[i].min(p[i]);
                 max[i] = max[i].max(p[i]);
@@ -312,7 +333,7 @@ impl MapMesh {
         self.start
     }
 
-    /// Distance along unit `dir` to the nearest triangle within `max_distance`; None on a miss,
+    /// Distance along unit `dir` to the nearest world triangle within `max_distance`; None on a miss,
     /// a bad input (non-finite, |dir| not within 1e-3 of 1, max_distance not > 0) or no grid.
     pub fn ray_hit(&self, origin: [f32; 3], dir: [f32; 3], max_distance: f32) -> Option<f32> {
         let finite = origin.iter().chain(&dir).all(|v| v.is_finite()) && max_distance.is_finite();
@@ -323,7 +344,7 @@ impl MapMesh {
         }
         self.grid
             .as_ref()?
-            .hit(&self.positions, origin, dir, max_distance)
+            .hit(&self.positions[..self.world_end], origin, dir, max_distance)
     }
 
     /// The ray grid's heap bytes; 0 with no grid.
@@ -346,6 +367,10 @@ impl MapMesh {
             lightmap: None,
             materials: Vec::new(),
             ranges: Vec::new(),
+            sky_ranges: Vec::new(),
+            world_end: positions.len(),
+            sky_camera: None,
+            sky_name: None,
             grid: RayGrid::build(&positions, CELL, MAX_GRID_ENTRIES),
             positions,
             start: None,
@@ -356,11 +381,9 @@ impl MapMesh {
 }
 
 /// How far past a face's centroid, along its normal, its area is probed.
-#[cfg_attr(not(test), expect(dead_code, reason = "the sky split reads it"))]
 const SKY_PROBE: f32 = 1.0;
 
 /// The mean of `vertices` plus SKY_PROBE along `normal`; None when empty.
-#[cfg_attr(not(test), expect(dead_code, reason = "the sky split reads it"))]
 fn face_probe(vertices: &[[f32; 3]], normal: [f32; 3]) -> Option<[f32; 3]> {
     if vertices.is_empty() {
         return None;
@@ -375,7 +398,6 @@ fn face_probe(vertices: &[[f32; 3]], normal: [f32; 3]) -> Option<[f32; 3]> {
 }
 
 /// `origin` when it parses to three finite numbers, else the centre of mins..maxs.
-#[cfg_attr(not(test), expect(dead_code, reason = "the sky split reads it"))]
 fn entity_probe(origin: Option<&str>, mins: [f32; 3], maxs: [f32; 3]) -> [f32; 3] {
     // Unlike `vec3`, a missing or bad part is no origin at all, so the bounds decide.
     let parsed: Option<Vec<f32>> = origin.map(|text| {
@@ -391,7 +413,6 @@ fn entity_probe(origin: Option<&str>, mins: [f32; 3], maxs: [f32; 3]) -> [f32; 3
 }
 
 /// Lowercased, 1..=64 chars of [a-z0-9_-]; else None. `sky.rs` reuses it.
-#[cfg_attr(not(test), expect(dead_code, reason = "the sky split reads it"))]
 pub(super) fn sky_name_of(raw: Option<&str>) -> Option<String> {
     let name = raw?.to_ascii_lowercase();
     let plain = name
@@ -402,7 +423,6 @@ pub(super) fn sky_name_of(raw: Option<&str>) -> Option<String> {
 
 /// The camera and its area when both exist: None for no camera, no readable areas (a bad
 /// leaf lump) or a camera in a solid leaf.
-#[cfg_attr(not(test), expect(dead_code, reason = "the sky split reads it"))]
 fn sky_area(areas: Option<&MapAreas>, camera: Option<SkyCamera>) -> Option<(SkyCamera, u16)> {
     let camera = camera?;
     Some((camera, areas?.area_at(camera.origin)?))
@@ -778,12 +798,20 @@ fn mover_rest(index: usize, entity: &vbsp::RawEntity) -> Option<MoverPose> {
     })
 }
 
-fn build(bsp: &[u8], max_triangles: usize) -> Result<MapMesh, MapMeshError> {
+fn build(bytes: &[u8], max_triangles: usize) -> Result<MapMesh, MapMeshError> {
     // An HDR-only compile leaves the LDR lighting lump empty and lights only the FacesHdr
     // copy, so its tiles come from there; a FacesHdr that will not read leaves the map unlit.
-    let faces_hdr = (lump_len(bsp, LUMP_LIGHTING) == Some(0))
-        .then(|| read_lump(bsp, LUMP_FACES_HDR, MAX_LUMP_BYTES).unwrap_or_default());
-    let bsp = vbsp::Bsp::read(bsp).map_err(|e| MapMeshError::Unreadable(e.to_string()))?;
+    let faces_hdr = (lump_len(bytes, LUMP_LIGHTING) == Some(0))
+        .then(|| read_lump(bytes, LUMP_FACES_HDR, MAX_LUMP_BYTES).unwrap_or_default());
+    let bsp = vbsp::Bsp::read(bytes).map_err(|e| MapMeshError::Unreadable(e.to_string()))?;
+
+    // A point is sky when it stands in the sky camera's area; with no usable camera nothing is.
+    let areas = MapAreas::read(bytes, &bsp);
+    let sky = sky_area(areas.as_ref(), sky_camera(&bsp));
+    let in_sky = |point: [f32; 3]| {
+        sky.zip(areas.as_ref())
+            .is_some_and(|((_, area), areas)| areas.area_at(point) == Some(area))
+    };
 
     // Brush model `*i` belongs to the entity that names it, which places it; None if unnamed.
     let owner = |index: usize| {
@@ -797,8 +825,9 @@ fn build(bsp: &[u8], max_triangles: usize) -> Result<MapMesh, MapMeshError> {
     // each material's triangles become one contiguous range. Moving brushes go to `movers`.
     let mut materials: Vec<MapMaterial> = Vec::new();
     let mut by_name: HashMap<String, u32> = HashMap::new();
-    // Each face keeps the index of its lightmap tile, if lit, to place its luxels once packed.
-    let mut faces: Vec<(u32, Option<usize>, Vec<Corner>)> = Vec::new();
+    // Each face keeps whether it is sky and the index of its lightmap tile, if lit, to place its
+    // luxels once packed.
+    let mut faces: Vec<(bool, u32, Option<usize>, Vec<Corner>)> = Vec::new();
     let mut tiles: Vec<LightTile> = Vec::new();
     let mut movers: Vec<MoverPart> = Vec::new();
     let mut triangles = 0;
@@ -823,6 +852,16 @@ fn build(bsp: &[u8], max_triangles: usize) -> Result<MapMesh, MapMeshError> {
                 (vec3(e.prop("origin")), angle_matrix(vec3(e.prop("angles"))))
             }
             _ => ([0.0; 3], angle_matrix([0.0; 3])),
+        };
+        // A static brush entity is sky or world as a whole, by its origin or bounds centre;
+        // unowned models are probed face by face like the world.
+        let model_sky = match entity.as_ref() {
+            Some(e) if part.is_none() => Some(in_sky(entity_probe(
+                e.prop("origin"),
+                [model.mins.x, model.mins.y, model.mins.z],
+                [model.maxs.x, model.maxs.y, model.maxs.z],
+            ))),
+            _ => None,
         };
         for (k, face) in model.faces().enumerate() {
             let texture = face.texture();
@@ -865,6 +904,10 @@ fn build(bsp: &[u8], max_triangles: usize) -> Result<MapMesh, MapMeshError> {
                     (p, normal, project(&texture, &data, flat), luxel)
                 })
                 .collect::<Vec<_>>();
+            let sky = model_sky.unwrap_or_else(|| {
+                let placed: Vec<[f32; 3]> = vertices.iter().map(|v| v.0).collect();
+                face_probe(&placed, normal).is_some_and(in_sky)
+            });
             // A face index that does not fit stays unlit rather than naming a bogus face.
             let index = u32::try_from(model.first_face)
                 .ok()
@@ -875,11 +918,19 @@ fn build(bsp: &[u8], max_triangles: usize) -> Result<MapMesh, MapMeshError> {
                     tiles.push(t);
                     tiles.len() - 1
                 });
-            faces.push((material, tile, vertices));
+            faces.push((sky, material, tile, vertices));
         }
         movers.extend(part.filter(|p| !p.positions.is_empty()));
     }
-    faces.sort_by_key(|(material, _, _)| *material);
+    // A camera whose area would take every face is no skybox, so the whole map stays world.
+    let sky_camera = match faces.iter().any(|f| !f.0) {
+        true => sky.map(|(camera, _)| camera),
+        false => {
+            faces.iter_mut().for_each(|f| f.0 = false);
+            None
+        }
+    };
+    faces.sort_by_key(|(sky, material, _, _)| (*sky, *material));
     let lightmap = layout(tiles);
 
     // A lit face's luxel lands at its texel centre inside its tile; an unlit face samples the
@@ -901,7 +952,7 @@ fn build(bsp: &[u8], max_triangles: usize) -> Result<MapMesh, MapMeshError> {
         }
     };
 
-    let count = faces.iter().map(|(_, _, v)| v.len()).sum();
+    let count = faces.iter().map(|(_, _, _, v)| v.len()).sum();
     let (mut positions, mut normals, mut uvs, mut lightmap_uvs) = (
         Vec::with_capacity(count),
         Vec::with_capacity(count),
@@ -909,7 +960,10 @@ fn build(bsp: &[u8], max_triangles: usize) -> Result<MapMesh, MapMeshError> {
         Vec::with_capacity(count),
     );
     let mut ranges: Vec<MaterialRange> = Vec::new();
-    for (material, tile, vertices) in faces {
+    let mut sky_ranges: Vec<MaterialRange> = Vec::new();
+    let mut world_end = 0;
+    for (sky, material, tile, vertices) in faces {
+        let ranges = if sky { &mut sky_ranges } else { &mut ranges };
         match ranges.last_mut() {
             Some(r) if r.material == material => r.vertex_count += vertices.len() as u32,
             _ => ranges.push(MaterialRange {
@@ -924,6 +978,9 @@ fn build(bsp: &[u8], max_triangles: usize) -> Result<MapMesh, MapMeshError> {
             uvs.push(uv);
             lightmap_uvs.push(place(tile, luxel));
         }
+        if !sky {
+            world_end = positions.len();
+        }
     }
     if positions.is_empty() {
         return Err(MapMeshError::Empty);
@@ -934,7 +991,13 @@ fn build(bsp: &[u8], max_triangles: usize) -> Result<MapMesh, MapMeshError> {
         .iter()
         .find(|e| e.prop("classname") == Some("info_player_teamspawn"))
         .map(|e| (vec3(e.prop("origin")), vec3(e.prop("angles"))[1]));
-    let grid = RayGrid::build(&positions, CELL, MAX_GRID_ENTRIES);
+    let sky_name = sky_name_of(
+        bsp.entities
+            .iter()
+            .find(|e| e.prop("classname") == Some("worldspawn"))
+            .and_then(|e| e.prop("skyname")),
+    );
+    let grid = RayGrid::build(&positions[..world_end], CELL, MAX_GRID_ENTRIES);
     Ok(MapMesh {
         positions,
         normals,
@@ -943,6 +1006,10 @@ fn build(bsp: &[u8], max_triangles: usize) -> Result<MapMesh, MapMeshError> {
         lightmap,
         materials,
         ranges,
+        sky_ranges,
+        world_end,
+        sky_camera,
+        sky_name,
         start,
         grid,
         movers,
@@ -1167,6 +1234,10 @@ mod tests {
             lightmap: None,
             materials: Vec::new(),
             ranges: Vec::new(),
+            sky_ranges: Vec::new(),
+            world_end: p.len(),
+            sky_camera: None,
+            sky_name: None,
             positions: p,
             start: None,
             movers: Vec::new(),
