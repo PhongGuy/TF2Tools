@@ -1,9 +1,15 @@
-//! The prop packer: vertex and instance layout, batching, light ranges and what it skips.
+//! The prop packer and the real prop source: layout, batching, light ranges and what each skips.
 
+use std::sync::atomic::AtomicBool;
+
+use tf2tools_app::viewer::prop_draw::core_props;
 use tf2tools_app::viewer::prop_pack::{
     MAX_PROP_INSTANCES, MAX_PROP_MODELS, NO_LIGHT, PROP_INSTANCE_BYTES, PROP_VERTEX_BYTES,
     PropBatch, PropGroup, PropMesh, PropPack, PropPlace, PropScene,
 };
+use tf2tools_core::load_map_mesh;
+
+use crate::support::demo_view_fixtures::{BspOptions, bsp};
 
 fn tri(material: usize) -> PropMesh {
     PropMesh {
@@ -231,4 +237,12 @@ fn models_and_instances_past_their_caps_are_skipped_and_an_empty_scene_packs_not
     let empty = PropPack::new(&PropScene::default());
     assert!(empty.batches.is_empty());
     assert_eq!((empty.draws(), empty.gpu_bytes()), (0, 0));
+}
+
+#[test]
+fn a_folder_without_the_map_gives_no_props() {
+    let dir = tempfile::tempdir().unwrap();
+    let mesh = load_map_mesh(&bsp(&BspOptions::default())).unwrap();
+    let mut source = core_props()(dir.path(), &dir.path().join("maps/none.bsp"));
+    assert!(source.props(&mesh, &AtomicBool::new(false)).is_err());
 }
