@@ -3392,9 +3392,7 @@ fn translucent_props_draw_far_to_near() {
     assert!(b > g.saturating_add(20), "{:?}", (g, b));
 }
 
-// A real map's props through the real renderer: every byte count within budget and 600 frames
-// around the start within the frame gate. Prop load, texture and upload time and the draw count
-// are printed, not gated (Plan 2 gates `load_map_props` at 2 s).
+// A real map's props through the real renderer, gating byte budgets and frame times.
 fn real_props_gate(name: &str) {
     let _turn = one_at_a_time();
     let tf =

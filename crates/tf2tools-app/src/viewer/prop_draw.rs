@@ -11,10 +11,9 @@ use tf2tools_core::{
     load_model_textures,
 };
 
-use super::gpu_texture;
-
 use wgpu::util::DeviceExt as _;
 
+use super::gpu_texture;
 use super::map_draw::{WORLD_SHADE, distance2};
 use super::prop_pack::{
     NO_LIGHT, PROP_INSTANCE_BYTES, PROP_VERTEX_BYTES, PackedModel, PropBatch, PropGroup, PropMesh,
@@ -22,7 +21,7 @@ use super::prop_pack::{
 };
 use super::renderer::{COLOR_FORMAT, DEPTH_FORMAT};
 use super::skin_draw::{
-    KIND_ALPHA_TEST, KIND_FLAT, KIND_TRANSLUCENT, LookGroup, ModelSkins, SkinLook, surface_kind,
+    KIND_ALPHA_TEST, KIND_FLAT, KIND_TRANSLUCENT, ModelSkins, SkinLook, surface_kind,
 };
 
 /// One map's props and their textures; `textures` follows a successful `props`.
@@ -241,7 +240,8 @@ fn fs(in: Out) -> @location(0) vec4<f32> {
 
 /// The prop pipelines: group 0 the frame uniforms, group 1 `lights` (the props' `.vhv` colours
 /// and the ambient, vertex stage), group 2 a `gpu_texture::material_layout` group. They take
-/// 32 B vertices in slot 0 and 64 B instance records in slot 1, and test against the map's depth.
+/// `PROP_VERTEX_BYTES` vertices in slot 0 and `PROP_INSTANCE_BYTES` instance records in slot 1,
+/// and test against the map's depth.
 pub(crate) struct PropPipelines {
     pub(crate) lights: wgpu::BindGroupLayout,
     /// Clockwise front faces (Source's winding) with back faces culled; writes depth.
@@ -369,10 +369,19 @@ pub(crate) struct GpuProps {
     pub(crate) skins: Option<PropSkins>,
 }
 
+/// A model group's applied look: its material group, `None` drawing flat, and its pipeline.
+#[derive(Clone, Copy)]
+struct GroupLook {
+    material: Option<u32>,
+    pass: PropPass,
+}
+
 /// The props' textures on the GPU and, per batch, one look per model group in model order.
 pub(crate) struct PropSkins {
     _textures: Vec<Option<wgpu::Texture>>,
-    looks: Vec<Vec<(LookGroup, PropPass)>>,
+    /// The distinct material groups, which the looks name by index.
+    materials: Vec<wgpu::BindGroup>,
+    looks: Vec<Vec<GroupLook>>,
     /// `ModelSkins::bytes` of what was applied.
     pub(crate) bytes: u64,
 }
@@ -465,7 +474,8 @@ impl GpuProps {
         let views: Vec<Option<wgpu::TextureView>> = (textures.iter())
             .map(|t| t.as_ref().map(|t| t.create_view(&Default::default())))
             .collect();
-        let mut shared: HashMap<(u32, u32), wgpu::BindGroup> = HashMap::new();
+        let mut shared: HashMap<(u32, u32), u32> = HashMap::new();
+        let mut materials: Vec<wgpu::BindGroup> = Vec::new();
         let looks = (self.batches.iter().enumerate())
             .map(|(b, batch)| {
                 let row = skins.looks.get(b);
@@ -481,59 +491,58 @@ impl GpuProps {
                             (look.and_then(|l| l.texture)).filter(|_| picked.kind != KIND_FLAT);
                         let view = texture
                             .and_then(|i| views.get(i as usize)?.as_ref().map(|view| (i, view)));
-                        let group = view.map(|(i, view)| {
-                            (shared.entry((i, picked.kind)))
-                                .or_insert_with(|| {
-                                    gpu_texture::material_group(
-                                        device,
-                                        layout,
-                                        view,
-                                        sampler,
-                                        picked.kind,
-                                    )
-                                })
-                                .clone()
+                        let material = view.map(|(i, view)| {
+                            *(shared.entry((i, picked.kind))).or_insert_with(|| {
+                                materials.push(gpu_texture::material_group(
+                                    device,
+                                    layout,
+                                    view,
+                                    sampler,
+                                    picked.kind,
+                                ));
+                                (materials.len() - 1) as u32
+                            })
                         });
-                        let two_sided = look.is_some_and(|l| l.two_sided);
-                        let kind = picked.kind;
-                        (
-                            LookGroup {
-                                group,
-                                kind,
-                                two_sided,
-                            },
-                            picked.pass,
-                        )
+                        GroupLook {
+                            material,
+                            pass: picked.pass,
+                        }
                     })
                     .collect()
             })
-            .collect::<Vec<Vec<(LookGroup, PropPass)>>>();
+            .collect::<Vec<Vec<GroupLook>>>();
         // Blended groups draw one instance at a time, so each placed copy is listed for sorting.
         self.translucent.clear();
         for (b, (batch, row)) in self.batches.iter().zip(&looks).enumerate() {
-            for (g, _) in (row.iter().enumerate()).filter(|(_, (_, p))| *p == PropPass::Blended) {
+            for (g, _) in (row.iter().enumerate()).filter(|(_, l)| l.pass == PropPass::Blended) {
                 (self.translucent).extend(batch.instances.clone().map(|i| (i, b, g)));
             }
         }
         self.skins = Some(PropSkins {
             _textures: textures,
+            materials,
             looks,
             bytes: skins.bytes(),
         });
     }
 
-    // The pipeline and material group of a batch's model group: its applied look, or flat when
-    // none was applied or its texture did not upload.
+    // The pipeline and material group of a batch's model group, with the group's index for
+    // skipping a rebind: its applied look, or flat (`None`) when none was applied or its texture
+    // did not upload.
     fn look_of<'a>(
         &'a self,
         batch: usize,
         group: usize,
         flat: &'a wgpu::BindGroup,
-    ) -> (PropPass, &'a wgpu::BindGroup) {
+    ) -> (PropPass, Option<u32>, &'a wgpu::BindGroup) {
         (self.skins.as_ref())
-            .and_then(|skins| skins.looks.get(batch)?.get(group))
-            .and_then(|(look, pass)| look.group.as_ref().map(|group| (*pass, group)))
-            .unwrap_or((PropPass::CullNone, flat))
+            .and_then(|skins| {
+                let look = skins.looks.get(batch)?.get(group)?;
+                let index = look.material?;
+                let material = skins.materials.get(index as usize)?;
+                Some((look.pass, Some(index), material))
+            })
+            .unwrap_or((PropPass::CullNone, None, flat))
     }
 
     /// Draws the opaque groups, one instanced call per (model, skin, group), cull-back ones
@@ -552,6 +561,10 @@ impl GpuProps {
             (PropPass::CullBack, &pipelines.cull_back),
             (PropPass::CullNone, &pipelines.cull_none),
         ];
+        // Batches of one model and groups of one material sit side by side, so the vertex slice
+        // and material group rebind only when they change; `Some(None)` is the flat group.
+        let mut sliced: Option<u32> = None;
+        let mut bound: Option<Option<u32>> = None;
         for (wanted, pipeline) in passes {
             let mut piped = false;
             for (b, batch) in self.batches.iter().enumerate() {
@@ -559,9 +572,8 @@ impl GpuProps {
                 else {
                     continue;
                 };
-                let mut sliced = false;
                 for (g, group) in model.groups.iter().enumerate() {
-                    let (look, material) = self.look_of(b, g, flat);
+                    let (look, index, material) = self.look_of(b, g, flat);
                     if group.count == 0 || look != wanted {
                         continue;
                     }
@@ -577,12 +589,15 @@ impl GpuProps {
                         pass.set_pipeline(pipeline);
                         piped = true;
                     }
-                    if !sliced {
+                    if sliced != Some(batch.model) {
                         let start = u64::from(model.first_vertex) * PROP_VERTEX_BYTES as u64;
                         pass.set_vertex_buffer(0, self.vertices.slice(start..));
-                        sliced = true;
+                        sliced = Some(batch.model);
                     }
-                    pass.set_bind_group(2, material, &[]);
+                    if bound != Some(index) {
+                        pass.set_bind_group(2, material, &[]);
+                        bound = Some(index);
+                    }
                     let first = model.first_index + group.first;
                     pass.draw_indexed(first..first + group.count, 0, batch.instances.clone());
                     draws += 1;
@@ -616,18 +631,29 @@ impl GpuProps {
         pass.set_vertex_buffer(1, self.instances.slice(..));
         pass.set_index_buffer(self.indices.slice(..), wgpu::IndexFormat::Uint16);
         let mut draws = 0;
+        // Neighbours in depth order often share a model or material, so each rebinds on change.
+        let mut sliced: Option<u32> = None;
+        let mut bound: Option<Option<u32>> = None;
         for &(i, b, g) in &self.translucent {
-            let Some(model) = (self.batches.get(b))
-                .and_then(|batch| self.models.get(batch.model as usize)?.as_ref())
-            else {
+            let Some((model_index, model)) = (self.batches.get(b)).and_then(|batch| {
+                let model = self.models.get(batch.model as usize)?.as_ref()?;
+                Some((batch.model, model))
+            }) else {
                 continue;
             };
             let Some(group) = model.groups.get(g).filter(|group| group.count > 0) else {
                 continue;
             };
-            let start = u64::from(model.first_vertex) * PROP_VERTEX_BYTES as u64;
-            pass.set_vertex_buffer(0, self.vertices.slice(start..));
-            pass.set_bind_group(2, self.look_of(b, g, flat).1, &[]);
+            if sliced != Some(model_index) {
+                let start = u64::from(model.first_vertex) * PROP_VERTEX_BYTES as u64;
+                pass.set_vertex_buffer(0, self.vertices.slice(start..));
+                sliced = Some(model_index);
+            }
+            let (_, index, material) = self.look_of(b, g, flat);
+            if bound != Some(index) {
+                pass.set_bind_group(2, material, &[]);
+                bound = Some(index);
+            }
             let first = model.first_index + group.first;
             pass.draw_indexed(first..first + group.count, 0, i..i + 1);
             draws += 1;
