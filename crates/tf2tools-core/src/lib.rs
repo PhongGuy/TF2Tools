@@ -64,8 +64,8 @@ pub use demo_view::{
     TextureLimits, TrackCut, ViewAction, ViewEvent, ViewInput, WeaponModel, WeaponModels,
     load_map_file, load_map_file_capped, load_map_mesh, load_map_props,
     load_map_props_and_materials, load_map_textures, load_map_textures_capped, load_model_textures,
-    load_sky_box, read_demo_header, read_demo_playback, read_demo_snapshot, read_demo_tracks,
-    vhv_light,
+    load_prop_models, load_sky_box, read_demo_header, read_demo_playback, read_demo_snapshot,
+    read_demo_tracks, vhv_light,
 };
 // The logs page already owns `TrackedPlayer` at the root, so the demo one is renamed here.
 pub use demo_view::TrackedPlayer as DemoTrackedPlayer;

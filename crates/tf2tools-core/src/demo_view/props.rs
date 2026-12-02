@@ -7,12 +7,16 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use super::map_textures::{TextureLimits, read_map};
 use super::materials::{MaterialFs, map_fs};
 use super::model_textures::GameMaterials;
-use super::placement::{PlacementError, StaticPlacement, read_placement};
+use super::placement::{MapPlacement, PlacementError, StaticPlacement, read_placement};
 use super::studio::{
     MAX_FILE_BYTES, MeshGroup, StudioMaterials, StudioProp, VhvLayout, load_prop_with,
 };
 use super::vhv::{Vhv, map_colours};
 use crate::error::{MapPropsError, MapTexturesError};
+
+#[path = "props_dynamic.rs"]
+mod dynamic;
+pub use dynamic::load_prop_models;
 
 /// One model's LOD0 default-body mesh, rigid, and its materials.
 #[derive(Debug, Clone, PartialEq)]
@@ -283,19 +287,7 @@ pub(crate) fn load_map_props_with(
     cancel: &AtomicBool,
     limits: PropLimits,
 ) -> Result<(MapProps, MaterialFs), MapPropsError> {
-    let bsp = read_map(map).map_err(|e| match e {
-        MapTexturesError::MapUnreadable(s) => MapPropsError::MapUnreadable(s),
-        MapTexturesError::Cancelled => MapPropsError::Cancelled,
-    })?;
-    let placement = read_placement(&bsp).map_err(|e| match e {
-        PlacementError::Unreadable(s) => MapPropsError::MapUnreadable(s),
-    })?;
-    let cancelled = || cancel.load(Ordering::Relaxed);
-    if cancelled() {
-        return Err(MapPropsError::Cancelled);
-    }
-    let mut fs = map_fs(tf_dir, map, &bsp);
-    drop(bsp);
+    let (placement, mut fs) = open_map(tf_dir, map, cancel)?;
 
     // Only the first `max_instances` placements count. Rank their distinct models by how often
     // they are placed, ties to the one placed first, so the caps drop the least-used models.
@@ -312,48 +304,19 @@ pub(crate) fn load_map_props_with(
     ranked.sort_by_key(|&(_, count, first)| (std::cmp::Reverse(count), first));
     ranked.truncate(limits.max_models);
 
-    // A model that fails to load is skipped; its placements count as missing. The mesh budget
-    // keeps the longest ranked prefix that fits: the first model past it ends the loop.
-    let mut charged = 0u64;
-    let mut models = Vec::new();
-    let mut sources = Vec::new();
-    let mut loaded: HashMap<&str, u32> = HashMap::new();
-    for (path, _, _) in ranked {
-        if cancelled() {
-            return Err(MapPropsError::Cancelled);
-        }
-        let read = &mut |name: &str| Ok(fs.read_capped(name, MAX_FILE_BYTES));
-        let Ok(mut prop) = load_prop_with(path, read) else {
-            continue;
-        };
-        let source = LightSource {
-            checksum: prop.checksum,
-            layout: prop.layout.take(),
-        };
-        let model = PropModel::from_studio(prop);
-        charged += model.gpu_bytes() + source.layout.as_ref().map_or(0, VhvLayout::bytes);
-        if charged > limits.mesh_bytes {
-            break;
-        }
-        loaded.insert(path, models.len() as u32);
-        sources.push(source);
-        models.push(model);
-    }
+    let ranked: Vec<&str> = ranked.into_iter().map(|(path, _, _)| path).collect();
+    let Loaded {
+        models,
+        sources,
+        slots,
+    } = load_models(&ranked, &mut fs, limits, cancel)?;
 
-    // Each distinct (model, drawable skin) gets one texture batch entry, numbered by first use;
-    // a skin past the model's families draws its last one, as the engine does.
-    let mut batch: Vec<(u32, u8)> = Vec::new();
-    let mut entry: HashMap<(u32, u8), u32> = HashMap::new();
+    let mut batch = LookBatch::default();
     let (placed, mut instances): (Vec<&StaticPlacement>, Vec<PropInstance>) = counted
         .iter()
         .filter_map(|prop| {
-            let model = *loaded.get(prop.model.as_str())?;
-            let families = models[model as usize].materials().family_count();
-            let skin = usize::from(prop.skin).min(families.saturating_sub(1)) as u8;
-            let looks = *entry.entry((model, skin)).or_insert_with(|| {
-                batch.push((model, skin));
-                batch.len() as u32 - 1
-            });
+            let model = *slots.get(prop.model.as_str())?;
+            let looks = batch.look(&models, model, prop.skin);
             let instance = PropInstance {
                 model,
                 origin: prop.origin,
@@ -381,13 +344,99 @@ pub(crate) fn load_map_props_with(
         models,
         missing_models: placement.statics.len() - instances.len(),
         instances,
-        batch,
+        batch: batch.entries,
         lights: lit.lights,
         ambient: placement.ambient(hdr),
         vhv_rejected: lit.vhv_rejected,
         light_over_budget: lit.light_over_budget,
     };
     Ok((props, fs))
+}
+
+/// Reads `map` and its prop placements and opens the search path its models are read through.
+/// `cancel` is checked once the map is read, before the search path opens.
+fn open_map(
+    tf_dir: &Path,
+    map: &Path,
+    cancel: &AtomicBool,
+) -> Result<(MapPlacement, MaterialFs), MapPropsError> {
+    let bsp = read_map(map).map_err(|e| match e {
+        MapTexturesError::MapUnreadable(s) => MapPropsError::MapUnreadable(s),
+        MapTexturesError::Cancelled => MapPropsError::Cancelled,
+    })?;
+    let placement = read_placement(&bsp).map_err(|e| match e {
+        PlacementError::Unreadable(s) => MapPropsError::MapUnreadable(s),
+    })?;
+    if cancel.load(Ordering::Relaxed) {
+        return Err(MapPropsError::Cancelled);
+    }
+    Ok((placement, map_fs(tf_dir, map, &bsp)))
+}
+
+/// The models a load kept, each one's light source, and each one's slot by path.
+struct Loaded<'a> {
+    models: Vec<PropModel>,
+    sources: Vec<LightSource>,
+    slots: HashMap<&'a str, u32>,
+}
+
+/// Loads `ranked` in order through `fs`, checking `cancel` before each model. A model that fails
+/// is skipped; the mesh budget keeps the longest prefix that fits, so the first model past it
+/// ends the load.
+fn load_models<'a>(
+    ranked: &[&'a str],
+    fs: &mut MaterialFs,
+    limits: PropLimits,
+    cancel: &AtomicBool,
+) -> Result<Loaded<'a>, MapPropsError> {
+    let mut charged = 0u64;
+    let mut kept = Loaded {
+        models: Vec::new(),
+        sources: Vec::new(),
+        slots: HashMap::new(),
+    };
+    for &path in ranked {
+        if cancel.load(Ordering::Relaxed) {
+            return Err(MapPropsError::Cancelled);
+        }
+        let read = &mut |name: &str| Ok(fs.read_capped(name, MAX_FILE_BYTES));
+        let Ok(mut prop) = load_prop_with(path, read) else {
+            continue;
+        };
+        let source = LightSource {
+            checksum: prop.checksum,
+            layout: prop.layout.take(),
+        };
+        let model = PropModel::from_studio(prop);
+        charged += model.gpu_bytes() + source.layout.as_ref().map_or(0, VhvLayout::bytes);
+        if charged > limits.mesh_bytes {
+            break;
+        }
+        kept.slots.insert(path, kept.models.len() as u32);
+        kept.sources.push(source);
+        kept.models.push(model);
+    }
+    Ok(kept)
+}
+
+/// The texture batch: each distinct (model, drawable skin) one entry, numbered by first use.
+#[derive(Default)]
+struct LookBatch {
+    entries: Vec<(u32, u8)>,
+    numbered: HashMap<(u32, u8), u32>,
+}
+
+impl LookBatch {
+    /// The entry `model` drawn with `skin` names; a skin past the model's families draws its
+    /// last one, as the engine does.
+    fn look(&mut self, models: &[PropModel], model: u32, skin: u8) -> u32 {
+        let families = models[model as usize].materials().family_count();
+        let skin = usize::from(skin).min(families.saturating_sub(1)) as u8;
+        *self.numbered.entry((model, skin)).or_insert_with(|| {
+            self.entries.push((model, skin));
+            self.entries.len() as u32 - 1
+        })
+    }
 }
 
 /// The per-vertex light of every instance and what could not be lit.

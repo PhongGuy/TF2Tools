@@ -49,6 +49,7 @@ pub use placement::SkyCamera;
 pub use playback::{PlaybackEvent, read_demo_playback, read_demo_tracks};
 pub use props::{
     MapProps, PropInstance, PropLight, PropModel, load_map_props, load_map_props_and_materials,
+    load_prop_models,
 };
 pub use sky::{SKY_BUDGET_BYTES, SKY_FACES, SkyBox, load_sky_box};
 pub use snapshot::{DemoSnapshot, MAX_SNAPSHOT_BYTES, SnapshotPlayer, read_demo_snapshot};
