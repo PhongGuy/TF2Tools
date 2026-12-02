@@ -2927,6 +2927,15 @@ pub enum MapTexturesError {
     Cancelled,
 }
 
+/// Why a map's 2D sky could not be loaded.
+#[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
+pub enum SkyBoxError {
+    /// The caller cancelled the load before it finished.
+    #[error("the sky load was cancelled")]
+    Cancelled,
+}
+
 /// Why a map's props could not be loaded.
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]

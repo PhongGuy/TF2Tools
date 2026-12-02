@@ -1,10 +1,10 @@
 //! The demo viewer's map mesh: which faces are drawn, where brush entities go, the caps and the
 //! panic guard, all on the synthetic map.
 
-use crate::common::demo_view::{BspOptions, bsp};
+use crate::common::demo_view::{BspOptions, Split, bsp};
 use tf2tools_core::{
-    MAX_MAP_BYTES, MAX_MAP_TRIANGLES, MapMesh, MapMeshError, MoverPose, load_map_file,
-    load_map_file_capped, load_map_mesh, panic_mark,
+    MAX_MAP_BYTES, MAX_MAP_TRIANGLES, MapMesh, MapMeshError, MaterialRange, MoverPose, SkyCamera,
+    load_map_file, load_map_file_capped, load_map_mesh, panic_mark,
 };
 
 fn near(a: [f32; 3], b: [f32; 3]) -> bool {
@@ -721,4 +721,124 @@ fn only_an_hdr_only_map_says_its_lighting_is_hdr() {
         })
         .hdr_lighting()
     );
+}
+
+const CAMERA_FRONT: &str = "\"classname\" \"sky_camera\"\n\"origin\" \"200 0 0\"\n\"scale\" \"16\"";
+const CAMERA_BACK: &str = "\"classname\" \"sky_camera\"\n\"origin\" \"10 10 5\"\n\"scale\" \"16\"";
+
+// Plane x = 90: front (area 1) holds brush *1 (blue, origin 100), back (area 2) the grey floor,
+// whose probe is (32, 32, 1).
+fn sky_map(camera: Option<&str>, brush_origin: &'static str) -> BspOptions {
+    BspOptions {
+        split: Some(Split { back_solid: false }),
+        split_dist: 90.0,
+        brush: (brush_origin, "0 90 0"),
+        brush_blue: true,
+        entities: camera.map(|c| vec![c.to_owned()]).unwrap_or_default(),
+        ..BspOptions::default()
+    }
+}
+
+fn names(mesh: &MapMesh, ranges: &[MaterialRange]) -> Vec<String> {
+    ranges
+        .iter()
+        .map(|r| mesh.materials()[r.material() as usize].name().to_owned())
+        .collect()
+}
+
+#[test]
+fn faces_in_the_sky_cameras_area_move_to_the_sky_ranges() {
+    let m = mesh(sky_map(Some(CAMERA_FRONT), "100 0 0"));
+    let sky: SkyCamera = m.sky_camera().unwrap();
+    assert_eq!((sky.origin(), sky.scale()), ([200., 0., 0.], 16.));
+    assert_eq!(names(&m, m.ranges()), ["dev/grey"]);
+    assert_eq!(names(&m, m.sky_ranges()), ["dev/blue"]);
+    let world_end: u32 = m.ranges().iter().map(|r| r.vertex_count()).sum();
+    let sky_count: u32 = m.sky_ranges().iter().map(|r| r.vertex_count()).sum();
+    assert_eq!(m.sky_ranges()[0].first_vertex(), world_end);
+    assert_eq!((world_end + sky_count) as usize, m.positions().len());
+}
+
+#[test]
+fn the_camera_picks_which_area_is_sky() {
+    let m = mesh(sky_map(Some(CAMERA_BACK), "100 0 0"));
+    assert_eq!(names(&m, m.ranges()), ["dev/blue"]);
+    assert_eq!(names(&m, m.sky_ranges()), ["dev/grey"]);
+}
+
+#[test]
+fn a_brush_without_an_origin_is_placed_by_its_bounds() {
+    // Model *1's bounds centre (32, 32, 0) is in the back area, so it stays world.
+    let m = mesh(sky_map(Some(CAMERA_FRONT), ""));
+    assert!(m.sky_ranges().is_empty());
+    assert_eq!(names(&m, m.ranges()), ["dev/grey", "dev/blue"]);
+}
+
+#[test]
+fn without_a_usable_sky_camera_everything_stays_world() {
+    let bad_scale = "\"classname\" \"sky_camera\"\n\"origin\" \"200 0 0\"\n\"scale\" \"0\"";
+    let in_solid = BspOptions {
+        split: Some(Split { back_solid: true }),
+        ..sky_map(Some(CAMERA_BACK), "100 0 0")
+    };
+    for m in [
+        mesh(sky_map(None, "100 0 0")),
+        mesh(sky_map(Some(bad_scale), "100 0 0")),
+        mesh(in_solid),
+    ] {
+        assert_eq!(m.sky_camera(), None);
+        assert!(m.sky_ranges().is_empty());
+        assert_eq!(names(&m, m.ranges()), ["dev/grey", "dev/blue"]);
+    }
+}
+
+#[test]
+fn a_camera_whose_area_holds_every_face_makes_no_sky() {
+    // The default map is one leaf in area 0, so its camera's area would take every face.
+    let m = mesh(BspOptions {
+        entities: vec![CAMERA_FRONT.to_owned()],
+        ..BspOptions::default()
+    });
+    assert_eq!(m.sky_camera(), None);
+    assert!(m.sky_ranges().is_empty());
+    assert_eq!(m.positions(), mesh(BspOptions::default()).positions());
+}
+
+#[test]
+fn the_sky_split_reorders_vertices_without_changing_them() {
+    let key = |m: &MapMesh| {
+        let mut v: Vec<[u32; 3]> = m.positions().iter().map(|p| p.map(f32::to_bits)).collect();
+        v.sort_unstable();
+        v
+    };
+    assert_eq!(
+        key(&mesh(sky_map(Some(CAMERA_FRONT), "100 0 0"))),
+        key(&mesh(sky_map(None, "100 0 0")))
+    );
+}
+
+#[test]
+fn rays_and_bounds_see_only_the_world() {
+    let down = [0., 0., -1.];
+    let hits = |d: Option<f32>| d.is_some_and(|d| (d - 50.).abs() < 1e-3);
+    // (80, 30) is over brush *1 (x 36..100) and off the floor (x 0..64).
+    let world = mesh(sky_map(None, "100 0 0"));
+    assert!(hits(world.ray_hit([80., 30., 50.], down, 100.)));
+    let sky = mesh(sky_map(Some(CAMERA_FRONT), "100 0 0"));
+    assert_eq!(sky.ray_hit([80., 30., 50.], down, 100.), None);
+    assert!(hits(sky.ray_hit([30., 30., 50.], down, 100.)));
+    assert!(sky.bounds().1[0] <= 64. + 1e-3, "{:?}", sky.bounds());
+}
+
+#[test]
+fn the_sky_name_comes_from_worldspawn() {
+    let named = |name| {
+        mesh(BspOptions {
+            sky_name: name,
+            ..BspOptions::default()
+        })
+    };
+    assert_eq!(named(Some("Sky_TF2_04")).sky_name(), Some("sky_tf2_04"));
+    assert_eq!(named(Some("../../x")).sky_name(), None);
+    assert_eq!(named(None).sky_name(), None);
 }

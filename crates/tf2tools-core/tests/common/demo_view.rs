@@ -39,8 +39,12 @@ pub struct BspOptions {
     pub hdr_lighting: Option<Vec<u8>>,
     /// The leaf lump's (10) version: 0 writes 56-byte leaves, 1 writes 32-byte leaves.
     pub leaf_version: i32,
-    /// Splits the world at x = 32 into two leaves; see [`Split`].
+    /// Splits the world at x = `split_dist` into two leaves; see [`Split`].
     pub split: Option<Split>,
+    /// The x of the split plane.
+    pub split_dist: f32,
+    /// Worldspawn's `"skyname"`, written only when set.
+    pub sky_name: Option<&'static str>,
     /// Extra entity bodies (`"key" "value"` lines), each wrapped in braces.
     pub entities: Vec<String>,
     /// The `sprp` v10 records; the dictionary is the distinct models in first-use order.
@@ -49,7 +53,7 @@ pub struct BspOptions {
     pub prop_leaves: Vec<u16>,
 }
 
-/// The root node splits on plane 1 (x = 32): leaf 0 in front (x >= 32) is empty, cluster 1,
+/// The root node splits on plane 1 (x = `split_dist`): leaf 0 in front is empty, cluster 1,
 /// area 1; leaf 1 behind is cluster 0, area 2, and solid when `back_solid`.
 #[derive(Clone, Debug)]
 pub struct Split {
@@ -103,6 +107,8 @@ impl Default for BspOptions {
             hdr_lighting: None,
             leaf_version: 0,
             split: None,
+            split_dist: 32.0,
+            sky_name: None,
             entities: Vec::new(),
             props: Vec::new(),
             prop_leaves: Vec::new(),
@@ -227,7 +233,7 @@ pub fn bsp(opts: &BspOptions) -> Vec<u8> {
     f32s(&mut planes, &[0.0, 0.0, 1.0, 0.0]);
     i32s(&mut planes, &[2]);
     if opts.split.is_some() {
-        f32s(&mut planes, &[1.0, 0.0, 0.0, 32.0]);
+        f32s(&mut planes, &[1.0, 0.0, 0.0, opts.split_dist]);
         i32s(&mut planes, &[0]);
     }
     let mut models = Vec::new();
@@ -252,7 +258,10 @@ pub fn bsp(opts: &BspOptions) -> Vec<u8> {
     nodes.extend_from_slice(&0u16.to_le_bytes());
     nodes.extend_from_slice(&3u16.to_le_bytes());
     i16s(&mut nodes, &[0, 0]);
-    let mut ents = String::from("{\n\"classname\" \"worldspawn\"\n}\n");
+    let sky_name = opts
+        .sky_name
+        .map_or(String::new(), |v| format!("\"skyname\" \"{v}\"\n"));
+    let mut ents = format!("{{\n\"classname\" \"worldspawn\"\n{sky_name}}}\n");
     let rendermode = opts
         .brush_rendermode
         .map_or(String::new(), |v| format!("\"rendermode\" \"{v}\"\n"));

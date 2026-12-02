@@ -35,6 +35,7 @@ mod demo_view_model_textures;
 mod demo_view_models;
 mod demo_view_projectiles;
 mod demo_view_rig;
+mod demo_view_sky;
 mod demo_view_snapshot;
 mod demo_view_tracks;
 mod font_check;
