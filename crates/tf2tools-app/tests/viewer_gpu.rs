@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 use std::time::{Duration, Instant};
 
-use crate::support::demo_view_fixtures::{BspOptions, bsp};
+use crate::support::demo_view_fixtures::{BspOptions, Split, bsp};
 use crate::support::fake_props::{no_skins, one_plate, plate, prop_at, prop_loader};
 use crate::support::fake_rig::{
     Asked, FakeModels, FakeRig, SCATTERGUN, every_skin, fake_loader, items, look, pose_input,
@@ -3496,4 +3496,106 @@ fn cp_sunshine_props_fit_their_budgets_and_the_frame_gate() {
 #[ignore = "needs TF2TOOLS_TF2_GAME and a release build"]
 fn koth_product_final_props_fit_their_budgets_and_the_frame_gate() {
     real_props_gate("koth_product_final");
+}
+
+// Plane x = 90 makes blue brush *1 (true spot x 36..100, y 0..64, z 0) the 3D skybox and the
+// grey floor (x 0..64) the world. From the sky camera at (98, 0, 1), scale 16, the brush shows
+// at x -992..32, y 0..1024, z -16.
+fn skybox_map(camera: bool) -> BspOptions {
+    let sky = "\"classname\" \"sky_camera\"\n\"origin\" \"98 0 1\"\n\"scale\" \"16\"";
+    BspOptions {
+        split: Some(Split { back_solid: false }),
+        split_dist: 90.0,
+        brush_blue: true,
+        entities: if camera {
+            vec![sky.to_owned()]
+        } else {
+            Vec::new()
+        },
+        ..BspOptions::default()
+    }
+}
+
+// The centre pixel of one 64x48 frame from `eye` at `yaw`, `pitch`, as (r, g, b).
+fn centre_from(
+    renderer: &Renderer,
+    events: &async_channel::Receiver<RenderEvent>,
+    seq: u64,
+    eye: [f32; 3],
+    (yaw, pitch): (f32, f32),
+) -> (u8, u8, u8) {
+    renderer.draw(DrawRequest {
+        width: 64,
+        height: 48,
+        view_proj: math::view_proj(eye, yaw, pitch, 64. / 48.),
+        seq,
+        players: Arc::from([]),
+        projectiles: Arc::from([]),
+        movers: Arc::from([]),
+        viewmodel: None,
+    });
+    loop {
+        if let RenderEvent::Frame {
+            image, seq: got, ..
+        } = next_event(events, "the frame")
+            && got == seq
+        {
+            let bytes = image.as_bytes(0).expect("one frame");
+            let at = (24 * 64 + 32) * 4;
+            return (bytes[at + 2], bytes[at + 1], bytes[at]);
+        }
+    }
+}
+
+const DOWN: (f32, f32) = (0., 89.);
+
+// `is_blue` (b > r) already exists in this file; the sky checks need clear blue.
+fn is_sky_blue((r, g, b): (u8, u8, u8)) -> bool {
+    b > r.saturating_add(40) && b > g.saturating_add(40)
+}
+
+// `is_grey` already exists in this file for another check; this one is the lit floor.
+fn is_floor_grey((r, g, b): (u8, u8, u8)) -> bool {
+    r > 120 && r.abs_diff(g) < 8 && g.abs_diff(b) < 8
+}
+
+#[test]
+fn the_3d_skybox_draws_scaled_from_the_sky_camera_behind_the_world() {
+    let _turn = one_at_a_time();
+    let (renderer, events) = ready_with_map(skybox_map(true));
+    let true_spot = centre_from(&renderer, &events, 1, [80., 30., 300.], DOWN);
+    assert!(
+        !is_sky_blue(true_spot),
+        "the brush still stands at its true spot: {true_spot:?}"
+    );
+    let scaled = centre_from(&renderer, &events, 2, [-512., 512., 3000.], DOWN);
+    assert!(is_sky_blue(scaled), "no scaled skybox: {scaled:?}");
+    // The scaled brush lies under the floor here but is nearer in sky depth; the world wins
+    // only because depth is cleared after the sky.
+    let over_floor = centre_from(&renderer, &events, 3, [0., 32., 1000.], DOWN);
+    assert!(is_floor_grey(over_floor), "{over_floor:?}");
+    drop(renderer);
+    wait_closed(&events);
+}
+
+#[test]
+fn without_a_sky_camera_the_brush_draws_where_it_stands() {
+    let _turn = one_at_a_time();
+    let (renderer, events) = ready_with_map(skybox_map(false));
+    assert!(is_sky_blue(centre_from(
+        &renderer,
+        &events,
+        1,
+        [80., 30., 300.],
+        DOWN
+    )));
+    assert!(!is_sky_blue(centre_from(
+        &renderer,
+        &events,
+        2,
+        [-512., 512., 3000.],
+        DOWN
+    )));
+    drop(renderer);
+    wait_closed(&events);
 }

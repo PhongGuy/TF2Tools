@@ -22,7 +22,8 @@ use super::map_draw::{
     MapLayouts, MapPipelines, MapScene, TextureLoader, TextureLoads, core_textures,
 };
 use super::math::{
-    eye_of, mover_vertices, padded_row_bytes, player_box_vertices, projectile_vertices, unpad_rows,
+    eye_of, mover_vertices, padded_row_bytes, player_box_vertices, projectile_vertices,
+    sky_view_proj, unpad_rows,
 };
 use super::model_cache::texture_side;
 use super::prop_draw::{GpuProps, PropLoader, PropPipelines, core_props};
@@ -1013,6 +1014,10 @@ struct Gpu {
     map_pipelines: MapPipelines,
     uniforms: wgpu::Buffer,
     bind_group: wgpu::BindGroup,
+    // The frame uniforms' layout, and the sky pass's own copy of them.
+    frame_layout: wgpu::BindGroupLayout,
+    sky_uniforms: wgpu::Buffer,
+    sky_group: wgpu::BindGroup,
     palette_layout: wgpu::BindGroupLayout,
     // The device's uniform offset alignment, which sets the palette stride.
     alignment: u32,
@@ -1086,14 +1091,24 @@ impl Gpu {
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
-        let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("viewer"),
-            layout: &layout,
-            entries: &[wgpu::BindGroupEntry {
-                binding: 0,
-                resource: uniforms.as_entire_binding(),
-            }],
+        let frame_group = |label, buffer: &wgpu::Buffer| {
+            device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some(label),
+                layout: &layout,
+                entries: &[wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: buffer.as_entire_binding(),
+                }],
+            })
+        };
+        let bind_group = frame_group("viewer", &uniforms);
+        let sky_uniforms = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("viewer sky uniforms"),
+            size: UNIFORM_BYTES,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
         });
+        let sky_group = frame_group("viewer sky", &sky_uniforms);
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("viewer"),
             bind_group_layouts: &[Some(&layout)],
@@ -1197,6 +1212,9 @@ impl Gpu {
             map_pipelines,
             uniforms,
             bind_group,
+            frame_layout: layout,
+            sky_uniforms,
+            sky_group,
             palette_layout,
             alignment,
             map: None,
@@ -1235,6 +1253,9 @@ impl Gpu {
             map_pipelines,
             uniforms,
             bind_group,
+            frame_layout,
+            sky_uniforms,
+            sky_group,
             palette_layout,
             alignment: _,
             map,
@@ -1274,8 +1295,11 @@ impl Gpu {
         drop(prop_pipelines);
         drop(map);
         drop(bind_group);
+        drop(sky_group);
+        drop(frame_layout);
         drop(palette_layout);
         drop(uniforms);
+        drop(sky_uniforms);
         drop(map_pipelines);
         drop(map_layouts);
         drop(skin_pipelines);
@@ -1793,13 +1817,57 @@ impl Gpu {
             let len = (x * x + y * y + z * z).sqrt();
             [x / len, y / len, z / len, 0.0]
         };
-        let mut uniform = Vec::with_capacity(UNIFORM_BYTES as usize);
-        for value in request.view_proj.iter().flatten().chain(&light) {
-            uniform.extend_from_slice(&value.to_ne_bytes());
-        }
-        self.queue.write_buffer(&self.uniforms, 0, &uniform);
+        let uniform = |view_proj: [[f32; 4]; 4]| {
+            let mut bytes = Vec::with_capacity(UNIFORM_BYTES as usize);
+            for value in view_proj.iter().flatten().chain(&light) {
+                bytes.extend_from_slice(&value.to_ne_bytes());
+            }
+            bytes
+        };
+        self.queue
+            .write_buffer(&self.uniforms, 0, &uniform(request.view_proj));
         let mut encoder = self.device.create_command_encoder(&Default::default());
         let mut prop_draws = 0;
+        // The 3D skybox draws first, from its sky camera, so the world covers it wherever the
+        // two overlap; the world pass then keeps its colour and starts depth afresh.
+        let camera = (self.movers.scene.as_ref()).and_then(|mesh| mesh.sky_camera());
+        let sky = camera.filter(|_| self.map.as_ref().is_some_and(MapScene::has_sky));
+        if let (Some(camera), Some(map)) = (sky, &mut self.map) {
+            let (origin, scale) = (camera.origin(), camera.scale());
+            let sky_proj = sky_view_proj(request.view_proj, origin, scale);
+            self.queue
+                .write_buffer(&self.sky_uniforms, 0, &uniform(sky_proj));
+            let eye = eye_of(request.view_proj);
+            let sky_eye = [0, 1, 2].map(|i| origin[i] + eye[i] / scale);
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("viewer sky"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &targets.color_view,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(CLEAR),
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                    view: &targets.depth_view,
+                    depth_ops: Some(wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(1.0),
+                        store: wgpu::StoreOp::Discard,
+                    }),
+                    stencil_ops: None,
+                }),
+                timestamp_writes: None,
+                occlusion_query_set: None,
+                multiview_mask: None,
+            });
+            map.draw_sky(&mut pass, &self.map_pipelines, &self.sky_group, sky_eye);
+        }
+        let world_colour = match sky {
+            Some(_) => wgpu::LoadOp::Load,
+            None => wgpu::LoadOp::Clear(CLEAR),
+        };
         {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("viewer"),
@@ -1808,7 +1876,7 @@ impl Gpu {
                     depth_slice: None,
                     resolve_target: None,
                     ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(CLEAR),
+                        load: world_colour,
                         store: wgpu::StoreOp::Store,
                     },
                 })],
