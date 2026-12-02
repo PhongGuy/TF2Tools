@@ -473,11 +473,11 @@ pub fn projectile_vertices(shot: &ProjectileShot) -> [BoxVertex; 24] {
     out
 }
 
-/// Every moving part of `mesh` in map coordinates as `[position, normal]` vertices, in part
-/// order: each placed by its pose in `poses`, or by its rest pose when it has none there. Poses
-/// are sorted by model, as `movers_at` returns them; poses for models without a part are
-/// ignored, and normals turn with the rotation only.
-pub fn mover_vertices(mesh: &MapMesh, poses: &[MoverPose]) -> Vec<[f32; 6]> {
+/// Every moving part of `mesh` in map coordinates as map vertices `[position 3, normal 3, uv 2,
+/// lightmap uv 2]`, in part order: each placed by its pose in `poses`, or by its rest pose when
+/// it has none there. Poses are sorted by model, as `movers_at` returns them; poses for models
+/// without a part are ignored, normals turn with the rotation only and UVs pass through.
+pub fn mover_vertices(mesh: &MapMesh, poses: &[MoverPose]) -> Vec<[f32; 10]> {
     let total = mesh.movers().iter().map(|p| p.positions().len()).sum();
     let mut out = Vec::with_capacity(total);
     for part in mesh.movers() {
@@ -486,11 +486,31 @@ pub fn mover_vertices(mesh: &MapMesh, poses: &[MoverPose]) -> Vec<[f32; 6]> {
             .map_or_else(|_| part.rest(), |at| poses[at]);
         let m = pose.matrix();
         let turn = |v: &[f32; 3]| m.map(|r| r[0] * v[0] + r[1] * v[1] + r[2] * v[2]);
-        for (p, n) in part.positions().iter().zip(part.normals()) {
+        // One vertex per position, as `mover_ranges` counts them; a missing UV reads as zero.
+        for (i, p) in part.positions().iter().enumerate() {
             let [x, y, z] = turn(p);
-            let [nx, ny, nz] = turn(n);
-            out.push([x + m[0][3], y + m[1][3], z + m[2][3], nx, ny, nz]);
+            let [nx, ny, nz] = turn(&part.normals().get(i).copied().unwrap_or_default());
+            let [u, v] = part.uvs().get(i).copied().unwrap_or_default();
+            let [lu, lv] = part.lightmap_uvs().get(i).copied().unwrap_or_default();
+            let (tx, ty, tz) = (x + m[0][3], y + m[1][3], z + m[2][3]);
+            out.push([tx, ty, tz, nx, ny, nz, u, v, lu, lv]);
         }
+    }
+    out
+}
+
+/// Each part's material ranges as (material, vertices) within `mover_vertices`' output: the
+/// parts are walked in the same order, each range shifted by the vertices of the parts before.
+pub fn mover_ranges(mesh: &MapMesh) -> Vec<(u32, std::ops::Range<u32>)> {
+    let mut out = Vec::new();
+    let mut base = 0u32;
+    for part in mesh.movers() {
+        for range in part.ranges() {
+            let start = base.saturating_add(range.first_vertex());
+            let end = start.saturating_add(range.vertex_count());
+            out.push((range.material(), start..end));
+        }
+        base = base.saturating_add(u32::try_from(part.positions().len()).unwrap_or(u32::MAX));
     }
     out
 }

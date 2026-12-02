@@ -618,6 +618,55 @@ impl MapScene {
         self.world = world;
     }
 
+    /// Opaque and alpha-test mover ranges from `vertices`, in the map's materials and lightmap.
+    /// `render` calls it in the world pass, after the props and before the boxes.
+    pub(crate) fn draw_movers(
+        &self,
+        pass: &mut wgpu::RenderPass<'_>,
+        pipelines: &MapPipelines,
+        frame: &wgpu::BindGroup,
+        vertices: wgpu::BufferSlice<'_>,
+        ranges: &[(u32, Range<u32>)],
+    ) {
+        self.bind(pass, frame);
+        pass.set_vertex_buffer(0, vertices);
+        for (pipeline, alpha_test) in [(&pipelines.opaque, false), (&pipelines.alpha_test, true)] {
+            pass.set_pipeline(pipeline);
+            for (range, material) in self.posed(&vertices, ranges) {
+                let tested = matches!(material.surface, Surface::AlphaTest);
+                if tested == alpha_test && !is_blended(material.surface) {
+                    pass.set_bind_group(2, &material.group, &[]);
+                    pass.draw(range.clone(), 0..1);
+                }
+            }
+        }
+    }
+
+    /// Translucent and water mover ranges, unsorted; `render` calls it right after
+    /// `draw_blended`.
+    pub(crate) fn draw_movers_blended(
+        &self,
+        pass: &mut wgpu::RenderPass<'_>,
+        pipelines: &MapPipelines,
+        frame: &wgpu::BindGroup,
+        vertices: wgpu::BufferSlice<'_>,
+        ranges: &[(u32, Range<u32>)],
+    ) {
+        let mut blended = (self.posed(&vertices, ranges))
+            .filter(|(_, material)| is_blended(material.surface))
+            .peekable();
+        if blended.peek().is_none() {
+            return;
+        }
+        self.bind(pass, frame);
+        pass.set_vertex_buffer(0, vertices);
+        pass.set_pipeline(&pipelines.translucent);
+        for (range, material) in blended {
+            pass.set_bind_group(2, &material.group, &[]);
+            pass.draw(range.clone(), 0..1);
+        }
+    }
+
     /// Whether the mesh has sky ranges to draw.
     pub(crate) fn has_sky(&self) -> bool {
         !self.sky.ranges.is_empty()
@@ -703,6 +752,19 @@ impl MapScene {
         list: &'a RangeList,
     ) -> impl Iterator<Item = (&'a MapRange, &'a Material)> {
         (list.ranges.iter()).filter_map(|range| Some((range, self.materials.get(range.material)?)))
+    }
+
+    // Each mover range with its material, skipping one naming no material or reaching past the
+    // posed `vertices`, since drawing past the bound buffer would fail validation.
+    fn posed<'a>(
+        &'a self,
+        vertices: &wgpu::BufferSlice<'_>,
+        ranges: &'a [(u32, Range<u32>)],
+    ) -> impl Iterator<Item = (&'a Range<u32>, &'a Material)> + use<'a> {
+        let count = vertices.size() / MAP_VERTEX_BYTES;
+        (ranges.iter())
+            .filter(move |(_, range)| range.start < range.end && u64::from(range.end) <= count)
+            .filter_map(|(material, range)| Some((range, self.materials.get(*material as usize)?)))
     }
 }
 

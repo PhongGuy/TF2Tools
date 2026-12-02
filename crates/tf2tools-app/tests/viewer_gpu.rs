@@ -702,8 +702,8 @@ fn a_real_map_textures_within_a_second_and_a_half_of_the_request() {
 }
 
 // The centre pixel of a top-down 64x48 frame over (132, 32), where only the fixture's door
-// rests, with `movers` posing it.
-fn centre_over_the_door(movers: Arc<[MoverPose]>) -> (u8, u8, u8) {
+// rests, in DEV/BLUE when `blue`, with `movers` posing it.
+fn centre_over_a_door(blue: bool, movers: Arc<[MoverPose]>) -> (u8, u8, u8) {
     let renderer = Renderer::spawn();
     let events = renderer.events();
     assert!(
@@ -714,6 +714,7 @@ fn centre_over_the_door(movers: Arc<[MoverPose]>) -> (u8, u8, u8) {
         load_map_mesh(&bsp(&BspOptions {
             brush: ("100 0 0", "0 0 0"),
             brush_class: "func_door",
+            brush_blue: blue,
             ..BspOptions::default()
         }))
         .unwrap(),
@@ -743,12 +744,51 @@ fn centre_over_the_door(movers: Arc<[MoverPose]>) -> (u8, u8, u8) {
 #[test]
 fn a_door_draws_at_rest_and_moves_away_with_its_pose() {
     let _turn = one_at_a_time();
-    let empty = centre_over_the_door(Arc::from([MoverPose::new(1, [500., 0., 0.], [0.; 3])]));
-    let rest = centre_over_the_door(Arc::from([]));
+    let empty = centre_over_a_door(
+        false,
+        Arc::from([MoverPose::new(1, [500., 0., 0.], [0.; 3])]),
+    );
+    let rest = centre_over_a_door(false, Arc::from([]));
     assert!(
         rest.0 > empty.0 + 40,
         "the door at rest {rest:?} against the opened view {empty:?}"
     );
+}
+
+#[test]
+fn a_door_draws_in_its_own_material() {
+    let _turn = one_at_a_time();
+    let (r, g, b) = centre_over_a_door(true, Arc::from([]));
+    assert!(b > r + 40 && b > g + 20, "{:?}", (r, g, b));
+}
+
+#[test]
+fn a_translucent_door_blends_over_the_floor_under_it() {
+    let _turn = one_at_a_time();
+    // The blue door rests 1 unit over the red floor; its glass needs the loaded surfaces, which
+    // arrive in their own time, so frames are drawn until the blend shows or time runs out.
+    let (renderer, events) = textured(
+        two_layer([255, 0, 0, 255], [0, 0, 255, 128], Surface::Translucent),
+        BspOptions {
+            brush_class: "func_door",
+            ..blue_on_top()
+        },
+    );
+    renderer.load_textures(PathBuf::from("/tf"), PathBuf::from("/tf/maps/m.bsp"));
+    let blended = |(r, g, b): (u8, u8, u8)| r > 30 && b > 30 && g < 30;
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let mut seq = 0;
+    let pixel = loop {
+        seq += 1;
+        let pixel = centre_pixel(&renderer, &events, seq);
+        if blended(pixel) || Instant::now() > deadline {
+            break pixel;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    };
+    assert!(blended(pixel), "the door's glass did not blend: {pixel:?}");
+    drop(renderer);
+    wait_closed(&events);
 }
 
 // A renderer showing `opts`'s map, with the camera above (50, 32) looking down.

@@ -19,11 +19,12 @@ use wgpu::util::DeviceExt as _;
 use super::gpu_texture;
 use super::held::{GpuHeld, Held, ModelCaps, Weapons};
 use super::map_draw::{
-    MapLayouts, MapPipelines, MapScene, TextureLoader, TextureLoads, core_textures,
+    MAP_VERTEX_BYTES, MapLayouts, MapPipelines, MapScene, TextureLoader, TextureLoads,
+    core_textures,
 };
 use super::math::{
-    LookBatches, dynamic_batches, eye_of, mover_vertices, padded_row_bytes, player_box_vertices,
-    projectile_vertices, sky_view_proj, unpad_rows,
+    LookBatches, dynamic_batches, eye_of, mover_ranges, mover_vertices, padded_row_bytes,
+    player_box_vertices, projectile_vertices, sky_view_proj, unpad_rows,
 };
 use super::model_cache::texture_side;
 use super::prop_draw::{
@@ -44,7 +45,7 @@ use super::{
 
 pub(crate) const COLOR_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Bgra8UnormSrgb;
 pub(crate) const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
-/// `[position; 3, normal or colour; 3]` as f32, for mover and box vertices alike.
+/// `[position; 3, colour; 3]` as f32, for the player boxes and shots.
 const VERTEX_STRIDE: u64 = 24;
 /// The view-projection, then the light direction as a vec4.
 pub(crate) const UNIFORM_BYTES: u64 = 80;
@@ -54,29 +55,6 @@ const CLEAR: wgpu::Color = wgpu::Color {
     b: 0.11,
     a: 1.0,
 };
-
-// Doors, lifts and trains: untextured and unlit, in the flat grey the whole map once drew.
-const MOVER_SHADER: &str = r"
-struct Uniforms { view_proj: mat4x4<f32>, light: vec4<f32> };
-@group(0) @binding(0) var<uniform> u: Uniforms;
-
-struct Out { @builtin(position) pos: vec4<f32>, @location(0) normal: vec3<f32> };
-
-@vertex
-fn vs(@location(0) pos: vec3<f32>, @location(1) normal: vec3<f32>) -> Out {
-    var out: Out;
-    out.pos = u.view_proj * vec4<f32>(pos, 1.0);
-    out.normal = normal;
-    return out;
-}
-
-// Two-sided: a face lit from behind shades like its front.
-@fragment
-fn fs(in: Out) -> @location(0) vec4<f32> {
-    let shade = 0.35 + 0.65 * abs(dot(normalize(in.normal), u.light.xyz));
-    return vec4<f32>(vec3<f32>(0.55 * shade), 1.0);
-}
-";
 
 // Flat-shaded boxes: the face normal comes from screen-space derivatives of the world
 // position, and the sRGB vertex colour is linearised for the sRGB target.
@@ -1064,6 +1042,8 @@ struct Movers {
     capacity: u64,
     count: u32,
     written: Option<Arc<[MoverPose]>>,
+    // Each part's material ranges within the posed vertices, set with the scene.
+    ranges: Vec<(u32, std::ops::Range<u32>)>,
     // The posed vertices as bytes, kept so a moving door costs no byte allocation per frame.
     bytes: Vec<u8>,
 }
@@ -1073,7 +1053,6 @@ struct Gpu {
     adapter: wgpu::Adapter,
     device: wgpu::Device,
     queue: wgpu::Queue,
-    mover_pipeline: wgpu::RenderPipeline,
     box_pipeline: wgpu::RenderPipeline,
     skin_pipelines: SkinPipelines,
     map_layouts: MapLayouts,
@@ -1148,10 +1127,6 @@ impl Gpu {
         let (device, queue) = pollster::block_on(adapter.request_device(&descriptor))
             .map_err(|e| RendererError::Device(e.to_string()))?;
         tracing::info!(bc, "the demo viewer's device is up");
-        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("viewer movers"),
-            source: wgpu::ShaderSource::Wgsl(MOVER_SHADER.into()),
-        });
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("viewer"),
             entries: &[wgpu::BindGroupLayoutEntry {
@@ -1198,8 +1173,6 @@ impl Gpu {
             label: Some("viewer boxes"),
             source: wgpu::ShaderSource::Wgsl(BOX_SHADER.into()),
         });
-        // Both pipelines read the same `[vec3; 2]` vertices, uniforms and targets; only the
-        // shader and the culling differ.
         let attributes = wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3];
         let build = |label, shader: &wgpu::ShaderModule, primitive| {
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
@@ -1238,15 +1211,6 @@ impl Gpu {
                 cache: None,
             })
         };
-        // No culling: vbsp's triangle winding is not consistent, and both sides draw.
-        let mover_pipeline = build(
-            "viewer movers",
-            &shader,
-            wgpu::PrimitiveState {
-                cull_mode: None,
-                ..Default::default()
-            },
-        );
         // Boxes wind counter-clockwise from outside, so a camera inside one sees out of it.
         let box_pipeline = build(
             "viewer boxes",
@@ -1286,7 +1250,6 @@ impl Gpu {
             adapter,
             device,
             queue,
-            mover_pipeline,
             box_pipeline,
             skin_pipelines,
             map_layouts,
@@ -1333,7 +1296,6 @@ impl Gpu {
             adapter,
             device,
             queue,
-            mover_pipeline,
             box_pipeline,
             skin_pipelines,
             map_layouts,
@@ -1400,7 +1362,6 @@ impl Gpu {
         drop(map_layouts);
         drop(skin_pipelines);
         drop(box_pipeline);
-        drop(mover_pipeline);
         drop(queue);
         drop(device);
         drop(adapter);
@@ -1417,6 +1378,7 @@ impl Gpu {
         self.dynamic.clear();
         self.drop_dynamic_props();
         self.movers.scene = Some(Arc::clone(mesh));
+        self.movers.ranges = mover_ranges(mesh);
         self.movers.written = None;
         self.map = MapScene::new(&self.device, &self.queue, &self.map_layouts, mesh);
     }
@@ -1782,7 +1744,7 @@ impl Gpu {
         if let Some(buffer) = self.movers.buffer.as_ref().filter(|_| needed > 0) {
             self.queue.write_buffer(buffer, 0, &self.movers.bytes);
         }
-        self.movers.count = u32::try_from(needed / VERTEX_STRIDE).unwrap_or(0);
+        self.movers.count = u32::try_from(needed / MAP_VERTEX_BYTES).unwrap_or(0);
         self.movers.written = Some(Arc::clone(poses));
     }
 
@@ -2150,14 +2112,14 @@ impl Gpu {
                 let (frame, flat) = (&self.bind_group, &self.flat_group);
                 prop_draws += props.draw(&mut pass, pipelines, frame, flat, PropSet::World);
             }
-            // Doors and lifts draw untextured, from their own posed buffer.
-            if let Some(vertices) = (self.movers.buffer.as_ref()).filter(|_| self.movers.count > 0)
-            {
-                let bytes = u64::from(self.movers.count) * VERTEX_STRIDE;
-                pass.set_pipeline(&self.mover_pipeline);
-                pass.set_bind_group(0, &self.bind_group, &[]);
-                pass.set_vertex_buffer(0, vertices.slice(..bytes));
-                pass.draw(0..self.movers.count, 0..1);
+            // Doors and lifts draw like the world, in its materials and lightmap, from their own
+            // posed buffer.
+            let movers = (self.movers.buffer.as_ref()).filter(|_| self.movers.count > 0);
+            let mover_bytes = u64::from(self.movers.count) * MAP_VERTEX_BYTES;
+            if let (Some(map), Some(vertices)) = (&self.map, movers) {
+                let (pipelines, frame) = (&self.map_pipelines, &self.bind_group);
+                let posed = vertices.slice(..mover_bytes);
+                map.draw_movers(&mut pass, pipelines, frame, posed, &self.movers.ranges);
             }
             // The boxes share the map's depth, so walls hide the players behind them.
             if let Some(vertices) = self
@@ -2229,6 +2191,12 @@ impl Gpu {
             if let Some(map) = &mut self.map {
                 let eye = eye_of(request.view_proj);
                 map.draw_blended(&mut pass, &self.map_pipelines, &self.bind_group, eye);
+                // A door's glass blends over the map's own, unsorted among its ranges.
+                if let Some(vertices) = movers {
+                    let (pipelines, frame) = (&self.map_pipelines, &self.bind_group);
+                    let (posed, ranges) = (vertices.slice(..mover_bytes), &self.movers.ranges);
+                    map.draw_movers_blended(&mut pass, pipelines, frame, posed, ranges);
+                }
             }
             // Translucent props last of all, so they blend over the map's glass too.
             if let Some(props) = &mut self.props {

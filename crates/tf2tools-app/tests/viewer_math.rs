@@ -755,6 +755,35 @@ fn a_posed_door_moves_its_vertices_and_turns_its_normals_only() {
 }
 
 #[test]
+fn a_posed_door_carries_its_uvs_and_lightmap_uvs_unchanged() {
+    let mesh = door_mesh();
+    let part = mesh.mover(1).unwrap();
+    let pose = MoverPose::new(1, [10., 20., 30.], [0., 0., 90.]);
+    let vertices = math::mover_vertices(&mesh, &[pose]);
+    assert_eq!(vertices.len(), part.uvs().len());
+    for ((v, uv), luv) in vertices.iter().zip(part.uvs()).zip(part.lightmap_uvs()) {
+        assert_eq!([v[6], v[7], v[8], v[9]], [uv[0], uv[1], luv[0], luv[1]]);
+    }
+}
+
+#[test]
+fn mover_ranges_cover_the_posed_vertices_in_material_order() {
+    let mesh = load_map_mesh(&bsp(&BspOptions {
+        brush: ("100 0 0", "0 0 0"),
+        brush_class: "func_door",
+        brush_blue: true,
+        ..BspOptions::default()
+    }))
+    .unwrap();
+    let ranges = math::mover_ranges(&mesh);
+    assert_eq!(ranges, [(1, 0..6)]);
+    let total: u32 = ranges.iter().map(|(_, r)| r.end - r.start).sum();
+    assert_eq!(total as usize, math::mover_vertices(&mesh, &[]).len());
+    let plain = load_map_mesh(&bsp(&BspOptions::default())).unwrap();
+    assert!(math::mover_ranges(&plain).is_empty());
+}
+
+#[test]
 fn a_pose_for_a_model_with_no_part_changes_nothing() {
     let mesh = door_mesh();
     let stray = MoverPose::new(7, [500., 0., 0.], [0., 45., 0.]);
