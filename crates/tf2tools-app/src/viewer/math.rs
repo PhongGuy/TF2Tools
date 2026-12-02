@@ -5,10 +5,10 @@ use std::sync::Arc;
 
 use tf2tools_core::{
     AnimSlots, DemoSnapshot, DemoTracks, MapMesh, MoverPose, PlayerId, ProjectileKind,
-    ProjectileView, Team,
+    ProjectileView, PropView, Team,
 };
 
-use super::{PlayerBox, PlayerDraw, ProjectileShot};
+use super::{PlayerBox, PlayerDraw, ProjectileShot, PropDraw};
 
 /// Degrees of turn per pixel of mouse drag.
 pub const LOOK_DEG_PER_PX: f32 = 0.22;
@@ -490,4 +490,15 @@ pub fn mover_vertices(mesh: &MapMesh, poses: &[MoverPose]) -> Vec<[f32; 6]> {
         }
     }
     out
+}
+
+/// The props a tick shows, as the renderer draws them: each view's model index, placement and skin.
+pub fn prop_draws<'a>(views: impl Iterator<Item = PropView<'a>>) -> Vec<PropDraw> {
+    views
+        .map(|v| PropDraw {
+            model: v.model_index(),
+            matrix: v.matrix(),
+            skin: v.skin(),
+        })
+        .collect()
 }

@@ -47,6 +47,9 @@ pub enum StubAnswer {
     NoAdapterThenStop,
 }
 
+/// One `load_dynamic_props` call: the prop models and the (model, skin) looks.
+pub type DynamicLoad = (Arc<[String]>, Arc<[(u32, u8)]>);
+
 /// A test's view of one stub: what it was sent, whether it still lives, and its event sender.
 #[derive(Clone)]
 pub struct StubHandle {
@@ -55,6 +58,7 @@ pub struct StubHandle {
     pub models: Arc<Mutex<Vec<PathBuf>>>,
     pub weapons: Arc<Mutex<Vec<PathBuf>>>,
     pub textures: Arc<Mutex<Vec<(PathBuf, PathBuf)>>>,
+    pub dynamic_props: Arc<Mutex<Vec<DynamicLoad>>>,
     pub alive: Arc<AtomicBool>,
     pub events: async_channel::Sender<RenderEvent>,
 }
@@ -77,6 +81,10 @@ impl StubHandle {
     /// Every TF2 folder and map file `load_textures` was given, in order.
     pub fn textures(&self) -> Vec<(PathBuf, PathBuf)> {
         self.textures.lock().unwrap().clone()
+    }
+    /// Every model and look list `load_dynamic_props` was given, in order.
+    pub fn dynamic_props(&self) -> Vec<DynamicLoad> {
+        self.dynamic_props.lock().unwrap().clone()
     }
     /// The boxes of each recorded draw, with consecutive draws sharing one `Arc` as one entry.
     pub fn players(&self) -> Vec<Arc<[PlayerDraw]>> {
@@ -121,6 +129,13 @@ impl SceneRenderer for StubRenderer {
     fn load_textures(&self, tf_dir: PathBuf, map: PathBuf) {
         self.handle.textures.lock().unwrap().push((tf_dir, map));
     }
+    fn load_dynamic_props(&self, models: Arc<[String]>, looks: Arc<[(u32, u8)]>) {
+        self.handle
+            .dynamic_props
+            .lock()
+            .unwrap()
+            .push((models, looks));
+    }
     fn draw(&self, request: DrawRequest) {
         let seq = request.seq;
         self.handle.draws.lock().unwrap().push(request);
@@ -163,6 +178,7 @@ pub fn stub(answer: StubAnswer) -> (Box<dyn SceneRenderer>, StubHandle) {
         models: Arc::default(),
         weapons: Arc::default(),
         textures: Arc::default(),
+        dynamic_props: Arc::default(),
         alive: Arc::new(AtomicBool::new(true)),
         events,
     };

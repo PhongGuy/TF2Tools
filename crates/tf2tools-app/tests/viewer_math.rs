@@ -3,6 +3,7 @@
 use crate::support::demo_view_fixtures::{BspOptions, bsp};
 use tf2tools_app::viewer::PlayerBox;
 use tf2tools_app::viewer::ProjectileShot;
+use tf2tools_app::viewer::PropDraw;
 use tf2tools_app::viewer::math::{
     self, BLU, BoxVertex, EYE_HEIGHT, FAR, NEAR, RED, VIEWMODEL_FAR, VIEWMODEL_NEAR,
     VIEWMODEL_TAN_HALF_VFOV,
@@ -893,4 +894,36 @@ fn each_sky_face_lies_on_its_side_and_shows_upright_and_unmirrored() {
 #[test]
 fn the_cube_has_two_triangles_a_face() {
     assert_eq!(sky_cube_vertices().len(), 36);
+}
+
+#[test]
+fn prop_draws_carry_each_views_model_index_matrix_and_skin() {
+    let at = |tick| {
+        let scout = SnapshotPlayer::new(
+            Team::Blue,
+            TfClass::Scout,
+            [0., 0., 64.],
+            0.,
+            0.,
+            65.,
+            false,
+        );
+        DemoSnapshot::new(tick, vec![scout])
+    };
+    let tracks = DemoTracks::from_keyframes(1. / 66., &[at(1000), at(1200)], vec![], None)
+        .unwrap()
+        .with_test_props(&[
+            (1000, 70, "models/a.mdl", [1., 2., 3.], [0., 90., 0.], 2),
+            (1000, 71, "models/b.mdl", [4., 5., 6.], [0.; 3], 0),
+        ]);
+    let draws: Vec<PropDraw> = math::prop_draws(tracks.props_at(1100.));
+    let views: Vec<_> = tracks.props_at(1100.).collect();
+    assert_eq!(draws.len(), 2);
+    for (d, v) in draws.iter().zip(&views) {
+        assert_eq!(
+            (d.model, d.matrix, d.skin),
+            (v.model_index(), v.matrix(), v.skin())
+        );
+    }
+    assert_eq!((draws[0].model, draws[1].model), (0, 1));
 }

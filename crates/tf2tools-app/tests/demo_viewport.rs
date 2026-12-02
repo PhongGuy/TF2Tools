@@ -12,6 +12,7 @@ use gpui_kit::{
     TestAppContext, VisualTestContext, point, px, size,
 };
 use tf2tools_app::ids;
+use tf2tools_app::viewer::math;
 use tf2tools_app::viewer::viewport::DemoViewport;
 use tf2tools_app::viewer::viewport::{PlaybackMoved, PlaybackState};
 use tf2tools_app::viewer::{RenderEvent, RendererError};
@@ -993,4 +994,51 @@ fn a_door_holding_still_between_two_ticks_keeps_the_same_mover_list(cx: &mut Tes
         Arc::ptr_eq(&first, &again),
         "a still door's list was rebuilt"
     );
+}
+
+#[gpui_kit::test]
+fn every_draw_carries_the_props_at_the_shown_tick_and_a_seek_lands_on_the_same_list(
+    cx: &mut TestAppContext,
+) {
+    // Door entity 70 slides from x 0 at tick 1000 to x 100 at tick 1200.
+    let door = |tick, x| {
+        (
+            tick,
+            70,
+            "models/props/door.mdl",
+            [x, 20., 0.],
+            [0., 90., 0.],
+            1,
+        )
+    };
+    let tracks = (*walking_tracks()).clone();
+    let tracks = Arc::new(tracks.with_test_props(&[door(1000, 0.), door(1200, 100.)]));
+    let (win, viewport, stub) = viewport_window(cx, StubAnswer::Frames);
+    on(cx, &viewport, |v, cx| {
+        v.set_tracks(Arc::clone(&tracks), cx);
+        v.seek(1100., cx);
+    });
+    support::settle(cx, win);
+    let models: Arc<[String]> = Arc::from(vec!["models/props/door.mdl".to_owned()]);
+    let looks: Arc<[(u32, u8)]> = Arc::from(vec![(0, 1)]);
+    assert_eq!(stub.dynamic_props(), [(models, looks)]);
+    let want = math::prop_draws(tracks.props_at(1100.));
+    let direct = Arc::clone(&stub.draws().last().expect("a draw").props);
+    assert_eq!(&direct[..], &want[..]);
+    assert_eq!((direct[0].model, direct[0].skin), (0, 1));
+    assert!((direct[0].matrix[0][3] - 50.).abs() < 1e-3);
+    for tick in [1000., 1190., 1100.] {
+        on(cx, &viewport, |v, cx| v.seek(tick, cx));
+        support::settle(cx, win);
+    }
+    assert_eq!(&stub.draws().last().unwrap().props[..], &want[..]);
+}
+
+#[gpui_kit::test]
+fn tracks_without_props_ask_for_no_dynamic_load(cx: &mut TestAppContext) {
+    let (win, viewport, stub) = viewport_window(cx, StubAnswer::Frames);
+    on(cx, &viewport, |v, cx| v.set_tracks(walking_tracks(), cx));
+    support::settle(cx, win);
+    assert!(stub.dynamic_props().is_empty());
+    assert!(stub.draws().last().expect("a draw").props.is_empty());
 }

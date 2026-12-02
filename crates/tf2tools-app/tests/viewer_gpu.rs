@@ -28,7 +28,7 @@ use tf2tools_app::viewer::skin_draw::{ModelSkins, SkinLoader, SkinLook};
 use tf2tools_app::viewer::sky_draw::SkyLoader;
 use tf2tools_app::viewer::stats::percentiles;
 use tf2tools_app::viewer::{DrawRequest, RenderEvent, Renderer, SceneRenderer, math};
-use tf2tools_app::viewer::{FrameStats, PlayerBox, PlayerDraw, ProjectileShot};
+use tf2tools_app::viewer::{FrameStats, PlayerBox, PlayerDraw, ProjectileShot, PropDraw};
 use tf2tools_core::ItemTables;
 use tf2tools_core::SkyBox;
 use tf2tools_core::load_map_mesh;
@@ -91,6 +91,7 @@ fn the_worker_renders_the_synthetic_map_and_stops_when_dropped() {
         players: Arc::from([]),
         projectiles: Arc::from([]),
         movers: Arc::from([]),
+        props: Arc::from([]),
         viewmodel: None,
     });
     let RenderEvent::Frame { image, seq, .. } = next_event(&events, "the frame") else {
@@ -138,6 +139,7 @@ fn a_burst_of_draws_ends_on_the_newest_at_an_unaligned_width() {
             players: Arc::from([]),
             projectiles: Arc::from([]),
             movers: Arc::from([]),
+            props: Arc::from([]),
             viewmodel: None,
         });
     }
@@ -184,6 +186,7 @@ fn centre_with_a_red_box(view_proj: [[f32; 4]; 4]) -> (u8, u8, u8) {
         })]),
         projectiles: Arc::from([]),
         movers: Arc::from([]),
+        props: Arc::from([]),
         viewmodel: None,
     });
     let RenderEvent::Frame { image, .. } = next_event(&events, "the frame") else {
@@ -232,6 +235,7 @@ fn centre_of(
         players: boxes.iter().copied().map(PlayerDraw::from).collect(),
         projectiles: Arc::from([]),
         movers: Arc::from([]),
+        props: Arc::from([]),
         viewmodel: None,
     });
     let RenderEvent::Frame { image, .. } = next_event(events, "the frame") else {
@@ -298,6 +302,7 @@ fn quit_stops_a_live_renderer_and_joins_it_quickly() {
         players: Arc::from([]),
         projectiles: Arc::from([]),
         movers: Arc::from([]),
+        props: Arc::from([]),
         viewmodel: None,
     });
     drop(renderer);
@@ -352,6 +357,7 @@ fn a_shot_draws_lighter_than_its_box_and_moves_under_unchanged_boxes() {
             players: Arc::clone(&none),
             projectiles: Arc::from([shot]),
             movers: Arc::from([]),
+            props: Arc::from([]),
             viewmodel: None,
         });
         let RenderEvent::Frame { image, .. } = next_event(&events, "the frame") else {
@@ -425,6 +431,7 @@ fn frame_of(
         players,
         projectiles: Arc::from([]),
         movers: Arc::from([]),
+        props: Arc::from([]),
         viewmodel: None,
     });
     loop {
@@ -716,6 +723,7 @@ fn centre_over_the_door(movers: Arc<[MoverPose]>) -> (u8, u8, u8) {
         players: Arc::from([]),
         projectiles: Arc::from([]),
         movers,
+        props: Arc::from([]),
         viewmodel: None,
     });
     let RenderEvent::Frame { image, .. } = next_event(&events, "the frame") else {
@@ -766,6 +774,7 @@ fn centre_pixel(
         players: Arc::from([]),
         projectiles: Arc::from([]),
         movers: Arc::from([]),
+        props: Arc::from([]),
         viewmodel: None,
     });
     loop {
@@ -1198,6 +1207,7 @@ fn a_box_behind_a_translucent_surface_still_shows() {
         })]),
         projectiles: Arc::from([]),
         movers: Arc::from([]),
+        props: Arc::from([]),
         viewmodel: None,
     });
     // The props' answer to the texture load may still be on its way.
@@ -1362,6 +1372,7 @@ fn frame_loads(
         players,
         projectiles,
         movers,
+        props: Arc::from([]),
         viewmodel: None,
     });
     loop {
@@ -1667,6 +1678,7 @@ fn vm_frame(
         players,
         projectiles: Arc::from([]),
         movers: Arc::from([]),
+        props: Arc::from([]),
         viewmodel,
     });
     loop {
@@ -2374,6 +2386,7 @@ fn stats_frame(
         players,
         projectiles: Arc::from([]),
         movers: Arc::from([]),
+        props: Arc::from([]),
         viewmodel: None,
     });
     loop {
@@ -2779,6 +2792,7 @@ fn frame_stats(
         players,
         projectiles: Arc::from([]),
         movers: Arc::from([]),
+        props: Arc::from([]),
         viewmodel,
     });
     loop {
@@ -3438,6 +3452,7 @@ fn real_props_gate(name: &str) {
             players: Arc::from([]),
             projectiles: Arc::from([]),
             movers: Arc::from([]),
+            props: Arc::from([]),
             viewmodel: None,
         });
         let stats = loop {
@@ -3534,6 +3549,7 @@ fn centre_from(
         players: Arc::from([]),
         projectiles: Arc::from([]),
         movers: Arc::from([]),
+        props: Arc::from([]),
         viewmodel: None,
     });
     loop {
@@ -3933,4 +3949,52 @@ fn a_skybox_of_props_alone_still_draws() {
     drop(renderer);
     wait_closed(&events);
     assert!(only(0, scaled), "{scaled:?}");
+}
+
+// One 64x48 top-down request carrying `props`.
+fn prop_request(seq: u64, props: Arc<[PropDraw]>) -> DrawRequest {
+    DrawRequest {
+        width: 64,
+        height: 48,
+        view_proj: above(64. / 48.),
+        seq,
+        players: Arc::from([]),
+        projectiles: Arc::from([]),
+        movers: Arc::from([]),
+        props,
+        viewmodel: None,
+    }
+}
+
+#[test]
+fn props_whose_models_never_loaded_draw_nothing() {
+    let _turn = one_at_a_time();
+    let matrix = [[1., 0., 0., 50.], [0., 1., 0., 32.], [0., 0., 1., 0.]];
+    let (renderer, events) = ready_renderer();
+    let centre = |seq, props| {
+        renderer.draw(prop_request(seq, props));
+        loop {
+            if let RenderEvent::Frame {
+                image, seq: got, ..
+            } = next_event(&events, "the frame")
+                && got == seq
+            {
+                let bytes = image.as_bytes(0).expect("one frame");
+                let at = (24 * 64 + 32) * 4;
+                return (bytes[at + 2], bytes[at + 1], bytes[at]);
+            }
+        }
+    };
+    let with = centre(
+        1,
+        Arc::from([PropDraw {
+            model: 0,
+            matrix,
+            skin: 0,
+        }]),
+    );
+    let without = centre(2, Arc::from([]));
+    assert_eq!(with, without);
+    drop(renderer);
+    wait_closed(&events);
 }
