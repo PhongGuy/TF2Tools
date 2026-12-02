@@ -40,7 +40,7 @@ fn contributing_holds_the_developer_guide() {
 }
 
 const DEVELOPERS: &str = "\n## For developers\n";
-const IMAGES: [&str; 15] = [
+const IMAGES: [&str; 14] = [
     "huds",
     "sounds",
     "crosshairs",
@@ -55,9 +55,8 @@ const IMAGES: [&str; 15] = [
     "logs-tf",
     "crosshair-maker",
     "hud-maker",
-    "demo-viewer",
 ];
-const IMAGE_BUDGET: u64 = 2_000_000;
+const IMAGE_BUDGET: u64 = 1_300_000;
 const EXE: &str = "https://github.com/PhongGuy/TF2Tools/releases/latest/download/TF2Tools.exe";
 const LATEST: &str = "https://github.com/PhongGuy/TF2Tools/releases/latest/download";
 
@@ -184,7 +183,7 @@ fn every_relative_link_and_image_exists() {
 }
 
 #[test]
-fn the_screenshots_are_the_fifteen_webp_images_within_budget() {
+fn the_screenshots_are_the_fourteen_webp_images_within_budget() {
     let readme = repo_file("README.md");
     let mut used: Vec<String> = image_targets(&readme)
         .iter()
@@ -553,10 +552,8 @@ fn the_maps_section_mentions_the_demos_tf_page() {
     let (_, maps) = readme.split_once("### Maps").expect("a Maps section");
     let (maps, _) = maps.split_once("\n### ").expect("a section after it");
     assert!(maps.contains("Demos.tf page"), "Maps section: {maps}");
-    assert!(maps.contains("Open demo"), "Maps section: {maps}");
-    assert!(!maps.contains("Demo Viewer"), "Maps section: {maps}");
     assert!(maps.contains("preview"), "Maps section: {maps}");
-    assert!(maps.contains("RED and BLU boxes"), "Maps section: {maps}");
+    assert!(maps.contains("in TF2 itself"), "Maps section: {maps}");
 }
 
 #[test]
@@ -566,11 +563,12 @@ fn the_readme_describes_the_demos_tf_list() {
     let (maps, _) = maps.split_once("\n### ").expect("a section after it");
     for needle in [
         "Demos.tf page lists",
-        "**Watch**",
+        "**Download demo**",
+        "**Show file**",
+        "**Private**",
         "tracked player",
         "format",
         "scroll",
-        "exactly that map in its GameBanana map list",
     ] {
         assert!(
             maps.contains(needle),
@@ -582,9 +580,7 @@ fn the_readme_describes_the_demos_tf_list() {
         .expect("the privacy line");
     let privacy = privacy.split_once('\n').map_or(privacy, |(line, _)| line);
     assert!(
-        privacy.contains(
-            "the Demos.tf page (demos.tf, and serveme.tf or GameBanana for a demo's missing map)"
-        ),
+        privacy.contains("the Demos.tf page (demos.tf)"),
         "{privacy}"
     );
     assert!(
@@ -594,25 +590,33 @@ fn the_readme_describes_the_demos_tf_list() {
 }
 
 #[test]
-fn the_maps_section_describes_projectiles_and_the_kill_feed() {
+fn the_readme_promises_no_demo_viewer() {
+    // Demos are downloaded and watched in TF2, so no page may claim to play one in the app.
     let readme = repo_file("README.md");
-    let (_, maps) = readme.split_once("### Maps").expect("a Maps section");
-    let (maps, _) = maps.split_once("\n### ").expect("a section after it");
-    for needle in ["rockets", "stickies", "kill feed", "timeline"] {
+    let players = player_part(&readme);
+    for banned in [
+        "3D",
+        "viewer",
+        "**Watch**",
+        "View demo",
+        "Open demo",
+        "class models",
+        "missing map",
+        "downloaded to watch",
+        "download or watch",
+    ] {
+        assert!(!players.contains(banned), "the README still has {banned:?}");
+    }
+    let (_, logs) = readme
+        .split_once("### logs.tf stats")
+        .expect("a logs.tf section");
+    let (logs, _) = logs.split_once("\n### ").expect("a section after it");
+    for needle in ["**Download demo**", "**Show file**", "demos.tf page"] {
         assert!(
-            maps.contains(needle),
-            "Maps section lacks {needle:?}: {maps}"
+            logs.contains(needle),
+            "logs.tf section lacks {needle:?}: {logs}"
         );
     }
-}
-
-#[test]
-fn the_maps_section_shows_players_as_their_class_models() {
-    let readme = repo_file("README.md");
-    let (_, maps) = readme.split_once("### Maps").expect("a Maps section");
-    let (maps, _) = maps.split_once("\n### ").expect("a section after it");
-    assert!(maps.contains("class models"), "{maps}");
-    assert!(!maps.contains("as RED and BLU boxes"), "{maps}");
 }
 
 #[test]
