@@ -39,6 +39,9 @@ pub struct MoverPart {
     model: u32,
     positions: Vec<[f32; 3]>,
     normals: Vec<[f32; 3]>,
+    uvs: Vec<[f32; 2]>,
+    lightmap_uvs: Vec<[f32; 2]>,
+    ranges: Vec<MaterialRange>,
     rest: MoverPose,
 }
 
@@ -56,6 +59,23 @@ impl MoverPart {
     /// One model-local normal per vertex: its face's plane normal.
     pub fn normals(&self) -> &[[f32; 3]] {
         &self.normals
+    }
+
+    /// One base-texture UV per vertex, in texture repeats, from the model-local corners.
+    pub fn uvs(&self) -> &[[f32; 2]] {
+        &self.uvs
+    }
+
+    /// One lightmap UV per vertex in the map's atlas; an unlit face samples the white tile's
+    /// centre; all zero with no layout.
+    pub fn lightmap_uvs(&self) -> &[[f32; 2]] {
+        &self.lightmap_uvs
+    }
+
+    /// The part's vertices as contiguous ranges sorted by material; `material()` indexes
+    /// [`MapMesh::materials`], `first_vertex()` counts from the part's first vertex.
+    pub fn ranges(&self) -> &[MaterialRange] {
+        &self.ranges
     }
 
     /// Where the map places the model before anything moves it.
@@ -99,7 +119,7 @@ impl MaterialRange {
         self.material
     }
 
-    /// The range's first vertex in [`MapMesh::positions`].
+    /// The range's first vertex in [`MapMesh::positions`], or in its [`MoverPart`]'s own.
     pub fn first_vertex(&self) -> u32 {
         self.first_vertex
     }
@@ -273,7 +293,7 @@ impl MapMesh {
         self.lightmap.as_ref()
     }
 
-    /// Every drawn material once, in order of the first face that uses it.
+    /// Every drawn material once, in order of the first face that uses it, moving parts' included.
     pub fn materials(&self) -> &[MapMaterial] {
         &self.materials
     }
@@ -783,6 +803,8 @@ fn layout(mut tiles: Vec<LightTile>) -> Option<LightmapLayout> {
 // One triangle corner as it enters the mesh: placed position, normal, texture UV and luxel
 // coordinate within its face's lightmap.
 type Corner = ([f32; 3], [f32; 3], [f32; 2], [f32; 2]);
+// A moving part's face held until the atlas exists: its material, lightmap tile and corners.
+type HeldFace = (u32, Option<usize>, Vec<Corner>);
 
 // The rest pose of brush model `*index` when its owning entity has a moving class.
 fn mover_rest(index: usize, entity: &vbsp::RawEntity) -> Option<MoverPose> {
@@ -829,7 +851,8 @@ fn build(bytes: &[u8], max_triangles: usize) -> Result<MapMesh, MapMeshError> {
     // luxels once packed.
     let mut faces: Vec<(bool, u32, Option<usize>, Vec<Corner>)> = Vec::new();
     let mut tiles: Vec<LightTile> = Vec::new();
-    let mut movers: Vec<MoverPart> = Vec::new();
+    // A moving part holds its faces until the atlas exists, then becomes vertices and ranges.
+    let mut movers: Vec<(MoverPart, Vec<HeldFace>)> = Vec::new();
     let mut triangles = 0;
     for (index, model) in bsp.models().enumerate() {
         // Model 0 is the world: never skipped and never moved.
@@ -841,11 +864,17 @@ fn build(bytes: &[u8], max_triangles: usize) -> Result<MapMesh, MapMeshError> {
         let mut part = entity
             .as_ref()
             .and_then(|e| mover_rest(index, e))
-            .map(|rest| MoverPart {
-                model: rest.model(),
-                positions: Vec::new(),
-                normals: Vec::new(),
-                rest,
+            .map(|rest| {
+                let part = MoverPart {
+                    model: rest.model(),
+                    positions: Vec::new(),
+                    normals: Vec::new(),
+                    uvs: Vec::new(),
+                    lightmap_uvs: Vec::new(),
+                    ranges: Vec::new(),
+                    rest,
+                };
+                (part, Vec::new())
             });
         let (origin, matrix) = match entity.as_ref() {
             Some(e) if part.is_none() => {
@@ -879,14 +908,6 @@ fn build(bytes: &[u8], max_triangles: usize) -> Result<MapMesh, MapMeshError> {
             if triangles > max_triangles {
                 return Err(MapMeshError::TooLarge);
             }
-            // A mover's faces stay untextured and unlit, out of the materials and the atlas.
-            if let Some(part) = part.as_mut() {
-                for (local, _, _) in corners {
-                    part.positions.push(local);
-                    part.normals.push(normal);
-                }
-                continue;
-            }
             let data = texture.texture_data();
             let name = material_name(texture.name());
             let material = *by_name.entry(name.clone()).or_insert_with(|| {
@@ -904,10 +925,6 @@ fn build(bytes: &[u8], max_triangles: usize) -> Result<MapMesh, MapMeshError> {
                     (p, normal, project(&texture, &data, flat), luxel)
                 })
                 .collect::<Vec<_>>();
-            let sky = model_sky.unwrap_or_else(|| {
-                let placed: Vec<[f32; 3]> = vertices.iter().map(|v| v.0).collect();
-                face_probe(&placed, normal).is_some_and(in_sky)
-            });
             // A face index that does not fit stays unlit rather than naming a bogus face.
             let index = u32::try_from(model.first_face)
                 .ok()
@@ -918,9 +935,19 @@ fn build(bytes: &[u8], max_triangles: usize) -> Result<MapMesh, MapMeshError> {
                     tiles.push(t);
                     tiles.len() - 1
                 });
+            // A mover's face is textured and lit like the world's but never sky, so it skips
+            // the probe and stays out of `faces`.
+            if let Some((_, held)) = part.as_mut() {
+                held.push((material, tile, vertices));
+                continue;
+            }
+            let sky = model_sky.unwrap_or_else(|| {
+                let placed: Vec<[f32; 3]> = vertices.iter().map(|v| v.0).collect();
+                face_probe(&placed, normal).is_some_and(in_sky)
+            });
             faces.push((sky, material, tile, vertices));
         }
-        movers.extend(part.filter(|p| !p.positions.is_empty()));
+        movers.extend(part.filter(|(_, held)| !held.is_empty()));
     }
     // A camera whose area would take every face is no skybox, so the whole map stays world.
     let sky_camera = match faces.iter().any(|f| !f.0) {
@@ -951,6 +978,31 @@ fn build(bytes: &[u8], max_triangles: usize) -> Result<MapMesh, MapMeshError> {
             ],
         }
     };
+
+    // Each part's faces become one run per material, their luxels placed in the same atlas.
+    let movers: Vec<MoverPart> = movers
+        .into_iter()
+        .map(|(mut part, mut held)| {
+            held.sort_by_key(|(material, _, _)| *material);
+            for (material, tile, vertices) in held {
+                match part.ranges.last_mut() {
+                    Some(r) if r.material == material => r.vertex_count += vertices.len() as u32,
+                    _ => part.ranges.push(MaterialRange {
+                        material,
+                        first_vertex: part.positions.len() as u32,
+                        vertex_count: vertices.len() as u32,
+                    }),
+                }
+                for (p, n, uv, luxel) in vertices {
+                    part.positions.push(p);
+                    part.normals.push(n);
+                    part.uvs.push(uv);
+                    part.lightmap_uvs.push(place(tile, luxel));
+                }
+            }
+            part
+        })
+        .collect();
 
     let count = faces.iter().map(|(_, _, _, v)| v.len()).sum();
     let (mut positions, mut normals, mut uvs, mut lightmap_uvs) = (

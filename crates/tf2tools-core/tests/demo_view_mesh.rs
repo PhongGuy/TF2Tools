@@ -679,20 +679,126 @@ fn mover_triangles_count_toward_the_cap() {
 }
 
 #[test]
-fn a_door_stays_out_of_the_materials_ranges_and_atlas() {
+fn a_doors_material_is_listed_but_stays_out_of_the_world_ranges() {
     let mesh = mesh(BspOptions {
         brush_class: "func_door",
         brush_blue: true,
         lit: true,
         ..BspOptions::default()
     });
-    assert!(mesh.materials().iter().all(|m| m.name() != "dev/blue"));
+    let blue = mesh
+        .materials()
+        .iter()
+        .position(|m| m.name() == "dev/blue")
+        .expect("dev/blue is listed") as u32;
+    let part = mesh.mover(1).unwrap();
+    assert!(part.ranges().iter().any(|r| r.material() == blue));
+    assert!(mesh.ranges().iter().all(|r| r.material() != blue));
     let covered: u32 = mesh.ranges().iter().map(|r| r.vertex_count()).sum();
     assert_eq!(covered as usize, mesh.positions().len());
     assert_eq!(mesh.uvs().len(), mesh.positions().len());
     assert_eq!(mesh.lightmap_uvs().len(), mesh.positions().len());
     let tiles = mesh.lightmap_layout().map_or(0, |l| l.tiles().len());
     assert_eq!(tiles, 1, "only the world floor is lit");
+}
+
+#[test]
+fn a_doors_material_joins_the_maps_list_but_no_world_range() {
+    let mesh = mesh(BspOptions {
+        brush_class: "func_door",
+        brush_blue: true,
+        ..BspOptions::default()
+    });
+    let names: Vec<&str> = mesh.materials().iter().map(|m| m.name()).collect();
+    assert_eq!(names, ["dev/grey", "dev/blue"]);
+    let world: Vec<u32> = mesh.ranges().iter().map(|r| r.material()).collect();
+    assert_eq!(world, [0]);
+    let part = mesh.mover(1).unwrap();
+    let spans: Vec<(u32, u32, u32)> = part
+        .ranges()
+        .iter()
+        .map(|r| (r.material(), r.first_vertex(), r.vertex_count()))
+        .collect();
+    assert_eq!(spans, [(1, 0, 6)]);
+}
+
+#[test]
+fn a_doors_uvs_come_from_its_local_corners() {
+    let mesh = mesh(BspOptions {
+        brush_class: "func_door",
+        ..BspOptions::default()
+    });
+    let part = mesh.mover(1).unwrap();
+    assert_eq!(part.uvs().len(), part.positions().len());
+    for (p, uv) in part.positions().iter().zip(part.uvs()) {
+        assert!(near2(*uv, [p[0] / 64., p[1] / 64.]), "{p:?} has {uv:?}");
+    }
+}
+
+#[test]
+fn a_lit_door_gets_its_own_tile_and_an_unlit_one_samples_white() {
+    let lit = mesh(BspOptions {
+        brush_class: "func_door",
+        lit: true,
+        lit_brush: true,
+        ..BspOptions::default()
+    });
+    let layout = lit.lightmap_layout().expect("a layout");
+    assert_eq!(layout.tiles().len(), 2, "the floor's tile, then the door's");
+    let part = lit.mover(1).unwrap();
+    assert_eq!(part.lightmap_uvs().len(), part.positions().len());
+    let tile = layout.tiles()[1];
+    let side = layout.side() as f32;
+    let i = part
+        .positions()
+        .iter()
+        .position(|p| near(*p, [64., 0., 0.]))
+        .unwrap();
+    let expect = [
+        (tile.x() as f32 + 4.5) / side,
+        (tile.y() as f32 + 0.5) / side,
+    ];
+    assert!(
+        near2(part.lightmap_uvs()[i], expect),
+        "{:?} vs {expect:?}",
+        part.lightmap_uvs()[i]
+    );
+
+    let unlit = mesh(BspOptions {
+        brush_class: "func_door",
+        lit: true,
+        ..BspOptions::default()
+    });
+    let layout = unlit.lightmap_layout().unwrap();
+    let side = layout.side() as f32;
+    let centre = [
+        (layout.white().x() as f32 + 1.) / side,
+        (layout.white().y() as f32 + 1.) / side,
+    ];
+    let part = unlit.mover(1).unwrap();
+    assert!(part.lightmap_uvs().iter().all(|uv| near2(*uv, centre)));
+}
+
+#[test]
+fn a_door_with_nothing_to_draw_is_no_mover_and_names_no_material() {
+    let mesh = mesh(BspOptions {
+        brush_class: "func_door",
+        brush_blue: true,
+        short_brush: true,
+        ..BspOptions::default()
+    });
+    assert!(mesh.movers().is_empty());
+    assert!(mesh.materials().iter().all(|m| m.name() != "dev/blue"));
+}
+
+#[test]
+fn an_unlit_map_gives_a_door_zero_lightmap_uvs() {
+    let mesh = mesh(BspOptions {
+        brush_class: "func_door",
+        ..BspOptions::default()
+    });
+    let part = mesh.mover(1).unwrap();
+    assert!(part.lightmap_uvs().iter().all(|uv| *uv == [0.0; 2]));
 }
 
 #[test]

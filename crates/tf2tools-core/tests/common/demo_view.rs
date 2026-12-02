@@ -24,6 +24,8 @@ pub struct BspOptions {
     pub brush_blue: bool,
     /// The world floor is lit: style 0 only, light offset 0, lightmap mins `[0, 0]`, size `[4, 4]`.
     pub lit: bool,
+    /// Brush model `*1`'s face is lit as `lit` lights the world floor, in both face lumps.
+    pub lit_brush: bool,
     /// Bytes placed as the lighting lump (8).
     pub lighting: Option<Vec<u8>>,
     /// Brush model `*1`'s face keeps only its first two edges, too few for a triangle.
@@ -99,6 +101,7 @@ impl Default for BspOptions {
             grey_name: "DEV/GREY",
             brush_blue: false,
             lit: false,
+            lit_brush: false,
             lighting: None,
             short_brush: false,
             hdr_only: false,
@@ -223,8 +226,10 @@ pub fn bsp(opts: &BspOptions) -> Vec<u8> {
             out.extend_from_slice(&[0; 8]);
         };
         let floor = n == 0 && (opts.lit || opts.hdr_only);
-        record(&mut faces, floor && !opts.hdr_only, floor && opts.hdr_only);
-        record(&mut faces_hdr, floor, false);
+        let brush_lit = n == 3 && opts.lit_brush;
+        let lit = floor || brush_lit;
+        record(&mut faces, lit && !opts.hdr_only, lit && opts.hdr_only);
+        record(&mut faces_hdr, lit, false);
     }
     if opts.short_faces_hdr {
         faces_hdr.truncate(30);
