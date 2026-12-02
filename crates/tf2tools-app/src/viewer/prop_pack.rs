@@ -22,7 +22,7 @@ pub const PROP_TEXTURE_BUDGET: u64 = 48 << 20;
 /// The most distinct prop models a map may pack.
 pub const MAX_PROP_MODELS: usize = 512;
 /// The most prop instances a map may pack.
-pub const MAX_PROP_INSTANCES: usize = 16_384;
+pub const MAX_PROP_INSTANCES: usize = tf2tools_core::MAX_PROP_INSTANCES;
 /// The most vertices one prop model may hold, so its indices fit in u16.
 pub const MAX_PROP_VERTICES: usize = 65_536;
 

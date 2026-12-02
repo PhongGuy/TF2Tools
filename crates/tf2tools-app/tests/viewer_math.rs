@@ -3,17 +3,19 @@
 use crate::support::demo_view_fixtures::{BspOptions, bsp};
 use tf2tools_app::viewer::PlayerBox;
 use tf2tools_app::viewer::ProjectileShot;
+use tf2tools_app::viewer::PropDraw;
 use tf2tools_app::viewer::math::{
     self, BLU, BoxVertex, EYE_HEIGHT, FAR, NEAR, RED, VIEWMODEL_FAR, VIEWMODEL_NEAR,
     VIEWMODEL_TAN_HALF_VFOV,
 };
 use tf2tools_app::viewer::math::{
-    MIN_SHOT_PX, PROJECTILE_HIDE_NEAR, SHOT_ROUND, ShotSight, projectile_shots, projectile_vertices,
+    LookBatches, SKY_CUBE_HALF, SKY_FACE_CORNERS, centred_view_proj, sky_cube_vertices,
+    sky_view_proj, translated,
 };
 use tf2tools_app::viewer::math::{
-    SKY_CUBE_HALF, SKY_FACE_CORNERS, centred_view_proj, sky_cube_vertices, sky_view_proj,
-    translated,
+    MIN_SHOT_PX, PROJECTILE_HIDE_NEAR, SHOT_ROUND, ShotSight, projectile_shots, projectile_vertices,
 };
+use tf2tools_app::viewer::prop_pack::{NO_LIGHT, PROP_INSTANCE_BYTES, PropBatch};
 use tf2tools_core::{
     AnimSlots, DemoSnapshot, DemoTestShot, DemoTracks, MoverPose, ProjectileKind, SnapshotPlayer,
     Team, TfClass, load_map_mesh,
@@ -893,4 +895,117 @@ fn each_sky_face_lies_on_its_side_and_shows_upright_and_unmirrored() {
 #[test]
 fn the_cube_has_two_triangles_a_face() {
     assert_eq!(sky_cube_vertices().len(), 36);
+}
+
+#[test]
+fn prop_draws_carry_each_views_model_index_matrix_and_skin() {
+    let at = |tick| {
+        let scout = SnapshotPlayer::new(
+            Team::Blue,
+            TfClass::Scout,
+            [0., 0., 64.],
+            0.,
+            0.,
+            65.,
+            false,
+        );
+        DemoSnapshot::new(tick, vec![scout])
+    };
+    let tracks = DemoTracks::from_keyframes(1. / 66., &[at(1000), at(1200)], vec![], None)
+        .unwrap()
+        .with_test_props(&[
+            (1000, 70, "models/a.mdl", [1., 2., 3.], [0., 90., 0.], 2),
+            (1000, 71, "models/b.mdl", [4., 5., 6.], [0.; 3], 0),
+        ]);
+    let draws: Vec<PropDraw> = math::prop_draws(tracks.props_at(1100.));
+    let views: Vec<_> = tracks.props_at(1100.).collect();
+    assert_eq!(draws.len(), 2);
+    for (d, v) in draws.iter().zip(&views) {
+        assert_eq!(
+            (d.model, d.matrix, d.skin),
+            (v.model_index(), v.matrix(), v.skin())
+        );
+    }
+    assert_eq!((draws[0].model, draws[1].model), (0, 1));
+}
+
+#[test]
+fn dynamic_slots_find_each_asked_model_by_path() {
+    let asked = ["models/a.mdl", "models/b.mdl", "models/c.mdl"].map(String::from);
+    assert_eq!(
+        math::dynamic_slots(&asked, &["models/c.mdl", "models/a.mdl"]),
+        [Some(1), None, Some(0)]
+    );
+    assert_eq!(math::dynamic_slots(&asked, &[]), [None, None, None]);
+}
+
+#[test]
+fn dynamic_batches_follow_the_packs_looks_and_drop_the_rest() {
+    let m = |x: f32| [[1., 0., 0., x], [0., 1., 0., 0.], [0., 0., 1., 0.]];
+    let draws = [
+        PropDraw {
+            model: 2,
+            matrix: m(1.),
+            skin: 0,
+        },
+        PropDraw {
+            model: 0,
+            matrix: m(2.),
+            skin: 1,
+        },
+        PropDraw {
+            model: 1,
+            matrix: m(3.),
+            skin: 0,
+        },
+        PropDraw {
+            model: 0,
+            matrix: m(4.),
+            skin: 1,
+        },
+        PropDraw {
+            model: 0,
+            matrix: m(5.),
+            skin: 7,
+        },
+        PropDraw {
+            model: 9,
+            matrix: m(6.),
+            skin: 0,
+        },
+    ];
+    // Tracks model 0 is pack model 5, model 1 never loaded, model 2 is pack model 3.
+    let slots = [Some(5), None, Some(3)];
+    let (batches, bytes, origins) = math::dynamic_batches(
+        &draws,
+        &slots,
+        &LookBatches::new(vec![(3, 0), (5, 1), (5, 2)]),
+    );
+    assert_eq!(
+        batches,
+        [
+            PropBatch {
+                model: 3,
+                skin: 0,
+                instances: 0..1
+            },
+            PropBatch {
+                model: 5,
+                skin: 1,
+                instances: 1..3
+            },
+            PropBatch {
+                model: 5,
+                skin: 2,
+                instances: 3..3
+            },
+        ]
+    );
+    assert_eq!(origins, [[1., 0., 0.], [2., 0., 0.], [4., 0., 0.]]);
+    assert_eq!(bytes.len(), 3 * PROP_INSTANCE_BYTES);
+    let float = |at: usize| f32::from_ne_bytes(bytes[at..at + 4].try_into().unwrap());
+    let base = |k: usize| u32::from_ne_bytes(bytes[k * 64 + 48..k * 64 + 52].try_into().unwrap());
+    assert_eq!((float(12), float(64 + 12), float(128 + 12)), (1., 2., 4.));
+    assert_eq!([base(0), base(1), base(2)], [NO_LIGHT; 3]);
+    assert!((0..3).all(|k| bytes[k * 64 + 52..k * 64 + 64].iter().all(|b| *b == 0)));
 }

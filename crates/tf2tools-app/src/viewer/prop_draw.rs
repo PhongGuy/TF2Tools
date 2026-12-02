@@ -1,25 +1,26 @@
-//! Where the demo viewer's static props come from: a source per map that reads the props once
-//! and then their textures, so tests can stand in for the game files.
+//! Where the demo viewer's props come from: a source per map that reads the map's props, or the
+//! demo's own, and then their textures, so tests can stand in for the game files.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, mpsc};
 
 use tf2tools_core::{
-    GameMaterials, MapMesh, MapProps, PropLight, TextureLimits, load_map_props_and_materials,
-    load_model_textures,
+    GameMaterials, MAX_PROP_INSTANCES, MapMesh, MapProps, PropLight, TextureLimits,
+    load_map_props_and_materials, load_model_textures, load_prop_models,
 };
 
 use wgpu::util::DeviceExt as _;
 
 use super::gpu_texture;
-use super::map_draw::{WORLD_SHADE, distance2};
+use super::map_draw::{WORLD_SHADE, distance2, panicked};
+use super::math::dynamic_slots;
 use super::prop_pack::{
     NO_LIGHT, PROP_INSTANCE_BYTES, PROP_VERTEX_BYTES, PackedModel, PropBatch, PropGroup, PropMesh,
     PropPack, PropPlace, PropScene,
 };
-use super::renderer::{COLOR_FORMAT, DEPTH_FORMAT};
+use super::renderer::{COLOR_FORMAT, Command, DEPTH_FORMAT};
 use super::skin_draw::{
     KIND_ALPHA_TEST, KIND_FLAT, KIND_TRANSLUCENT, ModelSkins, SkinLook, surface_kind,
 };
@@ -27,6 +28,15 @@ use super::skin_draw::{
 /// One map's props and their textures; `textures` follows a successful `props`.
 pub trait PropSource: Send {
     fn props(&mut self, mesh: &MapMesh, cancel: &AtomicBool) -> Result<PropScene, String>;
+    /// The demo's own props: one instance per asked (model path, skin), for `textures` to follow.
+    fn dynamic(
+        &mut self,
+        _mesh: &MapMesh,
+        _looks: &[(String, u8)],
+        _cancel: &AtomicBool,
+    ) -> Result<PropScene, String> {
+        Err("no dynamic props".into())
+    }
     /// One look list per `batch` entry, in order.
     fn textures(
         &mut self,
@@ -46,17 +56,17 @@ pub fn core_props() -> PropLoader {
         Box::new(CoreProps {
             tf_dir: tf_dir.to_path_buf(),
             map: map.to_path_buf(),
-            loaded: None,
+            loaded: Err("no props were loaded".into()),
         }) as Box<dyn PropSource>
     })
 }
 
 /// The game files' source. It keeps the props and the search path they were read through, as
-/// the textures need each model's materials and the map's own pakfile.
+/// the textures need each model's materials and the map's own pakfile, or why it has neither.
 struct CoreProps {
     tf_dir: PathBuf,
     map: PathBuf,
-    loaded: Option<(MapProps, GameMaterials)>,
+    loaded: Result<(MapProps, GameMaterials), String>,
 }
 
 impl PropSource for CoreProps {
@@ -65,7 +75,24 @@ impl PropSource for CoreProps {
             load_map_props_and_materials(&self.tf_dir, &self.map, mesh.hdr_lighting(), cancel)
                 .map_err(|e| e.to_string())?;
         let scene = scene_of(&props);
-        self.loaded = Some((props, materials));
+        self.loaded = Ok((props, materials));
+        Ok(scene)
+    }
+
+    // The models come without a search path, so the map is opened again for their materials.
+    // Without one the scene still draws, flat, as `textures` then answers why it failed.
+    fn dynamic(
+        &mut self,
+        mesh: &MapMesh,
+        looks: &[(String, u8)],
+        cancel: &AtomicBool,
+    ) -> Result<PropScene, String> {
+        let props = load_prop_models(&self.tf_dir, &self.map, mesh.hdr_lighting(), looks, cancel)
+            .map_err(|e| e.to_string())?;
+        let scene = scene_of(&props);
+        self.loaded = GameMaterials::open_map(&self.tf_dir, &self.map)
+            .map(|materials| (props, materials))
+            .map_err(|e| e.to_string());
         Ok(scene)
     }
 
@@ -75,10 +102,7 @@ impl PropSource for CoreProps {
         limits: TextureLimits,
         cancel: &AtomicBool,
     ) -> Result<ModelSkins, String> {
-        let (props, materials) = self
-            .loaded
-            .as_mut()
-            .ok_or_else(|| "no props were loaded".to_string())?;
+        let (props, materials) = self.loaded.as_mut().map_err(|e| e.clone())?;
         let textures = load_model_textures(materials, &props.texture_batch(), limits, cancel)
             .map_err(|e| e.to_string())?;
         let mut skins = ModelSkins::from_core(textures);
@@ -90,6 +114,175 @@ impl PropSource for CoreProps {
         skins.looks = looks_for_batch(placed, &looks, batch);
         Ok(skins)
     }
+}
+
+/// A finished dynamic load: the pack, each tracks model's pack slot, and the textures' answer.
+pub(crate) type DynamicResult =
+    Result<(PropPack, Vec<Option<u32>>, Result<ModelSkins, String>), String>;
+
+// The demo's prop models and the (model, skin) looks it shows.
+type DemoLooks = (Arc<[String]>, Arc<[(u32, u8)]>);
+
+// The files a scene's dynamic props read from, and how far their textures may go.
+struct DynamicFiles {
+    tf_dir: PathBuf,
+    map: PathBuf,
+    mesh: Arc<MapMesh>,
+    limits: TextureLimits,
+}
+
+/// The demo's own props, loaded once both the scene's map files and the demo's looks are in.
+/// Each load runs on its own thread and loops back one `DynamicPropsDone` tagged with its
+/// generation, so an answer a newer scene or load has overtaken is dropped.
+pub(crate) struct DynamicLoads {
+    props: PropLoader,
+    loopback: mpsc::Sender<Command>,
+    looks: Option<DemoLooks>,
+    files: Option<DynamicFiles>,
+    generation: u64,
+    cancel: Arc<AtomicBool>,
+    started: u32,
+}
+
+impl DynamicLoads {
+    pub(crate) fn new(props: PropLoader, loopback: mpsc::Sender<Command>) -> Self {
+        Self {
+            props,
+            loopback,
+            looks: None,
+            files: None,
+            generation: 0,
+            cancel: Arc::new(AtomicBool::new(false)),
+            started: 0,
+        }
+    }
+
+    /// Makes the load in flight stale and tells its source to stop early.
+    pub(crate) fn forget(&mut self) {
+        self.generation += 1;
+        self.cancel.store(true, Ordering::Relaxed);
+    }
+
+    /// A new scene: the load in flight, the looks and the map files all belonged to the old one.
+    pub(crate) fn clear(&mut self) {
+        self.forget();
+        self.looks = None;
+        self.files = None;
+    }
+
+    /// New map files are coming: the load in flight and the old files go, the looks stay.
+    pub(crate) fn forget_files(&mut self) {
+        self.forget();
+        self.files = None;
+    }
+
+    /// Holds the demo's looks, starting a load when the map files are already in.
+    pub(crate) fn set_looks(&mut self, models: Arc<[String]>, looks: Arc<[(u32, u8)]>) {
+        self.looks = Some((models, looks));
+        self.start();
+    }
+
+    /// Holds the scene's map files, starting a load when the looks are already in.
+    pub(crate) fn set_files(
+        &mut self,
+        (tf_dir, map): (PathBuf, PathBuf),
+        mesh: Arc<MapMesh>,
+        limits: TextureLimits,
+    ) {
+        self.files = Some(DynamicFiles {
+            tf_dir,
+            map,
+            mesh,
+            limits,
+        });
+        self.start();
+    }
+
+    /// Whether an answer from `generation` belongs to the newest load.
+    pub(crate) fn is_current(&self, generation: u64) -> bool {
+        generation == self.generation
+    }
+
+    /// How many loads this has started.
+    pub(crate) fn started(&self) -> u32 {
+        self.started
+    }
+
+    // Loads the held looks from the held files on a `viewer-dynamic-props` thread, forgetting
+    // any older load. A cancelled load sends nothing; a missing thread fails at once.
+    fn start(&mut self) {
+        let (Some((models, looks)), Some(files)) = (&self.looks, &self.files) else {
+            return;
+        };
+        let (models, looks) = (Arc::clone(models), Arc::clone(looks));
+        let (tf_dir, map) = (files.tf_dir.clone(), files.map.clone());
+        let (mesh, limits) = (Arc::clone(&files.mesh), files.limits);
+        self.forget();
+        let cancel = Arc::new(AtomicBool::new(false));
+        self.cancel = Arc::clone(&cancel);
+        self.started += 1;
+        let generation = self.generation;
+        let props = Arc::clone(&self.props);
+        let loopback = self.loopback.clone();
+        let spawned = std::thread::Builder::new()
+            .name("viewer-dynamic-props".into())
+            .spawn(move || {
+                let read = DynamicRead {
+                    files: (&tf_dir, &map),
+                    mesh: &mesh,
+                    limits,
+                    cancel: &cancel,
+                };
+                let result =
+                    crate::crash::catching(|| load_dynamic(&props, &read, &models, &looks))
+                        .unwrap_or_else(panicked);
+                if !cancel.load(Ordering::Relaxed) {
+                    let _ = loopback.send(Command::DynamicPropsDone { generation, result });
+                }
+            });
+        if let Err(error) = spawned {
+            let result = Err(format!("no dynamic props thread: {error}"));
+            let _ = self
+                .loopback
+                .send(Command::DynamicPropsDone { generation, result });
+        }
+    }
+}
+
+// Where one dynamic load reads from and how far it may go.
+struct DynamicRead<'a> {
+    files: (&'a Path, &'a Path),
+    mesh: &'a MapMesh,
+    limits: TextureLimits,
+    cancel: &'a AtomicBool,
+}
+
+// Reads and packs the asked looks, maps each tracks model to its loaded model by path, then
+// textures the pack. A textures panic fails only the textures, so the props still draw flat.
+// Core loads no look past its bound, so the list is cut there before any path is copied.
+fn load_dynamic(
+    props: &PropLoader,
+    from: &DynamicRead<'_>,
+    models: &[String],
+    looks: &[(u32, u8)],
+) -> DynamicResult {
+    let looks = &looks[..looks.len().min(MAX_PROP_INSTANCES)];
+    let asked: Vec<(String, u8)> = (looks.iter())
+        .filter_map(|&(model, skin)| Some((models.get(model as usize)?.clone(), skin)))
+        .collect();
+    let mut source = props(from.files.0, from.files.1);
+    let scene = source.dynamic(from.mesh, &asked, from.cancel)?;
+    let loaded: Vec<&str> = scene.models.iter().map(|m| m.path.as_str()).collect();
+    let slots = dynamic_slots(models, &loaded);
+    let pack = PropPack::new(&scene);
+    let batch = pack.skin_batch();
+    let skins = if batch.is_empty() || from.cancel.load(Ordering::Relaxed) {
+        Ok(ModelSkins::default())
+    } else {
+        crate::crash::catching(|| source.textures(&batch, from.limits, from.cancel))
+            .unwrap_or_else(panicked)
+    };
+    Ok((pack, slots, skins))
 }
 
 // Core answers one look list per entry of its own batch; hand each asked (model, skin) the list
@@ -355,6 +548,8 @@ pub(crate) struct GpuProps {
     pub(crate) vertices: wgpu::Buffer,
     pub(crate) indices: wgpu::Buffer,
     pub(crate) instances: wgpu::Buffer,
+    /// Bytes the instance buffer holds room for.
+    instance_capacity: u64,
     pub(crate) models: Vec<Option<PackedModel>>,
     /// The world's batches then the sky's, in `PropPack::skin_batch` order.
     pub(crate) batches: Vec<PropBatch>,
@@ -452,11 +647,13 @@ impl GpuProps {
                 &pack.index_bytes,
                 wgpu::BufferUsages::INDEX,
             ),
+            // Writable, so the demo's props can rewrite their instances every frame.
             instances: buffer(
                 "viewer prop instances",
                 &pack.instance_bytes,
-                wgpu::BufferUsages::VERTEX,
+                wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
             ),
+            instance_capacity: pack.instance_bytes.len() as u64,
             group,
             bytes: pack.gpu_bytes(),
             models: pack.models,
@@ -523,20 +720,60 @@ impl GpuProps {
                     .collect()
             })
             .collect::<Vec<Vec<GroupLook>>>();
-        // Blended groups draw one instance at a time, so each placed copy is listed for sorting.
-        self.translucent = [Vec::new(), Vec::new()];
-        for (b, (batch, row)) in self.batches.iter().zip(&looks).enumerate() {
-            let set = usize::from(b >= self.sky_from);
-            for (g, _) in (row.iter().enumerate()).filter(|(_, l)| l.pass == PropPass::Blended) {
-                (self.translucent[set]).extend(batch.instances.clone().map(|i| (i, b, g)));
-            }
-        }
         self.skins = Some(PropSkins {
             _textures: textures,
             materials,
             looks,
             bytes: skins.bytes(),
         });
+        self.list_translucent();
+    }
+
+    /// Replaces the instance records, batch ranges and origins of a world-only pack (growing the
+    /// instance buffer to the next power of two when it is too small), keeps `sky_from` at
+    /// `batches.len()`, and rebuilds the `PropSet::World` translucent list from the new ranges.
+    pub(crate) fn set_instances(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        batches: Vec<PropBatch>,
+        bytes: &[u8],
+        origins: Vec<[f32; 3]>,
+    ) {
+        let needed = bytes.len() as u64;
+        if needed > self.instance_capacity {
+            let capacity = needed.next_power_of_two();
+            self.instances = device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("viewer prop instances"),
+                size: capacity,
+                usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            });
+            self.bytes = self.bytes - self.instance_capacity + capacity;
+            self.instance_capacity = capacity;
+        }
+        if needed > 0 {
+            queue.write_buffer(&self.instances, 0, bytes);
+        }
+        self.sky_from = batches.len();
+        self.batches = batches;
+        self.origins = origins;
+        self.list_translucent();
+    }
+
+    // Lists every placed copy of each blended group for sorting, as blended groups draw one
+    // instance at a time; with no skins applied nothing blends.
+    fn list_translucent(&mut self) {
+        self.translucent = [Vec::new(), Vec::new()];
+        let Some(skins) = self.skins.as_ref() else {
+            return;
+        };
+        for (b, (batch, row)) in self.batches.iter().zip(&skins.looks).enumerate() {
+            let set = usize::from(b >= self.sky_from);
+            for (g, _) in (row.iter().enumerate()).filter(|(_, l)| l.pass == PropPass::Blended) {
+                (self.translucent[set]).extend(batch.instances.clone().map(|i| (i, b, g)));
+            }
+        }
     }
 
     // The pipeline and material group of a batch's model group, with the group's index for
@@ -596,6 +833,10 @@ impl GpuProps {
             let mut piped = false;
             for b in self.span(set) {
                 let batch = &self.batches[b];
+                // A look the demo does not show this tick costs no call.
+                if batch.instances.is_empty() {
+                    continue;
+                }
                 let Some(model) = (self.models.get(batch.model as usize)).and_then(Option::as_ref)
                 else {
                     continue;

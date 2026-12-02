@@ -16,12 +16,14 @@ use gpui_kit::{
 };
 use tf2tools_core::{
     AnimSlots, CameraMode, CameraView, DemoSnapshot, DemoTracks, FlyInput, FreeFly, ItemTables,
-    MapMesh, MoverPose, PlaybackClock, PlayerId, SpectatorCamera, TargetLife, ViewInput,
+    MAX_PROP_INSTANCES, MapMesh, MoverPose, PlaybackClock, PlayerId, SpectatorCamera, TargetLife,
+    ViewInput,
 };
 
 use super::pointer::PointerLock;
 use super::{
-    DrawRequest, PlayerDraw, ProjectileShot, RenderEvent, RendererError, SceneRenderer, math,
+    DrawRequest, PlayerDraw, ProjectileShot, PropDraw, RenderEvent, RendererError, SceneRenderer,
+    math,
 };
 use crate::ids;
 
@@ -142,6 +144,10 @@ pub struct DemoViewport {
     movers: Arc<[MoverPose]>,
     /// The tick the movers were built for.
     movers_for: Option<f64>,
+    /// The demo's props at the shown tick; kept while unchanged, as the movers are.
+    props: Arc<[PropDraw]>,
+    /// The tick the props were built for.
+    props_for: Option<f64>,
     /// The weapon slots that pick each player's pose; the class fallbacks until they are read.
     slots: Arc<AnimSlots>,
     /// The folder the renderer last loaded models from.
@@ -252,6 +258,8 @@ impl DemoViewport {
             viewmodel: None,
             movers: Arc::from([]),
             movers_for: None,
+            props: Arc::from([]),
+            props_for: None,
             slots: Arc::default(),
             models_dir: None,
             shots_for: None,
@@ -369,11 +377,19 @@ impl DemoViewport {
         if let Some(tick) = self.snapshot_tick {
             clock.seek(f64::from(tick));
         }
+        // Hands the renderer the demo's prop looks; a demo without props asks for nothing.
+        let mut looks = tracks.prop_looks();
+        looks.truncate(MAX_PROP_INSTANCES);
+        if !looks.is_empty() {
+            self.renderer
+                .load_dynamic_props(Arc::from(tracks.prop_models()), Arc::from(looks));
+        }
         self.playback = Some(Playback { tracks, clock });
         // New tracks may share a tick with the old ones, so the boxes always rebuild.
         self.boxes_for = None;
         self.shots_for = None;
         self.movers_for = None;
+        self.props_for = None;
         self.camera.snap();
         self.moved_while_paused(cx);
     }
@@ -576,12 +592,14 @@ impl DemoViewport {
             RenderEvent::ArmsLoaded { loaded: false, .. } => {}
             // Props and their textures change the map like its own textures do.
             RenderEvent::PropsLoaded { loaded: true }
-            | RenderEvent::PropTexturesLoaded { loaded: true } => {
+            | RenderEvent::PropTexturesLoaded { loaded: true }
+            | RenderEvent::DynamicPropsLoaded { loaded: true } => {
                 self.draw();
                 cx.notify();
             }
             RenderEvent::PropsLoaded { loaded: false }
             | RenderEvent::PropTexturesLoaded { loaded: false } => {}
+            RenderEvent::DynamicPropsLoaded { loaded: false } => {}
             // A sky that arrives later replaces the clear colour around the map.
             RenderEvent::SkyLoaded { loaded: true } => {
                 self.draw();
@@ -628,6 +646,22 @@ impl DemoViewport {
         self.movers_for = Some(tick);
     }
 
+    /// Rebuilds the props when the tick moved, keeping the old list when the new one matches it.
+    fn refresh_props(&mut self) {
+        let Some(p) = self.playback.as_ref() else {
+            return;
+        };
+        let tick = p.clock.tick();
+        if self.props_for == Some(tick) {
+            return;
+        }
+        let props = math::prop_draws(p.tracks.props_at(tick));
+        if props[..] != self.props[..] {
+            self.props = Arc::from(props);
+        }
+        self.props_for = Some(tick);
+    }
+
     /// Asks for a frame of the current camera at the measured size; nothing before a measure.
     fn draw(&mut self) {
         let (width, height) = self.device_size.get();
@@ -642,6 +676,7 @@ impl DemoViewport {
             .map_or(0, |b| b.size.height.as_f32().round() as u32);
         self.refresh_shots(logical);
         self.refresh_movers();
+        self.refresh_props();
         let aspect = width as f32 / height as f32;
         let view_proj = math::view_proj(
             self.view.origin(),
@@ -657,6 +692,7 @@ impl DemoViewport {
             players: Arc::clone(&self.boxes),
             projectiles: Arc::clone(&self.shots),
             movers: Arc::clone(&self.movers),
+            props: Arc::clone(&self.props),
             viewmodel: self.viewmodel,
         });
         self.drawn_size = Some((width, height));

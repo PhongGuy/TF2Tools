@@ -31,8 +31,8 @@ pub mod viewport;
 pub use renderer::{Renderer, join_render_workers, wgpu_renderers};
 
 /// One frame to draw: its pixel size, the camera, a sequence number the frame echoes back,
-/// the players and projectiles to draw in it, the poses of the map's moving parts, and the
-/// first-person view.
+/// the players and projectiles to draw in it, the poses of the map's moving parts, the demo's
+/// props, and the first-person view.
 #[derive(Debug, Clone, PartialEq)]
 pub struct DrawRequest {
     pub width: u32,
@@ -43,8 +43,18 @@ pub struct DrawRequest {
     pub projectiles: Arc<[ProjectileShot]>,
     /// Moving parts not listed here draw at rest.
     pub movers: Arc<[MoverPose]>,
+    /// The demo's props at the shown tick.
+    pub props: Arc<[PropDraw]>,
     /// The eye's player's first-person view; set only in first person on a live target.
     pub viewmodel: Option<ViewInput>,
+}
+
+/// One dynamic prop to draw; `model` indexes `DemoTracks::prop_models()`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PropDraw {
+    pub model: u32,
+    pub matrix: [[f32; 4]; 3],
+    pub skin: u8,
 }
 
 /// Where one frame's time went on the worker.
@@ -70,6 +80,10 @@ pub struct FrameStats {
     pub prop_texture_bytes: u64,
     /// Instanced prop draw calls this frame.
     pub prop_draws: u32,
+    /// 1 when this frame rewrote the demo's prop instances, else 0.
+    pub prop_rewrites: u32,
+    /// Loads of the demo's own props started since the renderer spawned.
+    pub dynamic_loads: u32,
 }
 
 /// What a renderer reports back to the UI.
@@ -96,6 +110,8 @@ pub enum RenderEvent {
     PropsLoaded { loaded: bool },
     /// The props' textures finished loading; `loaded` means the props now draw textured.
     PropTexturesLoaded { loaded: bool },
+    /// The demo's own props answered; `loaded` is whether their models uploaded.
+    DynamicPropsLoaded { loaded: bool },
     /// The map's sky finished loading; `loaded` means it now draws.
     SkyLoaded { loaded: bool },
 }
@@ -156,6 +172,8 @@ pub trait SceneRenderer {
     /// Loads `map`'s textures and lightmap from `tf_dir` for the scene loaded last; until they
     /// arrive, and if they fail, the map draws flat.
     fn load_textures(&self, tf_dir: PathBuf, map: PathBuf);
+    /// The demo's prop models (indexed as `PropDraw::model`) and the (model, skin) looks it shows.
+    fn load_dynamic_props(&self, _models: Arc<[String]>, _looks: Arc<[(u32, u8)]>) {}
     /// Asks for a frame. Draws not yet started when a newer one arrives are dropped.
     fn draw(&self, request: DrawRequest);
     /// The renderer's events; closed once the renderer has stopped.

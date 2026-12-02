@@ -1,14 +1,17 @@
 //! Camera math for the viewer in Source's frame (Z up, yaw counter-clockwise from +X, positive
-//! pitch looks down), player box geometry, and the row unpadding the GPU readback needs.
+//! pitch looks down), player box geometry, the row unpadding the GPU readback needs, and the
+//! prop instance math: each prop's matrix, and the demo's props batched into instance records.
 
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use tf2tools_core::{
     AnimSlots, DemoSnapshot, DemoTracks, MapMesh, MoverPose, PlayerId, ProjectileKind,
-    ProjectileView, Team,
+    ProjectileView, PropView, Team,
 };
 
-use super::{PlayerBox, PlayerDraw, ProjectileShot};
+use super::prop_pack::{NO_LIGHT, PROP_INSTANCE_BYTES, PropBatch};
+use super::{PlayerBox, PlayerDraw, ProjectileShot, PropDraw};
 
 /// Degrees of turn per pixel of mouse drag.
 pub const LOOK_DEG_PER_PX: f32 = 0.22;
@@ -490,4 +493,81 @@ pub fn mover_vertices(mesh: &MapMesh, poses: &[MoverPose]) -> Vec<[f32; 6]> {
         }
     }
     out
+}
+
+/// The props a tick shows, as the renderer draws them: each view's model index, placement and skin.
+pub fn prop_draws<'a>(views: impl Iterator<Item = PropView<'a>>) -> Vec<PropDraw> {
+    views
+        .map(|v| PropDraw {
+            model: v.model_index(),
+            matrix: v.matrix(),
+            skin: v.skin(),
+        })
+        .collect()
+}
+
+/// For each asked model path, the index of the loaded model with that path, if any.
+pub fn dynamic_slots(asked: &[String], loaded: &[&str]) -> Vec<Option<u32>> {
+    asked
+        .iter()
+        .map(|path| (loaded.iter().position(|l| l == path)).and_then(|i| u32::try_from(i).ok()))
+        .collect()
+}
+
+/// A pack's (pack model, skin) looks in batch order, with each look's batch, built once per
+/// upload so a rewrite of the draws looks each one up without rebuilding either.
+#[derive(Debug, Clone, Default)]
+pub struct LookBatches {
+    looks: Vec<(u32, u8)>,
+    batch_of: HashMap<(u32, u8), usize>,
+}
+
+impl LookBatches {
+    /// The batches of `looks`, one per entry in that order.
+    pub fn new(looks: Vec<(u32, u8)>) -> Self {
+        let batch_of = (looks.iter().enumerate())
+            .map(|(b, &look)| (look, b))
+            .collect();
+        LookBatches { looks, batch_of }
+    }
+}
+
+/// The draws as instance records (the matrix rows, `NO_LIGHT`, then zero padding) with each
+/// record's origin, one batch per look of `pack` in its order, each holding the draws whose
+/// `slots[draw.model]` and skin name it; draws no batch names are dropped.
+pub fn dynamic_batches(
+    draws: &[PropDraw],
+    slots: &[Option<u32>],
+    pack: &LookBatches,
+) -> (Vec<PropBatch>, Vec<u8>, Vec<[f32; 3]>) {
+    // Bucket each draw under the batch its look names, then lay the buckets out in batch order.
+    let mut buckets: Vec<Vec<&PropDraw>> = vec![Vec::new(); pack.looks.len()];
+    for draw in draws {
+        let slot = slots.get(draw.model as usize).copied().flatten();
+        if let Some(&b) = slot.and_then(|model| pack.batch_of.get(&(model, draw.skin))) {
+            buckets[b].push(draw);
+        }
+    }
+    let count: usize = buckets.iter().map(Vec::len).sum();
+    let mut bytes = Vec::with_capacity(count * PROP_INSTANCE_BYTES);
+    let mut origins = Vec::with_capacity(count);
+    let mut batches = Vec::with_capacity(pack.looks.len());
+    for (&(model, skin), bucket) in pack.looks.iter().zip(&buckets) {
+        let start = origins.len() as u32;
+        for draw in bucket {
+            for value in draw.matrix.iter().flatten() {
+                bytes.extend_from_slice(&value.to_ne_bytes());
+            }
+            bytes.extend_from_slice(&NO_LIGHT.to_ne_bytes());
+            bytes.extend_from_slice(&[0; 12]);
+            origins.push(draw.matrix.map(|row| row[3]));
+        }
+        let end = origins.len() as u32;
+        batches.push(PropBatch {
+            model,
+            skin,
+            instances: start..end,
+        });
+    }
+    (batches, bytes, origins)
 }

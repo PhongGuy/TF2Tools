@@ -8,7 +8,10 @@ use std::sync::{Arc, Mutex, mpsc};
 use std::time::{Duration, Instant};
 
 use crate::support::demo_view_fixtures::{BspOptions, Split, bsp};
-use crate::support::fake_props::{no_skins, one_plate, plate, prop_at, prop_loader};
+use crate::support::demo_viewer::DynamicLoad;
+use crate::support::fake_props::{
+    dynamic_prop_loader, no_skins, one_plate, plate, prop_at, prop_loader,
+};
 use crate::support::fake_rig::{
     Asked, FakeModels, FakeRig, SCATTERGUN, every_skin, fake_loader, items, look, pose_input,
     rig_loader, skin_loader, solid_texture, view_input, view_input_with,
@@ -28,7 +31,7 @@ use tf2tools_app::viewer::skin_draw::{ModelSkins, SkinLoader, SkinLook};
 use tf2tools_app::viewer::sky_draw::SkyLoader;
 use tf2tools_app::viewer::stats::percentiles;
 use tf2tools_app::viewer::{DrawRequest, RenderEvent, Renderer, SceneRenderer, math};
-use tf2tools_app::viewer::{FrameStats, PlayerBox, PlayerDraw, ProjectileShot};
+use tf2tools_app::viewer::{FrameStats, PlayerBox, PlayerDraw, ProjectileShot, PropDraw};
 use tf2tools_core::ItemTables;
 use tf2tools_core::SkyBox;
 use tf2tools_core::load_map_mesh;
@@ -91,6 +94,7 @@ fn the_worker_renders_the_synthetic_map_and_stops_when_dropped() {
         players: Arc::from([]),
         projectiles: Arc::from([]),
         movers: Arc::from([]),
+        props: Arc::from([]),
         viewmodel: None,
     });
     let RenderEvent::Frame { image, seq, .. } = next_event(&events, "the frame") else {
@@ -138,6 +142,7 @@ fn a_burst_of_draws_ends_on_the_newest_at_an_unaligned_width() {
             players: Arc::from([]),
             projectiles: Arc::from([]),
             movers: Arc::from([]),
+            props: Arc::from([]),
             viewmodel: None,
         });
     }
@@ -184,6 +189,7 @@ fn centre_with_a_red_box(view_proj: [[f32; 4]; 4]) -> (u8, u8, u8) {
         })]),
         projectiles: Arc::from([]),
         movers: Arc::from([]),
+        props: Arc::from([]),
         viewmodel: None,
     });
     let RenderEvent::Frame { image, .. } = next_event(&events, "the frame") else {
@@ -232,6 +238,7 @@ fn centre_of(
         players: boxes.iter().copied().map(PlayerDraw::from).collect(),
         projectiles: Arc::from([]),
         movers: Arc::from([]),
+        props: Arc::from([]),
         viewmodel: None,
     });
     let RenderEvent::Frame { image, .. } = next_event(events, "the frame") else {
@@ -298,6 +305,7 @@ fn quit_stops_a_live_renderer_and_joins_it_quickly() {
         players: Arc::from([]),
         projectiles: Arc::from([]),
         movers: Arc::from([]),
+        props: Arc::from([]),
         viewmodel: None,
     });
     drop(renderer);
@@ -352,6 +360,7 @@ fn a_shot_draws_lighter_than_its_box_and_moves_under_unchanged_boxes() {
             players: Arc::clone(&none),
             projectiles: Arc::from([shot]),
             movers: Arc::from([]),
+            props: Arc::from([]),
             viewmodel: None,
         });
         let RenderEvent::Frame { image, .. } = next_event(&events, "the frame") else {
@@ -425,6 +434,7 @@ fn frame_of(
         players,
         projectiles: Arc::from([]),
         movers: Arc::from([]),
+        props: Arc::from([]),
         viewmodel: None,
     });
     loop {
@@ -716,6 +726,7 @@ fn centre_over_the_door(movers: Arc<[MoverPose]>) -> (u8, u8, u8) {
         players: Arc::from([]),
         projectiles: Arc::from([]),
         movers,
+        props: Arc::from([]),
         viewmodel: None,
     });
     let RenderEvent::Frame { image, .. } = next_event(&events, "the frame") else {
@@ -766,6 +777,7 @@ fn centre_pixel(
         players: Arc::from([]),
         projectiles: Arc::from([]),
         movers: Arc::from([]),
+        props: Arc::from([]),
         viewmodel: None,
     });
     loop {
@@ -1198,6 +1210,7 @@ fn a_box_behind_a_translucent_surface_still_shows() {
         })]),
         projectiles: Arc::from([]),
         movers: Arc::from([]),
+        props: Arc::from([]),
         viewmodel: None,
     });
     // The props' answer to the texture load may still be on its way.
@@ -1362,6 +1375,7 @@ fn frame_loads(
         players,
         projectiles,
         movers,
+        props: Arc::from([]),
         viewmodel: None,
     });
     loop {
@@ -1667,6 +1681,7 @@ fn vm_frame(
         players,
         projectiles: Arc::from([]),
         movers: Arc::from([]),
+        props: Arc::from([]),
         viewmodel,
     });
     loop {
@@ -2374,6 +2389,7 @@ fn stats_frame(
         players,
         projectiles: Arc::from([]),
         movers: Arc::from([]),
+        props: Arc::from([]),
         viewmodel: None,
     });
     loop {
@@ -2779,6 +2795,7 @@ fn frame_stats(
         players,
         projectiles: Arc::from([]),
         movers: Arc::from([]),
+        props: Arc::from([]),
         viewmodel,
     });
     loop {
@@ -3438,6 +3455,7 @@ fn real_props_gate(name: &str) {
             players: Arc::from([]),
             projectiles: Arc::from([]),
             movers: Arc::from([]),
+            props: Arc::from([]),
             viewmodel: None,
         });
         let stats = loop {
@@ -3534,6 +3552,7 @@ fn centre_from(
         players: Arc::from([]),
         projectiles: Arc::from([]),
         movers: Arc::from([]),
+        props: Arc::from([]),
         viewmodel: None,
     });
     loop {
@@ -3933,4 +3952,384 @@ fn a_skybox_of_props_alone_still_draws() {
     drop(renderer);
     wait_closed(&events);
     assert!(only(0, scaled), "{scaled:?}");
+}
+
+// One 64x48 top-down request carrying `props`.
+fn prop_request(seq: u64, props: Arc<[PropDraw]>) -> DrawRequest {
+    DrawRequest {
+        width: 64,
+        height: 48,
+        view_proj: above(64. / 48.),
+        seq,
+        players: Arc::from([]),
+        projectiles: Arc::from([]),
+        movers: Arc::from([]),
+        props,
+        viewmodel: None,
+    }
+}
+
+#[test]
+fn props_whose_models_never_loaded_draw_nothing() {
+    let _turn = one_at_a_time();
+    let matrix = [[1., 0., 0., 50.], [0., 1., 0., 32.], [0., 0., 1., 0.]];
+    let (renderer, events) = ready_renderer();
+    let centre = |seq, props| {
+        renderer.draw(prop_request(seq, props));
+        loop {
+            if let RenderEvent::Frame {
+                image, seq: got, ..
+            } = next_event(&events, "the frame")
+                && got == seq
+            {
+                let bytes = image.as_bytes(0).expect("one frame");
+                let at = (24 * 64 + 32) * 4;
+                return (bytes[at + 2], bytes[at + 1], bytes[at]);
+            }
+        }
+    };
+    let with = centre(
+        1,
+        Arc::from([PropDraw {
+            model: 0,
+            matrix,
+            skin: 0,
+        }]),
+    );
+    let without = centre(2, Arc::from([]));
+    assert_eq!(with, without);
+    drop(renderer);
+    wait_closed(&events);
+}
+
+// A renderer showing the synthetic floors with props from `props`; its map files not yet given.
+fn scene_only(props: PropLoader) -> (Renderer, async_channel::Receiver<RenderEvent>) {
+    let renderer = Renderer::spawn_with_props(no_map_textures(), props);
+    let events = renderer.events();
+    assert!(
+        matches!(next_event(&events, "the device"), RenderEvent::Ready),
+        "this machine has no usable GPU adapter"
+    );
+    renderer.load_scene(Arc::new(load_map_mesh(&bsp(&world_only())).unwrap()));
+    (renderer, events)
+}
+
+fn give_map_files(renderer: &Renderer) {
+    renderer.load_textures(PathBuf::from("/tf"), PathBuf::from("/tf/maps/m.bsp"));
+}
+
+fn plate_looks() -> DynamicLoad {
+    (
+        Arc::from(vec!["models/plate.mdl".to_owned()]),
+        Arc::from(vec![(0, 0)]),
+    )
+}
+
+// The dynamic props' answer, skipping every other event.
+fn dynamic_loaded(events: &async_channel::Receiver<RenderEvent>) -> bool {
+    loop {
+        if let RenderEvent::DynamicPropsLoaded { loaded } = next_event(events, "the dynamic props")
+        {
+            return loaded;
+        }
+    }
+}
+
+// Every dynamic answer that arrives before frame `seq`, which this asks for.
+fn dynamic_answers_before_frame(
+    renderer: &Renderer,
+    events: &async_channel::Receiver<RenderEvent>,
+    seq: u64,
+) -> Vec<bool> {
+    renderer.draw(prop_request(seq, Arc::from([])));
+    let mut seen = Vec::new();
+    loop {
+        match next_event(events, "the frame") {
+            RenderEvent::Frame { seq: got, .. } if got == seq => return seen,
+            RenderEvent::DynamicPropsLoaded { loaded } => seen.push(loaded),
+            _ => {}
+        }
+    }
+}
+
+// The stats of frame `seq`, which this asks for after every command already sent.
+fn stats_of_frame(
+    renderer: &Renderer,
+    events: &async_channel::Receiver<RenderEvent>,
+    seq: u64,
+) -> FrameStats {
+    renderer.draw(prop_request(seq, Arc::from([])));
+    loop {
+        if let RenderEvent::Frame {
+            seq: got, stats, ..
+        } = next_event(events, "the frame")
+            && got == seq
+        {
+            return stats;
+        }
+    }
+}
+
+// Polls `done` every 5 ms for at most ten seconds.
+fn within_ten_seconds(what: &str, done: impl Fn() -> bool) {
+    let until = Instant::now() + Duration::from_secs(10);
+    while !done() {
+        assert!(Instant::now() < until, "{what}");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+#[test]
+fn dynamic_props_load_once_both_the_map_files_and_the_looks_are_in() {
+    let _turn = one_at_a_time();
+    let plate_ask = vec![("models/plate.mdl".to_owned(), 0)];
+    // Looks first: held until the map files arrive.
+    let (props, asks) = dynamic_prop_loader(|_, _| Ok(one_plate([0.; 3], [1.; 3])), no_skins);
+    let (renderer, events) = scene_only(props);
+    let (models, looks) = plate_looks();
+    renderer.load_dynamic_props(models, looks);
+    assert!(dynamic_answers_before_frame(&renderer, &events, 1).is_empty());
+    assert!(asks.lock().unwrap().dynamic.is_empty(), "no map files yet");
+    give_map_files(&renderer);
+    assert!(dynamic_loaded(&events));
+    assert_eq!(
+        asks.lock().unwrap().dynamic,
+        std::slice::from_ref(&plate_ask)
+    );
+    drop(renderer);
+    wait_closed(&events);
+    // Map files first: the looks start the load.
+    let (props, asks) = dynamic_prop_loader(|_, _| Ok(one_plate([0.; 3], [1.; 3])), no_skins);
+    let (renderer, events) = scene_only(props);
+    give_map_files(&renderer);
+    let (models, looks) = plate_looks();
+    renderer.load_dynamic_props(models, looks);
+    assert!(dynamic_loaded(&events));
+    assert_eq!(asks.lock().unwrap().dynamic, [plate_ask]);
+    drop(renderer);
+    wait_closed(&events);
+}
+
+#[test]
+fn an_over_cap_look_list_is_cut_before_its_paths_are_copied() {
+    let _turn = one_at_a_time();
+    let (props, asks) = dynamic_prop_loader(|_, _| Ok(one_plate([0.; 3], [1.; 3])), no_skins);
+    let (renderer, events) = scene_only(props);
+    give_map_files(&renderer);
+    let models: Arc<[String]> = Arc::from(vec!["models/plate.mdl".to_owned()]);
+    let looks: Arc<[(u32, u8)]> = vec![(0, 0); MAX_PROP_INSTANCES + 5].into();
+    renderer.load_dynamic_props(models, looks);
+    assert!(dynamic_loaded(&events));
+    let asked: Vec<usize> = asks.lock().unwrap().dynamic.iter().map(Vec::len).collect();
+    assert_eq!(asked, [MAX_PROP_INSTANCES]);
+    drop(renderer);
+    wait_closed(&events);
+}
+
+#[test]
+fn failing_or_panicking_dynamic_props_answer_not_loaded() {
+    let _turn = one_at_a_time();
+    let failing = dynamic_prop_loader(|_, _| Err("no models".into()), no_skins).0;
+    let panicking = dynamic_prop_loader(
+        |_, _| -> Result<PropScene, String> { panic!("a broken prop") },
+        no_skins,
+    )
+    .0;
+    for props in [failing, panicking] {
+        let (renderer, events) = scene_only(props);
+        give_map_files(&renderer);
+        let (models, looks) = plate_looks();
+        renderer.load_dynamic_props(models, looks);
+        assert!(!dynamic_loaded(&events));
+        drop(renderer);
+        wait_closed(&events);
+    }
+}
+
+#[test]
+fn a_new_scene_cancels_the_dynamic_load_and_drops_its_answer() {
+    let _turn = one_at_a_time();
+    let cancelled = Arc::new(AtomicBool::new(false));
+    let seen = Arc::clone(&cancelled);
+    let (props, asks) = dynamic_prop_loader(
+        move |_, cancel| {
+            // Hold the load until the renderer cancels it, for at most ten seconds.
+            let until = Instant::now() + Duration::from_secs(10);
+            while !cancel.load(Ordering::Relaxed) && Instant::now() < until {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            seen.store(cancel.load(Ordering::Relaxed), Ordering::Relaxed);
+            Ok(one_plate([0.; 3], [1.; 3]))
+        },
+        no_skins,
+    );
+    let (renderer, events) = scene_only(props);
+    give_map_files(&renderer);
+    let (models, looks) = plate_looks();
+    renderer.load_dynamic_props(models, looks);
+    within_ten_seconds("the dynamic load never started", || {
+        !asks.lock().unwrap().dynamic.is_empty()
+    });
+    renderer.load_scene(Arc::new(load_map_mesh(&bsp(&world_only())).unwrap()));
+    within_ten_seconds("load_scene never cancelled the dynamic load", || {
+        cancelled.load(Ordering::Relaxed)
+    });
+    assert!(
+        dynamic_answers_before_frame(&renderer, &events, 1).is_empty(),
+        "the old scene's answer is dropped"
+    );
+    drop(renderer);
+    wait_closed(&events);
+}
+
+#[test]
+fn looks_held_for_the_old_scene_are_dropped_by_a_new_one() {
+    let _turn = one_at_a_time();
+    let (props, asks) = dynamic_prop_loader(|_, _| Ok(one_plate([0.; 3], [1.; 3])), no_skins);
+    let (renderer, events) = scene_only(props);
+    let (models, looks) = plate_looks();
+    renderer.load_dynamic_props(models, looks);
+    renderer.load_scene(Arc::new(load_map_mesh(&bsp(&world_only())).unwrap()));
+    give_map_files(&renderer);
+    // Loads start on the render thread, so a frame drawn after the map files reflects whether
+    // one started.
+    prop_stages(&events);
+    assert_eq!(
+        stats_of_frame(&renderer, &events, 1).dynamic_loads,
+        0,
+        "looks held for the old scene must not start a load"
+    );
+    assert!(asks.lock().unwrap().dynamic.is_empty());
+    drop(renderer);
+    wait_closed(&events);
+}
+
+// A plate draw at `x`, over the centre at x 50, y 32, z 50.
+fn plate_at(x: f32) -> PropDraw {
+    PropDraw {
+        model: 0,
+        matrix: [[1., 0., 0., x], [0., 1., 0., 32.], [0., 0., 1., 50.]],
+        skin: 0,
+    }
+}
+
+// A frame's centre pixel as (r, g, b), with its stats.
+type Shot = ((u8, u8, u8), FrameStats);
+
+// The stats of a frame once the static props have settled, then the centre pixel and stats of each
+// frame in `frames`, once one dynamic plate textured by `skins` has loaded over `opts`'s map.
+fn dynamic_centres(
+    textures: TextureLoader,
+    opts: BspOptions,
+    skins: impl Fn(&[(u32, u8)], TextureLimits) -> Result<ModelSkins, String> + Send + Sync + 'static,
+    frames: &[Arc<[PropDraw]>],
+) -> (FrameStats, Vec<Shot>) {
+    let (props, _) = dynamic_prop_loader(|_, _| Ok(one_plate([0.; 3], [1.; 3])), skins);
+    let (renderer, events) = with_props(textures, props, opts);
+    // The static off-screen plate settles first, so later frames differ from this one only by
+    // the dynamic pack.
+    prop_stages(&events);
+    let baseline = stats_of_frame(&renderer, &events, 1);
+    let (models, looks) = plate_looks();
+    renderer.load_dynamic_props(models, looks);
+    assert!(dynamic_loaded(&events), "the dynamic plate uploads");
+    let mut centres = Vec::new();
+    for (seq, props) in (2..).zip(frames) {
+        renderer.draw(prop_request(seq, Arc::clone(props)));
+        loop {
+            if let RenderEvent::Frame {
+                image,
+                seq: got,
+                stats,
+            } = next_event(&events, "the frame")
+                && got == seq
+            {
+                let bytes = image.as_bytes(0).expect("one frame");
+                let at = (24 * 64 + 32) * 4;
+                centres.push(((bytes[at + 2], bytes[at + 1], bytes[at]), stats));
+                break;
+            }
+        }
+    }
+    drop(renderer);
+    wait_closed(&events);
+    (baseline, centres)
+}
+
+#[test]
+fn a_dynamic_prop_draws_where_the_demo_has_it_and_more_props_grow_the_buffer() {
+    let _turn = one_at_a_time();
+    let blue = skins_of(
+        vec![solid([0, 0, 255, 255])],
+        look(Some(0), Surface::Opaque, false),
+    );
+    let four: Arc<[PropDraw]> = Arc::from([
+        plate_at(-900.),
+        plate_at(-700.),
+        plate_at(-500.),
+        plate_at(50.),
+    ]);
+    let frames: Vec<Arc<[PropDraw]>> = vec![
+        Arc::from([]),
+        Arc::from([plate_at(50.)]),
+        Arc::from([plate_at(-900.)]),
+        Arc::clone(&four),
+        Arc::clone(&four),
+    ];
+    let (baseline, shots) = dynamic_centres(no_map_textures(), world_only(), blue, &frames);
+    let c: Vec<(u8, u8, u8)> = shots.iter().map(|(centre, _)| *centre).collect();
+    let (r, g, b) = c[1];
+    assert!(
+        b > r.saturating_add(40) && b > g.saturating_add(40),
+        "the plate covers the centre: {:?}",
+        c[1]
+    );
+    assert_eq!(c[2], c[0], "moved away, the centre shows the floor again");
+    assert_eq!(
+        c[3], c[1],
+        "the fourth instance, past the first buffer, draws"
+    );
+    // A paused frame hands the same `Arc` again: it draws the same and rewrites nothing.
+    assert!(Arc::ptr_eq(&frames[3], &frames[4]));
+    assert_eq!(c[4], c[3]);
+    assert_eq!((shots[3].1.prop_rewrites, shots[4].1.prop_rewrites), (1, 0));
+    // Against the static props alone, the dynamic pack's one batch adds no draw while empty
+    // (frame 0) and one draw when shown, and its upload adds to the prop bytes.
+    let draws: Vec<u32> = (shots.iter())
+        .map(|(_, s)| s.prop_draws - baseline.prop_draws)
+        .collect();
+    assert_eq!(
+        draws,
+        [0, 1, 1, 1, 1],
+        "an empty dynamic batch issues no draw"
+    );
+    assert!(
+        shots[0].1.prop_bytes > baseline.prop_bytes,
+        "the dynamic pack counts in prop_bytes"
+    );
+    assert!(
+        shots[3].1.prop_bytes >= shots[0].1.prop_bytes,
+        "a grown instance buffer never shrinks the count"
+    );
+}
+
+#[test]
+fn a_translucent_dynamic_prop_draws_over_the_maps_glass() {
+    let _turn = one_at_a_time();
+    // Grey floor, red glass at z 1, a half-green plate at z 50: drawn after the glass, green lies
+    // on top; left out of the translucent list, the centre shows only the red glass over grey.
+    // The centre plate is the second instance, so the upload's list cannot draw it by chance.
+    let glass = two_layer([128, 128, 128, 255], [255, 0, 0, 128], Surface::Translucent);
+    let green = skins_of(
+        vec![solid([0, 255, 0, 128])],
+        look(Some(0), Surface::Translucent, false),
+    );
+    let (_, shots) = dynamic_centres(
+        glass,
+        blue_on_top(),
+        green,
+        &[Arc::from([plate_at(-900.), plate_at(50.)])],
+    );
+    let (r, g, b) = shots[0].0;
+    assert!(g > r && r > b, "{:?}", (r, g, b));
 }

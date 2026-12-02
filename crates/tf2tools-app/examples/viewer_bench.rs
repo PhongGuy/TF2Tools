@@ -81,6 +81,7 @@ fn bench_size(mesh: &Arc<MapMesh>, width: u32, height: u32, frames: u64) -> Resu
             | RenderEvent::ArmsLoaded { .. }
             | RenderEvent::PropsLoaded { .. }
             | RenderEvent::PropTexturesLoaded { .. }
+            | RenderEvent::DynamicPropsLoaded { .. }
             | RenderEvent::SkyLoaded { .. },
         )
         | Err(_) => {
@@ -98,6 +99,7 @@ fn bench_size(mesh: &Arc<MapMesh>, width: u32, height: u32, frames: u64) -> Resu
             players: Arc::from([]),
             projectiles: Arc::from([]),
             movers: Arc::from([]),
+            props: Arc::from([]),
             viewmodel: None,
         });
     };
@@ -132,6 +134,7 @@ fn bench_size(mesh: &Arc<MapMesh>, width: u32, height: u32, frames: u64) -> Resu
                 | RenderEvent::ArmsLoaded { .. }
                 | RenderEvent::PropsLoaded { .. }
                 | RenderEvent::PropTexturesLoaded { .. }
+                | RenderEvent::DynamicPropsLoaded { .. }
                 | RenderEvent::SkyLoaded { .. },
             ) => {}
             Ok(RenderEvent::Failed(error)) => return Err(error.to_string()),
