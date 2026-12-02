@@ -7,8 +7,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, mpsc};
 
 use tf2tools_core::{
-    GameMaterials, MapMesh, MapProps, PropLight, TextureLimits, load_map_props_and_materials,
-    load_model_textures, load_prop_models,
+    GameMaterials, MAX_PROP_INSTANCES, MapMesh, MapProps, PropLight, TextureLimits,
+    load_map_props_and_materials, load_model_textures, load_prop_models,
 };
 
 use wgpu::util::DeviceExt as _;
@@ -263,12 +263,14 @@ struct DynamicRead<'a> {
 
 // Reads and packs the asked looks, maps each tracks model to its loaded model by path, then
 // textures the pack. A textures panic fails only the textures, so the props still draw flat.
+// Core loads no look past its bound, so the list is cut there before any path is copied.
 fn load_dynamic(
     props: &PropLoader,
     from: &DynamicRead<'_>,
     models: &[String],
     looks: &[(u32, u8)],
 ) -> DynamicResult {
+    let looks = &looks[..looks.len().min(MAX_PROP_INSTANCES)];
     let asked: Vec<(String, u8)> = (looks.iter())
         .filter_map(|&(model, skin)| Some((models.get(model as usize)?.clone(), skin)))
         .collect();

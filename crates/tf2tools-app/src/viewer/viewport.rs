@@ -16,7 +16,8 @@ use gpui_kit::{
 };
 use tf2tools_core::{
     AnimSlots, CameraMode, CameraView, DemoSnapshot, DemoTracks, FlyInput, FreeFly, ItemTables,
-    MapMesh, MoverPose, PlaybackClock, PlayerId, SpectatorCamera, TargetLife, ViewInput,
+    MAX_PROP_INSTANCES, MapMesh, MoverPose, PlaybackClock, PlayerId, SpectatorCamera, TargetLife,
+    ViewInput,
 };
 
 use super::pointer::PointerLock;
@@ -377,7 +378,8 @@ impl DemoViewport {
             clock.seek(f64::from(tick));
         }
         // The renderer loads the demo's prop looks once; a demo without props asks for nothing.
-        let looks = tracks.prop_looks();
+        let mut looks = tracks.prop_looks();
+        looks.truncate(MAX_PROP_INSTANCES);
         if !looks.is_empty() {
             self.renderer
                 .load_dynamic_props(Arc::from(tracks.prop_models()), Arc::from(looks));

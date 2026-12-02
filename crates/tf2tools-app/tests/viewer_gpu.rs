@@ -4111,6 +4111,22 @@ fn dynamic_props_load_once_both_the_map_files_and_the_looks_are_in() {
 }
 
 #[test]
+fn an_over_cap_look_list_is_cut_before_its_paths_are_copied() {
+    let _turn = one_at_a_time();
+    let (props, asks) = dynamic_prop_loader(|_, _| Ok(one_plate([0.; 3], [1.; 3])), no_skins);
+    let (renderer, events) = scene_only(props);
+    give_map_files(&renderer);
+    let models: Arc<[String]> = Arc::from(vec!["models/plate.mdl".to_owned()]);
+    let looks: Arc<[(u32, u8)]> = vec![(0, 0); MAX_PROP_INSTANCES + 5].into();
+    renderer.load_dynamic_props(models, looks);
+    assert!(dynamic_loaded(&events));
+    let asked: Vec<usize> = asks.lock().unwrap().dynamic.iter().map(Vec::len).collect();
+    assert_eq!(asked, [MAX_PROP_INSTANCES]);
+    drop(renderer);
+    wait_closed(&events);
+}
+
+#[test]
 fn failing_or_panicking_dynamic_props_answer_not_loaded() {
     let _turn = one_at_a_time();
     let failing = dynamic_prop_loader(|_, _| Err("no models".into()), no_skins).0;

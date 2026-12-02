@@ -16,8 +16,8 @@ use tf2tools_app::viewer::math;
 use tf2tools_app::viewer::viewport::DemoViewport;
 use tf2tools_app::viewer::viewport::{PlaybackMoved, PlaybackState};
 use tf2tools_app::viewer::{RenderEvent, RendererError};
-use tf2tools_core::DemoTracks;
 use tf2tools_core::{DemoSnapshot, SnapshotPlayer, Team, TfClass};
+use tf2tools_core::{DemoTestProp, DemoTracks, MAX_PROP_INSTANCES};
 
 use crate::support;
 use tf2tools_app::viewer::pointer::LockMode;
@@ -1032,6 +1032,31 @@ fn every_draw_carries_the_props_at_the_shown_tick_and_a_seek_lands_on_the_same_l
         support::settle(cx, win);
     }
     assert_eq!(&stub.draws().last().unwrap().props[..], &want[..]);
+}
+
+#[gpui_kit::test]
+fn an_over_cap_look_list_reaches_the_renderer_cut_to_the_core_bound(cx: &mut TestAppContext) {
+    // Every entity shows its own (model, skin) at one tick, past the core's look bound.
+    let names: Vec<String> = (0..65).map(|m| format!("models/p{m}.mdl")).collect();
+    let rows: Vec<DemoTestProp<'_>> = (0..65 * 256)
+        .map(|i| {
+            (
+                1000,
+                100 + i,
+                names[(i / 256) as usize].as_str(),
+                [0.; 3],
+                [0.; 3],
+                (i % 256) as u8,
+            )
+        })
+        .collect();
+    let tracks = Arc::new((*walking_tracks()).clone().with_test_props(&rows));
+    assert!(tracks.prop_looks().len() > MAX_PROP_INSTANCES);
+    let (win, viewport, stub) = viewport_window(cx, StubAnswer::Frames);
+    on(cx, &viewport, |v, cx| v.set_tracks(tracks, cx));
+    support::settle(cx, win);
+    let sent: Vec<usize> = stub.dynamic_props().iter().map(|(_, l)| l.len()).collect();
+    assert_eq!(sent, [MAX_PROP_INSTANCES]);
 }
 
 #[gpui_kit::test]

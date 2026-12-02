@@ -222,6 +222,9 @@ impl MapProps {
     }
 }
 
+/// The most placements a map's props count, and the most looks a demo's props may ask for.
+pub const MAX_PROP_INSTANCES: usize = 16_384;
+
 /// The load's caps and budgets.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct PropLimits {
@@ -240,7 +243,7 @@ pub(crate) struct PropLimits {
 impl PropLimits {
     pub(crate) const DEFAULT: PropLimits = PropLimits {
         max_models: 512,
-        max_instances: 16_384,
+        max_instances: MAX_PROP_INSTANCES,
         mesh_bytes: 48 << 20,
         light_bytes: 16 << 20,
         vhv_read_bytes: 64 << 20,
