@@ -161,6 +161,8 @@ demos_tf:
   loading: "Загрузка демо..."
   empty: "Нет демо за этот период"
   watch: "Смотреть"
+  show_file: "Показать файл"
+  file_gone: "Скачанного демо больше нет"
   private: "Закрыто"
   range_name: "Период"
   range:

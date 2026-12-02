@@ -21,6 +21,7 @@ use super::{DemoRow, DemosTfPage};
 use crate::i18n::tr;
 use crate::ids;
 use crate::pages::common::filter_badge;
+use crate::pages::demo_save::{saved_demo, show_saved_demo};
 use crate::pages::logs_tf::list::{
     DATE, GAP, LENGTH, MAP, MAX_WIDTH, centred, date_cell, map_cell,
 };
@@ -31,9 +32,9 @@ use crate::widgets::store_error::error_line;
 use crate::widgets::{Named as _, labelled};
 
 // Column widths beyond the ones shared with logs.tf's rows; ACTIONS keeps room for the row's
-// Download and Watch buttons.
+// Download, Show file and Watch buttons.
 const FORMAT: Pixels = px(88.);
-const ACTIONS: Pixels = px(132.);
+const ACTIONS: Pixels = px(160.);
 const TITLE_MIN: Pixels = px(120.);
 // The row's horizontal padding, both sides.
 const PADDING: Pixels = px(24.);
@@ -86,7 +87,8 @@ pub(super) fn page_list(page: &DemosTfPage, cx: &mut Context<DemosTfPage>) -> Di
                         let id = row.feed_id();
                         let (downloading, saving) =
                             (page.download_progress(id), page.save_progress(id));
-                        demo_row(row, downloading, saving, fit, this.clone(), cx)
+                        let saved = saved_demo(id, cx).is_some();
+                        demo_row(row, downloading, saving, saved, fit, this.clone(), cx)
                     }
                     None => {
                         // Building the footer means it is near the view, so ask for the next
@@ -252,12 +254,13 @@ fn column_header(fit: Fit, cx: &App) -> impl IntoElement {
         .child(div().w(ACTIONS).flex_none())
 }
 
-// One demo: date, title, format, map, length, Download and Watch, with whatever no longer
-// fits beside the title moved under it as one muted line.
+// One demo: date, title, format, map, length, Download, Show file once `saved`, and Watch,
+// with whatever no longer fits beside the title moved under it as one muted line.
 fn demo_row(
     row: &DemoRow,
     downloading: Option<Option<u8>>,
     saving: Option<Option<u8>>,
+    saved: bool,
     fit: Fit,
     this: WeakEntity<DemosTfPage>,
     cx: &App,
@@ -269,6 +272,7 @@ fn demo_row(
     let format = format_label(demo.format());
     let public = !demo.url().is_empty();
     let save_page = this.clone();
+    let show_page = this.clone();
     let download = Button::new(ids::demos_tf_download(id))
         .outline()
         .small()
@@ -279,6 +283,16 @@ fn demo_row(
         .on_click(move |_, window, cx| {
             let _ = save_page.update(cx, |page, cx| page.save(id, window, cx));
         });
+    let show_file = saved.then(|| {
+        Button::new(ids::demos_tf_show_file(id))
+            .outline()
+            .small()
+            .icon(IconName::FolderOpen)
+            .named(tr!("demos_tf.show_file"))
+            .on_click(move |_, window, cx| {
+                let _ = show_page.update(cx, |_, cx| show_saved_demo(id, window, cx));
+            })
+    });
     let watch = Button::new(ids::demos_tf_watch(id))
         .outline()
         .small()
@@ -364,6 +378,7 @@ fn demo_row(
                 .justify_end()
                 .gap_1()
                 .child(download)
+                .children(show_file)
                 .child(watch),
         )
         .into_any_element()

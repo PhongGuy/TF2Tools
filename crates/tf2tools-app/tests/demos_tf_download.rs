@@ -183,3 +183,80 @@ fn download_and_watch_fit_an_800_px_window(cx: &mut TestAppContext) {
         "Watch {watch:?} covers Download {download:?}"
     );
 }
+
+#[gpui_kit::test]
+fn a_downloaded_demo_offers_show_file(cx: &mut TestAppContext) {
+    let target = tempfile::tempdir().unwrap();
+    let path = target.path().join("my demo.dem");
+    let s = served(cx, &[demo(7)], vec![path.clone()]);
+    s.server.mount_bytes(ROUTE, FILE.to_vec());
+    assert!(support::present(cx, s.d.s.win, ids::demos_tf_download(7)));
+    assert!(!support::present(cx, s.d.s.win, ids::demos_tf_show_file(7)));
+    support::click_id(cx, s.d.s.win, ids::demos_tf_download(7));
+    toast(cx, &s);
+    idle(cx, &s);
+    support::settle(cx, s.d.s.win);
+    assert_eq!(
+        support::label_of(cx, s.d.s.win, ids::demos_tf_download(7)).as_deref(),
+        Some("Download demo"),
+        "Download stays after a save"
+    );
+    assert_eq!(
+        support::label_of(cx, s.d.s.win, ids::demos_tf_show_file(7)).as_deref(),
+        Some("Show file")
+    );
+    support::click_id(cx, s.d.s.win, ids::demos_tf_show_file(7));
+    assert_eq!(s.picker.revealed(), [path]);
+}
+
+#[gpui_kit::test]
+fn show_file_for_a_deleted_demo_says_so_and_goes_away(cx: &mut TestAppContext) {
+    let target = tempfile::tempdir().unwrap();
+    let path = target.path().join("my demo.dem");
+    let s = served(cx, &[demo(7)], vec![path.clone()]);
+    s.server.mount_bytes(ROUTE, FILE.to_vec());
+    support::click_id(cx, s.d.s.win, ids::demos_tf_download(7));
+    toast(cx, &s);
+    idle(cx, &s);
+    std::fs::remove_file(&path).unwrap();
+    support::click_id(cx, s.d.s.win, ids::demos_tf_show_file(7));
+    // The save's own toast may still show, so look through every toast.
+    support::wait_real(cx, "the gone toast", |cx| {
+        support::toast_labels(cx, s.d.s.win)
+            .iter()
+            .any(|t| t.starts_with("The downloaded demo"))
+    });
+    assert!(s.picker.revealed().is_empty());
+    support::settle(cx, s.d.s.win);
+    assert!(!support::present(cx, s.d.s.win, ids::demos_tf_show_file(7)));
+    assert!(support::present(cx, s.d.s.win, ids::demos_tf_download(7)));
+}
+
+#[gpui_kit::test]
+fn show_file_fits_an_800_px_window(cx: &mut TestAppContext) {
+    let target = tempfile::tempdir().unwrap();
+    let s = served(cx, &[demo(7)], vec![target.path().join("m.dem")]);
+    s.server.mount_bytes(ROUTE, FILE.to_vec());
+    support::click_id(cx, s.d.s.win, ids::demos_tf_download(7));
+    toast(cx, &s);
+    idle(cx, &s);
+    cx.simulate_window_resize(s.d.s.win, size(px(800.), px(600.)));
+    support::settle(cx, s.d.s.win);
+    let list = support::bounds_of(cx, s.d.s.win, ids::DEMOS_TF_LIST).unwrap();
+    let length = support::bounds_of(cx, s.d.s.win, ids::demos_tf_row_duration(7)).unwrap();
+    let parts = [
+        ids::demos_tf_download(7),
+        ids::demos_tf_show_file(7),
+        ids::demos_tf_watch(7),
+    ];
+    let mut left = length.right();
+    for id in parts {
+        let part = support::bounds_of(cx, s.d.s.win, id.clone()).unwrap();
+        assert!(inside(part, list), "{id:?} at {part:?} leaves {list:?}");
+        assert!(
+            part.left() >= left,
+            "{id:?} at {part:?} covers its left neighbour"
+        );
+        left = part.right();
+    }
+}

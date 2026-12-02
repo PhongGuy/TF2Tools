@@ -7,6 +7,7 @@ use gpui_kit::{Entity, ListOffset, TestAppContext, px};
 use tf2tools_app::ids;
 use tf2tools_app::pages::logs_tf::{DemoLookup, LogsTfPage};
 use tf2tools_app::picker::{PickKind, ScriptedPicker};
+use tf2tools_app::shell::route::Page;
 use tf2tools_core::DemoCache;
 
 use crate::support;
@@ -324,4 +325,54 @@ fn a_demo_cached_by_watch_saves_without_a_file_request(cx: &mut TestAppContext) 
     assert!(said.starts_with("Demo downloaded"), "{said}");
     assert_eq!(std::fs::read(&path).unwrap(), b"cached demo");
     assert_eq!(requests_to(&d.server, DEMO_ROUTE), 0, "no file request");
+}
+
+#[gpui_kit::test]
+fn a_downloaded_demo_offers_show_file(cx: &mut TestAppContext) {
+    let target = tempfile::tempdir().unwrap();
+    let path = target.path().join("my demo.dem");
+    let d = at_footer(cx, Some(sixes_list), vec![path.clone()]);
+    d.server.mount_bytes(DEMO_ROUTE, b"a demo".to_vec());
+    assert!(!support::present(
+        cx,
+        d.s.win,
+        ids::logstf_demo_show_file(3)
+    ));
+    support::click_id(cx, d.s.win, ids::logstf_demo_download(3));
+    toast(cx, &d);
+    support::wait_real(cx, "the download to end", |cx| {
+        cx.update(|cx| d.page.read(cx).demo_progress(3).is_none())
+    });
+    support::settle(cx, d.s.win);
+    assert_eq!(
+        support::label_of(cx, d.s.win, ids::logstf_demo_download(3)).as_deref(),
+        Some("Download demo")
+    );
+    assert_eq!(
+        support::label_of(cx, d.s.win, ids::logstf_demo_show_file(3)).as_deref(),
+        Some("Show file")
+    );
+    support::click_id(cx, d.s.win, ids::logstf_demo_show_file(3));
+    assert_eq!(d.picker.revealed(), [path]);
+}
+
+// The saved file belongs to the demo, not the page: Demos.tf offers Show file for a demo
+// downloaded from a log.
+#[gpui_kit::test]
+fn a_demo_downloaded_from_a_log_shows_its_file_on_demos_tf(cx: &mut TestAppContext) {
+    let target = tempfile::tempdir().unwrap();
+    let path = target.path().join("my demo.dem");
+    let d = at_footer(cx, Some(sixes_list), vec![path.clone()]);
+    d.server.mount_bytes(DEMO_ROUTE, b"a demo".to_vec());
+    support::click_id(cx, d.s.win, ids::logstf_demo_download(3));
+    toast(cx, &d);
+    support::wait_real(cx, "the download to end", |cx| {
+        cx.update(|cx| d.page.read(cx).demo_progress(3).is_none())
+    });
+    support::click_nav(cx, d.s.win, Page::DemosTf);
+    support::wait_real(cx, "Demos.tf's Show file", |cx| {
+        support::present(cx, d.s.win, ids::demos_tf_show_file(DEMO_ID))
+    });
+    support::click_id(cx, d.s.win, ids::demos_tf_show_file(DEMO_ID));
+    assert_eq!(d.picker.revealed(), [path]);
 }

@@ -188,6 +188,8 @@ demos_tf:
   loading: "Chargement des démos..."
   empty: "Aucune démo sur cette période"
   watch: "Regarder"
+  show_file: "Afficher le fichier"
+  file_gone: "La démo téléchargée a disparu"
   private: "Privée"
   range_name: "Période"
   range:

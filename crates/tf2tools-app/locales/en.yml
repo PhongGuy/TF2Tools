@@ -163,6 +163,8 @@ demos_tf:
   loading: "Loading demos..."
   empty: "No demos in this range"
   watch: "Watch"
+  show_file: "Show file"
+  file_gone: "The downloaded demo is gone"
   private: "Private"
   range_name: "Past"
   range:

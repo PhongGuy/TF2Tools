@@ -186,6 +186,8 @@ demos_tf:
   loading: "Demos werden geladen..."
   empty: "Keine Demos in diesem Zeitraum"
   watch: "Ansehen"
+  show_file: "Datei anzeigen"
+  file_gone: "Die heruntergeladene Demo ist nicht mehr da"
   private: "Privat"
   range_name: "Zeitraum"
   range:

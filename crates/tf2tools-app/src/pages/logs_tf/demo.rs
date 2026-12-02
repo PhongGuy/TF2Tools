@@ -1,13 +1,13 @@
 //! An open log's demo on demos.tf: one lookup per log id, kept while the page lives, and the
-//! download and View demo its footer buttons start.
+//! download, Show file and View demo its footer buttons start.
 
 use std::path::PathBuf;
 
-use gpui_kit::{Context, EventEmitter, Window};
+use gpui_kit::{App, Context, EventEmitter, Window};
 use tf2tools_core::{DemoQuery, DemoSummary};
 
 use super::LogsTfPage;
-use crate::pages::demo_save::save_demo;
+use crate::pages::demo_save::{save_demo, saved_demo, show_saved_demo};
 use crate::pages::demo_watch::watch_demo;
 use crate::services::Services;
 use crate::tokio_bridge;
@@ -27,22 +27,25 @@ pub struct ViewDemo(pub PathBuf);
 impl EventEmitter<ViewDemo> for LogsTfPage {}
 
 /// What the open log's footer shows of its found demo: which one, and `Some` while it
-/// downloads or opens for View demo, with the whole percent once its size is known.
+/// downloads or opens for View demo, with the whole percent once its size is known, and
+/// whether this session saved it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct DemoButton {
     pub(super) demo_id: u64,
     pub(super) downloading: Option<Option<u8>>,
     pub(super) viewing: Option<Option<u8>>,
+    pub(super) saved: bool,
 }
 
 impl LogsTfPage {
     /// Log `log_id`'s demo buttons, only once its lookup found a demo.
-    pub(super) fn demo_button(&self, log_id: u64) -> Option<DemoButton> {
+    pub(super) fn demo_button(&self, log_id: u64, cx: &App) -> Option<DemoButton> {
         match self.demos.get(&log_id)? {
             DemoLookup::Found(demo) => Some(DemoButton {
                 demo_id: demo.id(),
                 downloading: self.demo_progress(log_id),
                 viewing: self.view_progress(log_id),
+                saved: saved_demo(demo.id(), cx).is_some(),
             }),
             DemoLookup::Looking | DemoLookup::Missing => None,
         }
@@ -131,6 +134,18 @@ impl LogsTfPage {
             window,
             cx,
         );
+    }
+
+    // Shows the file this session saved log `log_id`'s found demo to.
+    pub(super) fn show_demo_file(
+        &mut self,
+        log_id: u64,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(DemoLookup::Found(demo)) = self.demos.get(&log_id) {
+            show_saved_demo(demo.id(), window, cx);
+        }
     }
 
     // Opens log `log_id`'s found demo into the cache through the shared watch flow, then asks

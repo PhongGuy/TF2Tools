@@ -3467,6 +3467,11 @@ pub fn logstf_demo_download(log_id: u64) -> ElementId {
     keyed("logstf-demo-download", &log_id.to_string())
 }
 
+/// The open log's Show file button, once this session saved its demo: "logstf-demo-show-file:<log id>".
+pub fn logstf_demo_show_file(log_id: u64) -> ElementId {
+    keyed("logstf-demo-show-file", &log_id.to_string())
+}
+
 /// The open log's link to its demo on demos.tf: "logstf-demo-link:<log id>".
 pub fn logstf_demo_link(log_id: u64) -> ElementId {
     keyed("logstf-demo-link", &log_id.to_string())
@@ -3706,6 +3711,11 @@ pub fn demos_tf_watch(id: u64) -> ElementId {
 /// A Demos.tf row's Download button, which saves the demo to a file the player picks.
 pub fn demos_tf_download(id: u64) -> ElementId {
     keyed("demos-tf-download", &id.to_string())
+}
+
+/// A Demos.tf row's Show file button, once this session saved the demo: "demos-tf-show-file:<id>".
+pub fn demos_tf_show_file(id: u64) -> ElementId {
+    keyed("demos-tf-show-file", &id.to_string())
 }
 /// The Demos.tf header crumb's "Demos.tf" link, which closes the viewer back to the list.
 pub const DEMOS_TF_CRUMB: &str = "demos-tf-crumb";
