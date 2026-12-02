@@ -11,7 +11,8 @@ use tf2tools_app::viewer::math::{
     MIN_SHOT_PX, PROJECTILE_HIDE_NEAR, SHOT_ROUND, ShotSight, projectile_shots, projectile_vertices,
 };
 use tf2tools_app::viewer::math::{
-    SKY_CUBE_HALF, SKY_FACES, centred_view_proj, sky_cube_vertices, sky_view_proj, translated,
+    SKY_CUBE_HALF, SKY_FACE_CORNERS, centred_view_proj, sky_cube_vertices, sky_view_proj,
+    translated,
 };
 use tf2tools_core::{
     AnimSlots, DemoSnapshot, DemoTestShot, DemoTracks, MoverPose, ProjectileKind, SnapshotPlayer,
@@ -878,7 +879,7 @@ fn each_sky_face_lies_on_its_side_and_shows_upright_and_unmirrored() {
         (0., -89.),
         (0., 89.),
     ];
-    for (k, face) in SKY_FACES.iter().enumerate() {
+    for (k, face) in SKY_FACE_CORNERS.iter().enumerate() {
         let (axis, sign) = sides[k];
         assert!(face.iter().all(|c| c[axis] == sign), "face {k}");
         let (yaw, pitch) = views[k];
@@ -903,7 +904,7 @@ fn the_cube_has_two_triangles_a_face_with_its_corners_uvs() {
         ]
     };
     let uvs = [[0., 0.], [1., 0.], [1., 1.], [0., 1.]];
-    for (k, face) in SKY_FACES.iter().enumerate() {
+    for (k, face) in SKY_FACE_CORNERS.iter().enumerate() {
         let want = [0, 1, 2, 0, 2, 3].map(|i| at(face[i], uvs[i]));
         assert_eq!(v[6 * k..6 * k + 6], want, "face {k}");
     }

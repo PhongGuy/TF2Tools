@@ -3732,3 +3732,109 @@ fn a_sky_that_arrives_after_a_new_scene_is_dropped() {
     drop(renderer);
     wait_closed(&events);
 }
+
+const OPEN_AIR: [f32; 3] = [500., 500., 200.];
+
+fn near_colour((r, g, b): (u8, u8, u8), want: [u8; 3]) -> bool {
+    r.abs_diff(want[0]) < 30 && g.abs_diff(want[1]) < 30 && b.abs_diff(want[2]) < 30
+}
+
+#[test]
+fn each_direction_shows_its_sky_face_without_a_sky_camera() {
+    let _turn = one_at_a_time();
+    // `named_sky` has no sky camera: the 2D sky draws all the same.
+    let (renderer, events) = with_sky(sky_loader(|_| Ok(six_colours())), named_sky());
+    let before = centre_from(&renderer, &events, 1, OPEN_AIR, (0., 0.));
+    assert!(
+        !near_colour(before, [255, 0, 0]),
+        "a sky before any load: {before:?}"
+    );
+    ask_textures(&renderer);
+    assert!(wait_sky(&events));
+    let views = [
+        ((0., 0.), [255, 0, 0]),
+        ((180., 0.), [0, 255, 0]),
+        ((90., 0.), [0, 0, 255]),
+        ((270., 0.), [255, 255, 0]),
+        ((0., -89.), [255, 0, 255]),
+        ((0., 89.), [0, 255, 255]),
+    ];
+    for (seq, (view, want)) in (2..).zip(views) {
+        let got = centre_from(&renderer, &events, seq, OPEN_AIR, view);
+        assert!(near_colour(got, want), "{view:?}: {got:?}, want {want:?}");
+    }
+    drop(renderer);
+    wait_closed(&events);
+}
+
+#[test]
+fn a_missing_face_is_grey_and_a_failed_sky_keeps_the_clear_colour() {
+    let _turn = one_at_a_time();
+    let mut faces = six_colours().faces().clone();
+    faces[0] = None;
+    let (renderer, events) = with_sky(
+        sky_loader(move |_| Ok(SkyBox::new(faces.clone()))),
+        named_sky(),
+    );
+    ask_textures(&renderer);
+    assert!(wait_sky(&events));
+    assert!(near_colour(
+        centre_from(&renderer, &events, 1, OPEN_AIR, (0., 0.)),
+        [128, 128, 128]
+    ));
+    drop(renderer);
+    wait_closed(&events);
+    let (renderer, events) = with_sky(sky_loader(|_| Err("no sky".into())), named_sky());
+    let clear = centre_from(&renderer, &events, 1, OPEN_AIR, (0., 0.));
+    ask_textures(&renderer);
+    assert!(!wait_sky(&events));
+    assert_eq!(
+        centre_from(&renderer, &events, 2, OPEN_AIR, (0., 0.)),
+        clear
+    );
+    drop(renderer);
+    wait_closed(&events);
+}
+
+#[test]
+fn a_new_scene_drops_the_cube() {
+    let _turn = one_at_a_time();
+    let (renderer, events) = with_sky(sky_loader(|_| Ok(six_colours())), named_sky());
+    let clear = centre_from(&renderer, &events, 1, OPEN_AIR, (0., 0.));
+    ask_textures(&renderer);
+    assert!(wait_sky(&events));
+    renderer.load_scene(Arc::new(
+        load_map_mesh(&bsp(&BspOptions::default())).unwrap(),
+    ));
+    assert_eq!(
+        centre_from(&renderer, &events, 2, OPEN_AIR, (0., 0.)),
+        clear
+    );
+    drop(renderer);
+    wait_closed(&events);
+}
+
+#[test]
+fn a_reload_whose_sky_fails_leaves_no_sky_drawn() {
+    let _turn = one_at_a_time();
+    let calls = Arc::new(AtomicUsize::new(0));
+    let counted = Arc::clone(&calls);
+    let loader = sky_loader(move |_| match counted.fetch_add(1, Ordering::SeqCst) {
+        0 => Ok(six_colours()),
+        _ => Err("no sky".into()),
+    });
+    let (renderer, events) = with_sky(loader, named_sky());
+    let clear = centre_from(&renderer, &events, 1, OPEN_AIR, (0., 0.));
+    ask_textures(&renderer);
+    assert!(wait_sky(&events));
+    let red = centre_from(&renderer, &events, 2, OPEN_AIR, (0., 0.));
+    assert!(near_colour(red, [255, 0, 0]), "{red:?}");
+    ask_textures(&renderer);
+    assert!(!wait_sky(&events));
+    assert_eq!(
+        centre_from(&renderer, &events, 3, OPEN_AIR, (0., 0.)),
+        clear
+    );
+    drop(renderer);
+    wait_closed(&events);
+}

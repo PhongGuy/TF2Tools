@@ -171,7 +171,8 @@ pub const SKY_CUBE_HALF: f32 = 64.0;
 
 /// Each face's corners as unit-cube directions for UVs (0,0), (1,0), (1,1), (0,1), in
 /// rt, lf, bk, ft, up, dn order.
-pub const SKY_FACES: [[[f32; 3]; 4]; 6] = [
+/// That order matches core's `SKY_FACES` suffixes, so face k draws `SkyBox::faces()[k]`.
+pub const SKY_FACE_CORNERS: [[[f32; 3]; 4]; 6] = [
     [[1., 1., 1.], [1., -1., 1.], [1., -1., -1.], [1., 1., -1.]],
     [
         [-1., -1., 1.],
@@ -199,7 +200,7 @@ pub const SKY_FACES: [[[f32; 3]; 4]; 6] = [
 /// of its corners times SKY_CUBE_HALF.
 pub fn sky_cube_vertices() -> Vec<[f32; 5]> {
     const UVS: [[f32; 2]; 4] = [[0., 0.], [1., 0.], [1., 1.], [0., 1.]];
-    SKY_FACES
+    SKY_FACE_CORNERS
         .iter()
         .flat_map(|face| {
             [0, 1, 2, 0, 2, 3].map(|i| {

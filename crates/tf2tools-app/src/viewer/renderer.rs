@@ -33,7 +33,7 @@ use super::skin_draw::{
     self, GpuSkins, ModelSkins, PLAYER_SKIN_BUDGET, PLAYER_SKIN_SIDE, SkinLoader, SkinLoads,
     SkinPipelines, core_skins,
 };
-use super::sky_draw::{SkyLoader, SkyLoads, core_sky};
+use super::sky_draw::{SkyCube, SkyLoader, SkyLoads, core_sky};
 use super::viewmodel::{GpuArms, ViewRig, ViewmodelPass};
 use super::{
     DrawRequest, FrameStats, PlayerBox, PlayerDraw, ProjectileShot, RenderEvent, RendererError,
@@ -1066,8 +1066,8 @@ struct Gpu {
     bc: bool,
     skins: SkinLoads,
     sky: SkyLoads,
-    // The current scene's sky faces once loaded, kept for the sky pass to upload.
-    sky_box: Option<SkyBox>,
+    // The current scene's 2D sky, ready once its faces load.
+    sky_cube: SkyCube,
     skin_layout: wgpu::BindGroupLayout,
     skin_sampler: wgpu::Sampler,
     // The white texel behind `flat_group`, which every untextured model range draws with.
@@ -1237,6 +1237,7 @@ impl Gpu {
         let prop_pipelines = PropPipelines::new(&device, &layout, &skin_layout);
         let alignment = device.limits().min_uniform_buffer_offset_alignment;
         let viewmodel = ViewmodelPass::new(&device, &layout, &palette_layout, alignment);
+        let sky_cube = SkyCube::new(&device, &layout);
         let map_layouts = MapLayouts::new(&device);
         let map_pipelines = MapPipelines::new(&device, &layout, &map_layouts);
         Ok(Self {
@@ -1263,7 +1264,7 @@ impl Gpu {
             bc,
             skins,
             sky,
-            sky_box: None,
+            sky_cube,
             skin_layout,
             skin_sampler,
             flat_texel,
@@ -1306,7 +1307,7 @@ impl Gpu {
             bc: _,
             mut skins,
             mut sky,
-            sky_box,
+            sky_cube,
             skin_layout,
             skin_sampler,
             flat_texel,
@@ -1324,7 +1325,7 @@ impl Gpu {
         skins.forget();
         sky.forget();
         drop(models);
-        drop(sky_box);
+        drop(sky_cube);
         drop(player_skins);
         drop(flat_group);
         drop(flat_texel);
@@ -1361,7 +1362,7 @@ impl Gpu {
     fn load_scene(&mut self, mesh: &Arc<MapMesh>) {
         self.textures.forget();
         self.sky.forget();
-        self.sky_box = None;
+        self.sky_cube.clear();
         self.props = None;
         self.movers.scene = Some(Arc::clone(mesh));
         self.movers.written = None;
@@ -1369,9 +1370,12 @@ impl Gpu {
     }
 
     // Starts loading the current scene's textures; with no map to draw there is nothing to do.
-    // A new load drops the props the last one uploaded, so a failed reload leaves none behind.
+    // A new load drops the props and the sky the last one uploaded, and forgets its sky load,
+    // so a failed reload leaves neither behind.
     fn load_textures(&mut self, tf_dir: PathBuf, map: PathBuf) {
         self.props = None;
+        self.sky.forget();
+        self.sky_cube.clear();
         let Some(mesh) = self.movers.scene.clone().filter(|_| self.map.is_some()) else {
             return;
         };
@@ -1400,7 +1404,7 @@ impl Gpu {
         }
         let loaded = match result {
             Ok(sky) if self.map.is_some() => {
-                self.sky_box = Some(sky);
+                self.sky_cube.apply(&self.device, &self.queue, &sky);
                 true
             }
             Ok(_) => {
@@ -1897,28 +1901,25 @@ impl Gpu {
             let len = (x * x + y * y + z * z).sqrt();
             [x / len, y / len, z / len, 0.0]
         };
-        let uniform = |view_proj: [[f32; 4]; 4]| {
-            let mut bytes = Vec::with_capacity(UNIFORM_BYTES as usize);
-            for value in view_proj.iter().flatten().chain(&light) {
-                bytes.extend_from_slice(&value.to_ne_bytes());
-            }
-            bytes
-        };
+        let uniform = |view_proj: [[f32; 4]; 4]| uniform_bytes(view_proj, light);
         self.queue
             .write_buffer(&self.uniforms, 0, &uniform(request.view_proj));
         let mut encoder = self.device.create_command_encoder(&Default::default());
         let mut prop_draws = 0;
-        // The 3D skybox draws first, from its sky camera, so the world covers it wherever the
-        // two overlap; the world pass then keeps its colour and starts depth afresh.
+        // The sky draws first: the 2D cube whenever its faces are in, then the 3D skybox from
+        // its sky camera, so the world covers both; the world pass then keeps its colour and
+        // starts depth afresh.
         let camera = (self.movers.scene.as_ref()).and_then(|mesh| mesh.sky_camera());
-        let sky = camera.filter(|_| self.map.as_ref().is_some_and(MapScene::has_sky));
-        if let (Some(camera), Some(map)) = (sky, &mut self.map) {
-            let (origin, scale) = (camera.origin(), camera.scale());
-            let sky_proj = sky_view_proj(request.view_proj, origin, scale);
-            self.queue
-                .write_buffer(&self.sky_uniforms, 0, &uniform(sky_proj));
-            let eye = eye_of(request.view_proj);
-            let sky_eye = [0, 1, 2].map(|i| origin[i] + eye[i] / scale);
+        let skybox = camera.filter(|_| self.map.as_ref().is_some_and(MapScene::has_sky));
+        let cube = self.sky_cube.ready();
+        if cube || skybox.is_some() {
+            if cube {
+                self.sky_cube.prepare(&self.queue, request.view_proj);
+            }
+            if let Some(camera) = skybox {
+                let sky_proj = sky_view_proj(request.view_proj, camera.origin(), camera.scale());
+                (self.queue).write_buffer(&self.sky_uniforms, 0, &uniform(sky_proj));
+            }
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("viewer sky"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -1942,11 +1943,19 @@ impl Gpu {
                 occlusion_query_set: None,
                 multiview_mask: None,
             });
-            map.draw_sky(&mut pass, &self.map_pipelines, &self.sky_group, sky_eye);
+            if cube {
+                self.sky_cube.draw(&mut pass);
+            }
+            if let (Some(camera), Some(map)) = (skybox, &mut self.map) {
+                let (origin, scale) = (camera.origin(), camera.scale());
+                let eye = eye_of(request.view_proj);
+                let sky_eye = [0, 1, 2].map(|i| origin[i] + eye[i] / scale);
+                map.draw_sky(&mut pass, &self.map_pipelines, &self.sky_group, sky_eye);
+            }
         }
-        let world_colour = match sky {
-            Some(_) => wgpu::LoadOp::Load,
-            None => wgpu::LoadOp::Clear(CLEAR),
+        let world_colour = match cube || skybox.is_some() {
+            true => wgpu::LoadOp::Load,
+            false => wgpu::LoadOp::Clear(CLEAR),
         };
         {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -2232,4 +2241,17 @@ pub(crate) fn draw_ranges(
         pass.set_bind_group(2, look, &[]);
         pass.draw_indexed(range.clone(), 0, 0..1);
     }
+}
+
+/// One frame uniform: column-major `view_proj` then `light`, in native byte order.
+pub(crate) fn uniform_bytes(
+    view_proj: [[f32; 4]; 4],
+    light: [f32; 4],
+) -> [u8; UNIFORM_BYTES as usize] {
+    let mut bytes = [0u8; UNIFORM_BYTES as usize];
+    let values = view_proj.iter().flatten().chain(&light);
+    for (chunk, value) in bytes.as_chunks_mut::<4>().0.iter_mut().zip(values) {
+        chunk.copy_from_slice(&value.to_ne_bytes());
+    }
+    bytes
 }
