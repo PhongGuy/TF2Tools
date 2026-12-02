@@ -1347,9 +1347,10 @@ impl Gpu {
         let _ = events.try_send(RenderEvent::PropsLoaded { loaded });
     }
 
-    // Answers the newest load's prop textures; they count as loaded only on props that drew.
+    // Textures the newest load's props; they count as loaded only on props that drew, and a
+    // failure keeps the flat props with one warning.
     fn prop_textures_done(
-        &self,
+        &mut self,
         generation: u64,
         result: &Result<ModelSkins, String>,
         events: &async_channel::Sender<RenderEvent>,
@@ -1357,10 +1358,18 @@ impl Gpu {
         if !self.textures.is_current(generation) {
             return;
         }
-        if let Err(error) = result {
-            tracing::warn!(%error, "the demo viewer draws the props without textures");
-        }
-        let loaded = result.is_ok() && self.props.is_some();
+        let loaded = match (result, self.props.as_mut()) {
+            (Ok(skins), Some(props)) => {
+                let (layout, sampler) = (&self.skin_layout, &self.skin_sampler);
+                props.apply_skins(&self.device, &self.queue, layout, sampler, skins);
+                true
+            }
+            (Ok(_), None) => false,
+            (Err(error), _) => {
+                tracing::warn!(%error, "the demo viewer draws the props without textures");
+                false
+            }
+        };
         let _ = events.try_send(RenderEvent::PropTexturesLoaded { loaded });
     }
 
@@ -2015,6 +2024,9 @@ impl Gpu {
             model_cache_bytes: frame.model_cache_bytes,
             model_texture_bytes: frame.model_texture_bytes,
             prop_bytes: self.props.as_ref().map_or(0, |props| props.bytes),
+            prop_texture_bytes: (self.props.as_ref())
+                .and_then(|props| props.skins.as_ref())
+                .map_or(0, |skins| skins.bytes),
             prop_draws: frame.prop_draws,
         };
         if super::stats::enabled() {

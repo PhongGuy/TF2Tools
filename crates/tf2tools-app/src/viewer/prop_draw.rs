@@ -11,6 +11,8 @@ use tf2tools_core::{
     load_model_textures,
 };
 
+use super::gpu_texture;
+
 use wgpu::util::DeviceExt as _;
 
 use super::map_draw::WORLD_SHADE;
@@ -19,7 +21,9 @@ use super::prop_pack::{
     PropPack, PropPlace, PropScene,
 };
 use super::renderer::{COLOR_FORMAT, DEPTH_FORMAT};
-use super::skin_draw::{KIND_ALPHA_TEST, KIND_FLAT, KIND_TRANSLUCENT, ModelSkins};
+use super::skin_draw::{
+    KIND_ALPHA_TEST, KIND_FLAT, KIND_TRANSLUCENT, LookGroup, ModelSkins, SkinLook, surface_kind,
+};
 
 /// One map's props and their textures; `textures` follows a successful `props`.
 pub trait PropSource: Send {
@@ -112,6 +116,52 @@ fn looks_for_batch<L: Clone>(
         .collect()
 }
 
+/// Which prop pipeline a group draws with.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PropPass {
+    CullBack,
+    CullNone,
+    Blended,
+}
+
+/// A group's material kind and pipeline.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PropLook {
+    pub kind: u32,
+    pub pass: PropPass,
+}
+
+/// The kind and pipeline of a group drawn with `look`, where `uploaded[i]` says texture `i` is
+/// on the GPU: no look, no texture, a texture past `uploaded` or one the device refused is flat
+/// (cull none); otherwise the kind is `surface_kind`, Translucent blends, and the rest cull
+/// back unless two-sided.
+pub fn prop_look(look: Option<&SkinLook>, uploaded: &[bool]) -> PropLook {
+    let flat = PropLook {
+        kind: KIND_FLAT,
+        pass: PropPass::CullNone,
+    };
+    let Some(look) = look else {
+        return flat;
+    };
+    let on_gpu = look
+        .texture
+        .and_then(|i| uploaded.get(i as usize))
+        .copied()
+        .unwrap_or(false);
+    if !on_gpu {
+        return flat;
+    }
+    let kind = surface_kind(look.surface);
+    let pass = if kind == KIND_TRANSLUCENT {
+        PropPass::Blended
+    } else if look.two_sided {
+        PropPass::CullNone
+    } else {
+        PropPass::CullBack
+    };
+    PropLook { kind, pass }
+}
+
 /// The linear grey an untextured prop draws in.
 const FLAT_GREY: f32 = 0.5;
 
@@ -194,8 +244,10 @@ fn fs(in: Out) -> @location(0) vec4<f32> {
 /// 32 B vertices in slot 0 and 64 B instance records in slot 1, and test against the map's depth.
 pub(crate) struct PropPipelines {
     pub(crate) lights: wgpu::BindGroupLayout,
-    /// Both sides, depth written: untextured props.
-    pub(crate) flat: wgpu::RenderPipeline,
+    /// Clockwise front faces (Source's winding) with back faces culled; writes depth.
+    pub(crate) cull_back: wgpu::RenderPipeline,
+    /// Both sides, depth written: flat and two-sided groups.
+    pub(crate) cull_none: wgpu::RenderPipeline,
 }
 
 impl PropPipelines {
@@ -234,53 +286,59 @@ impl PropPipelines {
         let instance = wgpu::vertex_attr_array![
             3 => Float32x4, 4 => Float32x4, 5 => Float32x4, 6 => Uint32
         ];
-        let flat = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("viewer props flat"),
-            layout: Some(&layout),
-            vertex: wgpu::VertexState {
-                module: &shader,
-                entry_point: Some("vs"),
-                compilation_options: Default::default(),
-                buffers: &[
-                    Some(wgpu::VertexBufferLayout {
-                        array_stride: PROP_VERTEX_BYTES as u64,
-                        step_mode: wgpu::VertexStepMode::Vertex,
-                        attributes: &vertex,
-                    }),
-                    Some(wgpu::VertexBufferLayout {
-                        array_stride: PROP_INSTANCE_BYTES as u64,
-                        step_mode: wgpu::VertexStepMode::Instance,
-                        attributes: &instance,
-                    }),
-                ],
-            },
-            primitive: wgpu::PrimitiveState {
-                front_face: wgpu::FrontFace::Cw,
-                cull_mode: None,
-                ..Default::default()
-            },
-            depth_stencil: Some(wgpu::DepthStencilState {
-                format: DEPTH_FORMAT,
-                depth_write_enabled: Some(true),
-                depth_compare: Some(wgpu::CompareFunction::Less),
-                stencil: Default::default(),
-                bias: Default::default(),
-            }),
-            multisample: Default::default(),
-            fragment: Some(wgpu::FragmentState {
-                module: &shader,
-                entry_point: Some("fs"),
-                compilation_options: Default::default(),
-                targets: &[Some(wgpu::ColorTargetState {
-                    format: COLOR_FORMAT,
-                    blend: None,
-                    write_mask: wgpu::ColorWrites::ALL,
-                })],
-            }),
-            multiview_mask: None,
-            cache: None,
-        });
-        Self { lights, flat }
+        let build = |label, cull_mode| {
+            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some(label),
+                layout: Some(&layout),
+                vertex: wgpu::VertexState {
+                    module: &shader,
+                    entry_point: Some("vs"),
+                    compilation_options: Default::default(),
+                    buffers: &[
+                        Some(wgpu::VertexBufferLayout {
+                            array_stride: PROP_VERTEX_BYTES as u64,
+                            step_mode: wgpu::VertexStepMode::Vertex,
+                            attributes: &vertex,
+                        }),
+                        Some(wgpu::VertexBufferLayout {
+                            array_stride: PROP_INSTANCE_BYTES as u64,
+                            step_mode: wgpu::VertexStepMode::Instance,
+                            attributes: &instance,
+                        }),
+                    ],
+                },
+                primitive: wgpu::PrimitiveState {
+                    front_face: wgpu::FrontFace::Cw,
+                    cull_mode,
+                    ..Default::default()
+                },
+                depth_stencil: Some(wgpu::DepthStencilState {
+                    format: DEPTH_FORMAT,
+                    depth_write_enabled: Some(true),
+                    depth_compare: Some(wgpu::CompareFunction::Less),
+                    stencil: Default::default(),
+                    bias: Default::default(),
+                }),
+                multisample: Default::default(),
+                fragment: Some(wgpu::FragmentState {
+                    module: &shader,
+                    entry_point: Some("fs"),
+                    compilation_options: Default::default(),
+                    targets: &[Some(wgpu::ColorTargetState {
+                        format: COLOR_FORMAT,
+                        blend: None,
+                        write_mask: wgpu::ColorWrites::ALL,
+                    })],
+                }),
+                multiview_mask: None,
+                cache: None,
+            })
+        };
+        Self {
+            cull_back: build("viewer props cull back", Some(wgpu::Face::Back)),
+            cull_none: build("viewer props cull none", None),
+            lights,
+        }
     }
 }
 
@@ -300,6 +358,16 @@ pub(crate) struct GpuProps {
     /// The light and ambient buffers, bound as the pipelines' group 1, which keeps them alive.
     pub(crate) group: wgpu::BindGroup,
     /// `PropPack::gpu_bytes` of what was uploaded.
+    pub(crate) bytes: u64,
+    /// The applied textures; until then every group draws flat.
+    pub(crate) skins: Option<PropSkins>,
+}
+
+/// The props' textures on the GPU and, per batch, one look per model group in model order.
+pub(crate) struct PropSkins {
+    _textures: Vec<Option<wgpu::Texture>>,
+    looks: Vec<Vec<(LookGroup, PropPass)>>,
+    /// `ModelSkins::bytes` of what was applied.
     pub(crate) bytes: u64,
 }
 
@@ -368,12 +436,96 @@ impl GpuProps {
             models: pack.models,
             batches: pack.batches,
             origins: pack.origins,
+            skins: None,
         })
     }
 
-    /// Draws every batch flat, one instanced call per (model, skin, group), and returns the
-    /// calls made. Each model reads a vertex slice from its own start, so `vertex_index` stays
-    /// model-local and indexes its instances' `.vhv` range; empty groups draw nothing.
+    /// Uploads `skins`, whose look rows follow the batches, and textures the groups with them.
+    /// Each texture uploads once and each (texture, kind) gets one material group, however many
+    /// props share it; a group `prop_look` calls flat keeps no group and draws flat.
+    pub(crate) fn apply_skins(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        layout: &wgpu::BindGroupLayout,
+        sampler: &wgpu::Sampler,
+        skins: &ModelSkins,
+    ) {
+        let textures: Vec<Option<wgpu::Texture>> = (skins.textures.iter())
+            .map(|texture| gpu_texture::upload(device, queue, texture, "viewer prop texture"))
+            .collect();
+        let uploaded: Vec<bool> = textures.iter().map(Option::is_some).collect();
+        let views: Vec<Option<wgpu::TextureView>> = (textures.iter())
+            .map(|t| t.as_ref().map(|t| t.create_view(&Default::default())))
+            .collect();
+        let mut shared: HashMap<(u32, u32), wgpu::BindGroup> = HashMap::new();
+        let looks = (self.batches.iter().enumerate())
+            .map(|(b, batch)| {
+                let row = skins.looks.get(b);
+                let groups = (self.models.get(batch.model as usize))
+                    .and_then(Option::as_ref)
+                    .map_or(&[][..], |model| &model.groups);
+                groups
+                    .iter()
+                    .map(|group| {
+                        let look = row.and_then(|row| row.get(group.material));
+                        let picked = prop_look(look, &uploaded);
+                        let texture =
+                            (look.and_then(|l| l.texture)).filter(|_| picked.kind != KIND_FLAT);
+                        let view = texture
+                            .and_then(|i| views.get(i as usize)?.as_ref().map(|view| (i, view)));
+                        let group = view.map(|(i, view)| {
+                            (shared.entry((i, picked.kind)))
+                                .or_insert_with(|| {
+                                    gpu_texture::material_group(
+                                        device,
+                                        layout,
+                                        view,
+                                        sampler,
+                                        picked.kind,
+                                    )
+                                })
+                                .clone()
+                        });
+                        let two_sided = look.is_some_and(|l| l.two_sided);
+                        let kind = picked.kind;
+                        (
+                            LookGroup {
+                                group,
+                                kind,
+                                two_sided,
+                            },
+                            picked.pass,
+                        )
+                    })
+                    .collect()
+            })
+            .collect();
+        self.skins = Some(PropSkins {
+            _textures: textures,
+            looks,
+            bytes: skins.bytes(),
+        });
+    }
+
+    // The pipeline and material group of a batch's model group: its applied look, or flat when
+    // none was applied or its texture did not upload.
+    fn look_of<'a>(
+        &'a self,
+        batch: usize,
+        group: usize,
+        flat: &'a wgpu::BindGroup,
+    ) -> (PropPass, &'a wgpu::BindGroup) {
+        (self.skins.as_ref())
+            .and_then(|skins| skins.looks.get(batch)?.get(group))
+            .and_then(|(look, pass)| look.group.as_ref().map(|group| (*pass, group)))
+            .unwrap_or((PropPass::CullNone, flat))
+    }
+
+    /// Draws the opaque groups, one instanced call per (model, skin, group), cull-back ones
+    /// first, and returns the calls made. Each model reads a vertex slice from its own start, so
+    /// `vertex_index` stays model-local and indexes its instances' `.vhv` range; empty groups
+    /// draw nothing and blended groups are left for the translucent pass.
     pub(crate) fn draw(
         &self,
         pass: &mut wgpu::RenderPass<'_>,
@@ -382,34 +534,45 @@ impl GpuProps {
         flat: &wgpu::BindGroup,
     ) -> u32 {
         let mut draws = 0;
-        for batch in &self.batches {
-            let Some(model) = self
-                .models
-                .get(batch.model as usize)
-                .and_then(Option::as_ref)
-            else {
-                continue;
-            };
-            let mut groups = model.groups.iter().filter(|g| g.count > 0).peekable();
-            if groups.peek().is_none() {
-                continue;
-            }
-            // The shared state binds once, at the first call, so a pack of empty models binds
-            // nothing it cannot slice.
-            if draws == 0 {
-                pass.set_pipeline(&pipelines.flat);
-                pass.set_bind_group(0, frame, &[]);
-                pass.set_bind_group(1, &self.group, &[]);
-                pass.set_bind_group(2, flat, &[]);
-                pass.set_vertex_buffer(1, self.instances.slice(..));
-                pass.set_index_buffer(self.indices.slice(..), wgpu::IndexFormat::Uint16);
-            }
-            let start = u64::from(model.first_vertex) * PROP_VERTEX_BYTES as u64;
-            pass.set_vertex_buffer(0, self.vertices.slice(start..));
-            for group in groups {
-                let first = model.first_index + group.first;
-                pass.draw_indexed(first..first + group.count, 0, batch.instances.clone());
-                draws += 1;
+        let passes = [
+            (PropPass::CullBack, &pipelines.cull_back),
+            (PropPass::CullNone, &pipelines.cull_none),
+        ];
+        for (wanted, pipeline) in passes {
+            let mut piped = false;
+            for (b, batch) in self.batches.iter().enumerate() {
+                let Some(model) = (self.models.get(batch.model as usize)).and_then(Option::as_ref)
+                else {
+                    continue;
+                };
+                let mut sliced = false;
+                for (g, group) in model.groups.iter().enumerate() {
+                    let (look, material) = self.look_of(b, g, flat);
+                    if group.count == 0 || look != wanted {
+                        continue;
+                    }
+                    // The shared state binds once, at the first call, so a pack of empty models
+                    // binds nothing it cannot slice.
+                    if draws == 0 {
+                        pass.set_bind_group(0, frame, &[]);
+                        pass.set_bind_group(1, &self.group, &[]);
+                        pass.set_vertex_buffer(1, self.instances.slice(..));
+                        pass.set_index_buffer(self.indices.slice(..), wgpu::IndexFormat::Uint16);
+                    }
+                    if !piped {
+                        pass.set_pipeline(pipeline);
+                        piped = true;
+                    }
+                    if !sliced {
+                        let start = u64::from(model.first_vertex) * PROP_VERTEX_BYTES as u64;
+                        pass.set_vertex_buffer(0, self.vertices.slice(start..));
+                        sliced = true;
+                    }
+                    pass.set_bind_group(2, material, &[]);
+                    let first = model.first_index + group.first;
+                    pass.draw_indexed(first..first + group.count, 0, batch.instances.clone());
+                    draws += 1;
+                }
             }
         }
         draws

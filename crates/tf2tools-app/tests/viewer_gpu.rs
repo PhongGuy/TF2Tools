@@ -21,7 +21,7 @@ use tf2tools_app::viewer::prop_pack::{PropGroup, PropScene};
 use tf2tools_app::viewer::renderer::join_render_workers;
 use tf2tools_app::viewer::rig::core_models;
 use tf2tools_app::viewer::rig::{ModelLoader, RigLoader, core_rigs};
-use tf2tools_app::viewer::skin_draw::{ModelSkins, SkinLoader};
+use tf2tools_app::viewer::skin_draw::{ModelSkins, SkinLoader, SkinLook};
 use tf2tools_app::viewer::{DrawRequest, RenderEvent, Renderer, SceneRenderer, math};
 use tf2tools_app::viewer::{FrameStats, PlayerBox, PlayerDraw, ProjectileShot};
 use tf2tools_core::ItemTables;
@@ -3172,4 +3172,168 @@ fn a_frame_draws_once_per_model_skin_and_group() {
     };
     // (model 0, skin 0) and (model 0, skin 1) draw two groups each, model 1 one.
     assert_eq!(flat_prop_centre(scene).1.prop_draws, 5);
+}
+
+// A lit world whose every material is white and whose lightmap holds `word` everywhere.
+fn white_world(word: u32) -> TextureLoader {
+    texture_loader(move |mesh, _, _| {
+        let side = mesh.lightmap_layout().expect("a lit map").side();
+        let looks = mesh
+            .materials()
+            .iter()
+            .map(|_| MaterialLook::new(Some(0), Surface::Opaque))
+            .collect();
+        let lightmap = Lightmap::new(side, vec![word; (side * side) as usize]);
+        Ok(MapTextures::new(
+            vec![solid([255; 4])],
+            looks,
+            Some(lightmap),
+            0,
+        ))
+    })
+}
+
+// Prop textures of `textures` with `look` for every batch entry.
+fn skins_of(
+    textures: Vec<MapTexture>,
+    look: SkinLook,
+) -> impl Fn(&[(u32, u8)], TextureLimits) -> Result<ModelSkins, String> + Send + Sync + 'static {
+    move |batch, _| {
+        Ok(ModelSkins {
+            textures: textures.clone(),
+            looks: vec![vec![look]; batch.len()],
+        })
+    }
+}
+
+// The centre pixel, stats and stages once `scene`'s props and their textures from `skins` have
+// answered, over `opts`'s map textured by `textures`.
+fn textured_prop_centre(
+    textures: TextureLoader,
+    opts: BspOptions,
+    scene: PropScene,
+    skins: impl Fn(&[(u32, u8)], TextureLimits) -> Result<ModelSkins, String> + Send + Sync + 'static,
+) -> ((u8, u8, u8), FrameStats, Vec<Stage>) {
+    let (props, _) = prop_loader(move |_| Ok(scene.clone()), skins);
+    let (renderer, events) = with_props(textures, props, opts);
+    let stages = prop_stages(&events);
+    let (centre, stats) = frame_of(&renderer, &events, Arc::from([]), 1, &mut Vec::new());
+    drop(renderer);
+    wait_closed(&events);
+    (centre, stats, stages)
+}
+
+fn close((a, b, c): (u8, u8, u8), (x, y, z): (u8, u8, u8), within: u8) -> bool {
+    a.abs_diff(x) <= within && b.abs_diff(y) <= within && c.abs_diff(z) <= within
+}
+
+#[test]
+fn a_textured_prop_matches_the_world_under_the_same_light() {
+    let _turn = one_at_a_time();
+    let white = || skins_of(vec![solid([255; 4])], look(Some(0), Surface::Opaque, false));
+    let (floor, _, _) = textured_prop_centre(
+        white_world(GREY_QUARTER),
+        lit_opts(),
+        PropScene::default(),
+        white(),
+    );
+    let (prop, stats, stages) = textured_prop_centre(
+        white_world(GREY_QUARTER),
+        lit_opts(),
+        one_plate([50., 32., 50.], [0.25; 3]),
+        white(),
+    );
+    assert_eq!(stages.last(), Some(&Stage::PropTextures(true)));
+    assert!(close(floor, prop, 4), "floor {floor:?} prop {prop:?}");
+    assert_eq!(stats.prop_texture_bytes, 84);
+}
+
+#[test]
+fn vertex_light_decodes_as_core_reads_it() {
+    let _turn = one_at_a_time();
+    let raw = bgra(40, 90, 200);
+    let white = || skins_of(vec![solid([255; 4])], look(Some(0), Surface::Opaque, false));
+    let mut lit = one_plate([50., 32., 50.], [0.; 3]);
+    lit.instances[0].light = Some(0);
+    lit.lights = vec![raw; 4];
+    let (by_vertex, _, _) = textured_prop_centre(no_map_textures(), world_only(), lit, white());
+    let ambient = one_plate([50., 32., 50.], tf2tools_core::vhv_light(raw));
+    let (by_ambient, _, _) =
+        textured_prop_centre(no_map_textures(), world_only(), ambient, white());
+    assert!(by_vertex.0 > 60, "no light: {by_vertex:?}");
+    assert!(
+        close(by_vertex, by_ambient, 3),
+        "vertex {by_vertex:?} ambient {by_ambient:?}"
+    );
+}
+
+#[test]
+fn alpha_test_cuts_out_and_back_faces_cull_unless_two_sided() {
+    let _turn = one_at_a_time();
+    let up = one_plate([50., 32., 50.], [1.; 3]);
+    let mut down = up.clone();
+    down.models[0] = plate(false);
+    let green = |alpha, surface, two_sided| {
+        skins_of(
+            vec![solid([0, 255, 0, alpha])],
+            look(Some(0), surface, two_sided),
+        )
+    };
+    let centre = |scene: &PropScene, skins| {
+        textured_prop_centre(no_map_textures(), world_only(), scene.clone(), skins).0
+    };
+    assert!(
+        is_floor(centre(&up, green(0, Surface::AlphaTest, false))),
+        "the cut-out drew"
+    );
+    assert!(
+        only(1, centre(&up, green(255, Surface::Opaque, false))),
+        "the front face did not draw"
+    );
+    assert!(
+        is_floor(centre(&down, green(255, Surface::Opaque, false))),
+        "a back face drew"
+    );
+    assert!(
+        only(1, centre(&down, green(255, Surface::Opaque, true))),
+        "a two-sided back face was culled"
+    );
+}
+
+#[test]
+fn a_group_without_a_texture_draws_flat_and_a_textured_one_shows_its_texture() {
+    let _turn = one_at_a_time();
+    let untextured = skins_of(vec![], look(None, Surface::Opaque, false));
+    let green_light = one_plate([50., 32., 50.], [0., 1., 0.]);
+    assert!(only(
+        1,
+        textured_prop_centre(no_map_textures(), world_only(), green_light, untextured).0
+    ));
+    let red = skins_of(
+        vec![solid([255, 0, 0, 255])],
+        look(Some(0), Surface::Opaque, false),
+    );
+    let white_light = one_plate([50., 32., 50.], [1.; 3]);
+    assert!(only(
+        0,
+        textured_prop_centre(no_map_textures(), world_only(), white_light, red).0
+    ));
+}
+
+#[test]
+fn failing_or_panicking_prop_textures_keep_the_flat_props() {
+    let _turn = one_at_a_time();
+    let blue = || one_plate([50., 32., 50.], [0., 0., 1.]);
+    let (centre, stats, stages) =
+        textured_prop_centre(no_map_textures(), world_only(), blue(), no_skins);
+    assert_eq!(stages.last(), Some(&Stage::PropTextures(false)));
+    assert!(only(2, centre), "{centre:?}");
+    assert_eq!(stats.prop_texture_bytes, 0);
+    let panicking = |_: &[(u32, u8)], _: TextureLimits| -> Result<ModelSkins, String> {
+        panic!("a broken prop texture")
+    };
+    let (centre, _, stages) =
+        textured_prop_centre(no_map_textures(), world_only(), blue(), panicking);
+    assert_eq!(stages.last(), Some(&Stage::PropTextures(false)));
+    assert!(only(2, centre), "{centre:?}");
 }

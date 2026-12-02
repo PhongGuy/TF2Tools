@@ -203,6 +203,17 @@ pub(crate) const KIND_TRANSLUCENT: u32 = 2;
 /// An untextured group: the team or palette colour, lit two-sided.
 pub(crate) const KIND_FLAT: u32 = 5;
 
+/// The kind a model material draws as, shared by players, weapons and props so they agree.
+pub(crate) fn surface_kind(surface: Surface) -> u32 {
+    match surface {
+        Surface::AlphaTest => KIND_ALPHA_TEST,
+        Surface::Translucent => KIND_TRANSLUCENT,
+        Surface::Opaque | Surface::Water { .. } | Surface::Unlit => KIND_OPAQUE,
+        // A surface kind added later draws opaque until models learn it.
+        _ => KIND_OPAQUE,
+    }
+}
+
 // Skinned models: each vertex blends up to three bones of its palette block, whose bones already
 // hold the world transform. A textured group is half-Lambert lit; the flat kind keeps the palette
 // colour lit two-sided. The texture is sampled before branching, in uniform control flow; an
@@ -437,13 +448,7 @@ impl GpuSkins {
             .map(|row| {
                 row.iter()
                     .map(|look| {
-                        let kind = match look.surface {
-                            Surface::AlphaTest => KIND_ALPHA_TEST,
-                            Surface::Translucent => KIND_TRANSLUCENT,
-                            Surface::Opaque | Surface::Water { .. } | Surface::Unlit => KIND_OPAQUE,
-                            // A surface kind added later draws opaque until models learn it.
-                            _ => KIND_OPAQUE,
-                        };
+                        let kind = surface_kind(look.surface);
                         let view = look
                             .texture
                             .and_then(|i| views.get(i as usize))
