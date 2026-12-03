@@ -11,7 +11,6 @@ mod activity;
 mod archive;
 mod cleanup;
 mod crosshair_catalog;
-pub mod cursor;
 mod db;
 mod demostf;
 mod disk;
