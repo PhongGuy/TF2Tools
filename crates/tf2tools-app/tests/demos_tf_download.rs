@@ -1,11 +1,10 @@
-//! Download on a Demos.tf row: the save dialog, the cache copy, progress and failures.
+//! Download on a Demos.tf row: the save dialog, progress and failures.
 use std::path::PathBuf;
 use std::sync::Arc;
 
 use gpui_kit::{TestAppContext, px, size};
 use tf2tools_app::ids;
 use tf2tools_app::picker::{PickKind, ScriptedPicker};
-use tf2tools_core::DemoCache;
 
 use crate::support;
 use crate::support::demostf::{
@@ -19,7 +18,7 @@ const FILE: &[u8] = b"a demo file";
 const ROUTE: &str = "/files/7.dem";
 
 struct Saving {
-    env: support::Env,
+    _env: support::Env,
     server: support::StoreServer,
     d: DemosTf,
     picker: Arc<ScriptedPicker>,
@@ -36,7 +35,7 @@ fn served(cx: &mut TestAppContext, demos: &[Demo], picks: Vec<PathBuf>) -> Savin
     wait_end(cx, &d.page);
     support::settle(cx, d.s.win);
     Saving {
-        env,
+        _env: env,
         server,
         d,
         picker,
@@ -73,24 +72,6 @@ fn download_saves_the_demo_where_the_player_chose(cx: &mut TestAppContext) {
     assert_eq!(std::fs::read(&path).unwrap(), FILE);
     assert_eq!(s.picker.suggested(), ["match-7.dem"]);
     assert_eq!(s.picker.asked(), [PickKind::Demo]);
-    idle(cx, &s);
-    let cached = DemoCache::new(s.env.data.demo_cache_dir()).path_for(7);
-    assert!(!cached.exists(), "a save never fills the demo cache");
-}
-
-#[gpui_kit::test]
-fn a_cached_demo_saves_without_a_file_request(cx: &mut TestAppContext) {
-    let target = tempfile::tempdir().unwrap();
-    let path = target.path().join("m.dem");
-    let s = served(cx, &[demo(7)], vec![path.clone()]);
-    let cached = DemoCache::new(s.env.data.demo_cache_dir()).path_for(7);
-    std::fs::create_dir_all(cached.parent().unwrap()).unwrap();
-    std::fs::write(&cached, FILE).unwrap();
-    support::click_id(cx, s.d.s.win, ids::demos_tf_download(7));
-    let said = toast(cx, &s);
-    assert!(said.starts_with("Demo downloaded"), "{said}");
-    assert_eq!(std::fs::read(&path).unwrap(), FILE);
-    assert_eq!(requests_to(&s.server, ROUTE), 0, "no file request");
 }
 
 #[gpui_kit::test]

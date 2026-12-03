@@ -2810,38 +2810,6 @@ pub enum DemosError {
     },
 }
 
-/// Why a demo could not be opened from the demo cache.
-#[derive(Debug, thiserror::Error)]
-#[non_exhaustive]
-pub enum DemoCacheError {
-    /// The demo is private on demos.tf and has no download address.
-    #[error("this demo is private on demos.tf")]
-    Private,
-    /// The cache folder could not be created or used.
-    #[error("the demo cache folder could not be used: {message}")]
-    Folder {
-        /// What went wrong.
-        message: String,
-    },
-    /// The download failed.
-    #[error(transparent)]
-    Download(#[from] DemosError),
-}
-
-/// Why the demo cache could not be cleared.
-#[derive(Debug, thiserror::Error)]
-#[non_exhaustive]
-pub enum DemoClearError {
-    /// The cache folder could not be listed or a demo in it could not be deleted.
-    #[error("cannot clear the demo cache at {}: {source}", path.display())]
-    Io {
-        /// The folder or demo that failed.
-        path: PathBuf,
-        /// What the filesystem reported.
-        source: std::io::Error,
-    },
-}
-
 /// Why a stored logs.tf body could not be read as a log.
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]

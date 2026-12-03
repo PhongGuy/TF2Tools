@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use gpui_kit::{App, Context, Global, Window};
-use tf2tools_core::{DemoCache, DemoSummary};
+use tf2tools_core::DemoSummary;
 
 use crate::i18n::tr;
 use crate::pages::logs_tf::text::{
@@ -59,7 +59,7 @@ fn file_name(path: &Path) -> String {
         .into_owned()
 }
 
-/// Asks where to save `demo`, then saves it through the demo cache on tokio, tracking
+/// Asks where to save `demo`, then downloads it straight to that file on tokio, tracking
 /// progress under `key` in the map `in_flight` returns. Cancel is quiet; the end is a toast,
 /// and a saved file is kept for Show file.
 pub(crate) fn save_demo<T: 'static>(
@@ -93,7 +93,6 @@ pub(crate) fn save_demo<T: 'static>(
             let (tx, rx) = tokio::sync::watch::channel(None::<u8>);
             let services = cx.global::<Services>();
             let client = services.demos.clone();
-            let cache = DemoCache::new(services.data.demo_cache_dir());
             // Only a changed whole percent crosses to the page, so the UI wakes at most 100 times.
             let job = tokio_bridge::spawn(cx, async move {
                 let report = move |done, total| {
@@ -104,7 +103,7 @@ pub(crate) fn save_demo<T: 'static>(
                         changed
                     });
                 };
-                cache.save_to(&client, &demo, &dest, &report).await
+                client.download_demo(&demo, &dest, &report).await
             });
             Some((rx, job))
         });
