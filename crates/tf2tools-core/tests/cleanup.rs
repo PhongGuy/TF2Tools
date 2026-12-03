@@ -245,7 +245,7 @@ fn a_missing_game_folder_frees_nothing() {
 const HOUR: Duration = Duration::from_secs(60 * 60);
 
 #[test]
-fn an_aged_demo_part_goes_and_a_fresh_one_stays() {
+fn an_aged_demo_part_and_every_cached_demo_go_and_a_fresh_part_keeps_the_folder() {
     let tmp = tempfile::tempdir().unwrap();
     let demos = tmp.path().join("demos");
     let aged = demos.join(".7.dem.AbC123.part");
@@ -256,11 +256,92 @@ fn an_aged_demo_part_goes_and_a_fresh_one_stays() {
     write(&fresh, 20);
     age(&fresh, HOUR);
     write(&demo, 10);
-    age(&demo, 3 * DAY);
     let freed = sweep(&roots(tmp.path()));
-    assert_eq!(freed.paths(), std::slice::from_ref(&aged));
-    assert_eq!(freed.bytes(), 30);
-    assert!(fresh.exists() && demo.exists());
+    let mut want = vec![aged.clone(), demo.clone()];
+    want.sort();
+    assert_eq!(sorted(&freed), want);
+    assert_eq!(freed.bytes(), 40);
+    assert!(fresh.exists() && gone(&aged) && gone(&demo) && demos.is_dir());
+}
+
+#[test]
+fn the_old_demo_cache_loses_its_demos_then_the_emptied_folder_goes() {
+    let tmp = tempfile::tempdir().unwrap();
+    let demos = tmp.path().join("demos");
+    let a = demos.join("7.dem");
+    let b = demos.join("12345.dem");
+    let part = demos.join(".9.dem.AbC123.part");
+    write(&a, 40);
+    write(&b, 50);
+    write(&part, 30);
+    age(&part, 2 * DAY);
+    let freed = sweep(&roots(tmp.path()));
+    assert_eq!(freed.bytes(), 120);
+    assert_eq!(freed.paths().last(), Some(&demos));
+    let mut want = vec![a, b, part, demos.clone()];
+    want.sort();
+    assert_eq!(sorted(&freed), want);
+    assert!(gone(&demos));
+}
+
+#[test]
+fn an_empty_old_demo_cache_folder_goes() {
+    let tmp = tempfile::tempdir().unwrap();
+    let demos = tmp.path().join("demos");
+    std::fs::create_dir_all(&demos).unwrap();
+    let freed = sweep(&roots(tmp.path()));
+    assert_eq!(freed.paths(), std::slice::from_ref(&demos));
+    assert_eq!(freed.bytes(), 0);
+    assert!(gone(&demos));
+}
+
+#[cfg(unix)]
+#[test]
+fn a_players_file_and_a_link_in_the_old_demo_cache_stay_and_so_does_the_folder() {
+    let tmp = tempfile::tempdir().unwrap();
+    let demos = tmp.path().join("demos");
+    let outside = tmp.path().join("outside/9.dem");
+    write(&outside, 12);
+    let cached = demos.join("7.dem");
+    write(&cached, 40);
+    let mine = demos.join("match.dem");
+    write(&mine, 25);
+    let link = demos.join("9.dem");
+    std::os::unix::fs::symlink(&outside, &link).unwrap();
+    let freed = sweep(&roots(tmp.path()));
+    assert_eq!(freed.paths(), std::slice::from_ref(&cached));
+    assert_eq!(freed.bytes(), 40);
+    assert_eq!(std::fs::read(&mine).unwrap(), vec![7u8; 25]);
+    assert!(
+        std::fs::symlink_metadata(&link)
+            .unwrap()
+            .file_type()
+            .is_symlink()
+    );
+    assert_eq!(std::fs::read(&outside).unwrap(), vec![7u8; 12]);
+    assert!(demos.is_dir());
+}
+
+#[cfg(unix)]
+#[test]
+fn a_linked_old_demo_cache_is_not_followed() {
+    let tmp = tempfile::tempdir().unwrap();
+    let target = tmp.path().join("elsewhere");
+    let demo = target.join("7.dem");
+    let part = target.join(".8.dem.AbC123.part");
+    write(&demo, 40);
+    write(&part, 30);
+    age(&part, 2 * DAY);
+    let demos = tmp.path().join("demos");
+    std::os::unix::fs::symlink(&target, &demos).unwrap();
+    assert_eq!(sweep(&roots(tmp.path())), Freed::default());
+    assert!(demo.exists() && part.exists());
+    assert!(
+        std::fs::symlink_metadata(&demos)
+            .unwrap()
+            .file_type()
+            .is_symlink()
+    );
 }
 
 // A clock that jumped back leaves a part dated ahead of now; it reads as fresh.
@@ -353,6 +434,7 @@ fn a_folder_named_like_a_file_leftover_stays() {
         t.join("apps/TF2Tools.AppImage.bak"),
         t.join("apps/.tf2tools-update-6.0.3"),
         t.join("demos/.7.dem.AbC123.part"),
+        t.join("demos/7.dem"),
         t.join("temp/tf2tools-update-6.0.3-setup.exe"),
         t.join("data/library/huds/a/.tf2tools/thumbnail.webp"),
         t.join("tf/custom/.tf2tools-AbC123.part"),

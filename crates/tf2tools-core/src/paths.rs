@@ -94,8 +94,9 @@ impl DataDir {
         self.image_cache.with_file_name("weapon-icons")
     }
 
-    /// The downloaded demos.tf demo cache: `<cache home>/tf2tools/demos` beside the store's
-    /// image cache, `<root>/cache/demos` from `at`.
+    /// The folder older builds kept downloaded demos.tf demos in, now cleared at start-up:
+    /// `<cache home>/tf2tools/demos` beside the store's image cache, `<root>/cache/demos`
+    /// from `at`.
     pub fn demo_cache_dir(&self) -> PathBuf {
         self.image_cache.with_file_name("demos")
     }

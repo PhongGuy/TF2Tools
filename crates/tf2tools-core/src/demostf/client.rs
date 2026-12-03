@@ -308,7 +308,7 @@ fn unpaced_http(config: &StoreConfig, endpoints: &DemosEndpoints) -> Http {
 }
 
 /// A hidden part file beside `dest`, so the final rename never crosses a filesystem.
-pub(super) fn part_beside(dest: &Path) -> Result<tempfile::NamedTempFile, DemosError> {
+fn part_beside(dest: &Path) -> Result<tempfile::NamedTempFile, DemosError> {
     let dir = match dest.parent() {
         Some(dir) if !dir.as_os_str().is_empty() => dir,
         _ => Path::new("."),
@@ -322,7 +322,7 @@ pub(super) fn part_beside(dest: &Path) -> Result<tempfile::NamedTempFile, DemosE
 }
 
 /// A filesystem failure while saving a demo.
-pub(super) fn write_failure(error: std::io::Error) -> DemosError {
+fn write_failure(error: std::io::Error) -> DemosError {
     DemosError::Write {
         message: error.to_string(),
     }
