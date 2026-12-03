@@ -49,25 +49,23 @@ pub use cleanup::{CleanupRoots, Freed, sweep_game_leftovers, sweep_leftovers};
 pub use crosshair_catalog::{BuiltinCrosshair, BuiltinCrosshairs};
 pub use db::Database;
 pub use demostf::{
-    DEMO_CACHE_HIGH, DEMO_CACHE_LOW, DEMO_LIMIT, DemoCache, DemoCursor, DemoDetail, DemoFormat,
-    DemoListQuery, DemoPage, DemoPlayer, DemoQuery, DemoSummary, DemosClient, DemosEndpoints,
-    DemosRange, merge_demos, pick_demo,
+    DEMO_LIMIT, DemoCursor, DemoDetail, DemoFormat, DemoListQuery, DemoPage, DemoPlayer, DemoQuery,
+    DemoSummary, DemosClient, DemosEndpoints, DemosRange, merge_demos, pick_demo,
 };
 pub use error::{
     ApplyModulesError, ApplyPresetError, ApplyProfileError, ArchiveError, BorrowSourceError,
-    BrowseError, CatalogError, CheckFavoriteError, CopyHudError, DataDirError, DemoCacheError,
-    DemoClearError, DemosError, DetectError, DownloadError, FavoriteError, FilesError,
-    FontCheckError, FontInstallError, GbAddonCheckError, GbAddonFetchError, GbAddonInstallError,
-    GbMapInstallError, GbMapRemoveError, GbMapSearchError, HistoryError, HudFilesError,
-    HudLoadError, ImageError, ImportError, InstallError, InstallMastercomfigError, KeepHudError,
-    KvParseError, LibraryError, LogError, LogParseError, LogsCacheError, LogsFetchError,
-    LogsSyncError, MakeHudError, MapDownloadError, MapRemoveError, MastercomfigStatusError,
-    ModuleCatalogError, OpenError, PackAudioError, PaintError, PlayerInputError, PngReadError,
-    PngWriteError, PresetError, PreviewError, ProfileError, QueryError, RecipeError,
-    ReinstallError, RemoveMastercomfigError, ResolveError, RestoreMastercomfigError, SchemaError,
-    SettingPicturesError, SettingsError, StorageError, SyncError, TakeOverError, UpdateApplyError,
-    UpdateCheckError, UpdateCopyError, UpdateDownloadError, VpkError, VtfError, WavError,
-    WeaponIconsError, WeaponNamesError,
+    BrowseError, CatalogError, CheckFavoriteError, CopyHudError, DataDirError, DemosError,
+    DetectError, DownloadError, FavoriteError, FilesError, FontCheckError, FontInstallError,
+    GbAddonCheckError, GbAddonFetchError, GbAddonInstallError, GbMapInstallError, GbMapRemoveError,
+    GbMapSearchError, HistoryError, HudFilesError, HudLoadError, ImageError, ImportError,
+    InstallError, InstallMastercomfigError, KeepHudError, KvParseError, LibraryError, LogError,
+    LogParseError, LogsCacheError, LogsFetchError, LogsSyncError, MakeHudError, MapDownloadError,
+    MapRemoveError, MastercomfigStatusError, ModuleCatalogError, OpenError, PackAudioError,
+    PaintError, PlayerInputError, PngReadError, PngWriteError, PresetError, PreviewError,
+    ProfileError, QueryError, RecipeError, ReinstallError, RemoveMastercomfigError, ResolveError,
+    RestoreMastercomfigError, SchemaError, SettingPicturesError, SettingsError, StorageError,
+    SyncError, TakeOverError, UpdateApplyError, UpdateCheckError, UpdateCopyError,
+    UpdateDownloadError, VpkError, VtfError, WavError, WeaponIconsError, WeaponNamesError,
 };
 pub use fonts::{
     FontCheck, FontHost, FontHostError, FontInstallReport, FontIssue, FontSkipReason, HudFont,

@@ -54,7 +54,6 @@ pub use gb_map_download::GbMapDownload;
 pub use gb_map_fallback::GbMapSearchProgress;
 pub use gb_maps::GbMapGamemode;
 use http::{API_BODY_LIMIT, Http, NetFailure, Redirects, Timeouts};
-pub(crate) use images::{dir_size, sweep};
 pub use items::{StoreFile, StoreItem, StoreItemId};
 pub(crate) use maps::{BSP_MAGIC, is_map_name};
 pub use maps::{

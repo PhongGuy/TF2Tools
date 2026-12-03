@@ -26,15 +26,13 @@ pub enum StorageKind {
     StoreData,
     /// Store images and game weapon icons.
     ImageCache,
-    /// Demos downloaded to watch from demos.tf and logs.tf.
-    DemoCache,
     /// Install scratch and downloaded updates waiting to install.
     Temporary,
 }
 
 impl StorageKind {
     /// Every kind, in the order the Settings page lists them.
-    pub const ALL: [StorageKind; 9] = [
+    pub const ALL: [StorageKind; 8] = [
         StorageKind::Huds,
         StorageKind::Sounds,
         StorageKind::Crosshairs,
@@ -42,7 +40,6 @@ impl StorageKind {
         StorageKind::LogsTf,
         StorageKind::StoreData,
         StorageKind::ImageCache,
-        StorageKind::DemoCache,
         StorageKind::Temporary,
     ];
 
@@ -55,8 +52,7 @@ impl StorageKind {
             StorageKind::LogsTf => 4,
             StorageKind::StoreData => 5,
             StorageKind::ImageCache => 6,
-            StorageKind::DemoCache => 7,
-            StorageKind::Temporary => 8,
+            StorageKind::Temporary => 7,
         }
     }
 }
@@ -65,8 +61,8 @@ impl StorageKind {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct StorageUse {
-    bytes: [u64; 9],
-    unpacked: [u64; 9],
+    bytes: [u64; 8],
+    unpacked: [u64; 8],
 }
 
 impl StorageUse {
@@ -93,7 +89,7 @@ impl StorageUse {
 }
 
 impl Library {
-    /// Measures every kind TF2Tools keeps. Blocking: it walks the library, image and demo caches
+    /// Measures every kind TF2Tools keeps. Blocking: it walks the library and image caches
     /// and `<data>/tmp`, looks for staged updates, and reads the database sizes in one read
     /// transaction.
     ///
@@ -124,11 +120,6 @@ impl Library {
             })
             .map_err(io_error)?;
         }
-        // Partial downloads count too: they take disk space until they finish or are swept.
-        walk_files(&self.dir.demo_cache_dir(), false, |_, len, _| {
-            use_.add(StorageKind::DemoCache, len, len);
-        })
-        .map_err(io_error)?;
         walk_files(&self.dir.tmp_dir(), false, |_, len, _| {
             use_.add(StorageKind::Temporary, len, len);
         })

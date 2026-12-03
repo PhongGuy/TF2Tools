@@ -158,7 +158,7 @@ impl DiskCache {
 }
 
 /// The total length of the files directly in `dir`.
-pub(crate) fn dir_size(dir: &Path) -> std::io::Result<u64> {
+fn dir_size(dir: &Path) -> std::io::Result<u64> {
     Ok(files(dir)?.iter().map(|(_, len, _)| len).sum())
 }
 
@@ -178,7 +178,7 @@ fn files(dir: &Path) -> std::io::Result<Vec<(PathBuf, u64, SystemTime)>> {
 /// Deletes oldest-mtime files in `dir` until at most `low` bytes remain; returns the bytes left.
 /// Files `keep` accepts count toward the total but are never deleted, so the total can stay
 /// above `low` when they alone exceed it.
-pub(crate) fn sweep(dir: &Path, low: u64, keep: &dyn Fn(&Path) -> bool) -> std::io::Result<u64> {
+fn sweep(dir: &Path, low: u64, keep: &dyn Fn(&Path) -> bool) -> std::io::Result<u64> {
     let mut found = files(dir)?;
     found.sort_by_key(|(_, _, modified)| *modified);
     let mut total: u64 = found.iter().map(|(_, len, _)| len).sum();

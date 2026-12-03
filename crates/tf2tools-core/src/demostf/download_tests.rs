@@ -141,6 +141,19 @@ async fn a_demo_past_the_cap_stops_and_leaves_no_part_file() {
     assert_eq!(entries(dir.path()), ["m.dem"]);
 }
 
+#[tokio::test]
+async fn a_failed_download_into_a_fresh_folder_leaves_no_file_at_all() {
+    let (_server, client, url) = serving(ResponseTemplate::new(200).set_body_bytes(bytes())).await;
+    let client = client.with_limit(100);
+    let dir = tempfile::tempdir().unwrap();
+    let dest = dir.path().join("m.dem");
+    let failed = client
+        .download_demo(&summary(&url), &dest, &no_progress)
+        .await;
+    assert!(failed.is_err(), "{failed:?}");
+    assert!(entries(dir.path()).is_empty(), "{:?}", entries(dir.path()));
+}
+
 // demos.tf moves demos older than about a month to its freezer host.
 #[tokio::test]
 async fn an_archived_demo_downloads_from_the_freezer_host() {
