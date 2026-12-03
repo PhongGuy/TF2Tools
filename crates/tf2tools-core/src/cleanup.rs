@@ -138,8 +138,9 @@ impl Freed {
 
 /// Removes leftovers under `roots`: the v5 web view's data, the local data folder once it is
 /// empty, the old demo cache folder's demos and aged parts (then the folder once empty), stale
-/// update downloads, the previous AppImage backup and v5 webp thumbnails. Parts older than `max_part_age` before `now` are leftovers; a missing root
-/// frees nothing. Never fails; a removal that fails is logged and skipped.
+/// update downloads, the previous AppImage backup and v5 webp thumbnails. Parts older than
+/// `max_part_age` before `now` are leftovers; a missing root frees nothing. Never fails; a
+/// removal that fails is logged and skipped.
 pub fn sweep_leftovers(roots: &CleanupRoots, now: SystemTime, max_part_age: Duration) -> Freed {
     let mut freed = Freed::default();
     for name in WEB_VIEW_NAMES {
