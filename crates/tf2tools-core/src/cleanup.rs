@@ -3,7 +3,8 @@
 //! Each sweep looks only at exact names directly inside caller-passed roots, so every check is
 //! one stat or one shallow `read_dir`. A link found under a root is unlinked, never followed. A
 //! link at a sweep root itself is followed when its entries are read, but only the exact names
-//! directly inside it are removed. A failed removal is logged and left out of `Freed`.
+//! directly inside it are removed; the old demo cache root is the exception and is never followed.
+//! A failed removal is logged and left out of `Freed`.
 
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
@@ -89,7 +90,7 @@ impl CleanupRoots {
         &self.local_data
     }
 
-    /// The downloaded demo cache.
+    /// The demo cache folder older builds used.
     pub fn demo_cache(&self) -> &Path {
         &self.demo_cache
     }
@@ -136,8 +137,8 @@ impl Freed {
 }
 
 /// Removes leftovers under `roots`: the v5 web view's data, the local data folder once it is
-/// empty, crash-left demo parts, stale update downloads, the previous AppImage backup and v5
-/// webp thumbnails. Parts older than `max_part_age` before `now` are leftovers; a missing root
+/// empty, the old demo cache folder's demos and aged parts (then the folder once empty), stale
+/// update downloads, the previous AppImage backup and v5 webp thumbnails. Parts older than `max_part_age` before `now` are leftovers; a missing root
 /// frees nothing. Never fails; a removal that fails is logged and skipped.
 pub fn sweep_leftovers(roots: &CleanupRoots, now: SystemTime, max_part_age: Duration) -> Freed {
     let mut freed = Freed::default();
@@ -147,7 +148,7 @@ pub fn sweep_leftovers(roots: &CleanupRoots, now: SystemTime, max_part_age: Dura
     remove(&roots.local_data.join(EDGE_WEB_VIEW), &mut freed);
     remove_empty_local_data(roots, &mut freed);
     let aged = Aged { now, max_part_age };
-    remove_aged(&roots.demo_cache, is_demo_part, aged, &mut freed);
+    retire_demo_cache(&roots.demo_cache, aged, &mut freed);
     if let Some(appimage) = &roots.appimage {
         sweep_beside_appimage(appimage, aged, &mut freed);
     }
@@ -212,6 +213,37 @@ fn remove_aged(dir: &Path, ours: fn(&str) -> bool, aged: Aged, freed: &mut Freed
     }
 }
 
+// Nothing fills the old demo cache any more, so its own demos and aged parts go, then the folder
+// if that left it empty. A linked root, inner links, folders and any other name are left alone.
+fn retire_demo_cache(root: &Path, aged: Aged, freed: &mut Freed) {
+    if !is_real_dir(root) {
+        return;
+    }
+    for path in entries(root) {
+        let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
+            continue;
+        };
+        let Ok(meta) = std::fs::symlink_metadata(&path) else {
+            continue;
+        };
+        let ours = is_demo_name(name) || (is_demo_part(name) && aged.is_old(&meta));
+        if !meta.file_type().is_file() || !ours {
+            continue;
+        }
+        match std::fs::remove_file(&path) {
+            Ok(()) => freed.add(&path, meta.len()),
+            Err(err) => warn(&path, &err),
+        }
+    }
+    // A folder still holding the player's files is expected, so that is not worth a warning.
+    match std::fs::remove_dir(root) {
+        Ok(()) => freed.add(root, 0),
+        Err(err) => {
+            tracing::debug!(path = %root.display(), error = %err, "kept the old demo cache folder");
+        }
+    }
+}
+
 // v6 renders each HUD's thumbnail as a jpg, so the v5 webp goes only once a jpg sits beside it,
 // and only inside real (not linked) folders.
 fn remove_v5_thumbnails(huds: &Path, freed: &mut Freed) {
@@ -258,6 +290,12 @@ fn is_demo_part(name: &str) -> bool {
     rest.split_once(".dem.").is_some_and(|(id, random)| {
         !id.is_empty() && id.bytes().all(|b| b.is_ascii_digit()) && random6(random)
     })
+}
+
+// `{id}.dem`, a demo the old cache kept under its numeric id.
+fn is_demo_name(name: &str) -> bool {
+    name.strip_suffix(".dem")
+        .is_some_and(|id| !id.is_empty() && id.bytes().all(|b| b.is_ascii_digit()))
 }
 
 // `.tf2tools-XXXXXX.part`, a store download's temp file in `tf/custom` or `tf/maps`.
