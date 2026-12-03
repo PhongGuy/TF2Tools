@@ -7989,7 +7989,6 @@ dependencies = [
  "gpui-base",
  "gpui-component",
  "gpui-kit",
- "gpui-pre-linux",
  "image",
  "rodio",
  "rust-embed",
