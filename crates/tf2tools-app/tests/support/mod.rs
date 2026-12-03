@@ -39,10 +39,7 @@ use tf2tools_core::{LogEntry, LogQuery};
 use wiremock::matchers::{method, path, query_param};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
-pub mod demo_viewer;
 pub mod demostf;
-pub mod fake_props;
-pub mod fake_rig;
 pub mod file_drop;
 pub mod fonts;
 pub mod graphics;
@@ -59,9 +56,6 @@ pub mod update_feed;
 
 #[path = "../../../tf2tools-core/tests/common/hud_stock.rs"]
 pub mod hud_stock;
-
-#[path = "../../../tf2tools-core/tests/common/demo_view.rs"]
-pub mod demo_view_fixtures;
 
 /// Kit, theme and reduced motion, as the app sets them up.
 pub fn init(cx: &mut TestAppContext) {
@@ -2076,4 +2070,13 @@ pub fn cancelled_join() -> tokio::task::JoinError {
     let task = rt.spawn(std::future::pending::<()>());
     task.abort();
     rt.block_on(task).unwrap_err()
+}
+
+/// Whether `inner` lies wholly inside `outer`, give or take half a pixel of rounding.
+pub fn inside(inner: Bounds<Pixels>, outer: Bounds<Pixels>) -> bool {
+    let slack = px(0.5);
+    inner.left() >= outer.left() - slack
+        && inner.top() >= outer.top() - slack
+        && inner.right() <= outer.right() + slack
+        && inner.bottom() <= outer.bottom() + slack
 }

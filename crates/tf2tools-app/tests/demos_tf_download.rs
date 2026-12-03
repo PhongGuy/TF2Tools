@@ -8,11 +8,11 @@ use tf2tools_app::picker::{PickKind, ScriptedPicker};
 use tf2tools_core::DemoCache;
 
 use crate::support;
-use crate::support::demo_viewer::inside;
 use crate::support::demostf::{
     Demo, DemosTf, demo, demos_tf_shell_picking, list_body, mount_before, mount_first, wait_end,
     wait_ids,
 };
+use crate::support::inside;
 use crate::support::logstf::{Gate, mount_held, requests_to};
 
 const FILE: &[u8] = b"a demo file";
@@ -75,11 +75,11 @@ fn download_saves_the_demo_where_the_player_chose(cx: &mut TestAppContext) {
     assert_eq!(s.picker.asked(), [PickKind::Demo]);
     idle(cx, &s);
     let cached = DemoCache::new(s.env.data.demo_cache_dir()).path_for(7);
-    assert!(!cached.exists(), "a save never fills the viewer cache");
+    assert!(!cached.exists(), "a save never fills the demo cache");
 }
 
 #[gpui_kit::test]
-fn a_demo_cached_by_watch_saves_without_a_file_request(cx: &mut TestAppContext) {
+fn a_cached_demo_saves_without_a_file_request(cx: &mut TestAppContext) {
     let target = tempfile::tempdir().unwrap();
     let path = target.path().join("m.dem");
     let s = served(cx, &[demo(7)], vec![path.clone()]);
@@ -105,6 +105,30 @@ fn a_private_demo_cannot_be_downloaded(cx: &mut TestAppContext) {
         s.d.s.win,
         ids::demos_tf_download(7)
     ));
+}
+
+// The disabled Download says why: the demo has no file to fetch.
+#[gpui_kit::test]
+fn a_private_demo_says_it_is_private(cx: &mut TestAppContext) {
+    let private = Demo {
+        public: false,
+        ..demo(7)
+    };
+    let s = served(cx, &[private], Vec::new());
+    assert_eq!(
+        support::label_of(cx, s.d.s.win, ids::demos_tf_download(7)).as_deref(),
+        Some("Private")
+    );
+    cx.simulate_window_resize(s.d.s.win, size(px(800.), px(600.)));
+    support::settle(cx, s.d.s.win);
+    let list = support::bounds_of(cx, s.d.s.win, ids::DEMOS_TF_LIST).unwrap();
+    let length = support::bounds_of(cx, s.d.s.win, ids::demos_tf_row_duration(7)).unwrap();
+    let download = support::bounds_of(cx, s.d.s.win, ids::demos_tf_download(7)).unwrap();
+    assert!(inside(download, list), "{download:?} leaves {list:?}");
+    assert!(
+        download.left() >= length.right(),
+        "{download:?} covers Length"
+    );
 }
 
 #[gpui_kit::test]
@@ -162,24 +186,92 @@ fn a_failed_save_says_why_and_writes_nothing(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn download_and_watch_fit_an_800_px_window(cx: &mut TestAppContext) {
+fn download_fits_an_800_px_window(cx: &mut TestAppContext) {
     let s = served(cx, &[demo(7)], Vec::new());
     cx.simulate_window_resize(s.d.s.win, size(px(800.), px(600.)));
     support::settle(cx, s.d.s.win);
     let list = support::bounds_of(cx, s.d.s.win, ids::DEMOS_TF_LIST).unwrap();
     let length = support::bounds_of(cx, s.d.s.win, ids::demos_tf_row_duration(7)).unwrap();
-    for id in [ids::demos_tf_download(7), ids::demos_tf_watch(7)] {
-        let part = support::bounds_of(cx, s.d.s.win, id.clone()).unwrap();
-        assert!(inside(part, list), "{id:?} at {part:?} leaves {list:?}");
-    }
     let download = support::bounds_of(cx, s.d.s.win, ids::demos_tf_download(7)).unwrap();
-    let watch = support::bounds_of(cx, s.d.s.win, ids::demos_tf_watch(7)).unwrap();
+    assert!(
+        inside(download, list),
+        "Download at {download:?} leaves {list:?}"
+    );
     assert!(
         download.left() >= length.right(),
         "Download {download:?} covers Length {length:?}"
     );
-    assert!(
-        watch.left() >= download.right(),
-        "Watch {watch:?} covers Download {download:?}"
+}
+
+#[gpui_kit::test]
+fn a_downloaded_demo_offers_show_file(cx: &mut TestAppContext) {
+    let target = tempfile::tempdir().unwrap();
+    let path = target.path().join("my demo.dem");
+    let s = served(cx, &[demo(7)], vec![path.clone()]);
+    s.server.mount_bytes(ROUTE, FILE.to_vec());
+    assert!(support::present(cx, s.d.s.win, ids::demos_tf_download(7)));
+    assert!(!support::present(cx, s.d.s.win, ids::demos_tf_show_file(7)));
+    support::click_id(cx, s.d.s.win, ids::demos_tf_download(7));
+    toast(cx, &s);
+    idle(cx, &s);
+    support::settle(cx, s.d.s.win);
+    assert_eq!(
+        support::label_of(cx, s.d.s.win, ids::demos_tf_download(7)).as_deref(),
+        Some("Download demo"),
+        "Download stays after a save"
     );
+    assert_eq!(
+        support::label_of(cx, s.d.s.win, ids::demos_tf_show_file(7)).as_deref(),
+        Some("Show file")
+    );
+    support::click_id(cx, s.d.s.win, ids::demos_tf_show_file(7));
+    assert_eq!(s.picker.revealed(), [path]);
+}
+
+#[gpui_kit::test]
+fn show_file_for_a_deleted_demo_says_so_and_goes_away(cx: &mut TestAppContext) {
+    let target = tempfile::tempdir().unwrap();
+    let path = target.path().join("my demo.dem");
+    let s = served(cx, &[demo(7)], vec![path.clone()]);
+    s.server.mount_bytes(ROUTE, FILE.to_vec());
+    support::click_id(cx, s.d.s.win, ids::demos_tf_download(7));
+    toast(cx, &s);
+    idle(cx, &s);
+    std::fs::remove_file(&path).unwrap();
+    support::click_id(cx, s.d.s.win, ids::demos_tf_show_file(7));
+    // The save's own toast may still show, so look through every toast.
+    support::wait_real(cx, "the gone toast", |cx| {
+        support::toast_labels(cx, s.d.s.win)
+            .iter()
+            .any(|t| t.starts_with("The downloaded demo"))
+    });
+    assert!(s.picker.revealed().is_empty());
+    support::settle(cx, s.d.s.win);
+    assert!(!support::present(cx, s.d.s.win, ids::demos_tf_show_file(7)));
+    assert!(support::present(cx, s.d.s.win, ids::demos_tf_download(7)));
+}
+
+#[gpui_kit::test]
+fn show_file_fits_an_800_px_window(cx: &mut TestAppContext) {
+    let target = tempfile::tempdir().unwrap();
+    let s = served(cx, &[demo(7)], vec![target.path().join("m.dem")]);
+    s.server.mount_bytes(ROUTE, FILE.to_vec());
+    support::click_id(cx, s.d.s.win, ids::demos_tf_download(7));
+    toast(cx, &s);
+    idle(cx, &s);
+    cx.simulate_window_resize(s.d.s.win, size(px(800.), px(600.)));
+    support::settle(cx, s.d.s.win);
+    let list = support::bounds_of(cx, s.d.s.win, ids::DEMOS_TF_LIST).unwrap();
+    let length = support::bounds_of(cx, s.d.s.win, ids::demos_tf_row_duration(7)).unwrap();
+    let parts = [ids::demos_tf_download(7), ids::demos_tf_show_file(7)];
+    let mut left = length.right();
+    for id in parts {
+        let part = support::bounds_of(cx, s.d.s.win, id.clone()).unwrap();
+        assert!(inside(part, list), "{id:?} at {part:?} leaves {list:?}");
+        assert!(
+            part.left() >= left,
+            "{id:?} at {part:?} covers its left neighbour"
+        );
+        left = part.right();
+    }
 }

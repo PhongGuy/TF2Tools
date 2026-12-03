@@ -426,6 +426,8 @@ impl tf2tools_app::picker::PathPicker for Ordered {
     fn save_to(&self, _: PickKind, _: &str, _: &gpui_kit::App) -> gpui_kit::Task<Option<PathBuf>> {
         gpui_kit::Task::ready(None)
     }
+
+    fn reveal(&self, _: &std::path::Path, _: &gpui_kit::App) {}
 }
 
 fn first_pixel_of_kept_texture(cx: &mut TestAppContext, page: &Entity<HudMakerPage>) -> [u8; 4] {

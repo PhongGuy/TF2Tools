@@ -13,7 +13,6 @@ mod cleanup;
 mod crosshair_catalog;
 pub mod cursor;
 mod db;
-mod demo_view;
 mod demostf;
 mod disk;
 mod error;
@@ -49,48 +48,26 @@ pub use archive::{extract_archive, find_content_root};
 pub use cleanup::{CleanupRoots, Freed, sweep_game_leftovers, sweep_leftovers};
 pub use crosshair_catalog::{BuiltinCrosshair, BuiltinCrosshairs};
 pub use db::Database;
-pub use demo_view::{
-    AnimInput, AnimSlot, AnimSlots, Animation, ArmsRig, AutoLayer, BoneMatrix, BoneMerge, BonePose,
-    CameraMode, CameraView, ClassRig, DemoHeader, DemoKill, DemoSnapshot, DemoTestKill,
-    DemoTestMover, DemoTestParty, DemoTestProp, DemoTestShot, DemoTracks, EyePose, FlyInput,
-    FollowPose, FreeFly, GameMaterials, ItemTables, KillParty, LightTile, Lightmap, LightmapLayout,
-    MAX_DEMO_BYTES, MAX_KILLS, MAX_MAP_BYTES, MAX_MAP_TRIANGLES, MAX_MOVER_SAMPLES,
-    MAX_PROJECTILE_SAMPLES, MAX_PROP_INSTANCES, MAX_PROP_SAMPLES, MAX_SNAPSHOT_BYTES,
-    MAX_TRACK_SAMPLES, MapMaterial, MapMesh, MapProps, MapTexture, MapTextures, MaterialLook,
-    MaterialRange, MeshGroup, ModelTextures, MoveState, Movement, MoverPart, MoverPose,
-    PlaybackClock, PlaybackEvent, PlayerId, PoseParam, ProjectileKind, ProjectileView,
-    PropInstance, PropLight, PropModel, PropView, RigBone, RigMesh, SKY_BUDGET_BYTES, SKY_FACES,
-    Sequence, Skeleton, SkyBox, SkyCamera, SnapshotPlayer, SpectatorCamera, StudioMaterials,
-    StudioPak, Surface, TargetLife, TexelFormat, TextureLimits, TrackCut, ViewAction, ViewEvent,
-    ViewInput, WeaponModel, WeaponModels, load_map_file, load_map_file_capped, load_map_mesh,
-    load_map_props, load_map_props_and_materials, load_map_textures, load_map_textures_capped,
-    load_model_textures, load_prop_models, load_sky_box, read_demo_header, read_demo_playback,
-    read_demo_snapshot, read_demo_tracks, vhv_light,
-};
-// The logs page already owns `TrackedPlayer` at the root, so the demo one is renamed here.
-pub use demo_view::TrackedPlayer as DemoTrackedPlayer;
 pub use demostf::{
     DEMO_CACHE_HIGH, DEMO_CACHE_LOW, DEMO_LIMIT, DemoCache, DemoCursor, DemoDetail, DemoFormat,
     DemoListQuery, DemoPage, DemoPlayer, DemoQuery, DemoSummary, DemosClient, DemosEndpoints,
     DemosRange, merge_demos, pick_demo,
 };
 pub use error::{
-    AnimSlotsError, ApplyModulesError, ApplyPresetError, ApplyProfileError, ArchiveError,
-    BorrowSourceError, BrowseError, CatalogError, CheckFavoriteError, CopyHudError, DataDirError,
-    DemoCacheError, DemoClearError, DemoHeaderError, DemoSnapshotError, DemoTracksError,
-    DemosError, DetectError, DownloadError, FavoriteError, FilesError, FontCheckError,
-    FontInstallError, GbAddonCheckError, GbAddonFetchError, GbAddonInstallError, GbMapInstallError,
-    GbMapRemoveError, GbMapSearchError, HistoryError, HudFilesError, HudLoadError, ImageError,
-    ImportError, InstallError, InstallMastercomfigError, KeepHudError, KvParseError, LibraryError,
-    LogError, LogParseError, LogsCacheError, LogsFetchError, LogsSyncError, MakeHudError,
-    MapDownloadError, MapMeshError, MapPropsError, MapRemoveError, MapTexturesError,
-    MastercomfigStatusError, ModelTexturesError, ModuleCatalogError, OpenError, PackAudioError,
-    PaintError, PlayerInputError, PngReadError, PngWriteError, PresetError, PreviewError,
-    ProfileError, QueryError, RecipeError, ReinstallError, RemoveMastercomfigError, ResolveError,
-    RestoreMastercomfigError, RigLoadError, SchemaError, SettingPicturesError, SettingsError,
-    SkyBoxError, StorageError, SyncError, TakeOverError, UpdateApplyError, UpdateCheckError,
-    UpdateCopyError, UpdateDownloadError, VpkError, VtfError, WavError, WeaponIconsError,
-    WeaponModelsError, WeaponNamesError,
+    ApplyModulesError, ApplyPresetError, ApplyProfileError, ArchiveError, BorrowSourceError,
+    BrowseError, CatalogError, CheckFavoriteError, CopyHudError, DataDirError, DemoCacheError,
+    DemoClearError, DemosError, DetectError, DownloadError, FavoriteError, FilesError,
+    FontCheckError, FontInstallError, GbAddonCheckError, GbAddonFetchError, GbAddonInstallError,
+    GbMapInstallError, GbMapRemoveError, GbMapSearchError, HistoryError, HudFilesError,
+    HudLoadError, ImageError, ImportError, InstallError, InstallMastercomfigError, KeepHudError,
+    KvParseError, LibraryError, LogError, LogParseError, LogsCacheError, LogsFetchError,
+    LogsSyncError, MakeHudError, MapDownloadError, MapRemoveError, MastercomfigStatusError,
+    ModuleCatalogError, OpenError, PackAudioError, PaintError, PlayerInputError, PngReadError,
+    PngWriteError, PresetError, PreviewError, ProfileError, QueryError, RecipeError,
+    ReinstallError, RemoveMastercomfigError, ResolveError, RestoreMastercomfigError, SchemaError,
+    SettingPicturesError, SettingsError, StorageError, SyncError, TakeOverError, UpdateApplyError,
+    UpdateCheckError, UpdateCopyError, UpdateDownloadError, VpkError, VtfError, WavError,
+    WeaponIconsError, WeaponNamesError,
 };
 pub use fonts::{
     FontCheck, FontHost, FontHostError, FontInstallReport, FontIssue, FontSkipReason, HudFont,
@@ -168,7 +145,7 @@ pub use setting_pictures::{
     Crop, PictureManifest, REASON_KEYS, Reload, SettingPicture, SettingPictures, SettingShot,
     ShotStep, ValueShot,
 };
-pub use settings::{LookSensitivity, Settings, Volume};
+pub use settings::{Settings, Volume};
 pub use store::{
     AddonCard, AddonCatalog, AddonCategory, AddonCredit, AddonCreditGroup, AddonCursor, AddonFile,
     AddonProfile, AddonQuery, AddonSection, AddonSort, AddonStep, Availability, DownloadPhase,

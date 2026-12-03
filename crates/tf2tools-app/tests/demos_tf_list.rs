@@ -1,6 +1,8 @@
 //! The Demos.tf list: its first page, rows, states and paging.
 use gpui_kit::TestAppContext;
 use tf2tools_app::ids;
+use tf2tools_app::services::Tf2State;
+use tf2tools_app::shell::route::Page;
 
 use crate::support;
 use crate::support::demostf::{
@@ -8,6 +10,21 @@ use crate::support::demostf::{
     shown_ids, to_end, wait_end, wait_ids, wait_quiet,
 };
 use crate::support::logstf::{Gate, mount_held, unix_now};
+
+#[gpui_kit::test]
+fn the_page_opens_on_its_list_with_a_preview_badge(cx: &mut TestAppContext) {
+    // The list asks demos.tf over the tokio bridge, so the test executor may park.
+    cx.executor().allow_parking();
+    let env = support::env();
+    let s = support::shell_window(cx, &env, Tf2State::Missing { saved: None });
+    assert!(!support::present(cx, s.win, ids::DEMOS_TF_PREVIEW_BADGE));
+    support::click_nav(cx, s.win, Page::DemosTf);
+    assert!(support::present(cx, s.win, ids::DEMOS_TF_LIST));
+    assert_eq!(
+        support::label_of(cx, s.win, ids::DEMOS_TF_PREVIEW_BADGE).as_deref(),
+        Some("Preview")
+    );
+}
 
 #[gpui_kit::test]
 fn the_list_shows_the_last_week_newest_first(cx: &mut TestAppContext) {
@@ -45,7 +62,6 @@ fn the_list_shows_the_last_week_newest_first(cx: &mut TestAppContext) {
         Some("28:34")
     );
     assert!(support::present(cx, d.s.win, ids::demos_tf_row_date(12)));
-    assert!(support::present(cx, d.s.win, ids::DEMOS_TF_OPEN));
     assert!(!support::present(cx, d.s.win, ids::DEMOS_TF_LOADING));
     let q = &list_queries(&server)[0];
     let after: i64 = q["after"].parse().unwrap();

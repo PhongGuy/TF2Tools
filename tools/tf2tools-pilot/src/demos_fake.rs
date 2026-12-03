@@ -1,15 +1,12 @@
-//! A loopback stand-in for demos.tf, so a seeded QA boot shows a Demos.tf list and can open a
+//! A loopback stand-in for demos.tf, so a seeded QA boot shows a Demos.tf list and can download a
 //! demo without the network. The shared fake serves it under `/demostf`: six fixed rows and
-//! header-only demo files.
+//! small stub demo files.
 
-use std::path::Path;
-
-use crate::demo_view::{BspOptions, bsp, demo_header};
 use crate::fake_http;
 
-/// The map most rows name; `seed_map` writes it to the fake game.
+/// The map most rows name.
 pub const SEEDED_MAP: &str = "cp_pilot";
-/// The map one row names and the seed never writes, so the page shows a missing map.
+/// The map one row names, so the list shows more than one map.
 pub const MISSING_MAP: &str = "koth_pilot";
 
 /// The demos.tf routes of the shared fake on 127.0.0.1; it serves until the process exits.
@@ -30,16 +27,6 @@ impl DemosFake {
     pub fn base(&self) -> &str {
         &self.base
     }
-}
-
-/// Writes `bsp(&BspOptions::default())` to `<game>/tf/maps/<SEEDED_MAP>.bsp`, creating dirs.
-pub fn seed_map(game: &Path) -> std::io::Result<()> {
-    let maps = game.join("tf/maps");
-    std::fs::create_dir_all(&maps)?;
-    std::fs::write(
-        maps.join(format!("{SEEDED_MAP}.bsp")),
-        bsp(&BspOptions::default()),
-    )
 }
 
 /// Where a row's file lives on the fake.
@@ -100,13 +87,15 @@ pub(crate) fn answer(path: &str, query: &str, base: &str) -> (&'static str, &'st
         ROWS.iter().find(|r| r.id == id && r.store == store)
     });
     match row {
-        Some(row) => (
-            "200 OK",
-            "application/octet-stream",
-            demo_header(row.map, DURATION as f32),
-        ),
+        Some(row) => ("200 OK", "application/octet-stream", demo_stub(row)),
         None => not_found,
     }
+}
+
+// The app only saves a download to disk and never parses it, so a short tagged stub stands in
+// for a real demo; it names the row so a test can tell the files apart.
+fn demo_stub(row: &Row) -> Vec<u8> {
+    format!("HL2DEMO\0pilot demo {} on {}\n", row.id, row.map).into_bytes()
 }
 
 // Every string is fixed ASCII, so `format!` needs no escaping.

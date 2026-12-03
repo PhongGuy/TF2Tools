@@ -3,7 +3,7 @@
 use gpui_kit::SharedString;
 use tf2tools_core::{DemoFormat, DemosError, DemosRange};
 
-use crate::i18n::{Phrase, format, tr};
+use crate::i18n::{Phrase, tr};
 
 /// A demo's row title: its server and both teams, or the server alone when a team is unnamed.
 pub fn demo_title(server: &str, red: &str, blue: &str) -> String {
@@ -66,17 +66,5 @@ pub fn list_error_phrase(error: Option<&DemosError>) -> Phrase {
             | _,
         )
         | None => Phrase::new(|| tr!("logs_tf.demo.down")),
-    }
-}
-
-/// A row's Watch button text: Private for a demo without a file, Watch when idle, and while a
-/// download runs only its whole percent, or nothing before the size is known, so the label
-/// fits the 96 px column in every language beside the button's spinner.
-pub fn watch_label(public: bool, downloading: Option<Option<u8>>) -> Option<SharedString> {
-    match (public, downloading) {
-        (false, _) => Some(tr!("demos_tf.private")),
-        (true, None) => Some(tr!("demos_tf.watch")),
-        (true, Some(None)) => None,
-        (true, Some(Some(done))) => Some(format::percent(u64::from(done))),
     }
 }

@@ -2,7 +2,7 @@
 
 use std::collections::VecDeque;
 use std::ffi::OsStr;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 use gpui_kit::{App, PathPromptOptions, Task};
@@ -29,8 +29,6 @@ pub enum PickKind {
     LogZip,
     /// Where to save a demos.tf demo.
     Demo,
-    /// A TF2 demo to open in the Demo Viewer.
-    OpenDemo,
 }
 
 /// Asks the user for one path; `None` means cancelled or unavailable.
@@ -38,6 +36,8 @@ pub trait PathPicker: Send + Sync {
     fn pick(&self, kind: PickKind, cx: &App) -> Task<Option<PathBuf>>;
     /// Asks where to save a new file, suggesting `suggested_name`; `None` means cancelled.
     fn save_to(&self, kind: PickKind, suggested_name: &str, cx: &App) -> Task<Option<PathBuf>>;
+    /// Shows `path` in the system file manager.
+    fn reveal(&self, path: &Path, cx: &App);
 }
 
 /// The platform's file dialog: `Tf2Folder` picks a directory, every other kind a file.
@@ -63,6 +63,10 @@ impl PathPicker for NativePicker {
         cx.background_executor()
             .spawn(async move { answer.await.ok()?.ok()? })
     }
+
+    fn reveal(&self, path: &Path, cx: &App) {
+        cx.reveal_path(path);
+    }
 }
 
 /// Hands out queued paths in order, then `None`, and records every kind it was asked for.
@@ -70,6 +74,7 @@ pub struct ScriptedPicker {
     picks: Mutex<VecDeque<PathBuf>>,
     asked: Mutex<Vec<PickKind>>,
     suggested: Mutex<Vec<String>>,
+    revealed: Mutex<Vec<PathBuf>>,
     /// When set, every answer waits for `Release::release`, like a dialog left open.
     gate: Option<async_channel::Receiver<()>>,
 }
@@ -89,6 +94,7 @@ impl ScriptedPicker {
             picks: Mutex::new(picks.into_iter().collect()),
             asked: Mutex::new(Vec::new()),
             suggested: Mutex::new(Vec::new()),
+            revealed: Mutex::new(Vec::new()),
             gate: None,
         }
     }
@@ -129,6 +135,11 @@ impl ScriptedPicker {
     pub fn suggested(&self) -> Vec<String> {
         lock(&self.suggested).clone()
     }
+
+    /// Every path `reveal` was asked to show, in order.
+    pub fn revealed(&self) -> Vec<PathBuf> {
+        lock(&self.revealed).clone()
+    }
 }
 
 impl PathPicker for ScriptedPicker {
@@ -141,6 +152,10 @@ impl PathPicker for ScriptedPicker {
         lock(&self.asked).push(kind);
         lock(&self.suggested).push(suggested_name.to_owned());
         self.answer(cx)
+    }
+
+    fn reveal(&self, path: &Path, _: &App) {
+        lock(&self.revealed).push(path.to_owned());
     }
 }
 

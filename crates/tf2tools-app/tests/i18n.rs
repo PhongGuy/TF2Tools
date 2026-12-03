@@ -16,9 +16,6 @@ mod apply;
 #[path = "i18n/de.rs"]
 mod de;
 
-#[path = "i18n/demo_viewer.rs"]
-mod demo_viewer;
-
 #[path = "i18n/demos_tf.rs"]
 mod demos_tf;
 

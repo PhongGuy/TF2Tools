@@ -142,9 +142,9 @@ fn content(
 
 // The Demos.tf page's "Preview" pill beside its title, in the TF2 badge's shape.
 fn preview_badge() -> impl IntoElement + use<> {
-    let text = tr!("demo_viewer.preview");
+    let text = tr!("demos_tf.preview");
     div()
-        .id(ids::DEMO_VIEWER_PREVIEW_BADGE)
+        .id(ids::DEMOS_TF_PREVIEW_BADGE)
         .flex_none()
         .role(Role::Status)
         .aria_label(text.clone())

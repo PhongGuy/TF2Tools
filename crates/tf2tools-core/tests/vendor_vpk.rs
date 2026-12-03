@@ -27,7 +27,7 @@ fn vpk_resolves_to_the_vendored_copy() {
     assert!(vendor.join("LICENSE").is_file());
 }
 
-/// binrw 0.14 is the release a future Rust rejects (E0365); vbsp needs binrw 0.15, which builds.
+/// binrw 0.14 is the release a future Rust rejects (E0365); a binrw that enters the build must be 0.15.
 #[test]
 fn every_locked_binrw_is_0_15() {
     for name in ["binrw", "binrw_derive"] {

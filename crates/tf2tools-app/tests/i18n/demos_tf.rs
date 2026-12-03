@@ -7,10 +7,10 @@ use tf2tools_app::shell::route::Page;
 use crate::LocaleGuard;
 use crate::library::shown_text;
 use crate::support;
-use support::demo_viewer::inside;
 use support::demostf::{
     demo, demos_tf_shell, list_body, mount_before, mount_first, wait_end, wait_ids,
 };
+use support::inside;
 
 #[gpui_kit::test]
 fn the_german_toolbar_fits_an_800_px_window(cx: &mut TestAppContext) {
@@ -25,7 +25,6 @@ fn the_german_toolbar_fits_an_800_px_window(cx: &mut TestAppContext) {
     assert_ne!(empty, "No demos in this range", "not translated");
     let page = support::bounds_of(cx, d.s.win, ids::page(Page::DemosTf)).unwrap();
     for id in [
-        ids::DEMOS_TF_OPEN,
         ids::DEMOS_TF_RANGE,
         ids::DEMOS_TF_FORMAT,
         ids::DEMOS_TF_WIDEN,
@@ -82,8 +81,8 @@ fn the_list_error_follows_a_language_switch(cx: &mut TestAppContext) {
     );
 }
 
-// Download and Watch share the row's action column; translated, both stay inside the list
-// at 800 px and to the right of Length.
+// Download keeps the row's action column; translated, it stays inside the list at 800 px and
+// to the right of Length.
 fn row_actions_fit_an_800_px_window(cx: &mut TestAppContext, code: &str) {
     let _guard = LocaleGuard::switch(code);
     let (env, server) = (support::env(), support::StoreServer::start());
@@ -96,22 +95,14 @@ fn row_actions_fit_an_800_px_window(cx: &mut TestAppContext, code: &str) {
     support::settle(cx, d.s.win);
     let list = support::bounds_of(cx, d.s.win, ids::DEMOS_TF_LIST).unwrap();
     let length = support::bounds_of(cx, d.s.win, ids::demos_tf_row_duration(7)).unwrap();
-    for id in [ids::demos_tf_download(7), ids::demos_tf_watch(7)] {
-        let part = support::bounds_of(cx, d.s.win, id.clone()).unwrap();
-        assert!(
-            inside(part, list),
-            "{code}: {id:?} at {part:?} leaves {list:?}"
-        );
-    }
     let download = support::bounds_of(cx, d.s.win, ids::demos_tf_download(7)).unwrap();
-    let watch = support::bounds_of(cx, d.s.win, ids::demos_tf_watch(7)).unwrap();
+    assert!(
+        inside(download, list),
+        "{code}: Download at {download:?} leaves {list:?}"
+    );
     assert!(
         download.left() >= length.right(),
         "{code}: Download covers Length"
-    );
-    assert!(
-        watch.left() >= download.right(),
-        "{code}: Watch covers Download"
     );
 }
 
