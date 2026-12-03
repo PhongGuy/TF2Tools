@@ -303,7 +303,7 @@ checksum = "f211a51805bc641f3ad5b7664c77d2547af685cc33b4cd8d31964027a46f13f1"
 dependencies = [
  "anstyle",
  "memchr",
- "unicode-width 0.2.2",
+ "unicode-width",
 ]
 
 [[package]]
@@ -1197,7 +1197,7 @@ checksum = "af491d569909a7e4dee0ad7db7f5341fef5c614d5b8ec8cf765732aba3cff681"
 dependencies = [
  "serde",
  "termcolor",
- "unicode-width 0.1.14",
+ "unicode-width",
 ]
 
 [[package]]
@@ -2616,7 +2616,7 @@ dependencies = [
  "smol",
  "tracing",
  "unicode-segmentation",
- "unicode-width 0.2.2",
+ "unicode-width",
  "uuid",
  "windows 0.62.2",
 ]
@@ -3000,8 +3000,8 @@ dependencies = [
 
 [[package]]
 name = "gpui-pilot-host"
-version = "0.12.0"
-source = "git+https://github.com/PhongGuy/gpui-pilot?tag=v0.12.0#a8e52d563e56bc53ece5f5db16346eb37fb42fd9"
+version = "0.14.0"
+source = "git+https://github.com/PhongGuy/gpui-pilot?tag=v0.14.0#3271f5f432bea372eb2e55f1d0c088a220394c56"
 dependencies = [
  "anyhow",
  "async-task",
@@ -3015,8 +3015,8 @@ dependencies = [
 
 [[package]]
 name = "gpui-pilot-protocol"
-version = "0.12.0"
-source = "git+https://github.com/PhongGuy/gpui-pilot?tag=v0.12.0#a8e52d563e56bc53ece5f5db16346eb37fb42fd9"
+version = "0.14.0"
+source = "git+https://github.com/PhongGuy/gpui-pilot?tag=v0.14.0#3271f5f432bea372eb2e55f1d0c088a220394c56"
 dependencies = [
  "serde",
  "serde_json",
@@ -8555,12 +8555,6 @@ name = "unicode-vo"
 version = "0.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b1d386ff53b415b7fe27b50bb44679e2cc4660272694b7b6f3326d8480823a94"
-
-[[package]]
-name = "unicode-width"
-version = "0.1.14"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7dd6e30e90baa6f72411720665d41d89b9a3d039dc45b8faea1ddd07f617f6af"
 
 [[package]]
 name = "unicode-width"
