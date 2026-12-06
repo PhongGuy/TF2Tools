@@ -298,6 +298,88 @@ fn a_curated_item_shows_its_data_and_one_archive(cx: &mut TestAppContext) {
     );
 }
 
+// Opens the curated "rayshud" by raysfire with hud-db `json`, waiting for its store row.
+fn curated_detail(cx: &mut TestAppContext, json: &'static str) -> AnyWindowHandle {
+    let env = support::env();
+    let server = support::StoreServer::start();
+    let repo = server.mount_curated("rayshud", support::hud_zip_bytes("rayshud"), Duration::ZERO);
+    let (win, _) = support::store_window(
+        cx,
+        &env,
+        &server,
+        move |env| support::seed_curated(env, "rayshud", "rayshud", "raysfire", Some(&repo), json),
+        |_, _| support::Blank,
+    );
+    let _d = detail(
+        cx,
+        win,
+        item(
+            StoreKind::CuratedHuds,
+            StoreItemId::Curated("rayshud".into()),
+            "rayshud",
+            false,
+        ),
+        true,
+    );
+    support::wait_real(cx, "the repository link", |cx| {
+        support::present(cx, win, ids::store_detail_link("repo"))
+    });
+    win
+}
+
+// v5's verified HUD: a check 8 px after the name, centred on it, that says why on hover.
+#[gpui_kit::test]
+fn a_verified_curated_hud_shows_a_check_after_its_name(cx: &mut TestAppContext) {
+    let win = curated_detail(cx, r#"{"verified":true}"#);
+    assert_eq!(
+        support::label_of(cx, win, ids::STORE_DETAIL_VERIFIED).as_deref(),
+        Some("Verified")
+    );
+    let name = support::bounds_of(cx, win, ids::STORE_DETAIL_NAME).unwrap();
+    let check = support::bounds_of(cx, win, ids::STORE_DETAIL_VERIFIED).unwrap();
+    assert_eq!(check.origin.x - (name.origin.x + name.size.width), px(8.));
+    assert_eq!(check.size.width, px(20.), "v5's size-5 icon");
+    let mid = |y: gpui_kit::Pixels, h: gpui_kit::Pixels| y + h / 2.;
+    assert!(
+        (mid(check.origin.y, check.size.height) - mid(name.origin.y, name.size.height)).abs()
+            <= px(1.)
+    );
+    cx.update_window(win, |_, w, cx| w.hover(ids::STORE_DETAIL_VERIFIED, cx))
+        .unwrap();
+    support::settle(cx, win);
+    cx.executor().advance_clock(Duration::from_millis(800));
+    support::settle(cx, win);
+    assert_eq!(
+        support::label_of(cx, win, ids::STORE_DETAIL_VERIFIED_TIP).as_deref(),
+        Some("Verified")
+    );
+}
+
+#[gpui_kit::test]
+fn an_unverified_curated_hud_has_no_check(cx: &mut TestAppContext) {
+    let win = curated_detail(cx, r#"{"verified":false}"#);
+    assert!(!support::present(cx, win, ids::STORE_DETAIL_VERIFIED));
+}
+
+// v5's "by author, contributors" line.
+#[gpui_kit::test]
+fn the_author_line_lists_the_contributors_after_the_author(cx: &mut TestAppContext) {
+    let win = curated_detail(cx, r#"{"contributors":["alice","bob"]}"#);
+    assert_eq!(
+        support::label_of(cx, win, ids::STORE_DETAIL_AUTHOR).as_deref(),
+        Some("by raysfire, alice, bob")
+    );
+}
+
+#[gpui_kit::test]
+fn a_curated_hud_without_contributors_reads_by_its_author(cx: &mut TestAppContext) {
+    let win = curated_detail(cx, "{}");
+    assert_eq!(
+        support::label_of(cx, win, ids::STORE_DETAIL_AUTHOR).as_deref(),
+        Some("by raysfire")
+    );
+}
+
 #[test]
 fn sound_details_are_v5_s_lg_and_the_rest_2xl() {
     assert_eq!(detail_width(StoreKind::Sounds), px(512.));
