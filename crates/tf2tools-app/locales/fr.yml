@@ -1075,6 +1075,7 @@ huds:
     local: "Local"
   button:
     add: "Ajouter un HUD"
+    browse_store: "Parcourir le magasin"
     importing: "Importation..."
     edit: "Modifier"
     edit_in_maker: "Modifier dans HUD Maker"

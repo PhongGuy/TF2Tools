@@ -1048,6 +1048,7 @@ huds:
     local: "Свой"
   button:
     add: "Добавить HUD"
+    browse_store: "В магазин"
     importing: "Импорт..."
     edit: "Изменить"
     edit_in_maker: "Открыть в редакторе HUD"

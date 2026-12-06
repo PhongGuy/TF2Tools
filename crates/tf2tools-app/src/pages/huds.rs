@@ -1958,8 +1958,9 @@ fn add_to_profile_button(
         }]))
 }
 
-// v5's library EmptyState: an empty library, or a search that matched nothing.
-fn empty_library(searching: bool, cx: &App) -> AnyElement {
+// v5's library EmptyState: an empty library, or a search that matched nothing. `actions`
+// sits under the description, as v5's action slot did.
+fn empty_library(searching: bool, actions: Option<AnyElement>, cx: &App) -> AnyElement {
     let (id, title, description) = if searching {
         (
             ids::HUDS_NO_MATCH,
@@ -2000,13 +2001,39 @@ fn empty_library(searching: bool, cx: &App) -> AnyElement {
                             .text_center()
                             .text_color(muted)
                             .child(description),
-                    ),
+                    )
+                    .children(actions.map(|row| div().mt_4().child(row))),
             ),
         )
         .into_any_element()
 }
 
 impl HudsPage {
+    // v5's way forward from an empty library: Add HUD runs the header button's import, and
+    // Browse Store goes where the sidebar's HUD Store does.
+    fn empty_actions(&self, cx: &mut Context<Self>) -> AnyElement {
+        let importing = self.busy == Some(Busy::Import);
+        h_flex()
+            .gap_2()
+            .child(
+                Button::new(ids::HUDS_EMPTY_ADD)
+                    .primary()
+                    .icon(IconName::Plus)
+                    .label(tr!("huds.button.add"))
+                    .loading(importing)
+                    .disabled(self.busy.is_some())
+                    .on_click(cx.listener(|page, _, _, cx| page.add(cx))),
+            )
+            .child(
+                Button::new(ids::HUDS_EMPTY_BROWSE)
+                    .outline()
+                    .icon(IconName::Store)
+                    .label(tr!("huds.button.browse_store"))
+                    .on_click(cx.listener(|_, _, _, cx| cx.emit(NavigateTo(Page::HudStore)))),
+            )
+            .into_any_element()
+    }
+
     // The "Your Library" row, then the grid of HUDs whose name holds the search text.
     // The filter is read from the input on every render, so a reload keeps it.
     fn library(&self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -2015,7 +2042,9 @@ impl HudsPage {
         let body = if !self.loaded {
             None
         } else if shown.is_empty() {
-            Some(empty_library(!query.is_empty(), cx))
+            let searching = !query.is_empty();
+            let actions = (!searching).then(|| self.empty_actions(cx));
+            Some(empty_library(searching, actions, cx))
         } else {
             // One card with a picture makes every card tall enough for its 16:9 picture,
             // matching `hud_card`'s rule: a store HUD, or any HUD with a picture URL.

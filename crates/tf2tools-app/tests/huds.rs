@@ -228,6 +228,67 @@ fn an_empty_library_says_so(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn an_empty_library_offers_add_hud_and_browse_store(cx: &mut TestAppContext) {
+    let env = support::env();
+    let s = support::shell_window(cx, &env, found(&env));
+    let _page = open_huds(cx, &s);
+    assert_eq!(
+        support::label_of(cx, s.win, ids::HUDS_EMPTY_ADD).as_deref(),
+        Some("Add HUD")
+    );
+    assert_eq!(
+        support::label_of(cx, s.win, ids::HUDS_EMPTY_BROWSE).as_deref(),
+        Some("Browse Store")
+    );
+}
+
+#[gpui_kit::test]
+fn a_search_that_matches_nothing_offers_no_buttons(cx: &mut TestAppContext) {
+    let env = support::env();
+    let s = support::shell_window(cx, &env, found(&env));
+    seed(&s.services, &env, "budhud", Provenance::Local);
+    let page = revisit(cx, &s);
+    search(cx, &s, &page, "zzz");
+    assert!(support::present(cx, s.win, ids::HUDS_NO_MATCH));
+    assert!(!support::present(cx, s.win, ids::HUDS_EMPTY_ADD));
+    assert!(!support::present(cx, s.win, ids::HUDS_EMPTY_BROWSE));
+}
+
+#[gpui_kit::test]
+fn browse_store_on_the_empty_library_opens_the_hud_store(cx: &mut TestAppContext) {
+    let env = support::env();
+    let s = support::shell_window(cx, &env, found(&env));
+    let _page = open_huds(cx, &s);
+    support::click_id(cx, s.win, ids::HUDS_EMPTY_BROWSE);
+    assert_eq!(cx.update(|cx| s.shell.read(cx).page()), Page::HudStore);
+}
+
+#[gpui_kit::test]
+fn add_hud_on_the_empty_library_imports_like_the_header_button(cx: &mut TestAppContext) {
+    let env = support::env();
+    let archive = hud_zip(env.tmp.path(), "budhud");
+    let picker = Arc::new(ScriptedPicker::new([archive]));
+    let s = support::shell_window_with(
+        cx,
+        &env,
+        found(&env),
+        Arc::clone(&picker),
+        support::no_steam(),
+    );
+    let _page = open_huds(cx, &s);
+    support::click_id(cx, s.win, ids::HUDS_EMPTY_ADD);
+    support::wait_real(cx, "the import toast", |cx| {
+        support::present(cx, s.win, ids::TOAST)
+    });
+    assert_eq!(
+        support::label_of(cx, s.win, ids::TOAST).as_deref(),
+        Some("HUD imported. budhud added to your library")
+    );
+    assert_eq!(picker.asked(), vec![PickKind::HudArchive]);
+    assert!(support::present(cx, s.win, ids::hud_card("budhud")));
+}
+
+#[gpui_kit::test]
 fn search_filters_by_name_ignoring_case(cx: &mut TestAppContext) {
     let env = support::env();
     let s = support::shell_window(cx, &env, found(&env));
