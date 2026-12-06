@@ -894,12 +894,14 @@ fn a_curated_detail_in_the_library_reads_in_russian(cx: &mut TestAppContext) {
     );
 }
 
-// Opens a curated HUD carrying a `support` and a `discord` social and reads both labels. The
-// button's accessible name is the same string its visible label child draws.
-fn curated_social_labels(cx: &mut TestAppContext) -> (Option<String>, Option<String>) {
+// Opens a curated HUD carrying `support`, `discord` and `steam_group` socials and reads their
+// labels. The button's accessible name is the same string its visible label child draws.
+fn curated_social_labels(
+    cx: &mut TestAppContext,
+) -> (Option<String>, Option<String>, Option<String>) {
     let (env, server) = (support::env(), support::StoreServer::start());
     let repo = server.mount_curated("rayshud", support::hud_zip_bytes("rayshud"), Duration::ZERO);
-    let json = r#"{"social":{"support":"https://example.invalid/s","discord":"https://example.invalid/d"}}"#;
+    let json = r#"{"social":{"support":"https://example.invalid/s","discord":"https://example.invalid/d","steam_group":"rayshud"}}"#;
     let (win, _) = support::store_window(
         cx,
         &env,
@@ -923,6 +925,7 @@ fn curated_social_labels(cx: &mut TestAppContext) -> (Option<String>, Option<Str
     (
         support::label_of(cx, win, ids::store_detail_link("social:support")),
         support::label_of(cx, win, ids::store_detail_link("social:discord")),
+        support::label_of(cx, win, ids::store_detail_link("social:steam_group")),
     )
 }
 
@@ -930,17 +933,19 @@ fn curated_social_labels(cx: &mut TestAppContext) -> (Option<String>, Option<Str
 #[gpui_kit::test]
 fn the_curated_support_social_reads_in_russian(cx: &mut TestAppContext) {
     let _guard = LocaleGuard::switch("ru");
-    let (help, discord) = curated_social_labels(cx);
+    let (help, discord, group) = curated_social_labels(cx);
     assert_eq!(help.as_deref(), Some("Поддержка"));
     assert_eq!(discord.as_deref(), Some("Discord"));
+    assert_eq!(group.as_deref(), Some("Группа Steam"));
 }
 
 #[gpui_kit::test]
 fn the_curated_support_social_reads_in_english(cx: &mut TestAppContext) {
     let _guard = LocaleGuard::switch("en");
-    let (help, discord) = curated_social_labels(cx);
+    let (help, discord, group) = curated_social_labels(cx);
     assert_eq!(help.as_deref(), Some("Support"));
     assert_eq!(discord.as_deref(), Some("Discord"));
+    assert_eq!(group.as_deref(), Some("Steam group"));
 }
 
 #[test]

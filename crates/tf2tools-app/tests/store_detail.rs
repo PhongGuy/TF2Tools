@@ -752,6 +752,56 @@ fn curated_socials_are_keyed_apart_from_the_header_button(cx: &mut TestAppContex
     );
 }
 
+// hud-db's raw handles open their full pages under readable labels, and a social that is no
+// page at all is left out.
+#[gpui_kit::test]
+fn curated_social_handles_open_their_pages(cx: &mut TestAppContext) {
+    let env = support::env();
+    let server = support::StoreServer::start();
+    let repo = server.mount_curated("rayshud", support::hud_zip_bytes("rayshud"), Duration::ZERO);
+    let json = r#"{"social":{"steam_group":"rayshud","discord":"/hTdtK9vBhE","album":"abc"}}"#;
+    let (win, _) = support::store_window(
+        cx,
+        &env,
+        &server,
+        move |env| support::seed_curated(env, "rayshud", "rayshud", "raysfire", Some(&repo), json),
+        |_, _| support::Blank,
+    );
+    let _d = detail(
+        cx,
+        win,
+        item(
+            StoreKind::CuratedHuds,
+            StoreItemId::Curated("rayshud".into()),
+            "rayshud",
+            false,
+        ),
+        true,
+    );
+    support::wait_real(cx, "the socials", |cx| {
+        support::present(cx, win, ids::store_detail_link("social:discord"))
+    });
+    assert_eq!(
+        support::label_of(cx, win, ids::store_detail_link("social:steam_group")).as_deref(),
+        Some("Steam group")
+    );
+    assert!(!support::present(
+        cx,
+        win,
+        ids::store_detail_link("social:album")
+    ));
+    support::click_id(cx, win, ids::store_detail_link("social:discord"));
+    assert_eq!(
+        cx.opened_url().as_deref(),
+        Some("https://discord.gg/hTdtK9vBhE")
+    );
+    support::click_id(cx, win, ids::store_detail_link("social:steam_group"));
+    assert_eq!(
+        cx.opened_url().as_deref(),
+        Some("https://steamcommunity.com/groups/rayshud")
+    );
+}
+
 #[gpui_kit::test]
 fn a_failed_row_read_toasts_and_still_lists_the_files(cx: &mut TestAppContext) {
     let env = support::env();
