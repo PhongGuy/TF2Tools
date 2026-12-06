@@ -383,6 +383,7 @@ hud_store:
     gamemodes: "游戏模式"
     resolutions: "分辨率"
     repository: "代码仓库"
+    verified: "已验证"
     social:
       support: "支持"
       steam_group: "Steam 群组"

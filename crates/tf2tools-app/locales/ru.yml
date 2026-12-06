@@ -359,6 +359,7 @@ hud_store:
     gamemodes: "Режимы"
     resolutions: "Разрешения"
     repository: "Репозиторий"
+    verified: "Проверен"
     social:
       support: "Поддержка"
       steam_group: "Группа Steam"
