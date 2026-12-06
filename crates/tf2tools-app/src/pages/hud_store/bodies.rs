@@ -12,7 +12,7 @@ use gpui_kit::{
 };
 use tf2tools_core::{StoreItem, StoreItemId};
 
-use super::curated::{CuratedHud, Facet, Os};
+use super::curated::{CuratedHud, Facet, Os, social_url};
 use crate::counts::count_stat;
 use crate::i18n::{format, labelled, separated, tr};
 use crate::ids;
@@ -44,7 +44,9 @@ pub fn curated_body(on_facet: Option<OnFacet>) -> DetailBody {
         let socials: Vec<(String, String, String)> = hud
             .socials
             .iter()
-            .map(|(key, url)| (key.clone(), social_label(key), url.clone()))
+            .filter_map(|(key, value)| {
+                Some((key.clone(), social_label(key), social_url(key, value)?))
+            })
             .collect();
         v_flex()
             .gap_3()
@@ -252,12 +254,20 @@ fn tag_row(
     )
 }
 
-// A social's button label: "support" is player text from the catalogue, every other key is a
-// brand (Discord, Steam group) shown as its capitalized key.
+// A social's button label, v5's names: brands (Discord, YouTube) keep their name in every
+// language, descriptive labels come from the catalogue, and an unknown key reads as its words.
 fn social_label(key: &str) -> String {
     match key {
         "support" => tr!("hud_store.detail.social.support").to_string(),
-        _ => capitalize(key),
+        "steam_group" => tr!("hud_store.detail.social.steam_group").to_string(),
+        "album" => tr!("hud_store.detail.social.album").to_string(),
+        "discord" => "Discord".into(),
+        "steam_profile" => "Steam".into(),
+        "twitter" => "Twitter".into(),
+        "youtube" => "YouTube".into(),
+        "twitch" => "Twitch".into(),
+        "github" => "GitHub".into(),
+        _ => capitalize(&key.replace('_', " ")),
     }
 }
 

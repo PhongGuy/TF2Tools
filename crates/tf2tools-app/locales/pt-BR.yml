@@ -387,6 +387,8 @@ hud_store:
     repository: "Repositório"
     social:
       support: "Apoiar"
+      steam_group: "Grupo da Steam"
+      album: "Galeria"
 
 store_download:
   button:
