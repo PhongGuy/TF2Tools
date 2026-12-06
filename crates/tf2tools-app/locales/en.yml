@@ -1050,6 +1050,7 @@ huds:
     local: "Local"
   button:
     add: "Add HUD"
+    browse_store: "Browse Store"
     importing: "Importing..."
     edit: "Edit"
     edit_in_maker: "Edit in HUD Maker"

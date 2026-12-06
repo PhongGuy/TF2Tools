@@ -1073,6 +1073,7 @@ huds:
     local: "Local"
   button:
     add: "Añadir HUD"
+    browse_store: "Explorar la tienda"
     importing: "Importando..."
     edit: "Editar"
     edit_in_maker: "Editar en el Creador de HUD"

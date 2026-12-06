@@ -1072,6 +1072,7 @@ huds:
     local: "本地"
   button:
     add: "添加 HUD"
+    browse_store: "浏览商店"
     importing: "正在导入…"
     edit: "编辑"
     edit_in_maker: "在 HUD Maker 中编辑"
