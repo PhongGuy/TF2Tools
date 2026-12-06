@@ -385,6 +385,8 @@ hud_store:
     repository: "代码仓库"
     social:
       support: "支持"
+      steam_group: "Steam 群组"
+      album: "图库"
 
 store_download:
   button:

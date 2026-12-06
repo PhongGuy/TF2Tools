@@ -1757,6 +1757,8 @@ mod tests {
         "pages/graphics/view.rs",
     ];
 
+    const SOCIAL_BRAND: &str = "a proper noun, a curated HUD social's site";
+
     // (file under src, exact literal, why it is not translated).
     const ALLOWED: &[(&str, &str, &str)] = &[
         (
@@ -1837,6 +1839,12 @@ mod tests {
             "GameBanana",
             "a proper noun, the link button",
         ),
+        ("pages/hud_store/bodies.rs", "Discord", SOCIAL_BRAND),
+        ("pages/hud_store/bodies.rs", "Steam", SOCIAL_BRAND),
+        ("pages/hud_store/bodies.rs", "Twitter", SOCIAL_BRAND),
+        ("pages/hud_store/bodies.rs", "YouTube", SOCIAL_BRAND),
+        ("pages/hud_store/bodies.rs", "Twitch", SOCIAL_BRAND),
+        ("pages/hud_store/bodies.rs", "GitHub", SOCIAL_BRAND),
         (
             "./store_detail.rs",
             "the file listing task stopped unexpectedly",

@@ -1,7 +1,7 @@
 use std::collections::BTreeSet;
 
 use tf2tools_app::pages::hud_store::curated::{
-    CuratedFilter, CuratedHud, Facet, Os, count_label, facets,
+    CuratedFilter, CuratedHud, Facet, Os, count_label, facets, social_url,
 };
 
 const RAYSHUD: &str = r#"{"name":"rayshud","author":"raysfire","contributors":["CriticalFlaw"],
@@ -177,4 +177,63 @@ fn a_hud_listing_no_os_passes_the_os_filter() {
     assert_eq!(shown(&f, &huds), ["kn-hud"]);
     let f = CuratedFilter::new(Os::Windows);
     assert_eq!(shown(&f, &huds), ["kn-hud", "winhud"]);
+}
+
+// hud-db stores handles, not links: each key v5 knows becomes its site's page.
+#[test]
+fn each_known_social_handle_becomes_its_page() {
+    let cases = [
+        ("discord", "/hTdtK9vBhE", "https://discord.gg/hTdtK9vBhE"),
+        ("discord", "hTdtK9vBhE", "https://discord.gg/hTdtK9vBhE"),
+        (
+            "steam_group",
+            "rayshud",
+            "https://steamcommunity.com/groups/rayshud",
+        ),
+        (
+            "steam_profile",
+            "76561197970669109",
+            "https://steamcommunity.com/profiles/76561197970669109",
+        ),
+        ("twitter", "raysfire", "https://twitter.com/raysfire"),
+        ("youtube", "c/raysfire", "https://youtube.com/c/raysfire"),
+        ("twitch", "raysfire", "https://twitch.tv/raysfire"),
+        ("github", "raysfire", "https://github.com/raysfire"),
+    ];
+    for (key, value, url) in cases {
+        assert_eq!(
+            social_url(key, value).as_deref(),
+            Some(url),
+            "{key}: {value}"
+        );
+    }
+}
+
+// A value that is already a web link opens as it is, whatever its key.
+#[test]
+fn a_social_that_is_already_a_link_passes_through() {
+    for (key, value) in [
+        ("support", "https://ko-fi.com/raysfire"),
+        ("album", "https://imgur.com/a/abc"),
+        ("discord", "https://discord.gg/abc"),
+        ("website", "http://example.invalid/x"),
+    ] {
+        assert_eq!(social_url(key, value).as_deref(), Some(value), "{key}");
+    }
+}
+
+// Anything the app cannot turn into a web page is hidden rather than opened raw.
+#[test]
+fn a_social_that_is_not_a_page_is_hidden() {
+    for (key, value) in [
+        ("support", "ko-fi.com/raysfire"),
+        ("album", "abc"),
+        ("website", "example.invalid"),
+        ("discord", ""),
+        ("twitch", "  "),
+        ("website", "javascript:alert(1)"),
+        ("website", "file:///etc/passwd"),
+    ] {
+        assert_eq!(social_url(key, value), None, "{key}: {value:?}");
+    }
 }
