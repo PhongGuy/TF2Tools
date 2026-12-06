@@ -104,6 +104,31 @@ pub struct CuratedHud {
     pub socials: Vec<(String, String)>,
 }
 
+/// The web page a hud-db social opens, from its key and stored value. hud-db stores handles
+/// (`discord: "/hTdtK9vBhE"`, `steam_group: "rayshud"`), so each key v5 knows gains its site's
+/// address; a value that is already an http(s) link opens as it is. `None` hides the social.
+pub fn social_url(key: &str, value: &str) -> Option<String> {
+    let value = value.trim();
+    if value.starts_with("https://") || value.starts_with("http://") {
+        return Some(value.to_string());
+    }
+    let handle = value.trim_start_matches('/');
+    if handle.is_empty() {
+        return None;
+    }
+    let site = match key {
+        "discord" => "https://discord.gg",
+        "steam_group" => "https://steamcommunity.com/groups",
+        "steam_profile" => "https://steamcommunity.com/profiles",
+        "twitter" => "https://twitter.com",
+        "youtube" => "https://youtube.com",
+        "twitch" => "https://twitch.tv",
+        "github" => "https://github.com",
+        _ => return None,
+    };
+    Some(format!("{site}/{handle}"))
+}
+
 impl CuratedHud {
     /// Builds a HUD from its row fields and hud-db JSON. Unparseable JSON gives the row
     /// fields only, as v5's `{}` fallback.

@@ -388,6 +388,8 @@ hud_store:
     repository: "Dépôt"
     social:
       support: "Soutenir"
+      steam_group: "Groupe Steam"
+      album: "Galerie"
 
 store_download:
   button:
