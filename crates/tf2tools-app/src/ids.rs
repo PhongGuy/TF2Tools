@@ -666,6 +666,10 @@ pub const HUDS_NO_TF2: &str = "huds-no-tf2";
 pub const HUDS_NO_TF2_SETTINGS: &str = "huds-no-tf2-settings";
 /// Labelled "Your library is empty".
 pub const HUDS_EMPTY: &str = "huds-empty";
+/// The empty library's "Add HUD" button; opens the same archive picker as `HUDS_ADD`.
+pub const HUDS_EMPTY_ADD: &str = "huds-empty-add";
+/// The empty library's "Browse Store" button; opens the HUD Store.
+pub const HUDS_EMPTY_BROWSE: &str = "huds-empty-browse";
 /// Labelled "No HUDs found", shown when a search matches nothing.
 pub const HUDS_NO_MATCH: &str = "huds-no-match";
 /// The HUDs page's card grid.
