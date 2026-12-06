@@ -1737,7 +1737,11 @@ fn source_badge(
         if let Some(item) = detail.clone() {
             let body = match item.kind {
                 StoreKind::CuratedHuds => curated_body(None),
-                _ => gamebanana_body(None),
+                StoreKind::GameBananaHuds
+                | StoreKind::Sounds
+                | StoreKind::Crosshairs
+                | StoreKind::Addons
+                | _ => gamebanana_body(None),
             };
             open_detail(item, body, window, cx);
         }
