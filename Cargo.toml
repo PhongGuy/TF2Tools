@@ -106,4 +106,5 @@ strip = true
 [patch.crates-io]
 gpui-pre-linux = { path = "vendor/gpui-pre-linux" }
 gpui-pre-scheduler = { path = "vendor/gpui-pre-scheduler" }
+gpui-pre-windows = { path = "vendor/gpui-pre-windows" }
 vpk = { path = "vendor/vpk" }

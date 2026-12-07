@@ -3461,3 +3461,13 @@ graphics:
     custom:
       label: "自定义"
       line: "只应用你选择的设置，其余由 TF2 决定"
+picker:
+  filter:
+    hud_archives: "HUD 压缩包"
+    sounds: "音效"
+    crosshairs: "准星"
+    png_images: "PNG 图片"
+    fonts: "字体"
+    hud_recipes: "HUD 配方"
+    images: "图片"
+    all_files: "所有文件"

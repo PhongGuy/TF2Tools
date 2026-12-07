@@ -2,6 +2,7 @@ mod dispatcher;
 mod display_connection;
 mod headless;
 mod keyboard;
+mod open_filters;
 mod platform;
 #[cfg(any(feature = "wayland", feature = "x11"))]
 mod power;
@@ -20,6 +21,8 @@ pub use dispatcher::*;
 pub(crate) use display_connection::{Backend, DisplayConnection, select_backend};
 pub(crate) use headless::*;
 pub(crate) use keyboard::*;
+pub use open_filters::set_next_open_filters;
+pub(crate) use open_filters::take_next_open_filters;
 pub(crate) use platform::*;
 #[cfg(any(feature = "wayland", feature = "x11"))]
 pub(crate) use text_system::*;
