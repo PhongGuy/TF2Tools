@@ -5,6 +5,7 @@ use crate::support;
 
 use gpui_kit::TestAppContext;
 use tf2tools_app::ids;
+use tf2tools_app::pages::hud_store::HudStoreTab;
 use tf2tools_app::services::Tf2State;
 use tf2tools_app::shell::route::Page;
 use tf2tools_core::{GbId, HudEntry, Provenance, Tf2Install};
@@ -150,4 +151,80 @@ fn local_badge_stays_on_the_huds_page(cx: &mut TestAppContext) {
     support::click_id(cx, s.win, ids::hud_badge(local.folder_name()));
     assert!(support::present(cx, s.win, ids::page(Page::Huds)));
     assert!(!support::present(cx, s.win, ids::STORE_DETAIL));
+}
+
+// The HUD Store's shown tab, once the store has been built.
+fn store_tab(cx: &mut TestAppContext, s: &support::ShellWindow) -> Option<HudStoreTab> {
+    support::settle(cx, s.win);
+    cx.update(|cx| {
+        let page = s.shell.read(cx).hud_store_page()?;
+        Some(page.read(cx).tab())
+    })
+}
+
+// The store opens on Curated, so a GameBanana HUD's badge must switch it, and closing the
+// detail leaves the store on GameBanana.
+#[gpui_kit::test]
+fn store_badge_of_a_gamebanana_hud_shows_the_gamebanana_tab(cx: &mut TestAppContext) {
+    let env = support::env();
+    let s = shell(cx, &env);
+    support::seed_gb_huds(&env, &[(7, "vexhud")]);
+    let gb = import(
+        &s,
+        &env,
+        "vexhud",
+        Provenance::GameBanana {
+            gb_id: GbId::new(7),
+            author: "vex".into(),
+        },
+    );
+    support::click_id(cx, s.win, ids::nav(Page::HudStore));
+    assert_eq!(store_tab(cx, &s), Some(HudStoreTab::Curated));
+    revisit_huds(cx, &s);
+    click_badge(cx, &s, &gb, &gb);
+    support::wait_real(cx, "the store detail", |cx| {
+        support::present(cx, s.win, ids::STORE_DETAIL)
+    });
+    assert_eq!(store_tab(cx, &s), Some(HudStoreTab::GameBanana));
+    support::click_dialog_x(cx, s.win);
+    assert!(!support::present(cx, s.win, ids::STORE_DETAIL));
+    assert!(support::present(cx, s.win, ids::page(Page::HudStore)));
+    assert_eq!(store_tab(cx, &s), Some(HudStoreTab::GameBanana));
+}
+
+#[gpui_kit::test]
+fn store_badge_of_a_curated_hud_shows_the_curated_tab(cx: &mut TestAppContext) {
+    let env = support::env();
+    let s = shell(cx, &env);
+    support::seed_curated(&env, "rayshud", "rayshud", "raysfire", None, "{}");
+    support::seed_gb_huds(&env, &[(7, "vexhud")]);
+    let curated = import(
+        &s,
+        &env,
+        "rayshud",
+        Provenance::Curated {
+            hud_id: "rayshud".into(),
+        },
+    );
+    let gb = import(
+        &s,
+        &env,
+        "vexhud",
+        Provenance::GameBanana {
+            gb_id: GbId::new(7),
+            author: "vex".into(),
+        },
+    );
+    support::click_id(cx, s.win, ids::nav(Page::HudStore));
+    support::click_id(cx, s.win, ids::HUD_STORE_TAB_GAMEBANANA);
+    assert_eq!(store_tab(cx, &s), Some(HudStoreTab::GameBanana));
+    revisit_huds(cx, &s);
+    click_badge(cx, &s, &curated, &gb);
+    support::wait_real(cx, "the store detail", |cx| {
+        support::present(cx, s.win, ids::STORE_DETAIL)
+    });
+    assert_eq!(store_tab(cx, &s), Some(HudStoreTab::Curated));
+    support::click_dialog_x(cx, s.win);
+    assert!(!support::present(cx, s.win, ids::STORE_DETAIL));
+    assert_eq!(store_tab(cx, &s), Some(HudStoreTab::Curated));
 }

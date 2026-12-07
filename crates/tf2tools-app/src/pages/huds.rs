@@ -46,6 +46,7 @@ use crate::local_messages::{
 };
 use crate::pages::graphics::jobs::refuse_while_running;
 use crate::pages::hud_maker::live::{Live, live_job};
+use crate::pages::hud_store::HudStoreTab;
 use crate::pages::hud_store::bodies::{curated_body, gamebanana_body};
 use crate::pages::profiles::model::not_applied;
 use crate::pages::profiles::probe::Tf2Probe;
@@ -142,6 +143,10 @@ impl Global for GbHudCheckSession {}
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EditInHudMaker(pub HudId);
 
+/// Asks the shell to show the HUD Store on tab `0`, the source a library HUD came from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct OpenHudStoreTab(pub HudStoreTab);
+
 /// The HUDs page. Built fresh on each visit; it reloads whenever the TF2 state changes.
 pub struct HudsPage {
     win: AnyWindowHandle,
@@ -195,6 +200,7 @@ pub struct HudsPage {
 
 impl EventEmitter<EditInHudMaker> for HudsPage {}
 impl EventEmitter<NavigateTo> for HudsPage {}
+impl EventEmitter<OpenHudStoreTab> for HudsPage {}
 
 impl HudsPage {
     /// Needs the `Services` and `Tf2Global` globals. Starts the first load off the UI thread.
@@ -1858,9 +1864,14 @@ fn source_badge(
         let text = tr!("huds.badge.local");
         return badge_of(id, Tag::secondary(), transparent_black(), text).into_any_element();
     }
+    // The store shows the tab the HUD came from, so its detail never sits over the other one.
+    let tab = match hud.provenance() {
+        Provenance::Curated { .. } => HudStoreTab::Curated,
+        Provenance::Local | Provenance::GameBanana { .. } | _ => HudStoreTab::GameBanana,
+    };
     let (page, detail) = (page.clone(), detail.cloned());
     let open: OnTag = Rc::new(move |_, window, cx| {
-        let _ = page.update(cx, |_, cx| cx.emit(NavigateTo(Page::HudStore)));
+        let _ = page.update(cx, |_, cx| cx.emit(OpenHudStoreTab(tab)));
         if let Some(item) = detail.clone() {
             let body = match item.kind {
                 StoreKind::CuratedHuds => curated_body(None),
