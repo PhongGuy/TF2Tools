@@ -21,16 +21,18 @@ use crate::counts::count_stat;
 use crate::i18n::tr;
 use crate::ids;
 use crate::pages::common::{badge_of, tag_button};
+use crate::pages::hud_store::bodies::added_text;
 use crate::store_detail::{DetailBody, DetailItem, OnTag, closing_detail};
 use crate::store_download::StoreDownloads;
 use crate::store_pack::{PackTarget, open_pack_dialog, text as pack_text};
 use crate::store_preview::{play_preview, preview_key};
 use crate::widgets::labelled;
 
-/// v5's sound detail: category badge, likes and views, a "Play Preview" / "Cancel" / "Stop Preview" button
-/// (`ids::STORE_PREVIEW`, only with a preview URL) toggling `player`, and the tags. With `on_tag`
-/// each tag is a button that closes the dialog and hands its text there. Every file row also
-/// gets "Choose sounds", which opens that file's pack dialog over the detail.
+/// v5's sound detail: the added date, category badge, likes and views, a "Play Preview" /
+/// "Cancel" / "Stop Preview" button (`ids::STORE_PREVIEW`, only with a preview URL) toggling
+/// `player`, and the tags. With `on_tag` each tag is a button that closes the dialog and hands its
+/// text there. Every file row also gets "Choose sounds", which opens that file's pack dialog over
+/// the detail.
 pub fn sound_body(player: WeakEntity<Player>, on_tag: Option<OnTag>) -> DetailBody {
     let on_tag = on_tag.map(closing_detail);
     let pack_player = player.clone();
@@ -79,8 +81,21 @@ pub fn sound_body(player: WeakEntity<Player>, on_tag: Option<OnTag>) -> DetailBo
                 IconName::Eye,
                 item.view_count(),
             ));
+        // The upload date leads, in the HUD Store's "Added <date>" wording; an unknown (zero)
+        // date has no line rather than reading as 1970.
+        let added = (item.date_added() > 0)
+            .then(|| added_text(item.date_added()))
+            .flatten()
+            .map(|text| {
+                labelled(
+                    div().text_sm().text_color(muted),
+                    ids::STORE_DETAIL_ADDED,
+                    text,
+                )
+            });
         v_flex()
             .gap_3()
+            .children(added)
             .child(summary)
             // The column stretches its children; the row keeps the button as wide as its label.
             .children(preview_button(&player, item, cx).map(|b| h_flex().child(b)))
