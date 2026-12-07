@@ -1867,7 +1867,7 @@ fn source_badge(
     // The store shows the tab the HUD came from, so its detail never sits over the other one.
     let tab = match hud.provenance() {
         Provenance::Curated { .. } => HudStoreTab::Curated,
-        _ => HudStoreTab::GameBanana,
+        Provenance::Local | Provenance::GameBanana { .. } | _ => HudStoreTab::GameBanana,
     };
     let (page, detail) = (page.clone(), detail.cloned());
     let open: OnTag = Rc::new(move |_, window, cx| {
