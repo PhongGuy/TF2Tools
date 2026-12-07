@@ -735,6 +735,12 @@ pub const STORE_DETAIL_BODY: &str = "store-detail-body";
 pub const STORE_DETAIL_SCROLLBAR: &str = "store-detail-scrollbar";
 /// The detail dialog's "Downloaded" (curated) or "In Library" badge; present only when owned.
 pub const STORE_DETAIL_BADGE: &str = "store-detail-badge";
+/// The detail dialog's verified check after a curated HUD's name; present only when verified.
+pub const STORE_DETAIL_VERIFIED: &str = "store-detail-verified";
+/// The verified check's tooltip content.
+pub const STORE_DETAIL_VERIFIED_TIP: &str = "store-detail-verified-tip";
+/// The detail dialog's author line under the name, labelled with its text.
+pub const STORE_DETAIL_AUTHOR: &str = "store-detail-author";
 /// The detail dialog's progress, labelled with the progress text; present only while the item downloads.
 pub const STORE_DETAIL_PROGRESS: &str = "store-detail-progress";
 /// The detail dialog's download progress bar, inside `STORE_DETAIL_PROGRESS`.

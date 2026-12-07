@@ -361,6 +361,7 @@ hud_store:
     gamemodes: "Gamemodes"
     resolutions: "Resolutions"
     repository: "Repository"
+    verified: "Verified"
     social:
       support: "Support"
       steam_group: "Steam group"

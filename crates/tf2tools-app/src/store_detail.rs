@@ -64,6 +64,7 @@ pub struct DetailItem {
 
 type BodyFn = Rc<dyn Fn(&StoreItem, &mut Window, &mut App) -> AnyElement>;
 type ActionFn = Rc<dyn Fn(&StoreItem, &mut Window, &mut App) -> Option<AnyElement>>;
+type BylineFn = Rc<dyn Fn(&StoreItem) -> Option<String>>;
 type PickFn = Rc<dyn Fn(&StoreFile, &mut Window, &mut App)>;
 type FileActionFn =
     Rc<dyn Fn(&DetailItem, usize, &StoreFile, &mut Window, &mut App) -> Option<AnyElement>>;
@@ -75,6 +76,10 @@ type FileActionFn =
 pub struct DetailBody {
     body: BodyFn,
     action: Option<ActionFn>,
+    /// Drawn right after the name, before the library badge, as v5's verified check.
+    mark: Option<ActionFn>,
+    /// Who the author line credits, in place of the row's author.
+    byline: Option<BylineFn>,
     /// Set in update mode: every file row hands its file here instead of downloading it.
     update: Option<PickFn>,
     /// Drawn left of each file row's button, given the item, the row's index and its file.
@@ -87,6 +92,8 @@ impl DetailBody {
         Self {
             body: Rc::new(body),
             action: None,
+            mark: None,
+            byline: None,
             update: None,
             file_action: None,
         }
@@ -99,6 +106,26 @@ impl DetailBody {
     ) -> Self {
         Self {
             action: Some(Rc::new(action)),
+            ..self
+        }
+    }
+
+    /// Adds a mark after the name; `None` from it draws nothing.
+    pub fn with_mark(
+        self,
+        mark: impl Fn(&StoreItem, &mut Window, &mut App) -> Option<AnyElement> + 'static,
+    ) -> Self {
+        Self {
+            mark: Some(Rc::new(mark)),
+            ..self
+        }
+    }
+
+    /// Credits the author line to `byline`'s text instead of the row's author; `None` from it
+    /// keeps the row's author.
+    pub fn with_byline(self, byline: impl Fn(&StoreItem) -> Option<String> + 'static) -> Self {
+        Self {
+            byline: Some(Rc::new(byline)),
             ..self
         }
     }
@@ -589,13 +616,20 @@ impl Render for StoreDetail {
         let author = self
             .store_item
             .as_ref()
-            .map(|row| row.author().to_owned())
+            .map(|row| {
+                self.body
+                    .byline
+                    .as_ref()
+                    .and_then(|b| b(row))
+                    .unwrap_or_else(|| row.author().to_owned())
+            })
             .filter(|a| !a.is_empty())
             .map(|a| {
-                div()
-                    .text_sm()
-                    .text_color(cx.theme().muted_foreground)
-                    .child(tr!("addon_store.card.by", author = a))
+                labelled(
+                    div().text_sm().text_color(cx.theme().muted_foreground),
+                    ids::STORE_DETAIL_AUTHOR,
+                    tr!("addon_store.card.by", author = a),
+                )
             });
         let progress_el = mine.then(|| {
             let label = SharedString::from(progress_label(progress));
@@ -607,6 +641,22 @@ impl Render for StoreDetail {
                 .child(div().text_sm().child(label))
                 .child(ProgressBar::new(ids::STORE_DETAIL_BAR).value(progress_percent(progress)))
         });
+        let mark = self.store_item.as_ref().and_then(|row| {
+            let mark = self.body.mark.as_ref()?;
+            mark(row, window, cx)
+        });
+        // The mark sits right after the name and the badge after it, 8 px apart as v5's row.
+        let badge = match (mark, badge) {
+            (None, badge) => badge.map(IntoElement::into_any_element),
+            (Some(mark), badge) => Some(
+                h_flex()
+                    .items_center()
+                    .gap_2()
+                    .child(mark)
+                    .children(badge)
+                    .into_any_element(),
+            ),
+        };
         let (action, body) = match self.store_item.as_ref() {
             Some(row) => (
                 self.body.action(row, window, cx),
@@ -650,7 +700,7 @@ impl Render for StoreDetail {
             .child(detail_header(
                 ids::STORE_DETAIL_NAME,
                 self.item.name.clone().into(),
-                badge.map(IntoElement::into_any_element),
+                badge,
                 author.map(IntoElement::into_any_element),
                 star.into_iter().chain(action),
                 window,

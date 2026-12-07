@@ -31,7 +31,9 @@ use tf2tools_core::{
     ProfileId, Provenance, SlotMode, StoreFile, StoreItem, StoreItemId, StoreKind, Tf2Install,
 };
 
-use super::common::{ORANGE_500, SM_ICON_PX, badge_of, card_frame, needs_tf2, no_tf2_notice};
+use super::common::{
+    ORANGE_500, SM_ICON_PX, badge_of, card_frame, needs_tf2, no_tf2_notice, styled_tag_button,
+};
 use crate::activity;
 use crate::font_check::FontCheckSession;
 use crate::i18n::tr;
@@ -44,7 +46,7 @@ use crate::local_messages::{
 };
 use crate::pages::graphics::jobs::refuse_while_running;
 use crate::pages::hud_maker::live::{Live, live_job};
-use crate::pages::hud_store::bodies::gamebanana_body;
+use crate::pages::hud_store::bodies::{curated_body, gamebanana_body};
 use crate::pages::profiles::model::not_applied;
 use crate::pages::profiles::probe::Tf2Probe;
 use crate::picker::PickKind;
@@ -56,7 +58,7 @@ use crate::shell::external_huds::{ExternalPlan, HudAction, check_external};
 use crate::shell::font_check::ask_about_fonts;
 use crate::shell::route::{NavigateTo, Page};
 use crate::shell::toast::{ToastKind, error_label, toast, toast_error};
-use crate::store_detail::{DetailItem, open_detail};
+use crate::store_detail::{DetailItem, OnTag, open_detail};
 use crate::store_messages::{describe_download, describe_files, download_stopped};
 use crate::timing;
 use crate::tokio_bridge;
@@ -174,6 +176,8 @@ pub struct HudsPage {
     galleries: Rc<HashMap<String, Vec<String>>>,
     /// The gallery screenshot each stepped card shows, by folder; a card not in it shows its first.
     shot_index: Rc<HashMap<String, usize>>,
+    /// Store HUDs' HUD Store details by folder, for those the store has a row for.
+    store_details: Rc<HashMap<String, DetailItem>>,
     /// The grid's last drawn range, as indices into the filtered HUDs.
     visible: Range<usize>,
     /// A screenshot's gallery read is running; further screenshot clicks are ignored.
@@ -270,6 +274,7 @@ impl HudsPage {
             page_urls: Rc::default(),
             galleries: Rc::default(),
             shot_index: Rc::default(),
+            store_details: Rc::default(),
             visible: 0..0,
             gallery_pending: false,
             search,
@@ -541,10 +546,11 @@ impl HudsPage {
     fn set_store_links(&mut self, links: StoreLinks, cx: &mut Context<Self>) {
         self.image_urls = Rc::new(links.images);
         self.page_urls = Rc::new(links.pages);
-        // A gallery that shrank or went keeps no stale step; `card_url` wraps the rest.
+        // A gallery that shrank or went keeps no stale step; `CardPictures` wraps the rest.
         let galleries = links.galleries;
         Rc::make_mut(&mut self.shot_index).retain(|folder, _| galleries.contains_key(folder));
         self.galleries = Rc::new(galleries);
+        self.store_details = Rc::new(links.details);
         self.grid.rearm();
         self.want_images(cx);
     }
@@ -1512,6 +1518,8 @@ struct StoreLinks {
     pages: HashMap<String, String>,
     /// Store galleries of more than one screenshot; the first is the card picture's full size.
     galleries: HashMap<String, Vec<String>>,
+    /// The HUD Store detail the Store badge opens, for a HUD the store still lists.
+    details: HashMap<String, DetailItem>,
 }
 
 /// What picture each library card shows: its first one, or the gallery screenshot it was stepped to.
@@ -1582,7 +1590,16 @@ fn store_links(s: &Services, huds: &[HudEntry]) -> StoreLinks {
             Provenance::Local | _ => None,
         };
         if let Some(page) = page.filter(|url| !url.is_empty()) {
-            links.pages.insert(folder, page);
+            links.pages.insert(folder.clone(), page);
+        }
+        if let Some(item) = item {
+            let detail = DetailItem {
+                kind: item.kind(),
+                id: item.id().clone(),
+                name: item.name().to_owned(),
+                in_library: true,
+            };
+            links.details.insert(folder, detail);
         }
     }
     links
@@ -1823,6 +1840,49 @@ struct CardState<'a> {
     behind_store: bool,
     /// The HUD's own web page, where its author posts help and updates.
     page_url: Option<&'a str>,
+    /// The HUD Store detail its Store badge opens; None opens the store alone.
+    detail: Option<&'a DetailItem>,
+}
+
+// v5's Store badge links to the HUD Store: a click there opens this HUD's detail over the
+// store, or the store alone when it no longer lists the HUD. A local HUD's badge is plain.
+fn source_badge(
+    hud: &HudEntry,
+    detail: Option<&DetailItem>,
+    page: &WeakEntity<HudsPage>,
+    window: &mut Window,
+    cx: &mut App,
+) -> AnyElement {
+    let id = ids::hud_badge(hud.folder_name());
+    if !is_store(hud) {
+        let text = tr!("huds.badge.local");
+        return badge_of(id, Tag::secondary(), transparent_black(), text).into_any_element();
+    }
+    let (page, detail) = (page.clone(), detail.cloned());
+    let open: OnTag = Rc::new(move |_, window, cx| {
+        let _ = page.update(cx, |_, cx| cx.emit(NavigateTo(Page::HudStore)));
+        if let Some(item) = detail.clone() {
+            let body = match item.kind {
+                StoreKind::CuratedHuds => curated_body(None),
+                StoreKind::GameBananaHuds
+                | StoreKind::Sounds
+                | StoreKind::Crosshairs
+                | StoreKind::Addons
+                | _ => gamebanana_body(None),
+            };
+            open_detail(item, body, window, cx);
+        }
+    });
+    let text = tr!("huds.badge.store");
+    styled_tag_button(
+        id,
+        text,
+        Tag::primary(),
+        transparent_black(),
+        open,
+        window,
+        cx,
+    )
 }
 
 // v5's HudCard: name, author and source badge, then delete and Install bottom right.
@@ -1832,8 +1892,8 @@ fn hud_card(
     state: CardState<'_>,
     busy: Option<&Busy>,
     page: &WeakEntity<HudsPage>,
-    window: &Window,
-    cx: &App,
+    window: &mut Window,
+    cx: &mut App,
 ) -> AnyElement {
     let CardState {
         url,
@@ -1843,10 +1903,12 @@ fn hud_card(
         copy_item,
         behind_store,
         page_url,
+        detail,
     } = state;
+    let folder = hud.folder_name();
+    let badge = source_badge(hud, detail, page, window, cx);
     let theme = cx.theme();
     let has_tf2 = tf2_state(cx).read(cx).install().is_some();
-    let folder = hud.folder_name();
     let installing = busy == Some(&Busy::Install(folder.to_owned()));
     let deleting = busy == Some(&Busy::Delete(folder.to_owned()));
     let copying = busy == Some(&Busy::Copy(folder.to_owned()));
@@ -1919,11 +1981,6 @@ fn hud_card(
         ),
         _ => None,
     };
-    let (badge, text) = if is_store(hud) {
-        (Tag::primary(), tr!("huds.badge.store"))
-    } else {
-        (Tag::secondary(), tr!("huds.badge.local"))
-    };
     // A copy names the HUD it came from in place of its author.
     let byline = div()
         .text_sm()
@@ -1984,12 +2041,7 @@ fn hud_card(
                                 .on_click(move |_, _, cx| cx.open_url(&url))
                         }))
                         .child(add_to_profile_button(hud, busy, page))
-                        .child(badge_of(
-                            ids::hud_badge(folder),
-                            badge,
-                            transparent_black(),
-                            text,
-                        )),
+                        .child(badge),
                 ),
         )
         .child(
@@ -2195,10 +2247,13 @@ impl HudsPage {
                 image + CARD_TEXT_HEIGHT + note
             };
             let (busy, page) = (self.busy.clone(), cx.entity().downgrade());
-            let (huds, pictures, pages, made, copies, copy_items, updates, behind) = (
+            let (huds, pictures, pages, details) = (
                 Rc::clone(&self.huds),
                 self.card_pictures(),
                 Rc::clone(&self.page_urls),
+                Rc::clone(&self.store_details),
+            );
+            let (made, copies, copy_items, updates, behind) = (
                 Rc::clone(&self.made),
                 Rc::clone(&self.copies),
                 Rc::clone(&self.copy_items),
@@ -2219,6 +2274,7 @@ impl HudsPage {
                             copy_item: copy_items.get(folder).copied(),
                             behind_store: behind.contains(folder),
                             page_url: pages.get(folder).map(String::as_str),
+                            detail: details.get(folder),
                         };
                         hud_card(hud, state, busy.as_ref(), &page, window, cx)
                     }),
