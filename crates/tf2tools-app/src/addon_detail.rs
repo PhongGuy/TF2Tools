@@ -78,7 +78,7 @@ impl AddonDetail {
         on_tag: Option<OnTag>,
         cx: &mut Context<Self>,
     ) -> Self {
-        let carousel = cx.new(|cx| Carousel::new(Vec::new(), cx));
+        let carousel = cx.new(|cx| Carousel::new(Vec::new(), 0, cx));
         let installs = GbAddonInstalls::global(cx);
         let installs_changed = cx.observe(&installs, |_, _, cx| cx.notify());
         let favorites_changed =

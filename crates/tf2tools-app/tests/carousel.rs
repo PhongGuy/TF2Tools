@@ -24,7 +24,7 @@ fn open(cx: &mut TestAppContext, n: usize) -> (AnyWindowHandle, Entity<Carousel>
     support::init(cx);
     cx.update(|cx| {
         gpui_kit::open_window(support::window_options(), cx, |_, cx| {
-            cx.new(|cx| Carousel::new(urls(n), cx))
+            cx.new(|cx| Carousel::new(urls(n), 0, cx))
         })
     })
     .unwrap()
@@ -97,7 +97,7 @@ fn wants_the_shown_and_the_next_screenshot_at_carousel_size(cx: &mut TestAppCont
     let (win, _c) = cx
         .update(|cx| {
             gpui_kit::open_window(support::window_options(), cx, |_, cx| {
-                cx.new(|cx| Carousel::new(urls(3), cx))
+                cx.new(|cx| Carousel::new(urls(3), 0, cx))
             })
         })
         .unwrap();
@@ -142,7 +142,7 @@ fn a_dropped_carousel_hands_back_its_wants(cx: &mut TestAppContext) {
     let (win, carousel) = cx
         .update(|cx| {
             gpui_kit::open_window(support::window_options(), cx, |_, cx| {
-                cx.new(|cx| Carousel::new(urls(3), cx))
+                cx.new(|cx| Carousel::new(urls(3), 0, cx))
             })
         })
         .unwrap();
@@ -184,7 +184,7 @@ fn the_lightbox_is_a_dialog_with_a_carousel(cx: &mut TestAppContext) {
     support::init(cx);
     let win = support::blank_window(cx);
     cx.update_window(win, |_, window, cx| {
-        open_lightbox("FlawHUD".into(), urls(2), window, cx)
+        open_lightbox("FlawHUD".into(), urls(2), 0, window, cx)
     })
     .unwrap();
     assert!(support::present(cx, win, ids::LIGHTBOX));
@@ -259,7 +259,7 @@ fn the_lightbox_is_960_wide_and_centred(cx: &mut TestAppContext) {
     support::init(cx);
     let win = support::blank_window(cx);
     cx.update_window(win, |_, window, cx| {
-        open_lightbox("FlawHUD".into(), urls(2), window, cx)
+        open_lightbox("FlawHUD".into(), urls(2), 0, window, cx)
     })
     .unwrap();
     let b = support::dialog_box(cx, win);
@@ -267,4 +267,109 @@ fn the_lightbox_is_960_wide_and_centred(cx: &mut TestAppContext) {
     assert_eq!(b.size.width, gpui_kit::px(960.));
     let off = b.origin.y + b.size.height / 2. - view.height / 2.;
     assert!(off.abs() <= gpui_kit::px(1.), "box {b:?} in {view:?}");
+}
+
+#[gpui_kit::test]
+fn the_lightbox_opens_at_its_start_image(cx: &mut TestAppContext) {
+    support::init(cx);
+    let win = support::blank_window(cx);
+    cx.update_window(win, |_, window, cx| {
+        open_lightbox("FlawHUD".into(), urls(3), 2, window, cx)
+    })
+    .unwrap();
+    assert_eq!(
+        support::label_of(cx, win, ids::CAROUSEL_POSITION).as_deref(),
+        Some("3 / 3")
+    );
+    let (_, c) = cx
+        .update(|cx| {
+            gpui_kit::open_window(support::window_options(), cx, |_, cx| {
+                cx.new(|cx| Carousel::new(urls(2), 5, cx))
+            })
+        })
+        .unwrap();
+    assert_eq!(index(cx, &c), 1, "a start past the end wraps");
+}
+
+// A library card for a store HUD whose gallery has `images` screenshots, with every image
+// fetch logged and failed.
+fn card_with_gallery(
+    cx: &mut TestAppContext,
+    images: usize,
+) -> (support::Env, support::ShellWindow, Arc<Mutex<Vec<String>>>) {
+    let env = support::env();
+    let found = Tf2State::Found(Tf2Install::from_path(&env.game).unwrap());
+    let s = support::shell_window(cx, &env, found);
+    let asked = Arc::new(Mutex::new(Vec::<String>::new()));
+    let log = Arc::clone(&asked);
+    let fetch: ImageFetch = Arc::new(move |url: String| {
+        log.lock().unwrap().push(url);
+        Box::pin(async { Err(FetchFailure::Permanent) })
+    });
+    cx.executor().allow_parking();
+    cx.update(|cx| RemoteImages::install(cx, fetch));
+    support::seed_gb_huds(&env, &[(7, "FlawHUD")]);
+    let gallery: Vec<String> = (0..images).map(|i| format!("\"{}\"", shot(i))).collect();
+    rusqlite::Connection::open(env.data.db_path())
+        .unwrap()
+        .execute(
+            "UPDATE store_huds_gb SET images_json = ?1 WHERE gb_id = 7",
+            [format!("[{}]", gallery.join(","))],
+        )
+        .unwrap();
+    let archive = env.tmp.path().join("flawhud.zip");
+    std::fs::write(&archive, support::hud_zip_bytes("flawhud")).unwrap();
+    let gb = Provenance::GameBanana {
+        gb_id: GbId::new(7),
+        author: "vex".into(),
+    };
+    s.services.library.import_hud(&archive, gb).unwrap();
+    support::click_id(cx, s.win, ids::nav(Page::Settings));
+    support::click_id(cx, s.win, ids::nav(Page::Huds));
+    support::wait_real(cx, "the HUD card", |cx| {
+        support::present(cx, s.win, ids::hud_shot("flawhud"))
+    });
+    support::settle(cx, s.win);
+    (env, s, asked)
+}
+
+fn shot(i: usize) -> String {
+    format!("https://images.gamebanana.com/img/ss/mods/gallery-{i}.jpg")
+}
+
+#[gpui_kit::test]
+fn card_arrows_step_the_picture_without_opening_the_lightbox(cx: &mut TestAppContext) {
+    let (_env, s, asked) = card_with_gallery(cx, 3);
+    assert!(support::present(cx, s.win, ids::hud_shot_prev("flawhud")));
+    support::click_id(cx, s.win, ids::hud_shot_next("flawhud"));
+    assert!(
+        !support::present(cx, s.win, ids::LIGHTBOX),
+        "an arrow opened the lightbox"
+    );
+    support::wait_real(cx, "the second screenshot", |_| {
+        asked.lock().unwrap().contains(&shot(1))
+    });
+    // Back twice from the second goes round to the last.
+    support::click_id(cx, s.win, ids::hud_shot_prev("flawhud"));
+    support::click_id(cx, s.win, ids::hud_shot_prev("flawhud"));
+    support::wait_real(cx, "the last screenshot", |_| {
+        asked.lock().unwrap().contains(&shot(2))
+    });
+    assert!(!support::present(cx, s.win, ids::LIGHTBOX));
+    support::click_id(cx, s.win, ids::hud_shot("flawhud"));
+    support::wait_real(cx, "the lightbox", |cx| {
+        support::present(cx, s.win, ids::LIGHTBOX)
+    });
+    assert_eq!(
+        support::label_of(cx, s.win, ids::CAROUSEL_POSITION).as_deref(),
+        Some("3 / 3"),
+        "the lightbox opens at the card's picture"
+    );
+}
+
+#[gpui_kit::test]
+fn a_card_with_one_screenshot_has_no_arrows(cx: &mut TestAppContext) {
+    let (_env, s, _) = card_with_gallery(cx, 1);
+    assert!(!support::present(cx, s.win, ids::hud_shot_prev("flawhud")));
+    assert!(!support::present(cx, s.win, ids::hud_shot_next("flawhud")));
 }

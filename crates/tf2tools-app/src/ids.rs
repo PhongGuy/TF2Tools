@@ -1595,6 +1595,16 @@ pub fn hud_shot(folder: &str) -> ElementId {
     keyed("hud-shot", folder)
 }
 
+/// A library HUD card's Previous screenshot arrow, shown when its gallery has several.
+pub fn hud_shot_prev(folder: &str) -> ElementId {
+    keyed("hud-shot-prev", folder)
+}
+
+/// A library HUD card's Next screenshot arrow, shown when its gallery has several.
+pub fn hud_shot_next(folder: &str) -> ElementId {
+    keyed("hud-shot-next", folder)
+}
+
 /// A HUD's name in the list of installed HUDs a conflict shows, keyed by its folder.
 pub fn hud_installed_name(folder: &str) -> ElementId {
     keyed("hud-installed-name", folder)
