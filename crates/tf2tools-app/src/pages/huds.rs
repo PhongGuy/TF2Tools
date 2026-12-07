@@ -172,6 +172,10 @@ pub struct HudsPage {
     image_urls: Rc<HashMap<String, String>>,
     /// Store HUDs' own web pages by folder, resolved with the screenshot URLs.
     page_urls: Rc<HashMap<String, String>>,
+    /// Store galleries of more than one screenshot by folder, which the card's arrows step through.
+    galleries: Rc<HashMap<String, Vec<String>>>,
+    /// The gallery screenshot each stepped card shows, by folder; a card not in it shows its first.
+    shot_index: Rc<HashMap<String, usize>>,
     /// Store HUDs' HUD Store details by folder, for those the store has a row for.
     store_details: Rc<HashMap<String, DetailItem>>,
     /// The grid's last drawn range, as indices into the filtered HUDs.
@@ -268,6 +272,8 @@ impl HudsPage {
             last_failure: None,
             image_urls: Rc::default(),
             page_urls: Rc::default(),
+            galleries: Rc::default(),
+            shot_index: Rc::default(),
             store_details: Rc::default(),
             visible: 0..0,
             gallery_pending: false,
@@ -540,6 +546,10 @@ impl HudsPage {
     fn set_store_links(&mut self, links: StoreLinks, cx: &mut Context<Self>) {
         self.image_urls = Rc::new(links.images);
         self.page_urls = Rc::new(links.pages);
+        // A gallery that shrank or went keeps no stale step; `CardPictures` wraps the rest.
+        let galleries = links.galleries;
+        Rc::make_mut(&mut self.shot_index).retain(|folder, _| galleries.contains_key(folder));
+        self.galleries = Rc::new(galleries);
         self.store_details = Rc::new(links.details);
         self.grid.rearm();
         self.want_images(cx);
@@ -553,19 +563,45 @@ impl HudsPage {
             .collect()
     }
 
-    // Asks for the pictures of the cards in the grid's last drawn range.
+    // Asks for the pictures of the cards in the grid's last drawn range. A card the player has
+    // stepped also wants its next screenshot, so the next step rarely waits.
     fn want_images(&mut self, cx: &mut Context<Self>) {
         let Some(images) = RemoteImages::global(cx) else {
             return;
         };
         let shown = self.shown(cx);
         let end = self.visible.end.min(shown.len());
-        let keys: Vec<ImageKey> = shown[self.visible.start.min(end)..end]
-            .iter()
-            .filter_map(|&ix| self.image_urls.get(self.huds[ix].folder_name()))
-            .map(|url| ImageKey::card(url))
-            .collect();
+        let (pics, mut keys) = (self.card_pictures(), Vec::new());
+        for &ix in &shown[self.visible.start.min(end)..end] {
+            let folder = self.huds[ix].folder_name();
+            keys.extend(pics.url(folder).map(ImageKey::card));
+            if let (Some(&at), Some(gallery)) =
+                (self.shot_index.get(folder), self.galleries.get(folder))
+            {
+                keys.push(ImageKey::card(&gallery[(at + 1) % gallery.len()]));
+            }
+        }
         images.update(cx, |images, cx| images.want(&self.image_viewer, keys, cx));
+    }
+
+    fn card_pictures(&self) -> CardPictures {
+        CardPictures {
+            urls: Rc::clone(&self.image_urls),
+            galleries: Rc::clone(&self.galleries),
+            shot_index: Rc::clone(&self.shot_index),
+        }
+    }
+
+    // Moves a card's picture `delta` screenshots through its gallery, looping at both ends.
+    fn step_shot(&mut self, folder: &str, delta: isize, cx: &mut Context<Self>) {
+        let Some(len) = self.galleries.get(folder).map(Vec::len) else {
+            return;
+        };
+        let at = self.shot_index.get(folder).copied().unwrap_or(0) % len;
+        let next = (at as isize + delta).rem_euclid(len as isize) as usize;
+        Rc::make_mut(&mut self.shot_index).insert(folder.to_owned(), next);
+        self.want_images(cx);
+        cx.notify();
     }
 
     // Marks `busy`, runs `op` in `run_blocking`, toasts its `Done` on success or `toast_error` on
@@ -1480,8 +1516,41 @@ struct StoreLinks {
     images: HashMap<String, String>,
     /// The HUD's own page: a curated HUD's repository, a GameBanana HUD's GameBanana page.
     pages: HashMap<String, String>,
+    /// Store galleries of more than one screenshot; the first is the card picture's full size.
+    galleries: HashMap<String, Vec<String>>,
     /// The HUD Store detail the Store badge opens, for a HUD the store still lists.
     details: HashMap<String, DetailItem>,
+}
+
+/// What picture each library card shows: its first one, or the gallery screenshot it was stepped to.
+#[derive(Clone)]
+struct CardPictures {
+    urls: Rc<HashMap<String, String>>,
+    galleries: Rc<HashMap<String, Vec<String>>>,
+    shot_index: Rc<HashMap<String, usize>>,
+}
+
+impl CardPictures {
+    // A card at its first screenshot keeps the store thumbnail; a step shows the gallery's own.
+    fn url(&self, folder: &str) -> Option<&str> {
+        match (self.galleries.get(folder), self.index(folder)) {
+            (Some(gallery), at) if at > 0 => Some(gallery[at].as_str()),
+            _ => self.urls.get(folder).map(String::as_str),
+        }
+    }
+
+    fn index(&self, folder: &str) -> usize {
+        match (self.galleries.get(folder), self.shot_index.get(folder)) {
+            (Some(gallery), Some(at)) => at % gallery.len(),
+            _ => 0,
+        }
+    }
+
+    /// The card's (index, gallery length) when it has arrows to show.
+    fn steps(&self, folder: &str) -> Option<(usize, usize)> {
+        let len = self.galleries.get(folder)?.len();
+        Some((self.index(folder), len))
+    }
 }
 
 // Each HUD's card picture and store page. A GameBanana id always names a page, even before the
@@ -1501,6 +1570,9 @@ fn store_links(s: &Services, huds: &[HudEntry]) -> StoreLinks {
             });
         if let Some(url) = image {
             links.images.insert(folder.clone(), url);
+        }
+        if let Some(images) = item.as_ref().map(StoreItem::images).filter(|i| i.len() > 1) {
+            links.galleries.insert(folder.clone(), images.to_vec());
         }
         let page = match hud.provenance() {
             Provenance::Curated { .. } => {
@@ -1541,6 +1613,7 @@ impl HudsPage {
         &mut self,
         title: SharedString,
         provenance: Provenance,
+        start: usize,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -1557,7 +1630,9 @@ impl HudsPage {
         cx.spawn(async move |page, cx| {
             let urls = gallery.await.unwrap_or_default();
             let _ = cx.update(|cx| {
-                win.update(cx, |_, window, cx| open_lightbox(title, urls, window, cx))
+                win.update(cx, |_, window, cx| {
+                    open_lightbox(title, urls, start, window, cx)
+                })
             });
             let _ = page.update(cx, |page, _| page.gallery_pending = false);
         })
@@ -1671,17 +1746,20 @@ pub(crate) fn card_images(s: &Services, huds: &[HudEntry]) -> HashMap<String, St
 }
 
 // A library card's picture area. On a store card a click opens the HUD's gallery in the
-// lightbox; a HUD of the player's has none.
+// lightbox at the screenshot shown; a HUD of the player's has none. A gallery of several
+// screenshots gets v5's round arrows over the picture's edges, shown while it is hovered.
 fn screenshot(
     hud: &HudEntry,
     url: Option<&str>,
+    steps: Option<(usize, usize)>,
     page: &WeakEntity<HudsPage>,
     cx: &App,
 ) -> AnyElement {
     let folder = hud.folder_name();
     let title = SharedString::from(hud.name().to_owned());
     let provenance = hud.provenance().clone();
-    let page = page.clone();
+    let start = steps.map_or(0, |(at, _)| at);
+    let opener = page.clone();
     let key = url.map(ImageKey::card);
     hud_picture(
         ids::hud_shot(folder),
@@ -1689,20 +1767,69 @@ fn screenshot(
         key.as_ref(),
         cx,
     )
+    .relative()
+    .group(SHOT_GROUP)
     .when(is_store(hud), |area| {
         area.cursor_pointer().on_click(move |_, window, cx| {
-            let _ = page.update(cx, |page, cx| {
-                page.open_gallery(title.clone(), provenance.clone(), window, cx)
+            let _ = opener.update(cx, |page, cx| {
+                page.open_gallery(title.clone(), provenance.clone(), start, window, cx)
             });
         })
     })
+    .when(steps.is_some(), |area| {
+        area.child(
+            h_flex()
+                .absolute()
+                .inset_0()
+                .px_2()
+                .justify_between()
+                .opacity(0.)
+                .group_hover(SHOT_GROUP, |style| style.opacity(1.))
+                .child(shot_arrow(folder, -1, page))
+                .child(shot_arrow(folder, 1, page)),
+        )
+    })
     .into_any_element()
+}
+
+/// The hover group of a card's picture, which shows its arrows.
+const SHOT_GROUP: &str = "hud-shot";
+
+// One of a card picture's arrows. Kit buttons let clicks bubble, and the picture behind would
+// open the lightbox, so the click stops here.
+fn shot_arrow(folder: &str, delta: isize, page: &WeakEntity<HudsPage>) -> Button {
+    let (id, icon, name) = if delta < 0 {
+        (
+            ids::hud_shot_prev(folder),
+            IconName::ArrowLeft,
+            tr!("widgets.carousel.previous"),
+        )
+    } else {
+        (
+            ids::hud_shot_next(folder),
+            IconName::ArrowRight,
+            tr!("widgets.carousel.next"),
+        )
+    };
+    let (page, folder) = (page.clone(), folder.to_owned());
+    Button::new(id)
+        .outline()
+        .icon(icon)
+        .named(name)
+        .size(px(32.))
+        .rounded_full()
+        .on_click(move |_, _, cx| {
+            cx.stop_propagation();
+            let _ = page.update(cx, |page, cx| page.step_shot(&folder, delta, cx));
+        })
 }
 
 /// What one library card shows beyond its HUD entry.
 struct CardState<'a> {
     /// The card picture's URL: a store screenshot or the HUD's own picture.
     url: Option<&'a str>,
+    /// The shown screenshot and the gallery's length, when it has several to step through.
+    steps: Option<(usize, usize)>,
     /// Made in the HUD Maker, so it offers Edit.
     made: bool,
     /// A copy's base name and its update check.
@@ -1770,6 +1897,7 @@ fn hud_card(
 ) -> AnyElement {
     let CardState {
         url,
+        steps,
         made,
         copy,
         copy_item,
@@ -1881,7 +2009,7 @@ fn hud_card(
         .flex()
         .flex_col()
         .overflow_hidden()
-        .children((is_store(hud) || url.is_some()).then(|| screenshot(hud, url, page, cx)))
+        .children((is_store(hud) || url.is_some()).then(|| screenshot(hud, url, steps, page, cx)))
         .child(
             h_flex()
                 .px_6()
@@ -2119,9 +2247,9 @@ impl HudsPage {
                 image + CARD_TEXT_HEIGHT + note
             };
             let (busy, page) = (self.busy.clone(), cx.entity().downgrade());
-            let (huds, urls, pages, details) = (
+            let (huds, pictures, pages, details) = (
                 Rc::clone(&self.huds),
-                Rc::clone(&self.image_urls),
+                self.card_pictures(),
                 Rc::clone(&self.page_urls),
                 Rc::clone(&self.store_details),
             );
@@ -2138,7 +2266,8 @@ impl HudsPage {
                         let hud = &huds[shown[ix]];
                         let folder = hud.folder_name();
                         let state = CardState {
-                            url: urls.get(folder).map(String::as_str),
+                            url: pictures.url(folder),
+                            steps: pictures.steps(folder),
                             made: made.contains(folder),
                             copy: (copies.get(folder))
                                 .map(|base| (base.as_str(), updates.get(folder))),

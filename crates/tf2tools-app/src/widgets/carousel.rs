@@ -26,8 +26,9 @@ pub struct Carousel {
 }
 
 impl Carousel {
-    /// Starts on the first URL. Without a `RemoteImages` global it draws only placeholders.
-    pub fn new(urls: Vec<String>, cx: &mut Context<Self>) -> Self {
+    /// Starts on URL `start`, wrapped into range. Without a `RemoteImages` global it draws only
+    /// placeholders.
+    pub fn new(urls: Vec<String>, start: usize, cx: &mut Context<Self>) -> Self {
         let viewer = format!("carousel-{}", cx.entity_id());
         let mut subscriptions = Vec::new();
         // Images redraw the carousel as they land; its wants go when it does.
@@ -38,9 +39,10 @@ impl Carousel {
                 images.update(cx, |images, cx| images.want(&gone, Vec::new(), cx));
             }));
         }
+        let index = start.checked_rem(urls.len()).unwrap_or(0);
         let carousel = Self {
             urls,
-            index: 0,
+            index,
             viewer,
             _subscriptions: subscriptions,
         };
@@ -194,11 +196,18 @@ impl Render for Carousel {
     }
 }
 
-/// Opens a wide dialog (`ids::LIGHTBOX`) titled `title` with a carousel over `urls`.
-pub fn open_lightbox(title: SharedString, urls: Vec<String>, window: &mut Window, cx: &mut App) {
+/// Opens a wide dialog (`ids::LIGHTBOX`) titled `title` with a carousel over `urls`, showing
+/// `start` first.
+pub fn open_lightbox(
+    title: SharedString,
+    urls: Vec<String>,
+    start: usize,
+    window: &mut Window,
+    cx: &mut App,
+) {
     // Deferred, as confirm does, so the click that opened it cannot pull focus back out.
     window.defer(cx, move |window, cx| {
-        let carousel = cx.new(|cx| Carousel::new(urls, cx));
+        let carousel = cx.new(|cx| Carousel::new(urls, start, cx));
         let frame = DialogFrame::new(px(960.));
         // The title lives in the measured content, so the centring counts its height.
         window.open_dialog(cx, move |dialog, window, cx| {

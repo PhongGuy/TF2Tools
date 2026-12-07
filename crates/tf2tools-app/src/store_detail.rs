@@ -219,7 +219,7 @@ impl StoreDetail {
         win: AnyWindowHandle,
         cx: &mut Context<Self>,
     ) -> Self {
-        let carousel = cx.new(|cx| Carousel::new(Vec::new(), cx));
+        let carousel = cx.new(|cx| Carousel::new(Vec::new(), 0, cx));
         let mut subscriptions = Vec::new();
         // Redraw on progress, and mark the item owned when its own download finishes.
         if let Some(downloads) = StoreDownloads::global(cx) {
