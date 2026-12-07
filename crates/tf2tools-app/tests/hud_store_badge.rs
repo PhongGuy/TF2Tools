@@ -10,12 +10,20 @@ use tf2tools_app::services::Tf2State;
 use tf2tools_app::shell::route::Page;
 use tf2tools_core::{GbId, HudEntry, Provenance, Tf2Install};
 
-fn shell(cx: &mut TestAppContext, env: &support::Env) -> support::ShellWindow {
-    support::shell_window(
+// An opened detail lists its files over the tokio bridge, whose workers wake GPUI tasks, so
+// the shell is store-ready like every store test: real parking, and a local fake server.
+fn shell(
+    cx: &mut TestAppContext,
+    env: &support::Env,
+) -> (support::ShellWindow, support::StoreServer) {
+    let server = support::StoreServer::start();
+    let s = support::shell_window(
         cx,
         env,
         Tf2State::Found(Tf2Install::from_path(&env.game).unwrap()),
-    )
+    );
+    support::store_ready(cx, &server);
+    (s, server)
 }
 
 fn import(
@@ -49,7 +57,7 @@ fn click_badge(
 #[gpui_kit::test]
 fn store_badge_opens_a_curated_hud_in_the_hud_store(cx: &mut TestAppContext) {
     let env = support::env();
-    let s = shell(cx, &env);
+    let (s, _server) = shell(cx, &env);
     support::seed_curated(&env, "rayshud", "rayshud", "raysfire", None, "{}");
     support::seed_gb_huds(&env, &[(7, "vexhud")]);
     let curated = import(
@@ -84,7 +92,7 @@ fn store_badge_opens_a_curated_hud_in_the_hud_store(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn store_badge_opens_a_gamebanana_hud_in_the_hud_store(cx: &mut TestAppContext) {
     let env = support::env();
-    let s = shell(cx, &env);
+    let (s, _server) = shell(cx, &env);
     support::seed_gb_huds(&env, &[(7, "vexhud")]);
     let gb = import(
         &s,
@@ -111,7 +119,7 @@ fn store_badge_opens_a_gamebanana_hud_in_the_hud_store(cx: &mut TestAppContext) 
 #[gpui_kit::test]
 fn store_badge_of_an_unlisted_hud_opens_the_hud_store_alone(cx: &mut TestAppContext) {
     let env = support::env();
-    let s = shell(cx, &env);
+    let (s, _server) = shell(cx, &env);
     support::seed_gb_huds(&env, &[(7, "vexhud")]);
     let gone = import(
         &s,
@@ -142,7 +150,7 @@ fn store_badge_of_an_unlisted_hud_opens_the_hud_store_alone(cx: &mut TestAppCont
 #[gpui_kit::test]
 fn local_badge_stays_on_the_huds_page(cx: &mut TestAppContext) {
     let env = support::env();
-    let s = shell(cx, &env);
+    let (s, _server) = shell(cx, &env);
     let local = import(&s, &env, "myhud", Provenance::Local);
     revisit_huds(cx, &s);
     support::wait_real(cx, "the library", |cx| {
@@ -167,7 +175,7 @@ fn store_tab(cx: &mut TestAppContext, s: &support::ShellWindow) -> Option<HudSto
 #[gpui_kit::test]
 fn store_badge_of_a_gamebanana_hud_shows_the_gamebanana_tab(cx: &mut TestAppContext) {
     let env = support::env();
-    let s = shell(cx, &env);
+    let (s, _server) = shell(cx, &env);
     support::seed_gb_huds(&env, &[(7, "vexhud")]);
     let gb = import(
         &s,
@@ -195,7 +203,7 @@ fn store_badge_of_a_gamebanana_hud_shows_the_gamebanana_tab(cx: &mut TestAppCont
 #[gpui_kit::test]
 fn store_badge_of_a_curated_hud_shows_the_curated_tab(cx: &mut TestAppContext) {
     let env = support::env();
-    let s = shell(cx, &env);
+    let (s, _server) = shell(cx, &env);
     support::seed_curated(&env, "rayshud", "rayshud", "raysfire", None, "{}");
     support::seed_gb_huds(&env, &[(7, "vexhud")]);
     let curated = import(
