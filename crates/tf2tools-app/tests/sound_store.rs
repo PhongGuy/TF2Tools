@@ -220,6 +220,26 @@ fn the_sound_card_and_detail_show_likes_and_views(cx: &mut TestAppContext) {
     );
 }
 
+// v5's sound detail reads "Added <date>" like the HUD Store's; seed_sounds dates id 1 at
+// 1699999999, 22:13 UTC on Nov 14, 2023.
+#[gpui_kit::test]
+fn the_sound_detail_says_when_the_sound_was_added(cx: &mut TestAppContext) {
+    cx.executor().allow_parking();
+    let env = support::env();
+    let server = support::StoreServer::start();
+    let w = support::sound_store_window(cx, &env, &server, |env| {
+        support::seed_sounds(env, &[(1, "Ding", "hitsound", None)]);
+    });
+    support::click_id(cx, w.win, ids::store_card(S, &gb(1)));
+    support::wait_real(cx, "the detail", |cx| {
+        support::present(cx, w.win, ids::STORE_DETAIL_LIKES)
+    });
+    assert_eq!(
+        support::label_of(cx, w.win, ids::STORE_DETAIL_ADDED).as_deref(),
+        Some("Added Nov 14, 2023")
+    );
+}
+
 #[gpui_kit::test]
 fn the_sound_card_badges_are_v5_s_21_px(cx: &mut TestAppContext) {
     let env = support::env();

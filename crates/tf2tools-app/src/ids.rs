@@ -2077,6 +2077,8 @@ pub const STORE_DETAIL_LIKES: &str = "store-detail-likes";
 pub const STORE_DETAIL_VIEWS: &str = "store-detail-views";
 /// The sound detail's category badge, labelled with the category.
 pub const STORE_DETAIL_CATEGORY: &str = "store-detail-category";
+/// The sound detail's "Added <date>" line, labelled with its text.
+pub const STORE_DETAIL_ADDED: &str = "store-detail-added";
 
 /// A detail badge by row ("flags" or "tags") and position: "store-detail-tag:<row>:<index>".
 pub fn store_detail_tag(row: &str, index: usize) -> ElementId {
