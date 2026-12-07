@@ -8,7 +8,8 @@ use gpui_kit::component::tag::Tag;
 use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, Size, h_flex, v_flex};
 use gpui_kit::{
     AnyElement, App, Div, InteractiveElement as _, IntoElement, ParentElement as _, SharedString,
-    Styled as _, TestSupportExt as _, Window, div, px, transparent_black,
+    StatefulInteractiveElement as _, Styled as _, TestSupportExt as _, Window, div, px,
+    transparent_black,
 };
 use tf2tools_core::{StoreItem, StoreItemId};
 
@@ -19,6 +20,7 @@ use crate::ids;
 use crate::links::gamebanana_page;
 use crate::pages::common::{badge_of, styled_tag_button};
 use crate::store_detail::{DetailBody, OnTag, closing_detail};
+use crate::widgets::tip::tip;
 
 /// Selects a curated facet value: the Curated tab's handler for its flag and tag chips.
 pub type OnFacet = Rc<dyn Fn(Facet, &str, &mut Window, &mut App)>;
@@ -79,6 +81,39 @@ pub fn curated_body(on_facet: Option<OnFacet>) -> DetailBody {
         let repo = CuratedHud::from_item(item)?.repo?;
         Some(link_button("repo", tr!("hud_store.detail.repository"), repo).into_any_element())
     })
+    .with_mark(|item, _, cx| {
+        CuratedHud::from_item(item)?
+            .verified
+            .then(|| verified_check(cx))
+    })
+    .with_byline(|item| CuratedHud::from_item(item).map(|hud| byline(&hud)))
+}
+
+/// v5's author line: the author, then each contributor, in the language's list form.
+pub fn byline(hud: &CuratedHud) -> String {
+    let names: Vec<&str> = std::iter::once(hud.author.as_str())
+        .chain(hud.contributors.iter().map(String::as_str))
+        .filter(|name| !name.is_empty())
+        .collect();
+    separated(&names)
+}
+
+// v5's verified mark: a size-5 CheckCircle in the primary colour, named and explained on hover.
+fn verified_check(cx: &App) -> AnyElement {
+    let label = tr!("hud_store.detail.verified");
+    div()
+        .id(ids::STORE_DETAIL_VERIFIED)
+        .aria_label(label.clone())
+        .test_support()
+        .flex()
+        .flex_none()
+        .tooltip(tip(ids::STORE_DETAIL_VERIFIED_TIP, label))
+        .child(
+            Icon::new(IconName::CircleCheck)
+                .with_size(Size::Size(px(20.)))
+                .text_color(cx.theme().primary),
+        )
+        .into_any_element()
 }
 
 /// A curated HUD's OS, gamemode and resolution lines, each "Label: a, b" in the current
