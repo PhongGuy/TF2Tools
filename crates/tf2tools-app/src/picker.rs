@@ -5,7 +5,9 @@ use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
-use gpui_kit::{App, PathPromptOptions, Task};
+use gpui_kit::{App, PathPromptOptions, SharedString, Task};
+
+use crate::i18n::tr;
 
 /// What the user is being asked to pick.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -46,12 +48,16 @@ pub struct NativePicker;
 impl PathPicker for NativePicker {
     fn pick(&self, kind: PickKind, cx: &App) -> Task<Option<PathBuf>> {
         let folder = kind == PickKind::Tf2Folder;
+        // The platform takes the file types as it opens the dialog; clearing after keeps them
+        // from leaking into a later dialog on a platform that never reads them.
+        set_next_open_filters(platform_filters(kind));
         let answer = cx.prompt_for_paths(PathPromptOptions {
             files: !folder,
             directories: folder,
             multiple: false,
             prompt: None,
         });
+        set_next_open_filters(Vec::new());
         // A dialog that fails to open (no portal) reads as a cancel; pages offer manual entry.
         cx.background_executor()
             .spawn(async move { answer.await.ok()?.ok()??.into_iter().next() })
@@ -68,6 +74,91 @@ impl PathPicker for NativePicker {
         cx.reveal_path(path);
     }
 }
+
+/// One entry in an open dialog's file-type list: a translated label and the lowercase
+/// extensions it shows, without dots; no extensions means every file.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FileType {
+    pub label: SharedString,
+    pub extensions: &'static [&'static str],
+}
+
+/// The file types an open dialog for `kind` offers: the page's own first, "All files" last.
+/// Folder and save dialogs offer none.
+pub fn file_types(kind: PickKind) -> Vec<FileType> {
+    // Each list is what the page's import reads: HUD archives by magic bytes (zip, 7z, RAR,
+    // VPK), sounds as WAV or VPK, crosshairs as PNG or VTF, pictures as the `image` decoders.
+    let own: (SharedString, &'static [&'static str]) = match kind {
+        PickKind::HudArchive => (
+            tr!("picker.filter.hud_archives"),
+            &["zip", "7z", "rar", "vpk"],
+        ),
+        PickKind::SoundFile => (tr!("picker.filter.sounds"), &["wav", "vpk"]),
+        PickKind::CrosshairImage => (tr!("picker.filter.crosshairs"), &["png", "vtf"]),
+        PickKind::MakerPng => (tr!("picker.filter.png_images"), &["png"]),
+        PickKind::FontFile => (tr!("picker.filter.fonts"), &["ttf", "otf"]),
+        PickKind::Recipe => (tr!("picker.filter.hud_recipes"), &["json"]),
+        PickKind::Backdrop => (tr!("picker.filter.images"), &["png", "jpg", "jpeg", "webp"]),
+        PickKind::HudPicture => (tr!("picker.filter.images"), &["png", "jpg", "jpeg"]),
+        PickKind::Tf2Folder
+        | PickKind::ExportPng
+        | PickKind::RecipeExport
+        | PickKind::LogZip
+        | PickKind::Demo => return Vec::new(),
+    };
+    vec![
+        FileType {
+            label: own.0,
+            extensions: own.1,
+        },
+        FileType {
+            label: tr!("picker.filter.all_files"),
+            extensions: &[],
+        },
+    ]
+}
+
+/// A glob for files ending `.{ext}` in any case, as `*.[pP][nN][gG]`: the XDG portal's globs
+/// are case-sensitive, so a plain `*.png` would hide `IMAGE.PNG`.
+pub fn case_blind_glob(ext: &str) -> String {
+    let mut glob = String::from("*.");
+    for c in ext.chars() {
+        let (lower, upper) = (c.to_ascii_lowercase(), c.to_ascii_uppercase());
+        if lower == upper {
+            glob.push(c);
+        } else {
+            glob.extend(['[', lower, upper, ']']);
+        }
+    }
+    glob
+}
+
+// `file_types` as the platform dialog's (label, patterns) pairs: case-blind globs for the
+// portal, `*.ext` for Windows, which matches without case, and each one's all-files pattern.
+fn platform_filters(kind: PickKind) -> Vec<(String, Vec<String>)> {
+    let windows = cfg!(windows);
+    file_types(kind)
+        .into_iter()
+        .map(|t| {
+            let patterns = match (t.extensions, windows) {
+                ([], true) => vec!["*.*".to_owned()],
+                ([], false) => vec!["*".to_owned()],
+                (exts, true) => exts.iter().map(|e| format!("*.{e}")).collect(),
+                (exts, false) => exts.iter().map(|e| case_blind_glob(e)).collect(),
+            };
+            (t.label.to_string(), patterns)
+        })
+        .collect()
+}
+
+#[cfg(any(target_os = "linux", target_os = "freebsd"))]
+use gpui_linux::set_next_open_filters;
+#[cfg(windows)]
+use gpui_windows::set_next_open_filters;
+
+// Other platforms open GPUI's dialog unfiltered.
+#[cfg(not(any(target_os = "linux", target_os = "freebsd", windows)))]
+fn set_next_open_filters(_: Vec<(String, Vec<String>)>) {}
 
 /// Hands out queued paths in order, then `None`, and records every kind it was asked for.
 pub struct ScriptedPicker {

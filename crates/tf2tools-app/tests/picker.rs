@@ -1,7 +1,10 @@
 use std::path::PathBuf;
 
 use gpui_kit::TestAppContext;
-use tf2tools_app::picker::{PathPicker, PickKind, ScriptedPicker, file_name_for, with_extension};
+use tf2tools_app::picker::{
+    PathPicker, PickKind, ScriptedPicker, case_blind_glob, file_name_for, file_types,
+    with_extension,
+};
 
 #[gpui_kit::test]
 async fn a_scripted_picker_hands_out_its_queue_then_nothing(cx: &mut TestAppContext) {
@@ -89,4 +92,44 @@ fn with_extension_adds_png_only_when_missing() {
         with_extension(PathBuf::from("/t/a.txt"), "png"),
         PathBuf::from("/t/a.txt.png")
     );
+}
+
+// Each open dialog lists the page's own types first and "All files" last; folder and save
+// dialogs list none.
+#[test]
+fn each_open_dialog_offers_its_own_types_then_all_files() {
+    let cases: [(PickKind, &[&str]); 8] = [
+        (PickKind::HudArchive, &["zip", "7z", "rar", "vpk"]),
+        (PickKind::SoundFile, &["wav", "vpk"]),
+        (PickKind::CrosshairImage, &["png", "vtf"]),
+        (PickKind::MakerPng, &["png"]),
+        (PickKind::FontFile, &["ttf", "otf"]),
+        (PickKind::Recipe, &["json"]),
+        (PickKind::Backdrop, &["png", "jpg", "jpeg", "webp"]),
+        (PickKind::HudPicture, &["png", "jpg", "jpeg"]),
+    ];
+    for (kind, own) in cases {
+        let types = file_types(kind);
+        assert_eq!(types.len(), 2, "{kind:?}: {types:?}");
+        assert_eq!(types[0].extensions, own, "{kind:?}");
+        assert!(!types[0].label.is_empty(), "{kind:?}");
+        assert_eq!(types[1].label.as_ref(), "All files", "{kind:?}");
+        assert!(types[1].extensions.is_empty(), "{kind:?}");
+    }
+    for kind in [
+        PickKind::Tf2Folder,
+        PickKind::ExportPng,
+        PickKind::RecipeExport,
+        PickKind::LogZip,
+        PickKind::Demo,
+    ] {
+        assert!(file_types(kind).is_empty(), "{kind:?}");
+    }
+}
+
+// The XDG portal matches globs case by case, so `IMAGE.PNG` must still show under PNG.
+#[test]
+fn a_case_blind_glob_matches_either_case_of_each_letter() {
+    assert_eq!(case_blind_glob("zip"), "*.[zZ][iI][pP]");
+    assert_eq!(case_blind_glob("7z"), "*.7[zZ]");
 }

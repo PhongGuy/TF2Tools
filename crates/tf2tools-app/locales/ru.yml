@@ -3436,3 +3436,13 @@ graphics:
     custom:
       label: "Своё"
       line: "Только выбранные вами настройки; остальное решает TF2"
+picker:
+  filter:
+    hud_archives: "Архивы HUD"
+    sounds: "Звуки"
+    crosshairs: "Прицелы"
+    png_images: "Изображения PNG"
+    fonts: "Шрифты"
+    hud_recipes: "Рецепты HUD"
+    images: "Изображения"
+    all_files: "Все файлы"

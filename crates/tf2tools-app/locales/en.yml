@@ -3438,3 +3438,13 @@ graphics:
     custom:
       label: "Custom"
       line: "Only the settings you pick; TF2 decides the rest"
+picker:
+  filter:
+    hud_archives: "HUD archives"
+    sounds: "Sounds"
+    crosshairs: "Crosshairs"
+    png_images: "PNG images"
+    fonts: "Fonts"
+    hud_recipes: "HUD recipes"
+    images: "Images"
+    all_files: "All files"

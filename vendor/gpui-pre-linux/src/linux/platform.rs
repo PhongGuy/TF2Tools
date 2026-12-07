@@ -33,7 +33,7 @@ use xkbcommon::xkb::{self, Keycode, Keysym, State};
 
 use crate::linux::{
     Backend, DisplayConnection, HeadlessConnection, LinuxDispatcher, PriorityQueueCalloopReceiver,
-    select_backend,
+    select_backend, take_next_open_filters,
 };
 use gpui::{
     Action, ActivityGuard, AnyWindowHandle, BackgroundExecutor, ClipboardItem, CursorStyle,
@@ -816,9 +816,20 @@ impl Platform for LinuxPlatform {
         options: PathPromptOptions,
     ) -> oneshot::Receiver<Result<Option<Vec<PathBuf>>>> {
         let (done_tx, done_rx) = oneshot::channel();
+        // Taken here on the main thread, where the app set them just before this call.
+        let filters = take_next_open_filters();
 
         #[cfg(not(any(feature = "wayland", feature = "x11")))]
-        let _ = (done_tx.send(Ok(None)), options);
+        let _ = (done_tx.send(Ok(None)), options, filters);
+
+        #[cfg(any(feature = "wayland", feature = "x11"))]
+        let filters: Vec<ashpd::desktop::file_chooser::FileFilter> = filters
+            .into_iter()
+            .map(|(label, patterns): (String, Vec<String>)| {
+                let filter = ashpd::desktop::file_chooser::FileFilter::new(&label);
+                patterns.iter().fold(filter, |filter, glob| filter.glob(glob))
+            })
+            .collect();
 
         #[cfg(any(feature = "wayland", feature = "x11"))]
         let identifier = self.connection.borrow().window_identifier();
@@ -839,6 +850,8 @@ impl Platform for LinuxPlatform {
                     .accept_label(options.prompt.as_ref().map(gpui::SharedString::as_str))
                     .multiple(options.multiple)
                     .directory(options.directories)
+                    .current_filter(filters.first().cloned())
+                    .filters(filters)
                     .send()
                     .await
                 {

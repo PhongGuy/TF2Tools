@@ -802,8 +802,9 @@ impl Platform for WindowsPlatform {
             .find_current_active_window()
             .and_then(|hwnd| self.window_from_hwnd(hwnd))
             .map(|window| window.dialog_owner.clone());
+        let filters = take_next_open_filters();
         crate::dialog::show_dialog(owner, &self.foreground_executor, move |window| {
-            file_open_dialog(options, Some(window))
+            file_open_dialog(options, filters, Some(window))
         })
     }
 
@@ -1599,6 +1600,7 @@ fn open_target_in_explorer(target: &Path) -> Result<()> {
 
 fn file_open_dialog(
     options: PathPromptOptions,
+    filters: Vec<(String, Vec<String>)>,
     window: Option<HWND>,
 ) -> Result<Option<Vec<PathBuf>>> {
     let folder_dialog: IFileOpenDialog =
@@ -1618,6 +1620,29 @@ fn file_open_dialog(
         if let Some(prompt) = options.prompt {
             let prompt: &str = &prompt;
             folder_dialog.SetOkButtonLabel(&HSTRING::from(prompt))?;
+        }
+
+        // Each filter's patterns join with ';' as Windows expects; the HSTRINGs live in
+        // `names` and `specs` until the dialog has copied them, and the first is preselected.
+        if !filters.is_empty() && !options.directories {
+            let names: Vec<HSTRING> = filters
+                .iter()
+                .map(|(name, _)| HSTRING::from(name.as_str()))
+                .collect();
+            let specs: Vec<HSTRING> = filters
+                .iter()
+                .map(|(_, p)| HSTRING::from(p.join(";")))
+                .collect();
+            let types: Vec<Common::COMDLG_FILTERSPEC> = names
+                .iter()
+                .zip(&specs)
+                .map(|(name, spec)| Common::COMDLG_FILTERSPEC {
+                    pszName: PCWSTR(name.as_ptr()),
+                    pszSpec: PCWSTR(spec.as_ptr()),
+                })
+                .collect();
+            folder_dialog.SetFileTypes(&types)?;
+            folder_dialog.SetFileTypeIndex(1)?;
         }
 
         if let Err(error) = folder_dialog.Show(window) {

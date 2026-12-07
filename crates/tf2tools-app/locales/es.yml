@@ -3461,3 +3461,13 @@ graphics:
     custom:
       label: "Personalizada"
       line: "Solo los ajustes que elijas; TF2 decide el resto"
+picker:
+  filter:
+    hud_archives: "Archivos de HUD"
+    sounds: "Sonidos"
+    crosshairs: "Miras"
+    png_images: "Imágenes PNG"
+    fonts: "Fuentes"
+    hud_recipes: "Recetas de HUD"
+    images: "Imágenes"
+    all_files: "Todos los archivos"

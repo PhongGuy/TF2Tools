@@ -42,6 +42,7 @@ gpui-kit = { version = "=0.12.0", features = ["test-support"] }
 [patch.crates-io]
 gpui-pre-linux = { path = "../../vendor/gpui-pre-linux" }
 gpui-pre-scheduler = { path = "../../vendor/gpui-pre-scheduler" }
+gpui-pre-windows = { path = "../../vendor/gpui-pre-windows" }
 vpk = { path = "../../vendor/vpk" }
 
 # Headless frame numbers need an optimised host and app.
