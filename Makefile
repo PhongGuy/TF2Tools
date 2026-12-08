@@ -25,6 +25,7 @@ PACKAGES ?= $(or $(CARGO_TARGET_DIR),target)/packages
 # Absolute however PACKAGES is set, since cargo-packager resolves a relative out dir inside the crate.
 PACKAGES_DIR = $(abspath $(PACKAGES))
 PACKAGER_VERSION := 0.11.8
+# seed-apprun.sh: current appimagetool refuses the AppRun mode cargo-packager leaves.
 # NO_STRIP: linuxdeploy's bundled strip cannot read newer .relr.dyn libraries and aborts the AppImage.
 package:
 	@[ "$$($(CARGO) packager --version 2> /dev/null)" = "cargo-packager $(PACKAGER_VERSION)" ] \
@@ -32,6 +33,7 @@ package:
 	CARGO_BUILD_JOBS="$(JOBS)" $(CARGO) build --release --locked -p tf2tools-app --bin tf2tools
 	mkdir -p "$(PACKAGES_DIR)"
 	rm -f "$(PACKAGES_DIR)"/*.deb "$(PACKAGES_DIR)"/*.AppImage
+	scripts/seed-apprun.sh
 	NO_STRIP=1 $(CARGO) packager --release -p tf2tools-app -o "$(PACKAGES_DIR)"
 
 package-check: package

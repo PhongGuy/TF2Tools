@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Tests for scripts/install.sh, scripts/demo.sh, the Makefile's default goal and the package
-# check's failure paths. Every run uses a prebuilt stub binary and temporary HOME, PREFIX and XDG
+# Tests for scripts/install.sh, scripts/demo.sh, scripts/seed-apprun.sh, the Makefile's default goal
+# and the package check's failure paths. Every run uses a prebuilt stub binary and temporary HOME, PREFIX and XDG
 # dirs, so nothing builds and nothing outside this suite's own temp dir is read or written.
 set -euo pipefail
 
@@ -339,6 +339,52 @@ test_package_check_fails_without_its_packages() {
     [[ $rc -eq 1 ]] || fail "test-package.sh $dir exited $rc: $(cat "$out")"
     grep -q '^FAIL: ' "$out" || fail "test-package.sh $dir printed no FAIL line: $(cat "$out")"
   done
+}
+
+# seed-apprun.sh against a file:// stand-in for the AppRun download, so the suite stays offline.
+apprun_env() {
+  printf 'apprun-stub\n' > "$WORK/apprun-src"
+  export SEED_APPRUN_URL="file://$WORK/apprun-src"
+  SEED_APPRUN_SHA256=$(sha256sum "$WORK/apprun-src" | cut -d' ' -f1)
+  export SEED_APPRUN_SHA256
+}
+mode_of() { stat -c '%a' "$1"; }
+
+test_seed_apprun_downloads_a_missing_apprun_world_executable() {
+  apprun_env
+  local cache=$WORK/seed1/cache
+  XDG_CACHE_HOME=$cache bash "$ROOT/scripts/seed-apprun.sh" > /dev/null 2>&1 || { fail "seed-apprun failed on a missing file"; return 0; }
+  local f=$cache/.cargo-packager/AppImage/AppRun-x86_64
+  cmp -s "$WORK/apprun-src" "$f" || fail "seeded AppRun differs from the download"
+  [[ $(mode_of "$f") == 755 ]] || fail "seeded AppRun mode $(mode_of "$f"), want 755"
+}
+
+test_seed_apprun_fixes_the_mode_cargo_packager_left() {
+  apprun_env
+  local dir=$WORK/seed2/home/.cache/.cargo-packager/AppImage
+  mkdir -p "$dir"
+  cp "$WORK/apprun-src" "$dir/AppRun-x86_64"
+  chmod 0764 "$dir/AppRun-x86_64"
+  HOME=$WORK/seed2/home XDG_CACHE_HOME= bash "$ROOT/scripts/seed-apprun.sh" > /dev/null 2>&1 || { fail "seed-apprun failed on a cached file"; return 0; }
+  [[ $(mode_of "$dir/AppRun-x86_64") == 755 ]] || fail "cached AppRun mode $(mode_of "$dir/AppRun-x86_64"), want 755"
+}
+
+test_seed_apprun_replaces_a_cached_file_with_the_wrong_hash() {
+  apprun_env
+  local dir=$WORK/seed3/cache/.cargo-packager/AppImage
+  mkdir -p "$dir"
+  echo stale > "$dir/AppRun-x86_64"
+  XDG_CACHE_HOME=$WORK/seed3/cache bash "$ROOT/scripts/seed-apprun.sh" > /dev/null 2>&1 || { fail "seed-apprun failed on a stale file"; return 0; }
+  cmp -s "$WORK/apprun-src" "$dir/AppRun-x86_64" || fail "stale AppRun was kept"
+}
+
+test_seed_apprun_refuses_a_download_with_the_wrong_hash() {
+  apprun_env
+  export SEED_APPRUN_SHA256=0000000000000000000000000000000000000000000000000000000000000000
+  local cache=$WORK/seed4/cache rc=0
+  XDG_CACHE_HOME=$cache bash "$ROOT/scripts/seed-apprun.sh" > /dev/null 2>&1 || rc=$?
+  [[ $rc -ne 0 ]] || fail "seed-apprun accepted a download with the wrong hash"
+  [[ ! -e $cache/.cargo-packager/AppImage/AppRun-x86_64 ]] || fail "seed-apprun left a bad AppRun in the cache"
 }
 
 for t in $(declare -F | awk '{print $3}' | grep '^test_'); do
