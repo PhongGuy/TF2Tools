@@ -148,6 +148,57 @@ async fn hud_files_without_name_or_author_fall_back_and_broken_ones_are_skipped(
     );
 }
 
+// Every download is built from `repo`, so an entry whose repo is no GitHub repository keeps its
+// listing but drops the repo, and nothing ever opens or fetches it.
+#[tokio::test]
+async fn a_hud_repo_that_is_not_a_github_repository_is_dropped() {
+    let env = store_env().await;
+    let bad = [
+        "file:///C:/x.exe",
+        r"\\\\host\\share\\x.exe",
+        "http://github.com/a/b",
+        "https://github.com.evil.example/a/b",
+        "https://user@github.com/a/b",
+        "https://github.com/a",
+        "https://github.com/a/b/c",
+        r"https://github.com/a\\b",
+        "https://github.com/a/b?x=1",
+        "https://github.com/a/b ",
+        "https://github.com//b",
+    ];
+    let mut entries = vec![(
+        "hud-db-main/hud-data/good.json".to_owned(),
+        br#"{"repo":"https://github.com/raysfire/ray-s_hud.v2"}"#.to_vec(),
+    )];
+    for (i, repo) in bad.iter().enumerate() {
+        entries.push((
+            format!("hud-db-main/hud-data/bad{i:02}.json"),
+            format!(r#"{{"repo":"{repo}"}}"#).into_bytes(),
+        ));
+    }
+    let entries: Vec<(&str, &[u8])> = entries
+        .iter()
+        .map(|(name, body)| (name.as_str(), body.as_slice()))
+        .collect();
+    serve(&env, HUD_DB, 200, zip_bytes(&entries)).await;
+    env.client
+        .sync(StoreKind::CuratedHuds, false, &|_| {})
+        .await
+        .unwrap();
+    let rows = curated(&env);
+    assert_eq!(rows.len(), bad.len() + 1);
+    for (hud_id, _, _, repo, _) in rows {
+        if hud_id == "good" {
+            assert_eq!(
+                repo.as_deref(),
+                Some("https://github.com/raysfire/ray-s_hud.v2")
+            );
+        } else {
+            assert_eq!(repo, None, "{hud_id}");
+        }
+    }
+}
+
 #[tokio::test]
 async fn a_fresh_curated_store_is_skipped() {
     let env = store_env().await;
