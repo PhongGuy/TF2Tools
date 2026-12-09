@@ -209,14 +209,13 @@ fn each_known_social_handle_becomes_its_page() {
     }
 }
 
-// A value that is already a web link opens as it is, whatever its key.
+// A value that is already an https web page opens as it is, whatever its key.
 #[test]
 fn a_social_that_is_already_a_link_passes_through() {
     for (key, value) in [
         ("support", "https://ko-fi.com/raysfire"),
         ("album", "https://imgur.com/a/abc"),
         ("discord", "https://discord.gg/abc"),
-        ("website", "http://example.invalid/x"),
     ] {
         assert_eq!(social_url(key, value).as_deref(), Some(value), "{key}");
     }
@@ -233,6 +232,10 @@ fn a_social_that_is_not_a_page_is_hidden() {
         ("twitch", "  "),
         ("website", "javascript:alert(1)"),
         ("website", "file:///etc/passwd"),
+        ("website", "http://example.invalid/x"),
+        ("website", "https://user@evil"),
+        ("website", r"https://x@\\host\x.exe"),
+        ("website", "search-ms:query=x"),
     ] {
         assert_eq!(social_url(key, value), None, "{key}: {value:?}");
     }
