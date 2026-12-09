@@ -8,6 +8,8 @@ use std::collections::BTreeSet;
 use serde_json::Value;
 use tf2tools_core::{StoreItem, StoreItemId, StoreKind};
 
+use crate::links::web_page;
+
 /// An operating system a curated HUD declares support for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Os {
@@ -106,11 +108,12 @@ pub struct CuratedHud {
 
 /// The web page a hud-db social opens, from its key and stored value. hud-db stores handles
 /// (`discord: "/hTdtK9vBhE"`, `steam_group: "rayshud"`), so each key v5 knows gains its site's
-/// address; a value that is already an http(s) link opens as it is. `None` hides the social.
+/// address; a value that is already a web page (`links::web_page`) opens as it is. `None` hides
+/// the social, as it does any other link.
 pub fn social_url(key: &str, value: &str) -> Option<String> {
     let value = value.trim();
-    if value.starts_with("https://") || value.starts_with("http://") {
-        return Some(value.to_string());
+    if value.contains("://") {
+        return web_page(value).map(str::to_string);
     }
     let handle = value.trim_start_matches('/');
     if handle.is_empty() {
@@ -126,7 +129,8 @@ pub fn social_url(key: &str, value: &str) -> Option<String> {
         "github" => "https://github.com",
         _ => return None,
     };
-    Some(format!("{site}/{handle}"))
+    let url = format!("{site}/{handle}");
+    web_page(&url).is_some().then_some(url)
 }
 
 impl CuratedHud {
@@ -156,7 +160,8 @@ impl CuratedHud {
             hud_id: hud_id.to_string(),
             name: name.to_string(),
             author: author.to_string(),
-            repo: repo.map(str::to_string),
+            // The repository is opened as a link, so only a web page is kept.
+            repo: repo.and_then(web_page).map(str::to_string),
             images,
             verified: data["verified"].as_bool().unwrap_or(false),
             prerelease: data["prerelease"].as_bool().unwrap_or(false),

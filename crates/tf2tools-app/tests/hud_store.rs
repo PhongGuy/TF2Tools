@@ -693,18 +693,49 @@ fn the_curated_card_spaces_its_sections_like_v5(cx: &mut TestAppContext) {
 }
 
 // v5's HudStoreCard: a 36 px ghost ExternalLink button at the top right of the name block,
-// only for a HUD with a repository; a click opens the repository and not the detail.
+// only for a HUD with a repository that is a web page; a click opens the repository and not the
+// detail.
 #[gpui_kit::test]
 fn a_curated_card_links_its_repository_beside_the_name_like_v5(cx: &mut TestAppContext) {
+    const BUD_REPO: &str = "https://github.com/rbjaxter/budhud";
     let env = support::env();
     let server = support::StoreServer::start();
-    let (win, _page, _tab) = open(cx, &env, &server);
-    support::click_id(cx, win, ids::STORE_FILTER_CLEAR);
-    let bud = cid("budhud");
-    assert!(
-        !support::present(cx, win, ids::store_card_repo(CURATED, &cid("rayshud"))),
-        "no repo, no icon"
+    let all_os = r#"{"traits":{"os":["windows","mac","linux"]}}"#;
+    let (win, page) = support::store_window(
+        cx,
+        &env,
+        &server,
+        move |env| {
+            support::seed_curated(env, "budhud", "budhud", "Whisker", Some(BUD_REPO), all_os);
+            support::seed_curated(env, "rayshud", "rayshud", "raysfire", None, all_os);
+            support::seed_curated(
+                env,
+                "evilhud",
+                "evilhud",
+                "x",
+                Some("file:///C:/x.exe"),
+                all_os,
+            );
+        },
+        HudStorePage::new,
     );
+    let tab = cx
+        .update(|cx| page.read(cx).curated())
+        .expect("the curated tab");
+    support::wait_real(cx, "the curated list", |cx| {
+        cx.update(|cx| tab.read(cx).is_loaded())
+    });
+    let bud = cid("budhud");
+    for id in ["rayshud", "evilhud"] {
+        assert!(
+            support::present(cx, win, ids::store_card(CURATED, &cid(id))),
+            "{id} listed"
+        );
+        assert!(
+            !support::present(cx, win, ids::store_card_repo(CURATED, &cid(id))),
+            "{id}: no web page, no icon"
+        );
+    }
     assert_eq!(
         support::label_of(cx, win, ids::store_card_name(CURATED, &bud)).as_deref(),
         Some("budhud")
@@ -727,10 +758,7 @@ fn a_curated_card_links_its_repository_beside_the_name_like_v5(cx: &mut TestAppC
         .update_window(win, |_, w, cx| w.has_active_dialog(cx))
         .unwrap();
     assert!(!opened, "the card under the icon opened its detail");
-    assert_eq!(
-        cx.opened_url(),
-        Some(format!("{}/repo/budhud", server.uri()))
-    );
+    assert_eq!(cx.opened_url().as_deref(), Some(BUD_REPO));
 }
 
 // v5 shows Clear only under hasActiveFilters; More stays at the row's right edge without it.

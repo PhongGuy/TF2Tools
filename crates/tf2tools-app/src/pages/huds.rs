@@ -39,6 +39,7 @@ use crate::font_check::FontCheckSession;
 use crate::i18n::tr;
 use crate::ids;
 use crate::library_events::{LibraryChanged, LibraryEvents};
+use crate::links::{gamebanana_page, web_page};
 use crate::local_messages::{
     copy_in_store_text, copy_made_text, copy_updated_notice, describe_copy_hud, describe_import,
     describe_library, describe_profile, describe_tf2_install, describe_update_copy,
@@ -1581,18 +1582,15 @@ fn store_links(s: &Services, huds: &[HudEntry]) -> StoreLinks {
             links.galleries.insert(folder.clone(), images.to_vec());
         }
         let page = match hud.provenance() {
-            Provenance::Curated { .. } => {
-                item.as_ref().and_then(StoreItem::repo).map(str::to_owned)
-            }
-            Provenance::GameBanana { gb_id, .. } => Some(
-                item.as_ref()
-                    .map(StoreItem::profile_url)
-                    .filter(|url| !url.is_empty())
-                    .map_or_else(
-                        || format!("https://gamebanana.com/mods/{}", gb_id.get()),
-                        str::to_owned,
-                    ),
-            ),
+            Provenance::Curated { .. } => item
+                .as_ref()
+                .and_then(StoreItem::repo)
+                .and_then(web_page)
+                .map(str::to_owned),
+            Provenance::GameBanana { gb_id, .. } => Some(gamebanana_page(
+                item.as_ref().map_or("", StoreItem::profile_url),
+                *gb_id,
+            )),
             Provenance::Local | _ => None,
         };
         if let Some(page) = page.filter(|url| !url.is_empty()) {

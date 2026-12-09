@@ -16,6 +16,8 @@ use tf2tools_app::store_download::StoreDownloads;
 use tf2tools_core::{GbId, StoreItemId, StoreKind};
 
 const GB: StoreKind = StoreKind::GameBananaHuds;
+/// rayshud's repository, for tests that show the link but never download.
+const RAYSHUD_REPO: &str = "https://github.com/raysfire/rayshud";
 
 fn gb(id: u64) -> StoreItemId {
     StoreItemId::GameBanana(GbId::new(id))
@@ -302,7 +304,7 @@ fn a_curated_item_shows_its_data_and_one_archive(cx: &mut TestAppContext) {
 fn curated_detail(cx: &mut TestAppContext, json: &'static str) -> AnyWindowHandle {
     let env = support::env();
     let server = support::StoreServer::start();
-    let repo = server.mount_curated("rayshud", support::hud_zip_bytes("rayshud"), Duration::ZERO);
+    let repo = RAYSHUD_REPO.to_owned();
     let (win, _) = support::store_window(
         cx,
         &env,
@@ -599,7 +601,7 @@ fn assert_link_beside_name(
 fn the_repository_button_sits_beside_the_curated_name(cx: &mut TestAppContext) {
     let env = support::env();
     let server = support::StoreServer::start();
-    let repo = server.mount_curated("rayshud", support::hud_zip_bytes("rayshud"), Duration::ZERO);
+    let repo = RAYSHUD_REPO.to_owned();
     let (win, _) = support::store_window(
         cx,
         &env,
@@ -720,7 +722,7 @@ fn a_gamebanana_item_without_a_profile_url_has_no_header_button(cx: &mut TestApp
 fn curated_socials_are_keyed_apart_from_the_header_button(cx: &mut TestAppContext) {
     let env = support::env();
     let server = support::StoreServer::start();
-    let repo = server.mount_curated("rayshud", support::hud_zip_bytes("rayshud"), Duration::ZERO);
+    let repo = RAYSHUD_REPO.to_owned();
     let json =
         r#"{"social":{"discord":"https://example.invalid/d","repo":"https://example.invalid/r"}}"#;
     let (win, _) = support::store_window(
@@ -750,6 +752,51 @@ fn curated_socials_are_keyed_apart_from_the_header_button(cx: &mut TestAppContex
         social.top() > header.bottom(),
         "{social:?} below {header:?}"
     );
+}
+
+// A repository or social that is no https web page is left out rather than handed to the
+// system, which would open a file, a share or a search for it.
+#[gpui_kit::test]
+fn curated_links_that_are_no_web_page_are_left_out(cx: &mut TestAppContext) {
+    let env = support::env();
+    let server = support::StoreServer::start();
+    let json = r#"{"social":{"discord":"https://discord.gg/x","site":"http://example.com","mirror":"https://user@evil","share":"file:///C:/x.exe"}}"#;
+    let (win, _) = support::store_window(
+        cx,
+        &env,
+        &server,
+        move |env| {
+            support::seed_curated(
+                env,
+                "rayshud",
+                "rayshud",
+                "raysfire",
+                Some(r"\\host\share\x.exe"),
+                json,
+            )
+        },
+        |_, _| support::Blank,
+    );
+    let _d = detail(
+        cx,
+        win,
+        item(
+            StoreKind::CuratedHuds,
+            StoreItemId::Curated("rayshud".into()),
+            "rayshud",
+            false,
+        ),
+        true,
+    );
+    support::wait_real(cx, "the socials", |cx| {
+        support::present(cx, win, ids::store_detail_link("social:discord"))
+    });
+    for key in ["repo", "social:site", "social:mirror", "social:share"] {
+        assert!(
+            !support::present(cx, win, ids::store_detail_link(key)),
+            "{key}"
+        );
+    }
 }
 
 // hud-db's raw handles open their full pages under readable labels, and a social that is no

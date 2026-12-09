@@ -133,3 +133,55 @@ fn visit_page_opens_the_huds_own_page(cx: &mut TestAppContext) {
         Some("https://gamebanana.com/mods/8")
     );
 }
+
+// A store row can name any address; only a real web page is offered, and a GameBanana HUD's
+// button always lands on GameBanana.
+#[gpui_kit::test]
+fn visit_page_never_opens_an_address_that_is_no_web_page(cx: &mut TestAppContext) {
+    let env = support::env();
+    let s = shell(cx, &env);
+    support::seed_curated(
+        &env,
+        "evilhud",
+        "evilhud",
+        "x",
+        Some("file:///C:/x.exe"),
+        "{}",
+    );
+    support::seed_gb_huds(&env, &[(9, "elsewhere")]);
+    rusqlite::Connection::open(env.data.db_path())
+        .unwrap()
+        .execute(
+            "UPDATE store_huds_gb SET profile_url = 'https://evil.example/mods/9' WHERE gb_id = 9",
+            [],
+        )
+        .unwrap();
+    let evil = import(
+        &s,
+        &env,
+        "evilhud",
+        Provenance::Curated {
+            hud_id: "evilhud".into(),
+        },
+    );
+    let gb = import(&s, &env, "elsewhere", gamebanana(9));
+    revisit_huds(cx, &s);
+    support::wait_real(cx, "the library", |cx| {
+        support::present(cx, s.win, ids::hud_visit(gb.folder_name()))
+    });
+    assert!(support::present(
+        cx,
+        s.win,
+        ids::hud_card(evil.folder_name())
+    ));
+    assert!(!support::present(
+        cx,
+        s.win,
+        ids::hud_visit(evil.folder_name())
+    ));
+    support::click_id(cx, s.win, ids::hud_visit(gb.folder_name()));
+    assert_eq!(
+        cx.opened_url().as_deref(),
+        Some("https://gamebanana.com/mods/9")
+    );
+}
