@@ -129,6 +129,14 @@ impl Loadout {
         }
     }
 
+    /// Whether a weapon in the cell has a saved crosshair that is not in TF2.
+    pub fn cell_not_in_game(&self, class: TfClass, slot: WeaponSlot) -> bool {
+        BoardTarget::Cell(class, slot)
+            .scripts()
+            .into_iter()
+            .any(|s| self.waiting.contains(s))
+    }
+
     /// How many weapons an Install would change.
     pub fn waiting_count(&self) -> usize {
         self.waiting.len()

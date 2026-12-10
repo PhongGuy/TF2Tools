@@ -2,14 +2,17 @@
 
 use crate::common;
 
-use common::{gb, import_hud_as, import_png_as, import_wav_as, library_env, write_file};
+use common::{
+    builtin_catalog, crosshair_env, gb, import_hud_as, import_png_as, import_wav_as, library_env,
+    write_file,
+};
 use tf2tools_core::{
     CrosshairRef, ProfileCrosshairRef, ProfileError, Provenance, SlotMode, SoundKind,
 };
 
 #[test]
 fn save_current_reads_the_installed_state_from_disk() {
-    let env = library_env();
+    let env = crosshair_env();
     let hud = import_hud_as(&env, "budhud", gb(42));
     let hit = import_wav_as(&env, "Ding", Provenance::Local);
     let dot = import_png_as(&env, "Dot", Provenance::Local);
@@ -28,6 +31,10 @@ fn save_current_reads_the_installed_state_from_disk() {
             "tf_weapon_rocketlauncher",
             &CrosshairRef::Library(dot.id().clone()),
         )
+        .unwrap();
+    // Assignments count only once they are in the game; Remove from TF2 leaves them out.
+    env.lib
+        .apply_crosshairs(&env.tf2, &builtin_catalog())
         .unwrap();
 
     let p = env.lib.save_current_profile(" Now ", &env.tf2).unwrap();

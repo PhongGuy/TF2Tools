@@ -1826,6 +1826,11 @@ pub fn loadout_cell(class: TfClass, slot: WeaponSlot) -> ElementId {
     keyed("loadout-cell", &board_key(class, slot))
 }
 
+/// A board cell's "Not in TF2" mark, present while a saved crosshair there is not in the game.
+pub fn loadout_cell_not_in_tf2(class: TfClass, slot: WeaponSlot) -> ElementId {
+    keyed("loadout-cell-not-in-tf2", &board_key(class, slot))
+}
+
 /// A board cell's menu button, opening its per-weapon panel.
 pub fn loadout_cell_menu(class: TfClass, slot: WeaponSlot) -> ElementId {
     keyed("loadout-cell-menu", &board_key(class, slot))

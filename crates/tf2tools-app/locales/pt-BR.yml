@@ -922,6 +922,7 @@ crosshairs_page:
     everything: "Tudo"
     default: "Padrão"
     mixed: "Misto"
+    not_in_tf2: "Não está no TF2"
   details:
     title:
       primary: "%{class}: arma primária"

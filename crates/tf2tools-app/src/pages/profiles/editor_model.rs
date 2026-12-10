@@ -248,8 +248,9 @@ impl Draft {
     }
 
     /// The new-draft fill: name empty; HUD copied (Set, None or Leave); Sounds and Crosshairs
-    /// Set, or Leave when the game has ones the library did not install; Graphics copied; Add-ons
-    /// Set to the installed ones with Only these, or Leave when Graphics is None.
+    /// Set, or Leave when the game has ones the library did not install or, for Crosshairs,
+    /// has none of the assigned ones; Graphics copied; Add-ons Set to the installed ones with
+    /// Only these, or Leave when Graphics is None.
     pub fn from_current(setup: &CurrentSetup, addon_name: &dyn Fn(&AddonName) -> String) -> Self {
         let graphics = Mode::of(&setup.graphics);
         let addons = if graphics == Mode::None {
@@ -261,7 +262,7 @@ impl Draft {
         let modes = [
             Mode::of(&setup.hud),
             set_unless(setup.unmanaged_sounds),
-            set_unless(setup.unmanaged_crosshairs),
+            set_unless(setup.unmanaged_crosshairs || setup.crosshairs_out_of_game),
             graphics,
             addons,
         ];

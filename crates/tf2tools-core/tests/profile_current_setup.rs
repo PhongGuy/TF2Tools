@@ -3,7 +3,7 @@
 use crate::common;
 
 use common::{
-    FLAT_ADDON as FLAT, LibraryEnv, PYRO_ADDON as PYRO, builtin_catalog, gb,
+    FLAT_ADDON as FLAT, LibraryEnv, PYRO_ADDON as PYRO, builtin_catalog, crosshair_env, gb,
     import_addon_as as addon, import_hud_as, import_png_as, import_wav_as, library_env,
     place_mastercomfig, set_mastercomfig_state, write_file,
 };
@@ -223,4 +223,32 @@ fn applying_a_fresh_profile_over_unmanaged_items_changes_nothing() {
             file.display()
         );
     }
+}
+
+#[test]
+fn crosshairs_taken_out_of_tf2_are_flagged_and_a_fresh_profile_leaves_them() {
+    let env = crosshair_env();
+    let catalog = builtin_catalog();
+    let managed = env.tf2.custom_dir().join("tf2tools-crosshairs");
+    env.lib
+        .assign(
+            "tf_weapon_scattergun",
+            &CrosshairRef::Builtin("cpma_9".into()),
+        )
+        .unwrap();
+    env.lib.apply_crosshairs(&env.tf2, &catalog).unwrap();
+    let setup = env.lib.current_setup(&env.tf2).unwrap();
+    assert!(!setup.crosshairs_out_of_game);
+
+    // Remove from TF2 keeps the assignments in the library but nothing in the game.
+    env.lib.remove_crosshairs(&env.tf2).unwrap();
+    let setup = env.lib.current_setup(&env.tf2).unwrap();
+    assert!(setup.crosshairs_out_of_game && !setup.unmanaged_crosshairs);
+    assert_eq!(setup.crosshairs.len(), 1);
+    let p = env.lib.save_current_profile("Mine", &env.tf2).unwrap();
+    assert_eq!(p.crosshairs(), &SlotMode::Leave);
+    env.lib
+        .apply_profile(p.id(), &env.tf2, &catalog, false)
+        .unwrap();
+    assert!(!managed.exists(), "the profile put the crosshairs back");
 }

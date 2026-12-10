@@ -898,6 +898,7 @@ crosshairs_page:
     everything: "Everything"
     default: "Default"
     mixed: "Mixed"
+    not_in_tf2: "Not in TF2"
   details:
     title:
       primary: "%{class} primary weapons"
