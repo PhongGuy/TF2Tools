@@ -190,7 +190,7 @@ demos_tf:
     year: "1 Jahr"
     all: "Alle"
   widen: "Weiter zurückblicken"
-  keep_looking: "Weitersuchen"
+  keep_looking: "Ältere Demos durchsuchen"
   map: "Karte"
   all: "Alle"
   column:
@@ -386,7 +386,7 @@ hud_store:
     gamemodes: "Spielmodi"
     resolutions: "Auflösungen"
     repository: "Repository"
-    verified: "Verifiziert"
+    verified: "Von hud-db verifiziert, der Liste, aus der diese HUDs stammen"
     social:
       support: "Unterstützen"
       steam_group: "Steam-Gruppe"
@@ -404,6 +404,12 @@ store_download:
       crosshairs: "Fadenkreuz heruntergeladen"
       addons: "Add-on heruntergeladen"
       items: "Eintrag heruntergeladen"
+    downloaded_many:
+      huds: { one: "%{count} HUD heruntergeladen", other: "%{count} HUDs heruntergeladen" }
+      sounds: { one: "%{count} Sound heruntergeladen", other: "%{count} Sounds heruntergeladen" }
+      crosshairs: { one: "%{count} Fadenkreuz heruntergeladen", other: "%{count} Fadenkreuze heruntergeladen" }
+      addons: { one: "%{count} Add-on heruntergeladen", other: "%{count} Add-ons heruntergeladen" }
+      items: { one: "%{count} Eintrag heruntergeladen", other: "%{count} Einträge heruntergeladen" }
     failed:
       huds: "HUD konnte nicht heruntergeladen werden"
       sounds: "Sound konnte nicht heruntergeladen werden"
@@ -421,7 +427,7 @@ store_detail:
     loading: "Dateien werden geladen..."
     none: "Keine Dateien zum Herunterladen"
   badge:
-    downloaded: "Heruntergeladen"
+    downloaded: "In Bibliothek"
   check:
     checking: "Wird geprüft..."
     available: "Nicht mehr im Store gelistet, aber noch herunterladbar. Lade es jetzt herunter, um eine Kopie zu behalten."
@@ -573,7 +579,7 @@ logs_tf:
     chip: "+ Spieler hinzufügen"
   stop:
     title: "%{name} nicht mehr verfolgen?"
-    body: "Der Chip von %{name} verschwindet. Du kannst den Spieler später wieder hinzufügen."
+    body: "%{name} wird nicht mehr verfolgt. Du kannst den Spieler später wieder hinzufügen."
     ok: "Nicht mehr verfolgen"
     name: "%{name} nicht mehr verfolgen"
   rename:
@@ -659,7 +665,7 @@ maps:
     no_match: "Keine Karten passen zu deiner Suche"
   badge:
     downloaded: "Heruntergeladen"
-    in_game: "Im Spiel"
+    in_game: "Schon in TF2"
     gone: "Nicht mehr auf GameBanana"
     not_installed: "Nicht installiert"
     update: "Update"
@@ -676,7 +682,7 @@ maps:
     removed_title: "Karte entfernt"
     removed: "%{name} wurde aus TF2 gelöscht."
   gb:
-    info: "Community-Karten von GameBanana. Öffne eine Karte, um sie dort anzusehen."
+    info: "Community-Karten von GameBanana. Klicke auf eine Karte, um Details zu sehen und sie zu installieren."
     all_gamemodes: "Alle Spielmodi"
     loading: "Wird geladen..."
     installed_empty: "Keine Karten installiert"
@@ -704,6 +710,8 @@ store_grid:
     missing: "Nicht mehr im Store"
     open_page: "Seite öffnen"
     clear: "Filter zurücksetzen"
+    empty: "Noch keine Favoriten"
+    empty_hint: "Klicke bei einem Eintrag auf den Stern, um ihn hier zu sammeln."
   count:
     huds: { one: "%{shown} von %{count} HUD", other: "%{shown} von %{count} HUDs" }
     sounds: { one: "%{shown} von %{count} Sound", other: "%{shown} von %{count} Sounds" }
@@ -810,7 +818,7 @@ profiles:
     missing_other_hud: "dein aktuelles HUD"
   apply:
     title: "Zu %{name} wechseln?"
-    intro: "Das ändert sich jetzt. Alles andere bleibt, wie es ist."
+    intro: "Dieses Profil ändert:"
     nothing: "Das passt schon zu dem, was du jetzt hast. Anwenden macht es zu deinem aktiven Profil."
     ok: "%{name} anwenden"
   empty:
@@ -943,14 +951,13 @@ crosshairs_page:
     added_as: "Als %{name} zu deiner Bibliothek hinzugefügt"
     file_exists: "Eine Datei namens %{name} ist bereits vorhanden. Wähle einen anderen Namen."
     exported: "PNG exportiert"
-    uninstalled: "Fadenkreuze aus TF2 deinstalliert"
-    deleted: "%{name} wurde aus deiner Bibliothek gelöscht"
-    removed: "Fadenkreuz entfernt"
+    uninstalled: "Fadenkreuze aus TF2 entfernt"
+    deleted: "%{name} gelöscht"
     pick_first: "Wähle zuerst ein Fadenkreuz"
     everything: "%{name} ist jetzt auf jeder Waffe"
   activity:
     imported: "Fadenkreuz importiert: %{name}"
-    uninstalled: "Fadenkreuz-Zuweisungen deinstalliert"
+    uninstalled: "Fadenkreuze aus TF2 entfernt"
     deleted: "Fadenkreuz aus der Bibliothek gelöscht: %{name}"
     installed: { one: "%{count} Fadenkreuz-Zuweisung installiert", other: "%{count} Fadenkreuz-Zuweisungen installiert" }
 
@@ -959,11 +966,11 @@ confirm:
   delete: "Löschen"
   cannot_undo: "Das kann nicht rückgängig gemacht werden."
   delete_profile:
-    title: "Profil löschen"
+    title: "%{name} löschen?"
     body: "Möchtest du „%{name}“ wirklich löschen?"
     active: "Es ist dein aktives Profil. Dein Spiel bleibt, wie es ist."
   clear_profile_crosshairs:
-    title: "Fadenkreuze entfernen"
+    title: "Fadenkreuze entfernen?"
     body: "Alle Fadenkreuze aus diesem Profil entfernen?"
     ok: "Alle entfernen"
   tf2_running:
@@ -971,13 +978,13 @@ confirm:
     body: "TF2 läuft; Änderungen werden nach einem Neustart wirksam."
     ok: "Weiter"
   delete_hud:
-    title: "HUD löschen"
+    title: "%{name} löschen?"
     body: "Möchtest du %{name} wirklich aus deiner Bibliothek löschen?"
   delete_sound:
-    title: "Sound löschen"
+    title: "%{name} löschen?"
     body: "Möchtest du diesen Sound wirklich aus deiner Bibliothek löschen?"
   delete_crosshair:
-    title: "Fadenkreuz löschen"
+    title: "%{name} löschen?"
     body: "Möchtest du %{name} wirklich aus deiner Bibliothek löschen?"
     in_tf2: "Es wird auch aus TF2 entfernt."
   crosshair_used: { one: "Es wird von %{count} Waffe verwendet. Sie bekommt wieder das Standard-Fadenkreuz.", other: "Es wird von %{count} Waffen verwendet. Sie bekommen wieder das Standard-Fadenkreuz." }
@@ -986,13 +993,13 @@ confirm:
     body: { one: "%{count} Waffe bekommt wieder das Standard-Fadenkreuz. Deine Bibliothek behält jedes Fadenkreuz.", other: "%{count} Waffen bekommen wieder das Standard-Fadenkreuz. Deine Bibliothek behält jedes Fadenkreuz." }
   remove: "Entfernen"
   delete_addon:
-    title: "Add-on löschen"
-    body: "Möchtest du dieses Add-on wirklich aus deiner Bibliothek entfernen? Wenn es installiert ist, wird es auch aus TF2 entfernt."
+    title: "%{name} löschen?"
+    body: "Möchtest du dieses Add-on wirklich aus deiner Bibliothek löschen? Wenn es installiert ist, wird es auch aus TF2 entfernt."
   remove_gb_map:
-    title: "Karte entfernen"
+    title: "%{name} entfernen?"
     body: "Möchtest du %{name} wirklich entfernen? Die Karte wird aus TF2 entfernt."
   remove_map:
-    title: "Karte entfernen?"
+    title: "%{name} entfernen?"
     body: "%{name} wird aus TF2 gelöscht. Du kannst die Karte später erneut herunterladen."
   addon_needs_mastercomfig:
     title: "mastercomfig benötigt"
@@ -1011,14 +1018,14 @@ confirm:
     body: "TF2Tools wird geschlossen, während die alte Version entfernt wird. Öffne es danach wieder."
     ok: "Entfernen und schließen"
   clear_logs:
-    title: "Alle Logs löschen"
+    title: "Alle Logs löschen?"
     body: "Möchtest du wirklich alle Logs löschen? Das kann nicht rückgängig gemacht werden."
   shrink_canvas:
-    title: "Leinwand verkleinern"
+    title: "Leinwand verkleinern?"
     body: "Beim Verkleinern auf 32x32 werden die Ränder deiner Zeichnung abgeschnitten."
     ok: "Verkleinern"
   delete_snapshot:
-    title: "Diesen Schnappschuss löschen?"
+    title: "%{name} löschen?"
     body: "%{name} ist dann endgültig weg. Dein HUD bleibt, wie es ist."
     keep: "Behalten"
   reset_all_options:
@@ -1092,8 +1099,8 @@ huds:
     edit: "Bearbeiten"
     edit_in_maker: "Im HUD-Maker bearbeiten"
     edit_copy: "Kopie bearbeiten"
-    uninstall: "Deinstallieren"
-    uninstall_named: "%{name} deinstallieren"
+    uninstall: "Aus TF2 entfernen"
+    uninstall_named: "%{name} aus TF2 entfernen"
     update: "Aktualisieren"
     visit: "Seite besuchen"
     delete: "Aus Bibliothek löschen"
@@ -1106,7 +1113,7 @@ huds:
     by: "von %{author}"
   conflict:
     title: "HUD-Konflikte erkannt"
-    body: "TF2 kann nur ein HUD gleichzeitig nutzen. Deinstalliere die unerwünschten, bis nur eins übrig ist."
+    body: "TF2 kann nur ein HUD gleichzeitig nutzen. Entferne die unerwünschten aus TF2, bis nur eins übrig ist."
   empty:
     title: "Deine Bibliothek ist leer"
     body: "Füge ein HUD aus einer ZIP-Datei hinzu oder durchsuche den Shop, um eins herunterzuladen."
@@ -1116,11 +1123,10 @@ huds:
     imported: "HUD importiert"
     added: "%{name} wurde deiner Bibliothek hinzugefügt"
     added_as: "Als %{name} zu deiner Bibliothek hinzugefügt"
-    uninstalled: "HUD deinstalliert"
+    uninstalled: "%{name} aus TF2 entfernt"
     removed_yours: "Dein HUD wurde aus TF2 entfernt"
-    removed: "%{name} wurde aus TF2 entfernt"
-    deleted_title: "HUD entfernt"
-    deleted: "%{name} wurde aus deiner Bibliothek gelöscht"
+    removed: "%{name} aus TF2 entfernt, bleibt in deiner Bibliothek"
+    deleted: "%{name} gelöscht"
     copy_made: "Kopie erstellt"
     updated_title: "HUD aktualisiert"
     updated: "%{name} ist jetzt auf dem neuesten Stand"
@@ -1130,7 +1136,7 @@ huds:
     blocked: "In deinem custom-Ordner liegt bereits ein Ordner namens %{blocked}, daher werden Teile dieses HUDs eventuell nicht angezeigt. Verschiebe oder benenne diesen Ordner um und installiere erneut."
   activity:
     imported: "HUD importiert: %{name}"
-    uninstalled: "HUD(s) deinstalliert: %{name}"
+    uninstalled: "HUD aus TF2 entfernt: %{name}"
     deleted: "HUD aus der Bibliothek gelöscht: %{name}"
     copied: "HUD kopiert: %{name}"
     updated_copy: "HUD-Kopie aktualisiert: %{name}"
@@ -1169,7 +1175,7 @@ sounds:
     play: "Abspielen"
     stop: "Stoppen"
     cancel_preview: "Abbrechen"
-    uninstall: "Deinstallieren"
+    uninstall: "Aus TF2 entfernen"
     removing: "Wird entfernt..."
     delete: "Aus Bibliothek löschen"
     hit: "Hit"
@@ -1196,19 +1202,19 @@ sounds:
   toast:
     imported: "Sound importiert"
     added: "%{name} wurde deiner Bibliothek hinzugefügt"
-    deleted: "Sound gelöscht"
+    deleted: "%{name} gelöscht"
     installed_hitsound: "Hitsound installiert"
     installed_killsound: "Killsound installiert"
-    uninstalled_hitsound: "Hitsound deinstalliert"
-    uninstalled_killsound: "Killsound deinstalliert"
+    uninstalled_hitsound: "Hitsound aus TF2 entfernt"
+    uninstalled_killsound: "Killsound aus TF2 entfernt"
   activity:
     imported: "Sound importiert: %{name}"
     format: "Format: %{format}"
     deleted: "Sound gelöscht: %{name}"
     installed_hitsound: "Hitsound installiert: %{name}"
     installed_killsound: "Killsound installiert: %{name}"
-    uninstalled_hitsound: "Hitsound deinstalliert"
-    uninstalled_killsound: "Killsound deinstalliert"
+    uninstalled_hitsound: "Hitsound aus TF2 entfernt"
+    uninstalled_killsound: "Killsound aus TF2 entfernt"
 
 addons:
   no_tf2: "Lege den TF2-Ordner in den Einstellungen fest, um Add-ons zu verwalten."
@@ -1235,8 +1241,8 @@ addons:
     browse: "Add-on-Shop durchsuchen"
     update: "Aktualisieren"
     install: "Installieren"
-    uninstall: "Deinstallieren"
-    delete: "Aus Bibliothek entfernen"
+    uninstall: "Aus TF2 entfernen"
+    delete: "Aus Bibliothek löschen"
     open_gamebanana: "Auf GameBanana öffnen"
     installing: "Wird installiert..."
     removing: "Wird entfernt..."
@@ -1249,13 +1255,11 @@ addons:
   toast:
     installed_title: "Add-on installiert"
     installed: "%{name} ist jetzt aktiv"
-    uninstalled_title: "Add-on deinstalliert"
-    uninstalled: "%{name} wurde entfernt"
-    removed_title: "Add-on entfernt"
-    removed: "%{name} aus der Bibliothek entfernt"
+    uninstalled: "%{name} aus TF2 entfernt, bleibt in deiner Bibliothek"
+    removed: "%{name} gelöscht"
   activity:
     installed: "Add-on installiert: %{name}"
-    uninstalled: "Add-on deinstalliert: %{name}"
+    uninstalled: "Add-on aus TF2 entfernt: %{name}"
     deleted: "Add-on aus der Bibliothek gelöscht: %{name}"
   movement:
     keys: "Es nutzt jetzt deine Tasten %{keys}."
@@ -1293,9 +1297,9 @@ external_huds:
       single: "Die Installation dieses HUDs entfernt %{names} aus TF2. TF2Tools hat keine Kopie davon, es lässt sich also nur zurückholen, wenn du eine behältst."
       several: "Die Installation dieses HUDs entfernt %{names} aus TF2. TF2Tools hat keine Kopie davon, sie lassen sich also nur zurückholen, wenn du eine behältst."
     uninstall:
-      changes: "Die Deinstallation entfernt %{names} aus TF2. Deine Änderungen lassen sich nur zurückholen, wenn du eine Kopie behältst."
-      single: "Die Deinstallation entfernt %{names} aus TF2. TF2Tools hat keine Kopie davon, es lässt sich also nur zurückholen, wenn du eine behältst."
-      several: "Die Deinstallation entfernt %{names} aus TF2. TF2Tools hat keine Kopie davon, sie lassen sich also nur zurückholen, wenn du eine behältst."
+      changes: "Das entfernt %{names} aus TF2. Deine Änderungen lassen sich nur zurückholen, wenn du eine Kopie behältst."
+      single: "Das entfernt %{names} aus TF2. TF2Tools hat keine Kopie davon, es lässt sich also nur zurückholen, wenn du eine behältst."
+      several: "Das entfernt %{names} aus TF2. TF2Tools hat keine Kopie davon, sie lassen sich also nur zurückholen, wenn du eine behältst."
     activate:
       changes: "Die Aktivierung dieses Profils entfernt %{names} aus TF2. Deine Änderungen lassen sich nur zurückholen, wenn du eine Kopie behältst."
       single: "Die Aktivierung dieses Profils entfernt %{names} aus TF2. TF2Tools hat keine Kopie davon, es lässt sich also nur zurückholen, wenn du eine behältst."
@@ -1323,7 +1327,7 @@ widgets:
     stop: "Stoppen"
   weapon_assigner:
     all: "%{class}: alle"
-    none: "Keins"
+    none: "Standard"
     clear: "Fadenkreuz entfernen"
   crosshair_picker:
     search: "Fadenkreuze suchen..."
@@ -1467,18 +1471,18 @@ hud_maker:
     close: "Schließen"
     keys:
       arrows: "Pfeiltasten"
-      shift_arrows: "Umschalt + Pfeiltasten"
-      ctrl_drag: "Strg + Ziehen"
+      shift_arrows: "Umschalt+Pfeiltasten"
+      ctrl_drag: "Strg+Ziehen"
       hide: "H oder Entf"
       escape: "Esc"
-      alt_click: "Alt + Klick"
-      shift_click: "Umschalt + Klick"
+      alt_click: "Alt+Klick"
+      shift_click: "Umschalt+Klick"
       box: "Auf leerer Fläche ziehen"
-      space_drag: "Leertaste + Ziehen"
+      space_drag: "Leertaste+Ziehen"
       middle_drag: "Mit mittlerer Maustaste ziehen"
       wheel: "Mausrad"
-      ctrl_wheel: "Strg + Mausrad"
-      ctrl_plus_minus: "Strg + Plus oder Minus"
+      ctrl_wheel: "Strg+Mausrad"
+      ctrl_plus_minus: "Strg+Plus oder Strg+Minus"
     does:
       move: "Ausgewählte Teile verschieben"
       move_ten: "Um 10 auf einmal verschieben"
@@ -1501,7 +1505,7 @@ hud_maker:
     ready: "Ein fertiges HUD"
     ready_about: "Ein Look als Ausgangspunkt, den du nach deinem Geschmack änderst."
     mine: "Eines meiner HUDs"
-    mine_about: "Wähle ein HUD in deiner Bibliothek und klicke auf Im HUD-Maker bearbeiten."
+    mine_about: "Wähle auf der HUDs-Seite ein HUD und klicke auf Kopie bearbeiten."
     blank: "Leer"
     blank_about: "Das eigene HUD von TF2, noch unverändert."
   checks:
@@ -2015,22 +2019,22 @@ hud_maker:
     size: "Größe"
     layer: "Ebene"
     hide: "Ausblenden"
-    colour: "Farbe"
+    color: "Farbe"
     text: "Text"
     alignment: "Ausrichtung"
     font: "Schriftart"
     upper_case: "Großbuchstaben"
     wrap: "Umbrechen"
-    centre_each_line: "Jede Zeile zentrieren"
-    background_colour: "Hintergrundfarbe"
+    center_each_line: "Jede Zeile zentrieren"
+    background_color: "Hintergrundfarbe"
     image: "Bild"
     stretch_image: "Bild strecken"
-    fill_colour: "Füllfarbe"
+    fill_color: "Füllfarbe"
     tile_image: "Bild kacheln"
     red_image: "RED-Bild"
     blu_image: "BLU-Bild"
     icon: "Symbol"
-    icon_colour: "Symbolfarbe"
+    icon_color: "Symbolfarbe"
     draw_background: "Hintergrund zeichnen"
     corners: "Ecken"
     square: "Eckig"
@@ -2041,10 +2045,10 @@ hud_maker:
     bottom: "Unten"
     left: "Links"
     right: "Rechts"
-    bar_colour: "Balkenfarbe"
+    bar_color: "Balkenfarbe"
     bar_image: "Balkenbild"
     background_image: "Hintergrundbild"
-    outline_colour: "Konturfarbe"
+    outline_color: "Konturfarbe"
     line_height: "Zeilenhöhe"
     line_spacing: "Zeilenabstand"
     corner_rounding: "Eckenrundung"
@@ -2064,7 +2068,7 @@ hud_maker:
     hide_the_friends_list: "Freundesliste ausblenden"
     hud_crosshair: "HUD-Fadenkreuz"
     symbol: "Zeichen"
-    item_colours: "Gegenstandsfarben"
+    item_colors: "Gegenstandsfarben"
     normal: "Normal"
     unique: "Einzigartig"
     strange: "Seltsam"
@@ -2586,7 +2590,7 @@ crosshair_maker:
   drop_a_png: "Zieh ein PNG-Bild hierher."
   drop_hint: "Zieh ein PNG hierher, um es zu öffnen"
   recovered: "Die gespeicherte Zeichnung war beschädigt und wurde aus der Fadenkreuz-Datei neu erstellt."
-  saved: "Gespeichert"
+  saved: "In deiner Bibliothek gespeichert"
   name: "Name"
   name_placeholder: "Fadenkreuzname"
   save: "Speichern"
@@ -2784,6 +2788,7 @@ messages:
       wav_too_long: "Dieser Sound ist länger als fünf Minuten. Kürze ihn, dann versuch es erneut."
       wav: "Diese Sounddatei konnte nicht gelesen werden. Wähle eine andere Datei."
       vtf: "Dieses Bild konnte nicht gelesen werden. Wähle eine andere PNG- oder VTF-Datei."
+      crosshair_kind: "Fadenkreuze müssen PNG- oder VTF-Dateien sein. Wähle eine andere Datei."
     png_read:
       io: "Die Datei konnte nicht gelesen werden. Wähle eine andere Datei."
       too_large: "Dieses Bild ist zu groß. Wähle ein kleineres."
@@ -2945,10 +2950,10 @@ messages:
     addon_install_failed: "Das Add-on konnte nicht installiert werden"
     addon_updated: "Add-on aktualisiert"
     addon_update_failed: "Das Add-on konnte nicht aktualisiert werden"
-    addon_removed: "Add-on entfernt"
-    addon_remove_failed: "Das Add-on konnte nicht entfernt werden"
-    addon_uninstalled: "Add-on deinstalliert"
-    addon_uninstall_failed: "Das Add-on konnte nicht deinstalliert werden"
+    addon_removed: "Add-on gelöscht"
+    addon_remove_failed: "Das Add-on konnte nicht gelöscht werden"
+    addon_uninstalled: "Add-on aus TF2 entfernt"
+    addon_uninstall_failed: "Das Add-on konnte nicht aus TF2 entfernt werden"
     map_installed: "Karte installiert"
     map_install_failed: "Die Karte konnte nicht installiert werden"
     map_updated: "Karte aktualisiert"
@@ -2958,7 +2963,7 @@ messages:
     save_crosshairs: "Deine Fadenkreuze konnten nicht in TF2 gespeichert werden"
     crosshairs_fixed: "Deine Fadenkreuze wurden für das neueste TF2-Update repariert"
     fix_crosshairs_failed: "Deine Fadenkreuze konnten nicht für das neueste TF2-Update repariert werden"
-    uninstall_addon: "Deinstallieren des Add-ons fehlgeschlagen"
+    uninstall_addon: "Entfernen des Add-ons aus TF2 fehlgeschlagen"
     delete_addon: "Löschen des Add-ons fehlgeschlagen"
     load_addons: "Laden der Add-ons fehlgeschlagen"
     load_the_store: "Laden des Shops fehlgeschlagen"
@@ -2966,7 +2971,7 @@ messages:
     save_grid_lines: "Die Rasterlinien konnten nicht gespeichert werden"
     load_crosshairs: "Laden der Fadenkreuze fehlgeschlagen"
     import_crosshair: "Importieren des Fadenkreuzes fehlgeschlagen"
-    uninstall_crosshairs: "Deinstallieren der Fadenkreuze fehlgeschlagen"
+    uninstall_crosshairs: "Entfernen der Fadenkreuze aus TF2 fehlgeschlagen"
     assign_crosshair: "Zuweisen des Fadenkreuzes fehlgeschlagen"
     assign_crosshairs: "Zuweisen der Fadenkreuze fehlgeschlagen"
     reset_crosshairs: "Zurücksetzen der Fadenkreuze fehlgeschlagen"
@@ -3000,7 +3005,7 @@ messages:
     list_huds: "HUDs konnten nicht aufgelistet werden"
     import_hud: "Importieren des HUDs fehlgeschlagen"
     install_hud: "Installieren des HUDs fehlgeschlagen"
-    uninstall_hud: "Deinstallieren des HUDs fehlgeschlagen"
+    uninstall_hud: "Entfernen des HUDs aus TF2 fehlgeschlagen"
     update_hud: "Aktualisieren des HUDs fehlgeschlagen"
     delete_hud: "Löschen des HUDs fehlgeschlagen"
     copy_hud: "Kopieren des HUDs fehlgeschlagen"
@@ -3038,9 +3043,9 @@ messages:
     load_mastercomfig: "Laden von mastercomfig fehlgeschlagen"
     open_hud: "Öffnen des HUDs fehlgeschlagen"
     install_hitsound: "Installieren des Hitsounds fehlgeschlagen"
-    uninstall_hitsound: "Deinstallieren des Hitsounds fehlgeschlagen"
+    uninstall_hitsound: "Entfernen des Hitsounds aus TF2 fehlgeschlagen"
     install_killsound: "Installieren des Killsounds fehlgeschlagen"
-    uninstall_killsound: "Deinstallieren des Killsounds fehlgeschlagen"
+    uninstall_killsound: "Entfernen des Killsounds aus TF2 fehlgeschlagen"
 header:
   sidebar_toggle: "Seitenleiste umschalten"
   shortcuts:
@@ -3104,7 +3109,7 @@ activity_log:
     startup: "Start"
     sync: "Synchronisieren"
     take_over: "Übernehmen"
-    uninstall: "Deinstallieren"
+    uninstall: "Aus TF2 entfernen"
     update: "Aktualisieren"
     update_download: "Update-Download"
     update_install: "Update-Installation"
@@ -3202,7 +3207,7 @@ graphics:
   not_set: "TF2 entscheiden lassen"
   not_set_short: "Auto"
   row:
-    preset_value: "%{preset}: %{value}"
+    preset_value: "Voreinstellung: %{value}"
     reset: "Zurücksetzen"
     learn_more: "Mehr erfahren"
   pictures:

@@ -110,7 +110,7 @@ fn the_section_lists_rows_deletes_and_locks_console_commands(cx: &mut TestAppCon
     support::settle(cx, s.win);
     assert_eq!(
         support::label_of(cx, s.win, ids::hud_maker_anim_row("HudHealthDyingPulse", 0)).as_deref(),
-        Some("Turns colour to HUDRedTeamSolid over 0.1 s, starting at 0 s")
+        Some("Turns color to HUDRedTeamSolid over 0.1 s, starting at 0 s")
     );
     click_in_panel(cx, &s, ids::hud_maker_anim_delete("HudHealthDyingPulse", 2));
     assert_eq!(

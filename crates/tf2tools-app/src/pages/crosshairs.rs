@@ -39,7 +39,7 @@ use crate::ids::{self, IdScope};
 use crate::library_events::{LibraryChanged, LibraryEvents};
 use crate::loadout::{BoardTarget, Loadout};
 use crate::local_messages::{
-    describe_import, describe_library, describe_png_write, describe_tf2_install,
+    describe_crosshair_import, describe_library, describe_png_write, describe_tf2_install,
 };
 use crate::pages::profiles::{NewProfileSeed, NewProfileWith};
 use crate::picker::{PickKind, file_name_for, with_extension};
@@ -77,6 +77,8 @@ fn export_failed() -> SharedString {
 /// The action in flight: its button spins and the other mutating controls disable.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Busy {
+    /// The file picker is open; nothing is importing until a file is chosen.
+    Pick,
     Import,
     Export,
     Uninstall,
@@ -481,7 +483,7 @@ impl CrosshairsPage {
                             sync.update(cx, |sync, cx| sync.mark_removed(cx));
                         }
                     }
-                    Busy::Import | Busy::Export | Busy::Delete => {}
+                    Busy::Pick | Busy::Import | Busy::Export | Busy::Delete => {}
                 });
             }
             // A removal changes no assignment, so no library event reloads the scan for it.
@@ -505,7 +507,7 @@ impl CrosshairsPage {
             .global::<Services>()
             .picker
             .pick(PickKind::CrosshairImage, cx);
-        self.set_busy(Some(Busy::Import), cx);
+        self.set_busy(Some(Busy::Pick), cx);
         cx.spawn(async move |page, cx| {
             let picked = picking.await;
             let _ = page.update(cx, |page, cx| match picked {
@@ -675,11 +677,7 @@ impl CrosshairsPage {
                             NewLogEntry::new(LogLevel::Info, "crosshair", "delete", message);
                         activity::write(s, &entry);
                         let deleted = tr!("crosshairs_page.toast.deleted", name = name);
-                        Ok(Some((
-                            ToastKind::Success,
-                            tr!("crosshairs_page.toast.removed"),
-                            deleted,
-                        )))
+                        Ok(Some((ToastKind::Success, deleted, SharedString::default())))
                     },
                     cx,
                 );
@@ -1190,7 +1188,9 @@ pub(crate) fn import_job(s: &Services, path: &Path) -> Result<CrosshairEntry, Op
     let crosshair = s
         .library
         .import_crosshair(path, &name, Provenance::Local)
-        .map_err(|e| describe_import(&e).into_op(tr!("messages.action.import_crosshair")))?;
+        .map_err(|e| {
+            describe_crosshair_import(&e).into_op(tr!("messages.action.import_crosshair"))
+        })?;
     // The source path is developer detail, so it goes to tracing only.
     tracing::info!(source = %path.display(), "imported a crosshair");
     let entry = NewLogEntry::new(

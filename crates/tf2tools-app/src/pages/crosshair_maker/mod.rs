@@ -770,7 +770,7 @@ impl CrosshairMakerPage {
     }
 
     // The name field, the taken-name line under it while the field still holds that name,
-    // and Save and Save as new, which wait for a name and for any running save.
+    // and Save, plus Save as new once the drawing is saved; both wait for a name and any save.
     fn save_row(&self, cx: &mut Context<Self>) -> AnyElement {
         let danger = cx.theme().danger;
         let name = self.trimmed_name(cx);
@@ -819,18 +819,21 @@ impl CrosshairMakerPage {
                             .disabled(name.is_empty() || busy)
                             .on_click(cx.listener(|page, _, _, cx| page.save(false, cx))),
                     )
-                    .child(
-                        Button::new(ids::CROSSHAIR_MAKER_SAVE_AS_NEW)
-                            .outline()
-                            .icon(IconName::Copy)
-                            .label(tr!("crosshair_maker.save_as_new"))
-                            .when(saving_new, |b| {
-                                b.accessibility_label(tr!("crosshair_maker.saving"))
-                            })
-                            .loading(saving_new)
-                            .disabled(name.is_empty() || busy)
-                            .on_click(cx.listener(|page, _, _, cx| page.save(true, cx))),
-                    ),
+                    // A drawing not yet in the library has nothing to copy, so only Save shows.
+                    .when(self.editor.open_id().is_some(), |row| {
+                        row.child(
+                            Button::new(ids::CROSSHAIR_MAKER_SAVE_AS_NEW)
+                                .outline()
+                                .icon(IconName::Copy)
+                                .label(tr!("crosshair_maker.save_as_new"))
+                                .when(saving_new, |b| {
+                                    b.accessibility_label(tr!("crosshair_maker.saving"))
+                                })
+                                .loading(saving_new)
+                                .disabled(name.is_empty() || busy)
+                                .on_click(cx.listener(|page, _, _, cx| page.save(true, cx))),
+                        )
+                    }),
             )
             .into_any_element()
     }

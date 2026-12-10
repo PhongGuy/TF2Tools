@@ -598,16 +598,21 @@ impl AddonStorePage {
         }
         let missing = (!self.missing.is_empty()).then(|| missing_section(KIND, &self.missing, cx));
         let shown = |item: &&StoreItem| self.shown.as_ref().is_none_or(|s| s.contains(item.id()));
-        // No starred add-on reads as any other filter that matched nothing.
+        // Nothing starred yet says so; starred add-ons the list no longer holds read as a filter.
         if !self.items.iter().any(|item| shown(&item)) {
-            let empty = empty_state_card(
-                ids::STORE_EMPTY,
-                IconName::Star,
-                tr!("store_grid.no_match.filters.items"),
-                None,
-                tr!("store_grid.hint.filters"),
-                cx,
-            );
+            let unstarred = Favorites::global(cx).is_some_and(|f| f.read(cx).none_of_kind(KIND));
+            let (title, hint) = if unstarred {
+                (
+                    tr!("store_grid.favorites.empty"),
+                    tr!("store_grid.favorites.empty_hint"),
+                )
+            } else {
+                (
+                    tr!("store_grid.no_match.filters.items"),
+                    tr!("store_grid.hint.filters"),
+                )
+            };
+            let empty = empty_state_card(ids::STORE_EMPTY, IconName::Star, title, None, hint, cx);
             return Some(
                 v_flex()
                     .gap_6()

@@ -64,7 +64,7 @@ fn a_switch_row_flips_between_on_and_off(cx: &mut TestAppContext) {
     );
     assert_eq!(
         support::label_of(cx, s.win, ids::graphics_module_preset("vsync")).as_deref(),
-        Some("Medium: Off")
+        Some("Preset: Off")
     );
     // Medium sets vsync off, so flipping back to off clears the saved choice.
     reveal(cx, &s, ids::graphics_switch("vsync"));
@@ -130,7 +130,7 @@ fn a_saved_let_tf2_decide_checks_only_its_own_segment_and_offers_reset(cx: &mut 
     assert_eq!(row_value(cx, &page, "lod"), Some(ModuleChoice::NotSet));
     assert_eq!(
         support::label_of(cx, s.win, ids::graphics_module_preset("lod")).as_deref(),
-        Some("Medium: Medium")
+        Some("Preset: Medium")
     );
     assert!(support::present(
         cx,
@@ -267,7 +267,7 @@ fn a_saved_choice_the_new_preset_matches_still_offers_reset(cx: &mut TestAppCont
     ));
     assert_eq!(
         support::label_of(cx, s.win, ids::graphics_module_preset("lod")).as_deref(),
-        Some("High: High")
+        Some("Preset: High")
     );
     // The strip names the kept value once, and its undo is a plain Reset like the row's.
     assert_eq!(

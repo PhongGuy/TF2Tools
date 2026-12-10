@@ -369,7 +369,7 @@ fn another_folders_hitsound_is_a_conflict(cx: &mut TestAppContext) {
     let _page = open_sounds(cx, &s);
     assert_eq!(
         support::label_of(cx, s.win, ids::SOUNDS_CONFLICTS).as_deref(),
-        Some("Conflicts Detected. myhits: Hitsound found in 'myhits' — may override your hitsound")
+        Some("Conflicts detected. myhits: Hitsound found in 'myhits' — may override your hitsound")
     );
 }
 
@@ -412,7 +412,7 @@ fn uninstall_empties_the_slot(cx: &mut TestAppContext) {
     });
     assert_eq!(
         support::label_of(cx, s.win, ids::TOAST).as_deref(),
-        Some("Hitsound uninstalled")
+        Some("Hitsound removed from TF2")
     );
     assert!(
         !env.game
@@ -887,7 +887,7 @@ fn delete_asks_then_removes(cx: &mut TestAppContext) {
     });
     assert_eq!(
         support::label_of(cx, s.win, ids::TOAST).as_deref(),
-        Some("Sound deleted")
+        Some("Ding deleted")
     );
     assert!(s.services.library.list_sounds().unwrap().is_empty());
     assert!(!support::present(
@@ -965,7 +965,7 @@ fn sound_operations_write_v5s_rows(cx: &mut TestAppContext) {
             ("sound", "import", "Imported sound: Ding"),
             // The sound's name, never its library folder.
             ("sound", "install", "Installed hitsound: Ding"),
-            ("sound", "uninstall", "Uninstalled hitsound"),
+            ("sound", "uninstall", "Removed hitsound from TF2"),
             ("sound", "delete", "Deleted sound: Ding"),
         ]
     );

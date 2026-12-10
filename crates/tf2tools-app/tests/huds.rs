@@ -139,7 +139,7 @@ fn two_installed_huds_show_the_conflict_box(cx: &mut TestAppContext) {
     let label = support::label_of(cx, s.win, ids::HUDS_CONFLICTS).unwrap();
     assert_eq!(
         label,
-        "HUD Conflicts Detected. TF2 can only use one HUD at a time. Uninstall the ones you don't want until one is left."
+        "HUD conflicts detected. TF2 can only use one HUD at a time. Remove the ones you don't want from TF2 until one is left."
     );
     assert!(!support::present(cx, s.win, ids::HUDS_INSTALLED_EMPTY));
 }
@@ -510,7 +510,7 @@ fn uninstall_removes_the_installed_hud(cx: &mut TestAppContext) {
     });
     assert_eq!(
         support::label_of(cx, s.win, ids::TOAST).as_deref(),
-        Some("HUD uninstalled. rayshud has been removed from TF2")
+        Some("rayshud removed from TF2, still in your library")
     );
     assert!(!env.game.join("tf/custom/rayshud").exists());
     assert!(support::present(cx, s.win, ids::HUDS_INSTALLED_EMPTY));
@@ -553,7 +553,7 @@ fn delete_asks_then_removes(cx: &mut TestAppContext) {
     });
     assert_eq!(
         support::label_of(cx, s.win, ids::TOAST).as_deref(),
-        Some("HUD removed. budhud has been deleted from your library")
+        Some("budhud deleted")
     );
     assert!(s.services.library.list_huds().unwrap().is_empty());
     assert!(!support::present(cx, s.win, ids::hud_card("budhud")));
@@ -622,7 +622,7 @@ fn hud_operations_write_v5s_rows(cx: &mut TestAppContext) {
         [
             ("hud", "import", "Imported HUD: budhud"),
             ("hud", "install", "Installed HUD: budhud"),
-            ("hud", "uninstall", "Uninstalled HUD(s): budhud"),
+            ("hud", "uninstall", "Removed HUD from TF2: budhud"),
             ("hud", "delete", "Deleted HUD from library: budhud"),
         ]
     );

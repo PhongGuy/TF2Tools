@@ -52,7 +52,7 @@ fn every_starting_point_applies_cleanly_to_the_default_hud() {
             "Competitive minimal",
             "Big numbers",
             "Streamer clean",
-            "Centre HUD"
+            "Center HUD"
         ]
     );
 }

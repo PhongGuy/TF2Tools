@@ -68,10 +68,10 @@ fn a_row_shows_the_saved_choice_against_the_preset_s_value() {
         (fps.shown, fps.preset_value, fps.changed),
         (value("120"), value("400"), true)
     );
-    assert_eq!(fps.preset_text.as_ref(), "Medium: 400");
+    assert_eq!(fps.preset_text.as_ref(), "Preset: 400");
     let lod = at("lod");
     assert_eq!((lod.shown, lod.changed), (ModuleChoice::NotSet, true));
-    assert_eq!(lod.preset_text.as_ref(), "Medium: Medium");
+    assert_eq!(lod.preset_text.as_ref(), "Preset: Medium");
     let decals = at("decals");
     assert_eq!((decals.shown, decals.changed), (value("low"), false));
     let shadows = at("shadows");
@@ -88,7 +88,7 @@ fn under_custom_most_modules_are_left_to_tf2() {
     let mut choices = Choices::new(Preset::Custom);
     let lod = row(&catalog, &choices, catalog.module("lod").unwrap());
     assert_eq!(lod.preset_value, ModuleChoice::NotSet);
-    assert_eq!(lod.preset_text.as_ref(), "Custom: Let TF2 decide");
+    assert_eq!(lod.preset_text.as_ref(), "Preset: Let TF2 decide");
     assert!(!lod.changed);
     let fps = row(&catalog, &choices, catalog.module("fpscap").unwrap());
     assert_eq!(

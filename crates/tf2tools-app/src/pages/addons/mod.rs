@@ -219,9 +219,8 @@ impl AddonsPage {
                     s,
                     &NewLogEntry::new(LogLevel::Info, "addon_store", "uninstall", message),
                 );
-                let removed = tr!("addons.toast.uninstalled", name = display).to_string();
-                let removed = with_movement_off(&name, removed);
-                Ok((tr!("addons.toast.uninstalled_title"), removed.into()))
+                let title = tr!("addons.toast.uninstalled", name = display);
+                Ok((title, movement_note(&name, true).into()))
             },
             cx,
         );
@@ -236,7 +235,7 @@ impl AddonsPage {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let answer = confirm(Confirm::delete_addon(), window, cx);
+        let answer = confirm(Confirm::delete_addon(&display), window, cx);
         cx.spawn(async move |page, cx| {
             if !answer.recv().await.unwrap_or(false) {
                 return;
@@ -259,11 +258,8 @@ impl AddonsPage {
                         let message = tr!("addons.activity.deleted", name = display).to_string();
                         let entry = NewLogEntry::new(LogLevel::Info, "addon", "delete", message);
                         activity::write(s, &entry);
-                        let mut removed = tr!("addons.toast.removed", name = display).to_string();
-                        if restores {
-                            removed = with_movement_off(&name, removed);
-                        }
-                        Ok((tr!("addons.toast.removed_title"), removed.into()))
+                        let title = tr!("addons.toast.removed", name = display);
+                        Ok((title, movement_note(&name, restores).into()))
                     },
                     cx,
                 );
@@ -490,11 +486,12 @@ pub(crate) fn movement_line(keys: &MovementKeys, running: bool) -> String {
     movement_on_text(&bound, &missing, running)
 }
 
-// `text` followed by the movement-keys line when `name` is Null-Canceling Movement.
-fn with_movement_off(name: &AddonName, text: String) -> String {
-    match name.is_null_movement() {
-        true => format!("{text}. {}", movement_off()),
-        false => text,
+// The movement-keys line a toast body carries when `restored` and `name` is Null-Canceling
+// Movement; empty otherwise, so the toast is its title alone.
+fn movement_note(name: &AddonName, restored: bool) -> String {
+    match restored && name.is_null_movement() {
+        true => movement_off().to_string(),
+        false => String::new(),
     }
 }
 

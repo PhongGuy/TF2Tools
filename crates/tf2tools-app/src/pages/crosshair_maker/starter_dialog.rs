@@ -6,8 +6,8 @@ use gpui_kit::component::{
     ActiveTheme as _, Selectable as _, Sizable as _, WindowExt as _, h_flex, v_flex,
 };
 use gpui_kit::{
-    App, AppContext as _, Context, Entity, FontWeight, InteractiveElement as _, IntoElement,
-    ParentElement as _, Pixels, Render, StatefulInteractiveElement as _, Styled as _,
+    App, AppContext as _, Context, Entity, FocusHandle, FontWeight, InteractiveElement as _,
+    IntoElement, ParentElement as _, Pixels, Render, StatefulInteractiveElement as _, Styled as _,
     TestSupportExt as _, WeakEntity, Window, canvas, div, fill, point, px, size,
 };
 use tf2tools_core::RgbaImage;
@@ -33,6 +33,8 @@ pub struct StarterDialog {
     shape: Starter,
     /// One slider per `Param::ALL`, in that order; a shape shows only the ones it uses.
     sliders: [Entity<SliderState>; 4],
+    /// One focus handle per `Starter::ALL` button, so the ring can sit on the chosen shape.
+    shape_focus: [FocusHandle; 5],
 }
 
 impl StarterDialog {
@@ -50,6 +52,7 @@ impl StarterDialog {
         // Deferred so the clicked toolbar button cannot pull focus back out of the dialog.
         window.defer(cx, move |window, cx| {
             let frame = DialogFrame::new(DIALOG_WIDTH);
+            let focus = content.clone();
             window.open_dialog(cx, move |dialog, window, cx| {
                 // The kit closes on true: Enter does nothing, Escape and the X close.
                 frame
@@ -58,6 +61,8 @@ impl StarterDialog {
                     .on_cancel(|_, _, _| true)
                     .child(frame.measure(content.clone()))
             });
+            // The kit rings the dialog's first button; the ring belongs on the chosen shape.
+            focus.update(cx, |dialog, cx| dialog.focus_shape(window, cx));
         });
         dialog
     }
@@ -88,6 +93,7 @@ impl StarterDialog {
             paint,
             shape,
             sliders,
+            shape_focus: Starter::ALL.map(|_| cx.focus_handle()),
         }
     }
 
@@ -108,6 +114,13 @@ impl StarterDialog {
                 *state = slider_state((min, max, step), value);
                 cx.notify();
             });
+        }
+    }
+
+    // Moves keyboard focus to the chosen shape's button, since a press never focuses a kit button.
+    fn focus_shape(&self, window: &mut Window, cx: &mut App) {
+        if let Some(ix) = Starter::ALL.iter().position(|s| *s == self.shape) {
+            self.shape_focus[ix].focus(window, cx);
         }
     }
 
@@ -147,6 +160,7 @@ impl StarterDialog {
                 .update(cx, |state, cx| state.set_value(value, window, cx));
         }
         self.fit_limits(cx);
+        self.focus_shape(window, cx);
         cx.notify();
     }
 
@@ -231,20 +245,23 @@ fn slider_state((min, max, step): (u32, u32, u32), value: u32) -> SliderState {
 impl Render for StarterDialog {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let muted = cx.theme().muted_foreground;
-        let shapes = h_flex()
-            .gap_2()
-            .flex_wrap()
-            .children(Starter::ALL.map(|shape| {
-                Button::new(ids::crosshair_maker_starter(shape.slug()))
-                    .outline()
-                    .small()
-                    .label(shape.label())
-                    .accessibility_label(shape.label())
-                    .selected(shape == self.shape)
-                    .on_click(
-                        cx.listener(move |this, _, window, cx| this.choose(shape, window, cx)),
-                    )
-            }));
+        let shapes = h_flex().gap_2().flex_wrap().children(
+            Starter::ALL
+                .into_iter()
+                .zip(&self.shape_focus)
+                .map(|(shape, focus)| {
+                    Button::new(ids::crosshair_maker_starter(shape.slug()))
+                        .track_focus(focus)
+                        .outline()
+                        .small()
+                        .label(shape.label())
+                        .accessibility_label(shape.label())
+                        .selected(shape == self.shape)
+                        .on_click(
+                            cx.listener(move |this, _, window, cx| this.choose(shape, window, cx)),
+                        )
+                }),
+        );
         let params = self.params(cx);
         let sliders = v_flex()
             .gap_3()

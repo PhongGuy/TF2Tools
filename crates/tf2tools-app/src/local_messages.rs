@@ -541,6 +541,16 @@ pub fn describe_import(err: &ImportError) -> LocalFailure {
     LocalFailure::new(message, err.to_string())
 }
 
+/// A failed crosshair import: a file of the wrong kind names the kinds a crosshair can be,
+/// anything else reads as `describe_import` says.
+pub fn describe_crosshair_import(err: &ImportError) -> LocalFailure {
+    if matches!(err, ImportError::UnsupportedFile { .. }) {
+        LocalFailure::new(tr!("messages.local.import.crosshair_kind"), err.to_string())
+    } else {
+        describe_import(err)
+    }
+}
+
 /// A PNG that could not be opened, in player words; `detail` is the error's own text.
 pub fn describe_png_read(err: &PngReadError) -> LocalFailure {
     let message = match err {

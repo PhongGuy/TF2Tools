@@ -108,9 +108,9 @@ fn reset_drops_one_group_as_one_step() {
     e.set_option("item_normal", OptionValue::Rgba([1, 2, 3, 255]))
         .unwrap();
     e.set_option("killfeed_rows", OptionValue::Int(6)).unwrap();
-    assert!(e.option_group_changed("Item colours"));
-    assert!(e.reset_option_group("Item colours"));
-    assert!(!e.option_group_changed("Item colours"));
+    assert!(e.option_group_changed("Item colors"));
+    assert!(e.reset_option_group("Item colors"));
+    assert!(!e.option_group_changed("Item colors"));
     assert_eq!(
         e.option_value("item_normal"),
         Some(OptionValue::Rgba([178, 178, 178, 255]))

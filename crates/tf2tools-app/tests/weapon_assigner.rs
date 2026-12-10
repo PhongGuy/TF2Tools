@@ -99,7 +99,7 @@ fn it_lists_the_scout_weapons_with_their_cells(cx: &mut TestAppContext) {
     ));
     assert_eq!(
         support::label_of(cx, win, ids::weapon_assigned("tf_weapon_pistol_scout")).as_deref(),
-        Some("None")
+        Some("Default")
     );
 }
 

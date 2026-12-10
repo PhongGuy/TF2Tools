@@ -291,7 +291,7 @@ fn a_curated_item_shows_its_data_and_one_archive(cx: &mut TestAppContext) {
     assert!(!support::present(cx, win, ids::store_file(1)));
     assert_eq!(
         support::label_of(cx, win, ids::STORE_DETAIL_BADGE).as_deref(),
-        Some("Downloaded")
+        Some("In Library")
     );
     assert_eq!(
         cx.update(|cx| d.read(cx).carousel().read(cx).len()),
@@ -335,7 +335,7 @@ fn a_verified_curated_hud_shows_a_check_after_its_name(cx: &mut TestAppContext) 
     let win = curated_detail(cx, r#"{"verified":true}"#);
     assert_eq!(
         support::label_of(cx, win, ids::STORE_DETAIL_VERIFIED).as_deref(),
-        Some("Verified")
+        Some("Verified by hud-db, the list these HUDs come from")
     );
     let name = support::bounds_of(cx, win, ids::STORE_DETAIL_NAME).unwrap();
     let check = support::bounds_of(cx, win, ids::STORE_DETAIL_VERIFIED).unwrap();
@@ -353,7 +353,7 @@ fn a_verified_curated_hud_shows_a_check_after_its_name(cx: &mut TestAppContext) 
     support::settle(cx, win);
     assert_eq!(
         support::label_of(cx, win, ids::STORE_DETAIL_VERIFIED_TIP).as_deref(),
-        Some("Verified")
+        Some("Verified by hud-db, the list these HUDs come from")
     );
 }
 

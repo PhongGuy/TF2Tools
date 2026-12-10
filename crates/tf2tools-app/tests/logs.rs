@@ -374,7 +374,7 @@ fn clear_all_asks_then_empties(cx: &mut TestAppContext) {
     support::click_id(cx, s.win, ids::LOGS_CLEAR);
     assert_eq!(
         support::label_of(cx, s.win, ids::CONFIRM_TITLE).as_deref(),
-        Some("Clear All Logs")
+        Some("Clear all logs?")
     );
     support::click_id(cx, s.win, ids::CONFIRM_OK);
     support::wait_real(cx, "the toast", |cx| {

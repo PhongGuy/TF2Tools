@@ -671,6 +671,65 @@ fn the_sound_store_shows_the_tag_chip_after_search(cx: &mut TestAppContext) {
     );
 }
 
+// A category that matches nothing offers the same "Clear filters" as the other stores' no-match
+// cards; it puts the pills back on All and the sounds back in the grid.
+#[gpui_kit::test]
+fn a_category_with_no_match_offers_clear_filters(cx: &mut TestAppContext) {
+    let env = support::env();
+    let server = support::StoreServer::start();
+    let w = support::sound_store_window(cx, &env, &server, |env| {
+        support::seed_sounds(env, &[(1, "Ding", "hitsound", None)])
+    });
+    support::click_id(cx, w.win, ids::store_category("killsound"));
+    support::wait_real(cx, "the filter", |cx| {
+        cx.update(|cx| {
+            let grid = w.page.read(cx).grid().read(cx);
+            grid.shown() == Some(0) && !grid.is_loading()
+        })
+    });
+    assert_eq!(
+        support::label_of(cx, w.win, ids::STORE_EMPTY_CLEAR).as_deref(),
+        Some("Clear filters")
+    );
+    support::click_id(cx, w.win, ids::STORE_EMPTY_CLEAR);
+    support::wait_real(cx, "the cleared filter", |cx| {
+        cx.update(|cx| {
+            let grid = w.page.read(cx).grid().read(cx);
+            grid.shown() == Some(1) && !grid.is_loading()
+        })
+    });
+    assert_eq!(cx.update(|cx| w.page.read(cx).category()), Category::All);
+    assert_eq!(
+        support::selected_of(cx, w.win, ids::store_category("all")),
+        Some(true)
+    );
+    assert!(support::present(cx, w.win, ids::store_card(S, &gb(1))));
+}
+
+// The sound detail links to the item's GameBanana page, as the Crosshair Store's detail does.
+#[gpui_kit::test]
+fn the_sound_detail_links_to_its_gamebanana_page(cx: &mut TestAppContext) {
+    let env = support::env();
+    let server = support::StoreServer::start();
+    let w = support::sound_store_window(cx, &env, &server, |env| {
+        seed(env);
+        support::sql(env)
+            .execute(
+                "UPDATE store_sounds SET profile_url = 'https://gamebanana.com/sounds/2' WHERE gb_id = 2",
+                (),
+            )
+            .unwrap();
+    });
+    support::click_id(cx, w.win, ids::store_card(S, &gb(2)));
+    support::wait_real(cx, "the stats row", |cx| {
+        support::present(cx, w.win, ids::STORE_DETAIL_LIKES)
+    });
+    assert_eq!(
+        support::label_of(cx, w.win, ids::store_detail_link("gamebanana")).as_deref(),
+        Some("GameBanana")
+    );
+}
+
 #[gpui_kit::test]
 fn escape_and_the_clear_button_empty_the_search(cx: &mut TestAppContext) {
     let env = support::env();

@@ -882,7 +882,7 @@ fn a_curated_detail_in_the_library_reads_in_russian(cx: &mut TestAppContext) {
     });
     assert_eq!(
         support::label_of(cx, win, ids::STORE_DETAIL_BADGE).as_deref(),
-        Some("Скачано")
+        Some("В библиотеке")
     );
     assert_eq!(
         support::label_of(cx, win, ids::store_file(0)).as_deref(),
@@ -958,13 +958,17 @@ fn download_toasts_read_in_russian() {
         StoreKind::Addons,
     ];
     assert_eq!(
-        kinds.map(|k| downloaded_title(k).to_string()),
+        kinds.map(|k| downloaded_title(k, 1).to_string()),
         [
             "HUD скачан",
             "Звук скачан",
             "Прицел скачан",
             "Дополнение скачано"
         ]
+    );
+    assert_eq!(
+        [3, 5, 21].map(|n| downloaded_title(StoreKind::Sounds, n).to_string()),
+        ["3 звука скачано", "5 звуков скачано", "21 звук скачан"]
     );
     assert_eq!(
         kinds.map(|k| download_failed_title(k).to_string()),

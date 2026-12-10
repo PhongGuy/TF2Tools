@@ -22,7 +22,7 @@ fn delete_hud_reads_like_v5(cx: &mut TestAppContext) {
     assert!(support::present(cx, win, "confirm-dialog"));
     assert_eq!(
         support::label_of(cx, win, "confirm-title").as_deref(),
-        Some("Delete HUD")
+        Some("Delete budhud?")
     );
     assert_eq!(
         support::label_of(cx, win, "confirm-description").as_deref(),
@@ -51,9 +51,9 @@ fn the_title_and_description_sit_together_like_v5s_header(cx: &mut TestAppContex
 }
 
 #[test]
-fn delete_sound_reads_like_v5() {
-    let spec = Confirm::delete_sound();
-    assert_eq!(spec.title.as_ref(), "Delete Sound");
+fn delete_sound_names_the_sound() {
+    let spec = Confirm::delete_sound("Boop");
+    assert_eq!(spec.title.as_ref(), "Delete Boop?");
     assert_eq!(
         spec.description.as_ref(),
         "Are you sure you want to delete this sound from your library? This cannot be undone."
@@ -64,7 +64,7 @@ fn delete_sound_reads_like_v5() {
 
 #[gpui_kit::test]
 fn ok_answers_true_and_closes(cx: &mut TestAppContext) {
-    let (win, rx) = open(cx, Confirm::delete_sound());
+    let (win, rx) = open(cx, Confirm::delete_sound("Boop"));
     support::click_id(cx, win, "confirm-ok");
     assert_eq!(rx.try_recv(), Ok(true));
     assert!(!support::present(cx, win, "confirm-dialog"));
@@ -72,7 +72,7 @@ fn ok_answers_true_and_closes(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn cancel_answers_false_and_closes(cx: &mut TestAppContext) {
-    let (win, rx) = open(cx, Confirm::delete_sound());
+    let (win, rx) = open(cx, Confirm::delete_sound("Boop"));
     support::click_id(cx, win, "confirm-cancel");
     assert_eq!(rx.try_recv(), Ok(false));
     assert!(!support::present(cx, win, "confirm-dialog"));
@@ -80,7 +80,7 @@ fn cancel_answers_false_and_closes(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn escape_answers_false(cx: &mut TestAppContext) {
-    let (win, rx) = open(cx, Confirm::delete_sound());
+    let (win, rx) = open(cx, Confirm::delete_sound("Boop"));
     support::press(cx, win, "escape");
     assert_eq!(rx.try_recv(), Ok(false));
     assert!(!support::present(cx, win, "confirm-dialog"));
@@ -88,7 +88,7 @@ fn escape_answers_false(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn enter_does_not_confirm(cx: &mut TestAppContext) {
-    let (win, rx) = open(cx, Confirm::delete_sound());
+    let (win, rx) = open(cx, Confirm::delete_sound("Boop"));
     support::press(cx, win, "enter");
     assert_eq!(rx.try_recv(), Ok(false));
     assert!(!support::present(cx, win, "confirm-dialog"));
@@ -97,7 +97,7 @@ fn enter_does_not_confirm(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn closing_unanswered_errs(cx: &mut TestAppContext) {
     use gpui_kit::component::WindowExt as _;
-    let (win, rx) = open(cx, Confirm::delete_sound());
+    let (win, rx) = open(cx, Confirm::delete_sound("Boop"));
     cx.update_window(win, |_, w, cx| w.close_dialog(cx))
         .unwrap();
     support::settle(cx, win);
@@ -105,12 +105,12 @@ fn closing_unanswered_errs(cx: &mut TestAppContext) {
 }
 
 #[test]
-fn delete_addon_reads_like_v5() {
-    let spec = Confirm::delete_addon();
-    assert_eq!(spec.title.as_ref(), "Delete Add-on");
+fn delete_addon_names_the_add_on() {
+    let spec = Confirm::delete_addon("Flat Mouse");
+    assert_eq!(spec.title.as_ref(), "Delete Flat Mouse?");
     assert_eq!(
         spec.description.as_ref(),
-        "Are you sure you want to remove this add-on from your library? If installed, it will also be removed from TF2."
+        "Are you sure you want to delete this add-on from your library? If it's installed, it is removed from TF2 too."
     );
     assert_eq!(spec.confirm_label.as_ref(), "Delete");
 }
@@ -118,7 +118,7 @@ fn delete_addon_reads_like_v5() {
 #[test]
 fn the_profile_confirms_read_like_v5() {
     let delete = Confirm::delete_profile("Comp", false);
-    assert_eq!(delete.title.as_ref(), "Delete Profile");
+    assert_eq!(delete.title.as_ref(), "Delete Comp?");
     assert_eq!(
         delete.description.as_ref(),
         "Are you sure you want to delete \"Comp\"? This cannot be undone."
@@ -143,7 +143,7 @@ fn the_profile_confirms_read_like_v5() {
 
 #[gpui_kit::test]
 fn the_confirm_is_v5_s_512_px_and_centred(cx: &mut TestAppContext) {
-    let (win, _rx) = open(cx, Confirm::delete_addon());
+    let (win, _rx) = open(cx, Confirm::delete_addon("Flat Mouse"));
     let b = support::dialog_box(cx, win);
     let view = support::viewport(cx, win);
     assert_eq!(b.size.width, px(512.));
@@ -154,7 +154,7 @@ fn the_confirm_is_v5_s_512_px_and_centred(cx: &mut TestAppContext) {
 // v5's AlertDialog content is p-6: 24 px inside the box's 1 px border.
 #[gpui_kit::test]
 fn the_confirm_is_padded_like_v5(cx: &mut TestAppContext) {
-    let (win, _rx) = open(cx, Confirm::delete_addon());
+    let (win, _rx) = open(cx, Confirm::delete_addon("Flat Mouse"));
     let b = support::dialog_box(cx, win);
     let title = support::bounds_of(cx, win, "confirm-title").unwrap();
     let ok = support::bounds_of(cx, win, "confirm-ok").unwrap();
@@ -167,7 +167,7 @@ fn the_confirm_is_padded_like_v5(cx: &mut TestAppContext) {
 // p-6 narrows the text by 16 px; the addon delete text keeps the three lines it has at 16 px.
 #[gpui_kit::test]
 fn the_addon_delete_text_keeps_its_three_lines(cx: &mut TestAppContext) {
-    let (win, _rx) = open(cx, Confirm::delete_addon());
+    let (win, _rx) = open(cx, Confirm::delete_addon("Flat Mouse"));
     let _ = support::dialog_box(cx, win);
     let d = support::bounds_of(cx, win, "confirm-description").unwrap();
     assert_eq!(d.size.height, px(67.5), "{d:?}");
@@ -190,7 +190,10 @@ fn discard_changes_offers_discard_and_keep_editing(cx: &mut TestAppContext) {
             "Keep editing"
         )
     );
-    assert_eq!(Confirm::delete_sound().cancel_label.as_ref(), "Cancel");
+    assert_eq!(
+        Confirm::delete_sound("Boop").cancel_label.as_ref(),
+        "Cancel"
+    );
     let (win, _rx) = open(cx, Confirm::discard_changes());
     assert_eq!(
         support::label_of(cx, win, "confirm-cancel").as_deref(),
@@ -228,7 +231,7 @@ fn delete_crosshair_says_what_happens_to_its_weapons() {
     ];
     for (weapons, installed, text) in cases {
         let spec = Confirm::delete_crosshair("Dot", weapons, installed);
-        assert_eq!(spec.title.as_ref(), "Delete Crosshair");
+        assert_eq!(spec.title.as_ref(), "Delete Dot?");
         assert_eq!(spec.description.as_ref(), text);
         assert_eq!(spec.confirm_label.as_ref(), "Delete");
         assert_eq!(spec.cancel_label.as_ref(), "Cancel");
@@ -238,7 +241,7 @@ fn delete_crosshair_says_what_happens_to_its_weapons() {
 #[test]
 fn clear_profile_crosshairs_asks_before_removing_them_all() {
     let spec = Confirm::clear_profile_crosshairs();
-    assert_eq!(spec.title.as_ref(), "Clear Crosshairs");
+    assert_eq!(spec.title.as_ref(), "Clear crosshairs?");
     assert_eq!(
         spec.description.as_ref(),
         "Remove all crosshairs from this profile?"

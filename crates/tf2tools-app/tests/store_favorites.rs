@@ -379,14 +379,18 @@ fn clear_drops_the_tag_and_the_favorites_filter(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn no_favorites_says_the_filters_wording(cx: &mut TestAppContext) {
+fn no_favorites_says_so_and_how_to_add_one(cx: &mut TestAppContext) {
     let (env, server) = (support::env(), support::StoreServer::start());
     let (win, grid) = sound_grid(cx, &env, &server, false);
     support::click_id(cx, win, ids::store_favorites_filter(S));
     wait_shown(cx, &grid, &[]);
     assert_eq!(
         support::label_of(cx, win, ids::STORE_EMPTY).as_deref(),
-        Some("No sounds match your filters")
+        Some("No favorites yet")
+    );
+    assert_eq!(
+        support::label_of(cx, win, ids::STORE_EMPTY_HINT).as_deref(),
+        Some("Click the star on a card to keep it here.")
     );
 }
 
@@ -622,7 +626,7 @@ fn mastercomfig_stars_filter_and_list_the_vanished_addon(cx: &mut TestAppContext
 }
 
 #[gpui_kit::test]
-fn no_starred_mastercomfig_addon_says_the_filters_wording(cx: &mut TestAppContext) {
+fn no_starred_mastercomfig_addon_says_there_are_no_favorites_yet(cx: &mut TestAppContext) {
     let (env, server) = (support::env(), support::StoreServer::start());
     let uri = server.uri();
     let state = Tf2State::Found(Tf2Install::from_path(&env.game).unwrap());
@@ -633,6 +637,6 @@ fn no_starred_mastercomfig_addon_says_the_filters_wording(cx: &mut TestAppContex
     support::click_id(cx, w.win, ids::store_favorites_filter(StoreKind::Addons));
     assert_eq!(
         support::label_of(cx, w.win, ids::STORE_EMPTY).as_deref(),
-        Some("No items match your filters")
+        Some("No favorites yet")
     );
 }

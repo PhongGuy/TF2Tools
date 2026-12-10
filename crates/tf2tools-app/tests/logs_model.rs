@@ -107,7 +107,7 @@ fn rows_name_categories_and_actions_in_player_words() {
 #[test]
 fn clear_all_asks_like_v5() {
     let c = Confirm::clear_logs();
-    assert_eq!(c.title.as_ref(), "Clear All Logs");
+    assert_eq!(c.title.as_ref(), "Clear all logs?");
     assert_eq!(
         c.description.as_ref(),
         "Are you sure you want to clear all activity logs? This cannot be undone."

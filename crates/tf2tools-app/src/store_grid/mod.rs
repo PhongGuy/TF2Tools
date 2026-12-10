@@ -84,6 +84,8 @@ pub struct StoreGridConfig {
     pub external_toolbar: bool,
     /// The page filters the grid as well as searching it, so the no-match card says "filters".
     pub filters: bool,
+    /// Empty room after the last row, so it scrolls clear of something floating over the grid.
+    pub foot: Pixels,
 }
 
 impl StoreGridConfig {
@@ -96,6 +98,7 @@ impl StoreGridConfig {
             search: true,
             external_toolbar: false,
             filters: false,
+            foot: px(0.),
         }
     }
 
@@ -338,7 +341,7 @@ impl StoreGrid {
             grid.stale |= grid.hidden;
         }));
 
-        let mut grid = CardGrid::store(ids::STORE_GRID, config.max_columns);
+        let mut grid = CardGrid::store(ids::STORE_GRID, config.max_columns).with_foot(config.foot);
         let this = cx.entity().downgrade();
         grid.on_visible(move |range, cx| {
             let _ = this.update(cx, |grid, cx| grid.visible_changed(range, cx));
@@ -583,10 +586,10 @@ impl StoreGrid {
         &self.missing
     }
 
-    // Drops the tag and the Favorites filter in one new query; the search box keeps its text.
+    // Drops the category, tag and Favorites filter in one new query; the search box keeps its text.
     fn clear_filters(&mut self, cx: &mut Context<Self>) {
-        if self.tag.is_some() || self.favorites_only {
-            (self.tag, self.favorites_only) = (None, false);
+        if self.category.is_some() || self.tag.is_some() || self.favorites_only {
+            (self.category, self.tag, self.favorites_only) = (None, None, false);
             self.restart(cx);
         }
     }
@@ -1151,32 +1154,48 @@ impl StoreGrid {
     fn no_match_card(&self, cx: &mut Context<Self>) -> AnyElement {
         // A tag or Favorites is a filter even in a store that has no filters of its own.
         let filters = self.config.filters || self.tag.is_some() || self.favorites_only;
-        let hint = if filters {
-            tr!("store_grid.hint.filters")
+        // Favorites with nothing starred yet says so, rather than blaming a filter.
+        let unstarred = self.favorites_only
+            && Favorites::global(cx).is_some_and(|f| f.read(cx).none_of_kind(self.config.kind));
+        let (title, hint) = if unstarred {
+            (
+                tr!("store_grid.favorites.empty"),
+                tr!("store_grid.favorites.empty_hint"),
+            )
+        } else if filters {
+            (
+                no_match_text(self.config.kind, true),
+                tr!("store_grid.hint.filters"),
+            )
         } else {
-            tr!("store_grid.hint.search")
+            (
+                no_match_text(self.config.kind, false),
+                tr!("store_grid.hint.search"),
+            )
         };
-        // Clear drops the tag and Favorites; the search box keeps its text.
+        // Clear drops the category, tag and Favorites; the search box keeps its text. A tag
+        // alone reads "Clear tag", any other filter "Clear filters".
         let this = cx.entity().downgrade();
-        let label = if self.favorites_only {
+        let label = if self.favorites_only || self.category.is_some() {
             tr!("store_grid.favorites.clear")
         } else {
             tr!("store_grid.clear_tag")
         };
-        let clear = (self.tag.is_some() || self.favorites_only).then(|| {
-            Button::new(ids::STORE_EMPTY_CLEAR)
-                .ghost()
-                .icon(IconName::X)
-                .label(label)
-                .on_click(move |_, _, cx| {
-                    this.update(cx, |grid, cx| grid.clear_filters(cx)).ok();
-                })
-                .into_any_element()
-        });
+        let clear =
+            (self.category.is_some() || self.tag.is_some() || self.favorites_only).then(|| {
+                Button::new(ids::STORE_EMPTY_CLEAR)
+                    .ghost()
+                    .icon(IconName::X)
+                    .label(label)
+                    .on_click(move |_, _, cx| {
+                        this.update(cx, |grid, cx| grid.clear_filters(cx)).ok();
+                    })
+                    .into_any_element()
+            });
         empty_state_with_action(
             ids::STORE_EMPTY,
             IconName::Store,
-            no_match_text(self.config.kind, filters),
+            title,
             Some(ids::STORE_EMPTY_HINT),
             hint,
             clear,
