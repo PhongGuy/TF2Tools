@@ -68,3 +68,10 @@ pub fn list_error_phrase(error: Option<&DemosError>) -> Phrase {
         | None => Phrase::new(|| tr!("logs_tf.demo.down")),
     }
 }
+
+/// The percent a running save shows on its button once the demo's size is known.
+pub fn download_text(saving: Option<Option<u8>>) -> Option<SharedString> {
+    saving
+        .flatten()
+        .map(|done| crate::i18n::format::percent(u64::from(done)))
+}

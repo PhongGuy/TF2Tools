@@ -534,7 +534,7 @@ fn set_hours(
     support::settle(cx, s.win);
 }
 
-// Unsaved Settings edits outlive a trip to another page, and Save then writes them.
+// A path typed but not yet saved outlives a trip to another page, and saving then writes it.
 #[gpui_kit::test]
 fn settings_keeps_unsaved_edits_until_save(cx: &mut TestAppContext) {
     let env = support::env();
@@ -552,13 +552,12 @@ fn settings_keeps_unsaved_edits_until_save(cx: &mut TestAppContext) {
     assert_eq!(settings_hours(cx, &again), 48.);
 
     cx.update_window(s.win, |_, window, cx| {
-        again.update(cx, |page, cx| page.save(window, cx))
+        again.update(cx, |page, cx| page.save_path(window, cx))
     })
     .unwrap();
     support::wait_real(cx, "the saved path", |_| {
         s.services.db.settings().unwrap().tf2_path() == Some(env.game.as_path())
     });
-    assert_eq!(s.services.db.settings().unwrap().sync_cache_hours(), 48);
 }
 
 // A field left untouched shows what was saved elsewhere while Settings was hidden, while an

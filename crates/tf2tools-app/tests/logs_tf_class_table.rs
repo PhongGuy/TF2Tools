@@ -61,6 +61,12 @@ fn each_value_sits_right_aligned_under_its_column_title(cx: &mut TestAppContext)
     let page = open_page(cx, &s);
     for label in COLUMNS {
         let head = support::bounds_of(cx, s.win, ids::logstf_class_head(label)).expect(label);
+        // The title ends where its numbers do, not centred over them.
+        let title = support::bounds_of(cx, s.win, ids::logstf_class_title(label)).expect(label);
+        assert!(
+            (f32::from(title.right()) - f32::from(head.right())).abs() <= 0.5,
+            "{label}: {title:?} not at the end of {head:?}"
+        );
         for class in [TfClass::Scout, TfClass::Heavy] {
             let value = support::bounds_of(cx, s.win, ids::logstf_class_value(class, label))
                 .unwrap_or_else(|| panic!("{class:?} {label}"));
@@ -450,9 +456,7 @@ fn low_to_high_puts_empty_medic_cells_first_among_played_rows(cx: &mut TestAppCo
 }
 
 #[gpui_kit::test]
-fn each_title_and_its_arrow_sit_centred_in_its_column_but_class_reads_from_the_left(
-    cx: &mut TestAppContext,
-) {
+fn each_number_title_ends_its_column_and_class_reads_from_the_left(cx: &mut TestAppContext) {
     let env = support::env();
     let server = support::StoreServer::start();
     serve_sixes(&server);
@@ -482,12 +486,9 @@ fn each_title_and_its_arrow_sit_centred_in_its_column_but_class_reads_from_the_l
         assert_eq!(title, before, "{label} jumped when sorted");
         assert_eq!(sorted, head, "{label}'s button changed when sorted");
         assert_eq!(rows_top(cx), top, "{label}: the header changed height");
-        // The arrow sits beside the title, and the two fit inside the button.
-        let (left, right) = (f32::from(title.left()), f32::from(arrow.right()));
-        assert!(
-            arrow.left() >= title.right(),
-            "{label}: {arrow:?} not after {title:?}"
-        );
+        // The arrow sits on the title's inner side, and the two fit inside the button.
+        let left = f32::from(title.left().min(arrow.left()));
+        let right = f32::from(title.right().max(arrow.right()));
         assert!(
             left >= f32::from(head.left()) - 0.5 && right <= f32::from(head.right()) + 0.5,
             "{label}: {title:?} and {arrow:?} spill out of {head:?}"
@@ -497,14 +498,22 @@ fn each_title_and_its_arrow_sit_centred_in_its_column_but_class_reads_from_the_l
             let row = bounds(cx, ids::logstf_class(TfClass::Scout));
             let icon_left = f32::from(row.left()) + 9.;
             assert!(
-                (left - icon_left).abs() <= 1.,
+                (f32::from(title.left()) - icon_left).abs() <= 1.,
                 "{title:?} not over the icon at {icon_left}"
             );
-        } else {
-            let centre = f32::from(head.center().x);
             assert!(
-                ((left + right) / 2. - centre).abs() <= 1.,
-                "{label}: {title:?} and {arrow:?} not centred in {head:?}"
+                arrow.left() >= title.right(),
+                "{arrow:?} not after {title:?}"
+            );
+        } else {
+            // A number title ends where its right-aligned numbers do.
+            assert!(
+                (f32::from(title.right()) - f32::from(head.right())).abs() <= 0.5,
+                "{label}: {title:?} not at the end of {head:?}"
+            );
+            assert!(
+                arrow.right() <= title.left(),
+                "{label}: {arrow:?} not before {title:?}"
             );
         }
     }

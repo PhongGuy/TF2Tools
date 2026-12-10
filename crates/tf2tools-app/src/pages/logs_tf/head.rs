@@ -1,5 +1,6 @@
 //! The sortable headers the logs.tf tables share. A titled header is a button filling its
-//! column, its title beside a slot for the sorted column's arrow; the kill matrix's icon
+//! column, its title at the column's start or, over numbers, at its end, beside a slot for the
+//! sorted column's arrow; the kill matrix's icon
 //! headers carry the arrow in a row under them. Either keeps the arrow's room when unsorted,
 //! so sorting never moves the table.
 
@@ -17,16 +18,24 @@ use crate::i18n::tr;
 // The arrow slot's size, an xsmall icon's.
 const ARROW: Pixels = px(12.);
 
-/// The header button `id` reading `label` in an element `title`, the title and arrow slot
-/// centred together, or at the button's start when `start`. `sorted` is the direction when
-/// this column leads, and the arrow then carries `arrow` as its id. The caller sizes it.
+/// Where a header's title sits: at the start over text, at the end over right-aligned numbers.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Align {
+    Start,
+    End,
+}
+
+/// The header button `id` reading `label` in an element `title`, the title at `align`'s side
+/// with the arrow slot on its inner side, so the title lines up with the column's values.
+/// `sorted` is the direction when this column leads, and the arrow then carries `arrow` as its
+/// id. The caller sizes it.
 pub(super) fn sortable(
     id: ElementId,
     title: ElementId,
     label: SharedString,
     arrow: ElementId,
     sorted: Option<bool>,
-    start: bool,
+    align: Align,
 ) -> Button {
     let slot = div()
         .size(ARROW)
@@ -34,13 +43,12 @@ pub(super) fn sortable(
         .when_some(sorted, |el, descending| {
             el.child(sort_arrow(arrow, descending))
         });
-    let content = h_flex()
-        .flex_1()
-        .min_w_0()
-        .gap_0p5()
-        .when(!start, |row| row.justify_center())
-        .child(div().id(title).test_support().child(label.clone()))
-        .child(slot);
+    let text = div().id(title).test_support().child(label.clone());
+    let content = h_flex().flex_1().min_w_0().gap_0p5();
+    let content = match align {
+        Align::Start => content.child(text).child(slot),
+        Align::End => content.justify_end().child(slot).child(text),
+    };
     Button::new(id)
         .ghost()
         .xsmall()

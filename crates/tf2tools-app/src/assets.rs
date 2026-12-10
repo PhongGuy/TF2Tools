@@ -121,7 +121,8 @@ mod extra {
         Shapes, ImageUp, ImageDown, LayoutDashboard, PanelRight, AppWindow, ChevronUp, ChevronDown,
         RotateCcw, ArrowUpLeft, ArrowUpRight, ArrowDownLeft, ArrowDownRight, Dot, Map, Gamepad2,
         CircleQuestionMark, Sparkles, Gauge, ChartLine, LayersPlus, CircleDashed, Clapperboard,
-        GripVertical, Pause, StepBack, StepForward, Move, Video,
+        GripVertical, Pause, StepBack, StepForward, Move, Video, PencilRuler, Music,
+        DraftingCompass, Package,
     ]);
 }
 use extra::ExtraIcons;

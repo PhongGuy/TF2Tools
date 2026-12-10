@@ -12,7 +12,7 @@ use super::popover::class_hover;
 use super::{NUMBER, team_cell};
 use crate::ids;
 use crate::pages::logs_tf::LogsTfPage;
-use crate::pages::logs_tf::head::sortable;
+use crate::pages::logs_tf::head::{Align, sortable};
 use crate::pages::logs_tf::sort::{PlayerColumn, PlayerSort, sort_players_shown};
 use crate::pages::logs_tf::text::{floored, one_decimal, reads_zero};
 use crate::services::Services;
@@ -49,13 +49,19 @@ pub(super) fn players_table(
         let page = page.clone();
         let sorted = shown.filter(|s| s.column == column);
         let title = column.title();
+        // Text columns start their titles; number columns end theirs over their numbers.
+        let text = matches!(
+            column,
+            PlayerColumn::Team | PlayerColumn::Name | PlayerColumn::Class
+        );
+        let align = if text { Align::Start } else { Align::End };
         sortable(
             ids::logstf_sort(title),
             ids::logstf_sort_title(title),
             column.label(),
             ids::logstf_sort_arrow(title),
             sorted.map(|s| s.descending),
-            false,
+            align,
         )
         .on_click(move |_, _, cx| {
             let _ = page.update(cx, |page, cx| page.sort_players_by(column, cx));
