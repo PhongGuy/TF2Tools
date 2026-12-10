@@ -235,12 +235,11 @@ impl StoreDetail {
                     && target.item == this.item.id
                 {
                     // A sound pick may leave part of the pack out, so the share is read first.
-                    match this.item.kind {
-                        StoreKind::Sounds => this.load_share(true, cx),
-                        _ => {
-                            this.item.in_library = true;
-                            cx.notify();
-                        }
+                    if this.item.kind == StoreKind::Sounds {
+                        this.load_share(true, cx);
+                    } else {
+                        this.item.in_library = true;
+                        cx.notify();
                     }
                 }
             }));

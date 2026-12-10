@@ -451,10 +451,7 @@ pub fn download_variant(secondary: bool) -> ButtonVariant {
 /// A card's button: the progress label and bar while this item downloads, else a Button with
 /// `icon` labelled `rest`, disabled while another download runs or the caller's `blocked` holds.
 /// Callers re-render by observing `StoreDownloads`.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "the icon, label, style and blocking are each the caller's"
-)]
+#[allow(clippy::too_many_arguments)]
 pub fn download_button(
     kind: StoreKind,
     id: &StoreItemId,
