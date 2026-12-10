@@ -9,7 +9,7 @@ use std::sync::{Arc, Mutex};
 use gpui_kit::assets::IconName;
 use gpui_kit::base::ObservedElement;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::input::{Input, InputEvent, InputState};
+use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::menu::DropdownMenu as _;
 use gpui_kit::component::tag::Tag;
 use gpui_kit::component::{
@@ -71,6 +71,7 @@ use crate::widgets::carousel::open_lightbox;
 use crate::widgets::file_drop::FileDrop;
 use crate::widgets::profile_menu::{OnNew, Section, added_title, profile_menu};
 use crate::widgets::scroll::scroll_area;
+use crate::widgets::search::search_input;
 use crate::widgets::{label_or_named, labelled};
 
 /// The card's text and buttons below a store HUD's 16:9 screenshot, and a local card's height.
@@ -236,7 +237,11 @@ impl HudsPage {
         let tf2 = cx.observe(&tf2_state(cx), |page, _, cx| page.reload(cx));
         let events = LibraryEvents::global(cx);
         let library = cx.subscribe(&events, |page, _, _: &LibraryChanged, cx| page.reload(cx));
-        let search = cx.new(|cx| InputState::new(window, cx).placeholder(tr!("huds.search")));
+        let search = cx.new(|cx| {
+            InputState::new(window, cx)
+                .placeholder(tr!("huds.search"))
+                .clean_on_escape()
+        });
         // The grid filters from the input's value at render, so each edit just redraws.
         // A new filter can keep the count and range while changing the cards, so re-arm the
         // grid's visible hook to ask for the new cards' screenshots.
@@ -2357,9 +2362,13 @@ impl HudsPage {
                                     .min_w_0()
                                     .max_w(px(256.))
                                     .child(
-                                        Input::new(&self.search)
-                                            .h_9()
-                                            .prefix(Icon::new(IconName::Search).text_color(muted)),
+                                        search_input(
+                                            &self.search,
+                                            ids::HUDS_SEARCH_CLEAR,
+                                            muted,
+                                            cx,
+                                        )
+                                        .h_9(),
                                     ),
                             )
                             .child(

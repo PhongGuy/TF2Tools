@@ -43,7 +43,7 @@ use crate::widgets::label_option::LabelOption;
 use crate::widgets::store_error::error_line;
 use crate::widgets::sync_banner::maps_sync_banner;
 
-/// The most columns the map grid lays out, as the Addon Store's.
+/// The most columns the map grid lays out, as the Add-on Store's.
 const MAX_COLUMNS: usize = 4;
 
 /// v5 draws eight skeleton cards while a store loads.
@@ -765,7 +765,7 @@ impl GbMapsTab {
         images.update(cx, |images, cx| images.want(&self.viewer, keys, cx));
     }
 
-    // The Addon Store's toolbar without the weapon Select: search, then sort and gamemode.
+    // The Add-on Store's toolbar without the weapon Select: search, then sort and gamemode.
     fn toolbar(&self, cx: &App) -> impl IntoElement {
         let muted = cx.theme().muted_foreground;
         let select = |id: &'static str, width: f32, state: AnyElement| {

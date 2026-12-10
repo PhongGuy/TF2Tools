@@ -100,7 +100,7 @@ fn the_readme_has_the_player_sections_in_order() {
         "### HUDs",
         "### Hitsounds and killsounds",
         "### A crosshair for every weapon",
-        "### mastercomfig addons",
+        "### mastercomfig add-ons",
         "### Graphics",
         "### The stores",
         "### Make your own crosshair",

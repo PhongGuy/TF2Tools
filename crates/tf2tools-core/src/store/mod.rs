@@ -26,6 +26,7 @@ mod pacing_live;
 mod pacing_tests;
 mod pack;
 mod sync;
+pub(crate) mod tags;
 mod unpack;
 
 use std::cell::Cell;

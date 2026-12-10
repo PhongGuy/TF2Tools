@@ -583,7 +583,7 @@ fn a_viewmodels_option_says_where_to_get_the_addon(cx: &mut TestAppContext) {
     assert_eq!(
         need(cx, &s).as_deref(),
         Some(
-            "Needs Transparent Viewmodels. Get it from the Addon store, then turn it on at the end of the options."
+            "Needs Transparent Viewmodels. Get it from the Add-on Store, then turn it on at the end of the options."
         )
     );
 }

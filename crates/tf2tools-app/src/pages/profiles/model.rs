@@ -262,7 +262,7 @@ pub fn report_details(
 }
 
 /// Where a missing item can be downloaded again: a curated HUD, a GameBanana HUD, sound or
-/// crosshair, or an add-on the Addon Store lists; `None` for a local import.
+/// crosshair, or an add-on the Add-on Store lists; `None` for a local import.
 pub fn redownload_target(
     kind: &MissingKind,
     provenance: &Provenance,

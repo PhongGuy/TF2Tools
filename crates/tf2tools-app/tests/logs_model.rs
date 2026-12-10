@@ -92,7 +92,7 @@ fn the_selects_list_v5s_options_plus_profiles_and_addons() {
 fn rows_name_categories_and_actions_in_player_words() {
     // Rows keep the stored names; only what the page shows is reworded.
     assert_eq!(category_label("hud"), "HUD");
-    assert_eq!(category_label("addon_store"), "Addon Store");
+    assert_eq!(category_label("addon_store"), "Add-on Store");
     assert_eq!(category_label("hud_store"), "HUD Store");
     assert_eq!(category_label("store"), "Store");
     assert_eq!(category_label("profile"), "Profile");

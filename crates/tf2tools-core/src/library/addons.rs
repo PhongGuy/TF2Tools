@@ -132,7 +132,7 @@ pub(crate) fn display_info(name: &AddonName) -> (String, String) {
         })
         .collect::<Vec<_>>()
         .join(" ");
-    (display, "Mastercomfig addon".to_owned())
+    (display, "Mastercomfig add-on".to_owned())
 }
 
 /// A mastercomfig addon in the library.

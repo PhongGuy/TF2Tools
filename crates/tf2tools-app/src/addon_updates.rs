@@ -1,5 +1,5 @@
 //! Addon downloads and their pending reinstalls, as an app global so an Update still copies
-//! the new release into tf/custom after the Addon Store page is left.
+//! the new release into tf/custom after the Add-on Store page is left.
 
 use std::collections::{HashMap, HashSet};
 
@@ -75,7 +75,7 @@ impl AddonUpdates {
 
     /// Reads `name`'s release file with `item_files` on the runtime and starts it in
     /// `StoreDownloads` (toasting in `win`). With `reinstall`, its `Finished` copies it into
-    /// tf/custom and toasts "Addon installed"; a failure toasts "Failed to install addon".
+    /// tf/custom and toasts "Add-on installed"; a failure toasts "Failed to install add-on".
     pub fn start(
         &mut self,
         name: AddonName,

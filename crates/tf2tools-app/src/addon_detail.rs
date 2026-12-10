@@ -9,8 +9,8 @@ use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::tag::Tag;
 use gpui_kit::component::{ActiveTheme as _, Disableable as _, WindowExt as _, h_flex, v_flex};
 use gpui_kit::{
-    AnyElement, App, AppContext as _, Context, Entity, FontWeight, InteractiveElement as _,
-    IntoElement, ParentElement as _, Render, ScrollHandle, SharedString,
+    AnyElement, App, AppContext as _, Context, Entity, FocusHandle, FontWeight,
+    InteractiveElement as _, IntoElement, ParentElement as _, Render, ScrollHandle, SharedString,
     StatefulInteractiveElement as _, Styled as _, Subscription, Task, TestSupportExt as _, Window,
     div, transparent_black,
 };
@@ -35,7 +35,7 @@ use crate::store_detail::{OnTag, closing_detail};
 use crate::store_download::{Progress, download_bar, format_bytes, progress_label};
 use crate::store_messages::{addon_stopped, addon_stopped_phrase, browse_phrase, describe_browse};
 use crate::tokio_bridge;
-use crate::widgets::carousel::Carousel;
+use crate::widgets::carousel::{Carousel, gallery_keys};
 use crate::widgets::detail_header::detail_header;
 use crate::widgets::dialog_frame::{DETAIL_WIDTH, DialogFrame, content_max_height};
 use crate::widgets::labelled;
@@ -64,6 +64,8 @@ pub struct AddonDetail {
     profile: ProfileState,
     on_tag: Option<OnTag>,
     carousel: Entity<Carousel>,
+    // Held by the content, so the arrow keys step the gallery.
+    focus: FocusHandle,
     scroll: ScrollHandle,
     load: Option<Task<()>>,
 }
@@ -91,6 +93,7 @@ impl AddonDetail {
             profile: ProfileState::Loading,
             on_tag: on_tag.map(closing_detail),
             carousel,
+            focus: cx.focus_handle(),
             scroll: ScrollHandle::new(),
             load: None,
         };
@@ -597,7 +600,7 @@ impl Render for AddonDetail {
             .text_color(muted)
             .child(tr!("addon_store.card.by", author = author))
             .into_any_element();
-        v_flex()
+        gallery_keys(v_flex(), &self.focus, &self.carousel)
             .id(ids::ADDON_DETAIL)
             .test_support()
             .w_full()
@@ -633,13 +636,16 @@ pub fn open_addon_detail(
     let detail = cx.new(|cx| AddonDetail::new(section, card, on_tag, cx));
     let view = detail.clone();
     let frame = DialogFrame::new(DETAIL_WIDTH);
-    // Deferred, as confirm does, so the click that opened it cannot pull focus back out.
+    // Deferred, as confirm does, so the click that opened it cannot pull focus back out. The
+    // content takes focus from the dialog so the arrow keys reach its gallery with no click first.
     window.defer(cx, move |window, cx| {
+        let focus = view.read(cx).focus.clone();
         window.open_dialog(cx, move |dialog, window, cx| {
             frame
                 .apply(dialog, &*window, &*cx)
                 .child(frame.measure(view.clone()))
         });
+        focus.focus(window, cx);
     });
     detail
 }

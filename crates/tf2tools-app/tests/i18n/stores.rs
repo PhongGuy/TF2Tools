@@ -247,7 +247,7 @@ fn a_kept_store_grid_error_follows_a_language_switch(cx: &mut TestAppContext) {
     );
 }
 
-// The same for the Addon Store's GameBanana tab, whose listing finds nothing on the server.
+// The same for the Add-on Store's GameBanana tab, whose listing finds nothing on the server.
 #[gpui_kit::test]
 fn a_kept_addon_gamebanana_error_follows_a_language_switch(cx: &mut TestAppContext) {
     let _guard = LocaleGuard::hold();
@@ -263,7 +263,7 @@ fn a_kept_addon_gamebanana_error_follows_a_language_switch(cx: &mut TestAppConte
     let section = AddonSection::by_key("textures").unwrap();
     let page = cx
         .update(|cx| s.shell.read(cx).addon_store_page())
-        .expect("the Addon Store");
+        .expect("the Add-on Store");
     let tab = cx
         .update(|cx| page.read(cx).gamebanana(section))
         .expect("the textures tab");
@@ -692,15 +692,15 @@ fn the_info_links_are_ordered_in_every_language() {
     }
 }
 
-// English and French already linked the right words; their ranges stay as they were.
+// English and French link exactly the mastercomfig name and the add-ons page name.
 #[test]
 fn the_english_and_french_info_links_keep_their_ranges() {
     let _guard = LocaleGuard::hold();
     assert_eq!(
         info_links(&info_text()),
         [
-            (InfoLink::Mastercomfig, 30..42),
-            (InfoLink::Addons, 121..127)
+            (InfoLink::Mastercomfig, 31..43),
+            (InfoLink::Addons, 123..130)
         ]
     );
     tf2tools_app::i18n::apply("fr");
@@ -713,7 +713,7 @@ fn the_english_and_french_info_links_keep_their_ranges() {
     );
 }
 
-// The add-on tab is kept with the Addon Store, so its search box and Selects retitle after a
+// The add-on tab is kept with the Add-on Store, so its search box and Selects retitle after a
 // switch and the chosen sort stays.
 #[gpui_kit::test]
 fn the_addon_tab_follows_a_language_switch(cx: &mut TestAppContext) {
@@ -1133,7 +1133,7 @@ fn the_update_banner_states_read_in_russian(cx: &mut TestAppContext) {
     );
 }
 
-// One sound (seed_sounds tags it "Purity: Fun"), so the unmatched tag "Pack" shows the
+// One sound (seed_sounds tags it "Mood: Fun"), so the unmatched tag "Pack" shows the
 // no-match card; an empty store would show "could not load" instead.
 fn tag_chip_reads_in(cx: &mut TestAppContext, lang: &str, chip: &str, clear: &str) {
     let _guard = LocaleGuard::switch(lang);

@@ -143,6 +143,8 @@ pub const SETTINGS_HELP: &str = "settings-help";
 pub const SOUNDS_CONFLICTS: &str = "sounds-conflicts";
 /// Wraps the library search input.
 pub const SOUNDS_SEARCH: &str = "sounds-search";
+/// The x inside the library search box that empties it; present only while it holds text.
+pub const SOUNDS_SEARCH_CLEAR: &str = "sounds-search-clear";
 /// Labelled "No sounds in your library yet".
 pub const SOUNDS_EMPTY: &str = "sounds-empty";
 /// Labelled "No sounds match your search".
@@ -173,6 +175,8 @@ pub const SOUNDS_OUTSIDE_DISCARD: &str = "sounds-outside-discard";
 pub const SOUNDS_OUTSIDE_CANCEL: &str = "sounds-outside-cancel";
 /// Wraps the picker's search input.
 pub const CROSSHAIRS_SEARCH: &str = "crosshairs-search";
+/// The x inside the picker's search box that empties it; present only while it holds text.
+pub const CROSSHAIRS_SEARCH_CLEAR: &str = "crosshairs-search-clear";
 /// The picker's virtualized list.
 pub const CROSSHAIRS_LIST: &str = "crosshairs-list";
 /// The crosshair list's scrollbar, over its right edge.
@@ -674,6 +678,8 @@ pub const HUDS_INSTALLED_EDIT: &str = "huds-installed-edit";
 pub const HUDS_CONFLICTS: &str = "huds-conflicts";
 /// Wraps the library search input.
 pub const HUDS_SEARCH: &str = "huds-search";
+/// The x inside the library search box that empties it; present only while it holds text.
+pub const HUDS_SEARCH_CLEAR: &str = "huds-search-clear";
 /// The "Add HUD" button; opens the archive picker.
 pub const HUDS_ADD: &str = "huds-add";
 /// The overlay shown while files are dragged over the HUDs page, labelled with what to drop.
@@ -721,6 +727,8 @@ pub const STORE_SORT_LABEL: &str = "store-sort-label";
 pub const STORE_COUNT: &str = "store-count";
 /// A store grid's virtualized card list.
 pub const STORE_GRID: &str = "store-grid";
+/// The area holding a store grid's cards, empty states and skeletons.
+pub const STORE_GRID_AREA: &str = "store-grid-area";
 /// A store grid's inline error line; present only after a failed query.
 pub const STORE_ERROR: &str = "store-error";
 /// The inline error's "Retry" button.
@@ -811,15 +819,15 @@ pub const STORE_PREVIEW_SPINNER: &str = "store-preview-spinner";
 pub const STORE_PREVIEW_LABEL: &str = "store-preview-label";
 /// A store's sync button, labelled "Refresh", or "Syncing..." while that store syncs.
 pub const STORE_REFRESH: &str = "store-refresh";
-/// The Addon Store header badge, labelled with the store's release tag.
+/// The Add-on Store header badge, labelled with the store's release tag.
 pub const ADDON_STORE_TAG: &str = "addon-store-tag";
-/// The Addon Store's info box about how addons install.
+/// The Add-on Store's info box about how addons install.
 pub const ADDON_STORE_INFO: &str = "addon-store-info";
-/// The Addon Store info line's clickable text, whose underlined ranges open their links.
+/// The Add-on Store info line's clickable text, whose underlined ranges open their links.
 pub const ADDON_STORE_INFO_TEXT: &str = "addon-store-info-text";
-/// The Addon Store's "TF2 not found" warning, present only without a TF2 install.
+/// The Add-on Store's "TF2 not found" warning, present only without a TF2 install.
 pub const ADDON_STORE_NO_TF2: &str = "addon-store-no-tf2";
-/// The Addon Store's tab strip: mastercomfig, then one tab per GameBanana section. The
+/// The Add-on Store's tab strip: mastercomfig, then one tab per GameBanana section. The
 /// sections wrap to a second line when the page is narrower than the strip.
 pub const ADDON_STORE_TABS: &str = "addon-store-tabs";
 /// The mastercomfig tab's group inside `ADDON_STORE_TABS`.
@@ -912,15 +920,15 @@ pub const LOGS_MORE: &str = "logs-more";
 pub const ADDONS_NO_TF2: &str = "addons-no-tf2";
 /// The Addons page's count line under the title.
 pub const ADDONS_COUNT: &str = "addons-count";
-/// The Addons header's "Browse Addon Store" button.
+/// The Addons header's "Browse Add-on Store" button.
 pub const ADDONS_BROWSE: &str = "addons-browse";
 /// The Addons page's empty state, present only with an empty library.
 pub const ADDONS_EMPTY: &str = "addons-empty";
-/// The empty state's "Browse Addon Store" button.
+/// The empty state's "Browse Add-on Store" button.
 pub const ADDONS_EMPTY_BROWSE: &str = "addons-empty-browse";
-/// The "Installed Addons" section title.
+/// The "Installed Add-ons" section title.
 pub const ADDONS_INSTALLED: &str = "addons-installed";
-/// Labelled "No addons installed" when nothing in the library is installed.
+/// Labelled "No add-ons installed" when nothing in the library is installed.
 pub const ADDONS_INSTALLED_EMPTY: &str = "addons-installed-empty";
 /// The "Your Library" section title.
 pub const ADDONS_LIBRARY: &str = "addons-library";
@@ -1101,7 +1109,7 @@ pub const PROFILE_ADDONS_ONLY_NAME: &str = "profile-addons-only-name";
 pub const PROFILE_ADDONS_NEED_GRAPHICS: &str = "profile-addons-need-graphics";
 /// The Add-ons Set body's line when the library has no add-ons.
 pub const PROFILE_ADDONS_EMPTY: &str = "profile-addons-empty";
-/// The empty Add-ons body's link to the Addon Store.
+/// The empty Add-ons body's link to the Add-on Store.
 pub const PROFILE_ADDONS_STORE: &str = "profile-addons-store";
 
 /// The sidebar item for `page`: "nav-<slug>".
@@ -1768,6 +1776,16 @@ pub fn sound_hit(folder: &str) -> ElementId {
 /// A library sound card's outline "Kill" button; installs it as the killsound.
 pub fn sound_kill(folder: &str) -> ElementId {
     keyed("sound-kill", folder)
+}
+
+/// The disabled mark that takes Hit's place on the card of the sound in use as the hitsound.
+pub fn sound_hit_active(folder: &str) -> ElementId {
+    keyed("sound-hit-active", folder)
+}
+
+/// The disabled mark that takes Kill's place on the card of the sound in use as the killsound.
+pub fn sound_kill_active(folder: &str) -> ElementId {
+    keyed("sound-kill-active", folder)
 }
 
 /// A library sound card's "Add to profile" button, opening the hitsound and killsound menu.
@@ -2942,6 +2960,8 @@ pub fn hud_maker_anim_colour(event: &str, row: usize) -> ElementId {
 
 /// The Maps page's search box.
 pub const MAPS_SEARCH: &str = "maps-search";
+/// The x inside the Maps page's search box that empties it; present only while it holds text.
+pub const MAPS_SEARCH_CLEAR: &str = "maps-search-clear";
 /// Wraps the Maps page's sort select.
 pub const MAPS_SORT: &str = "maps-sort";
 /// Labelled with the map count, such as "4368 maps" or "2 of 4368 maps".
@@ -3578,7 +3598,7 @@ pub fn map_state(name: &str) -> ElementId {
     keyed("map-state", name)
 }
 
-/// An Addon Store tab: "addon-store-tab:<key>", the key being "mastercomfig" or a section key.
+/// An Add-on Store tab: "addon-store-tab:<key>", the key being "mastercomfig" or a section key.
 pub fn addon_store_tab(key: &str) -> ElementId {
     keyed("addon-store-tab", key)
 }

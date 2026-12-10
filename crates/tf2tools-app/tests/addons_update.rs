@@ -194,7 +194,7 @@ fn a_failed_update_toasts_and_keeps_the_old_copy(cx: &mut TestAppContext) {
     support::click_id(cx, s.win, ids::addon_update(&name(FOOT)));
     support::wait_real(cx, "the failure toast", |cx| {
         support::label_of(cx, s.win, ids::TOAST)
-            .is_some_and(|t| t.starts_with("Failed to download addon"))
+            .is_some_and(|t| t.starts_with("Failed to download add-on"))
     });
     let toast = support::label_of(cx, s.win, ids::TOAST).unwrap();
     support::assert_plain(&toast);

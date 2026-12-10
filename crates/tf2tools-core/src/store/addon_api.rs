@@ -6,6 +6,7 @@ use super::addon_catalog::{
     AddonCard, AddonCategory, AddonCredit, AddonCreditGroup, AddonFile, AddonProfile, AddonSort,
 };
 use super::gamebanana::{TF2_GAME_ID, int, optional_text, preview_images, string_list, text};
+use super::tags::clean_tags;
 use crate::GbId;
 
 /// Records asked for per Index page, the most GameBanana serves.
@@ -132,7 +133,7 @@ pub(crate) fn parse_record(record: &Value) -> Option<AddonRecord> {
         obsolete: record["_bIsObsolete"] == true,
         mature,
         profile_url: text(&record["_sProfileUrl"]),
-        tags: string_list(&record["_aTags"]),
+        tags: clean_tags(string_list(&record["_aTags"])),
     };
     Some(AddonRecord {
         card,
@@ -229,7 +230,7 @@ pub(crate) fn parse_profile(body: &[u8]) -> Result<ParsedProfile, String> {
         ratings,
         credits,
         files,
-        tags: profile_tags(&record["_aTags"]),
+        tags: clean_tags(profile_tags(&record["_aTags"])),
     };
     let gone = ["_bIsTrashed", "_bIsWithheld", "_bIsPrivate"]
         .iter()
@@ -684,6 +685,23 @@ mod tests {
             .map(|r| r.card.tags.iter().map(String::as_str).collect())
             .collect();
         assert_eq!(tags, [vec!["hud", "Resolution: 1920x1080"], vec![], vec![]]);
+    }
+
+    #[test]
+    fn listing_and_profile_tags_hide_technical_ones_and_name_gamemodes() {
+        let body = serde_json::json!({"_aRecords": [
+            {"_idRow": 1, "_sName": "a", "_aTags": ["Software Used: GIMP", "ad, pd", "hud"]},
+        ]});
+        let page = parse_listing(body.to_string().as_bytes()).unwrap();
+        assert_eq!(
+            page.records[0].card.tags,
+            ["Attack/Defend", "Player Destruction", "hud"]
+        );
+        let body = serde_json::json!({"_idRow": 9, "_sName": "x", "_aTags": [
+            {"_sTitle": "Texture", "_sValue": "Default"}, {"_sValue": "koth"}, "cartoon"
+        ]});
+        let parsed = parse_profile(body.to_string().as_bytes()).unwrap();
+        assert_eq!(parsed.profile.tags(), ["King of the Hill", "cartoon"]);
     }
 
     #[test]

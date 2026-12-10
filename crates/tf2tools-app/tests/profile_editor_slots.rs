@@ -1171,7 +1171,7 @@ fn an_empty_addon_library_points_at_the_store(cx: &mut TestAppContext) {
     );
     assert_eq!(
         support::label_of(cx, s.win, ids::PROFILE_ADDONS_STORE).as_deref(),
-        Some("Open the Addon Store")
+        Some("Open the Add-on Store")
     );
     assert_eq!(game_files(&env), before);
 }
