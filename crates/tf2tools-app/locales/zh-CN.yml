@@ -1171,6 +1171,8 @@ sounds:
     delete: "从库中删除"
     hit: "命中"
     kill: "击杀"
+    hit_in_use: "正在用作命中音效"
+    kill_in_use: "正在用作击杀音效"
     add_to_profile: "添加到配置文件"
     add: "添加音效"
     importing: "正在导入…"
