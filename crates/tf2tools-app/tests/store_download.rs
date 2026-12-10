@@ -401,6 +401,7 @@ impl Render for Buttons {
             download_button(
                 GB,
                 &gb(id),
+                gpui_kit::assets::IconName::Download,
                 "Download".into(),
                 false,
                 false,

@@ -14,7 +14,9 @@ use gpui_kit::{
     StatefulInteractiveElement as _, Styled as _, Subscription, Task, TestSupportExt as _, Window,
     div, px, transparent_black,
 };
-use tf2tools_core::{Availability, Favorite, StoreFile, StoreItem, StoreItemId, StoreKind};
+use tf2tools_core::{
+    Availability, Favorite, PackShare, StoreFile, StoreItem, StoreItemId, StoreKind,
+};
 
 use crate::favorites::{Favorites, favorite_star};
 use crate::i18n::{Phrase, tr};
@@ -200,6 +202,9 @@ pub struct StoreDetail {
     // Set only for a favorite the store dropped; Download waits for an Available answer.
     vanished: Option<VanishedCheck>,
     check_task: Option<Task<()>>,
+    /// Set for a sound pack the library holds only part of.
+    share: Option<PackShare>,
+    share_task: Option<Task<()>>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -229,8 +234,14 @@ impl StoreDetail {
                     && target.kind == this.item.kind
                     && target.item == this.item.id
                 {
-                    this.item.in_library = true;
-                    cx.notify();
+                    // A sound pick may leave part of the pack out, so the share is read first.
+                    match this.item.kind {
+                        StoreKind::Sounds => this.load_share(true, cx),
+                        _ => {
+                            this.item.in_library = true;
+                            cx.notify();
+                        }
+                    }
                 }
             }));
         }
@@ -281,9 +292,14 @@ impl StoreDetail {
             files_task: None,
             vanished: None,
             check_task: None,
+            share: None,
+            share_task: None,
             _subscriptions: subscriptions,
         };
         detail.load_files(cx);
+        if detail.item.kind == StoreKind::Sounds {
+            detail.load_share(false, cx);
+        }
         detail
     }
 
@@ -302,6 +318,40 @@ impl StoreDetail {
 
     pub fn carousel(&self) -> &Entity<Carousel> {
         &self.carousel
+    }
+
+    /// The part of a sound pack the library holds, when it holds some but not all.
+    pub fn share(&self) -> Option<PackShare> {
+        self.share
+    }
+
+    // Reads the item's pack share; `owned` marks the item in the library once it lands, as a
+    // finished download does. A failed read keeps the last share.
+    fn load_share(&mut self, owned: bool, cx: &mut Context<Self>) {
+        let StoreItemId::GameBanana(gb) = self.item.id else {
+            return;
+        };
+        let read = run_blocking(cx, move |s| {
+            s.store
+                .sound_share(gb)
+                .map_err(|e| describe_store_status(&e).into_op(tr!("messages.action.read_store")))
+        });
+        self.share_task = Some(cx.spawn(async move |this, cx| {
+            let share = read.await;
+            let _ = this.update(cx, |d, cx| {
+                match share {
+                    Ok(share) => d.share = share,
+                    Err(err) => tracing::warn!("could not read a sound pack's share: {err}"),
+                }
+                d.item.in_library |= owned;
+                cx.notify();
+            });
+        }));
+    }
+
+    // Only a whole item is owned; a partly held pack still offers its files.
+    fn whole(&self) -> bool {
+        self.item.in_library && self.share.is_none()
     }
 
     /// Lists the files again after a failure.
@@ -505,7 +555,8 @@ impl StoreDetail {
         } else {
             let curated = self.item.kind == StoreKind::CuratedHuds;
             // Curated re-downloads replace the HUD in place; a GameBanana item is owned once.
-            let (label, owned_gb) = match (self.item.in_library, curated) {
+            let whole = self.whole();
+            let (label, owned_gb) = match (whole, curated) {
                 (true, true) => (tr!("store_download.button.redownload"), false),
                 (true, false) => (tr!("store_download.button.in_library"), true),
                 _ => (tr!("store_download.button.download"), false),
@@ -518,7 +569,7 @@ impl StoreDetail {
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.download(index, cx);
                 }));
-            if self.item.in_library {
+            if whole {
                 button.secondary()
             } else {
                 button.primary()
@@ -598,13 +649,15 @@ impl Render for StoreDetail {
             }
             None => (false, false, None),
         };
-        let badge_text = if self.item.kind == StoreKind::CuratedHuds {
-            tr!("store_detail.badge.downloaded")
-        } else {
-            tr!("store_download.button.in_library")
+        let badge_text = match self.share {
+            Some(share) => crate::store_pack::text::in_library_part(share.held, share.total),
+            None if self.item.kind == StoreKind::CuratedHuds => {
+                tr!("store_detail.badge.downloaded")
+            }
+            None => tr!("store_download.button.in_library"),
         };
         // Update mode is about replacing the library copy, so it shows no ownership badge.
-        let owned = self.item.in_library && self.body.update.is_none();
+        let owned = (self.item.in_library || self.share.is_some()) && self.body.update.is_none();
         let badge = owned.then(|| {
             badge_of(
                 ids::STORE_DETAIL_BADGE,

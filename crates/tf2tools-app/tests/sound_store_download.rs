@@ -272,3 +272,122 @@ fn choose_sounds_waits_while_a_download_runs(cx: &mut TestAppContext) {
         cx.update(|cx| !dl.read(cx).is_busy())
     });
 }
+
+/// A Sound Store over `pack_store`'s two-sound pack whose library already holds `held` of it.
+fn partly_held_store(
+    cx: &mut TestAppContext,
+    env: &support::Env,
+    server: &support::StoreServer,
+    held: &[&str],
+) -> support::SoundStoreWindow {
+    server.mount_sound_files(5, &[("pack.zip", nested_pack())], Duration::ZERO);
+    let held: Vec<String> = held.iter().map(|k| (*k).to_owned()).collect();
+    support::sound_store_window(cx, env, server, move |env| {
+        support::seed_sounds(env, &[(5, "Pack", "hitsound", None)]);
+        let conn = rusqlite::Connection::open(env.data.db_path()).unwrap();
+        for (i, key) in held.iter().enumerate() {
+            conn.execute(
+                "INSERT INTO library_sounds (id, folder_name, name, original_filename, created_at,
+                     source, store_gb_id, sound_type, store_member, store_pack_size)
+                 VALUES (?1, ?1, 'Pack', 'hitsound.wav', 'x', 'store', 5, 'wav', ?2, 2)",
+                (format!("held-{i}"), key),
+            )
+            .unwrap();
+        }
+    })
+}
+
+#[gpui_kit::test]
+fn a_partly_held_pack_says_how_much_is_in_and_stays_downloadable(cx: &mut TestAppContext) {
+    let env = support::env();
+    let server = support::StoreServer::start();
+    let w = partly_held_store(cx, &env, &server, &["a.zip/hitsound.wav"]);
+    assert_eq!(
+        support::label_of(cx, w.win, ids::store_download(S, &gb(5))).as_deref(),
+        Some("1 of 2 in library")
+    );
+    support::click_id(cx, w.win, ids::store_download(S, &gb(5)));
+    support::wait_real(cx, "the share badge", |cx| {
+        support::label_of(cx, w.win, ids::STORE_DETAIL_BADGE).as_deref()
+            == Some("1 of 2 in library")
+    });
+    support::wait_real(cx, "the file row", |cx| {
+        support::present(cx, w.win, ids::store_file(0))
+    });
+    assert_eq!(
+        support::label_of(cx, w.win, ids::store_file(0)).as_deref(),
+        Some("Download")
+    );
+    assert!(!support::disabled_of(cx, w.win, ids::store_file(0)));
+    // The picker marks the sound already in and offers only the other one.
+    support::click_id(cx, w.win, ids::store_pack_choose(0));
+    support::wait_real(cx, "the members", |cx| {
+        support::present(cx, w.win, ids::store_pack_check(1))
+    });
+    assert_eq!(
+        support::label_of(cx, w.win, ids::store_pack_status(0)).as_deref(),
+        Some("In Library")
+    );
+    assert!(support::disabled_of(cx, w.win, ids::store_pack_check(0)));
+    assert_eq!(
+        support::label_of(cx, w.win, ids::STORE_PACK_DOWNLOAD).as_deref(),
+        Some("Download selected (1)")
+    );
+    support::click_id(cx, w.win, ids::STORE_PACK_DOWNLOAD);
+    let dl = cx.update(|cx| StoreDownloads::global(cx)).unwrap();
+    support::wait_real(cx, "the import", |cx| {
+        cx.update(|cx| !dl.read(cx).is_busy())
+    });
+    let sounds = cx
+        .update(|cx| cx.global::<Services>().library.list_sounds())
+        .unwrap();
+    assert_eq!(sounds.len(), 2, "only the new pick was imported");
+    // The whole pack is in now, so the detail and card read In Library.
+    cx.update_window(w.win, |_, window, cx| window.close_dialog(cx))
+        .unwrap();
+    support::wait_real(cx, "the detail In Library", |cx| {
+        support::label_of(cx, w.win, ids::STORE_DETAIL_BADGE).as_deref() == Some("In Library")
+    });
+    assert!(support::disabled_of(cx, w.win, ids::store_file(0)));
+    cx.update_window(w.win, |_, window, cx| window.close_dialog(cx))
+        .unwrap();
+    support::wait_real(cx, "the card In Library", |cx| {
+        support::label_of(cx, w.win, ids::store_download(S, &gb(5))).as_deref()
+            == Some("In Library")
+    });
+}
+
+// The reported case: picking some of a pack's sounds leaves the rest downloadable.
+#[gpui_kit::test]
+fn picking_part_of_a_pack_leaves_the_rest_downloadable(cx: &mut TestAppContext) {
+    let env = support::env();
+    let server = support::StoreServer::start();
+    let w = partly_held_store(cx, &env, &server, &[]);
+    support::click_id(cx, w.win, ids::store_download(S, &gb(5)));
+    support::wait_real(cx, "the file row", |cx| {
+        support::present(cx, w.win, ids::store_pack_choose(0))
+    });
+    support::click_id(cx, w.win, ids::store_pack_choose(0));
+    support::wait_real(cx, "the members", |cx| {
+        support::present(cx, w.win, ids::store_pack_check(1))
+    });
+    support::click_id(cx, w.win, ids::store_pack_check(1));
+    support::click_id(cx, w.win, ids::STORE_PACK_DOWNLOAD);
+    let dl = cx.update(|cx| StoreDownloads::global(cx)).unwrap();
+    support::wait_real(cx, "the import", |cx| {
+        cx.update(|cx| !dl.read(cx).is_busy())
+    });
+    cx.update_window(w.win, |_, window, cx| window.close_dialog(cx))
+        .unwrap();
+    support::wait_real(cx, "the detail share", |cx| {
+        support::label_of(cx, w.win, ids::STORE_DETAIL_BADGE).as_deref()
+            == Some("1 of 2 in library")
+    });
+    assert!(!support::disabled_of(cx, w.win, ids::store_file(0)));
+    cx.update_window(w.win, |_, window, cx| window.close_dialog(cx))
+        .unwrap();
+    support::wait_real(cx, "the card share", |cx| {
+        support::label_of(cx, w.win, ids::store_download(S, &gb(5))).as_deref()
+            == Some("1 of 2 in library")
+    });
+}

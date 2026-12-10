@@ -112,6 +112,7 @@ pub fn gamebanana_card(
         download_button(
             kind,
             &card.id,
+            IconName::Download,
             label,
             in_library,
             false,

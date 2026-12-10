@@ -760,6 +760,11 @@ impl StoreGrid {
         }
     }
 
+    /// Re-reads the loaded cards now, as a finished sync does; a hidden grid re-reads on return.
+    pub fn refresh(&mut self, cx: &mut Context<Self>) {
+        self.requery(cx);
+    }
+
     // A re-query now: it marks the throttle run, which also covers a trailing run it replaces.
     // A hidden grid only notes that one is owed.
     fn requery(&mut self, cx: &mut Context<Self>) {

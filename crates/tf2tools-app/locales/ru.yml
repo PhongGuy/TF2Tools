@@ -434,6 +434,7 @@ sound_store:
     choose: "Выбрать звуки"
     description: "Прослушайте любой звук из %{file}, затем выберите те, что хотите добавить."
     download: "Скачать выбранные (%{count})"
+    in_library_part: "%{held} из %{total} в библиотеке"
     select_all: "Выбрать все"
     select_none: "Снять выбор"
     converted: "Преобразован для TF2"

@@ -5,6 +5,7 @@ use rusqlite::types::Value;
 
 use super::items::{gb_id, string_list};
 use super::{StoreClient, StoreItemId, StoreKind};
+use crate::GbId;
 use crate::error::QueryError;
 
 /// The order a store page is read in; ties fall back to the newest GameBanana id.
@@ -104,6 +105,36 @@ impl StoreQuery {
     }
 }
 
+/// How many of a sound pack's usable sounds the library holds, when it holds some but not all.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct PackShare {
+    /// The pack's sounds in the library.
+    pub held: u32,
+    /// The pack's usable sounds.
+    pub total: u32,
+}
+
+impl PackShare {
+    // A pack counts as partly held only when every library sound of it records its member and
+    // its pack size; older sounds stand for the whole item, as they did before sizes were kept.
+    fn of(held: i64, total: Option<i64>) -> Option<Self> {
+        let (held, total) = (u32::try_from(held).ok()?, u32::try_from(total?).ok()?);
+        (held > 0 && held < total).then_some(Self { held, total })
+    }
+}
+
+/// The two columns `PackShare::of` reads for the Sounds item whose gb_id is `gb`: the distinct
+/// members the library holds, and the pack size, NULL when any sound of it records no member.
+fn share_columns(gb: &str) -> String {
+    format!(
+        "(SELECT COUNT(DISTINCT l.store_member) FROM library_sounds l WHERE l.store_gb_id = {gb}),
+         (SELECT CASE WHEN SUM(l.store_member IS NULL) > 0 THEN NULL
+                 ELSE MAX(l.store_pack_size) END
+          FROM library_sounds l WHERE l.store_gb_id = {gb})"
+    )
+}
+
 /// One grid card: the columns a store grid shows plus whether the library holds it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
@@ -130,6 +161,8 @@ pub struct StoreCard {
     pub category: Option<String>,
     /// Sounds only: true when the row has a non-empty preview URL.
     pub has_preview: bool,
+    /// Sounds only: set when the library holds some but not all of the item's pack.
+    pub partly_in_library: Option<PackShare>,
     /// Pass to `StoreQuery::with_after` to read the page after this card.
     pub cursor: StoreCursor,
 }
@@ -170,6 +203,7 @@ impl StoreClient {
                         in_library: r.get(8)?,
                         category: r.get::<_, Option<String>>(9)?.filter(|c| !c.is_empty()),
                         has_preview: r.get(10)?,
+                        partly_in_library: PackShare::of(r.get(11)?, r.get(12)?),
                         cursor: StoreCursor {
                             key: sort_key,
                             gb_id: r.get(0)?,
@@ -190,6 +224,20 @@ impl StoreClient {
             .read(|conn| conn.query_row(&sql, rusqlite::params_from_iter(&params), |r| r.get(0)))
             .map_err(database)?;
         Ok(u64::try_from(count).unwrap_or(0))
+    }
+
+    /// The share of Sounds item `gb` the library holds, when it holds some but not all of it.
+    pub fn sound_share(&self, gb: GbId) -> Result<Option<PackShare>, QueryError> {
+        let Ok(column) = i64::try_from(gb.get()) else {
+            return Ok(None);
+        };
+        self.db
+            .read(|conn| {
+                conn.query_row(&format!("SELECT {}", share_columns("?1")), [column], |r| {
+                    Ok(PackShare::of(r.get(0)?, r.get(1)?))
+                })
+            })
+            .map_err(database)
     }
 }
 
@@ -216,11 +264,14 @@ pub(super) fn cards_sql(
     let table = kind.table();
     // Only store_sounds has the category and preview columns; the others select constants.
     let sound_columns = match kind {
-        StoreKind::Sounds => "s.category, COALESCE(s.preview_url, '') <> ''",
+        StoreKind::Sounds => format!(
+            "s.category, COALESCE(s.preview_url, '') <> '', {}",
+            share_columns("s.gb_id")
+        ),
         StoreKind::CuratedHuds
         | StoreKind::GameBananaHuds
         | StoreKind::Crosshairs
-        | StoreKind::Addons => "NULL, 0",
+        | StoreKind::Addons => "NULL, 0, 0, NULL".to_owned(),
     };
     let key = q.sort.column();
     let mut filters = Vec::new();

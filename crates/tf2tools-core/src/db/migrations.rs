@@ -3,7 +3,7 @@
 use rusqlite::Connection;
 
 /// The newest schema this build understands. v5 stopped at 9; v6 steps start at 10.
-pub(crate) const SCHEMA_VERSION: u32 = 26;
+pub(crate) const SCHEMA_VERSION: u32 = 27;
 
 /// One migration step: SQL to run, then columns to add when missing.
 struct Step {
@@ -187,6 +187,12 @@ const STEPS: &[Step] = &[
         version: 26,
         sql: STEP_26_SQL,
         add_columns: &[],
+    },
+    // v6 step 27: how many usable sounds the pack a store sound came from holds; NULL when unknown.
+    Step {
+        version: 27,
+        sql: "",
+        add_columns: &[("library_sounds", "store_pack_size", "INTEGER")],
     },
 ];
 

@@ -20,7 +20,7 @@ use crate::ids;
 use crate::pages::common::filter_badge;
 use crate::shell::CONTENT_PADDING;
 use crate::shell::route::Page;
-use crate::store_download::SessionDownloads;
+use crate::store_download::{DownloadEvent, SessionDownloads, StoreDownloads};
 use crate::store_grid::{CardRenderer, CardSize, StoreGrid, StoreGridConfig, tag_handler};
 use crate::store_preview::{parse_preview_key, preview_key};
 use crate::sync::sync_hub;
@@ -29,7 +29,7 @@ use crate::widgets::labelled;
 use crate::widgets::scroll::scroll_area;
 use crate::widgets::sync_banner::sync_banner;
 use card::{CardState, sound_card};
-use model::Category;
+use model::{Category, LibraryMark};
 
 const KIND: StoreKind = StoreKind::Sounds;
 /// v5's sound card height.
@@ -63,7 +63,7 @@ impl SoundStorePage {
             Rc::new(move |card, _, window, cx| {
                 let state = CardState {
                     playing: card_playing(&weak, card, cx),
-                    in_library: downloaded.in_library(card),
+                    mark: LibraryMark::of(downloaded.in_library(card), card.partly_in_library),
                 };
                 sound_card(card, state, &weak, Rc::clone(&on_tag), window, cx)
             })
@@ -101,6 +101,18 @@ impl SoundStorePage {
         // redraws when the grid changes.
         subscriptions.push(cx.observe(&grid, |_, _, cx| cx.notify()));
         subscriptions.extend(downloaded.track(&grid, cx));
+        // A pick from a pack may leave part of it out, which only the library can say, so a
+        // finished sound download re-reads the cards' shares.
+        if let Some(downloads) = StoreDownloads::global(cx) {
+            let observed = grid.clone();
+            subscriptions.push(cx.subscribe(&downloads, move |_, _, event, cx| {
+                if let DownloadEvent::Finished { target } = event
+                    && target.kind == KIND
+                {
+                    observed.update(cx, |grid, cx| grid.refresh(cx));
+                }
+            }));
+        }
         Self {
             grid,
             player,
