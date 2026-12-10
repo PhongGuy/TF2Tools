@@ -3,7 +3,10 @@
 //! The kit's own notification layer is an ordinary child of the window root, and dialogs paint
 //! deferred, so they would cover it. Toasts therefore live in their own deferred root plugin.
 
+use std::rc::Rc;
+
 use gpui_kit::base::{POPUP_PRIORITY, Root, RootPlugin};
+use gpui_kit::component::button::Button;
 use gpui_kit::component::notification::{Notification, NotificationList, NotificationType};
 use gpui_kit::component::{ActiveTheme as _, Theme, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -95,7 +98,51 @@ pub fn toast(
     title: impl Into<SharedString>,
     description: impl Into<SharedString>,
 ) {
-    let (title, description) = (title.into(), description.into());
+    push(
+        notification(kind, title.into(), description.into()),
+        window,
+        cx,
+    );
+}
+
+/// A toast's one button: its id, its label and what a click does before the toast closes.
+pub struct ToastAction {
+    pub id: &'static str,
+    pub label: SharedString,
+    pub on_click: Rc<dyn Fn(&mut Window, &mut App)>,
+}
+
+/// As `toast`, with `action`'s button beside the text. It still hides after the usual time,
+/// as v5's sonner did, so an old action never lingers.
+pub fn toast_with_action(
+    window: &mut Window,
+    cx: &mut App,
+    kind: ToastKind,
+    title: impl Into<SharedString>,
+    action: ToastAction,
+) {
+    let ToastAction {
+        id,
+        label,
+        on_click,
+    } = action;
+    let toast = notification(kind, title.into(), SharedString::default())
+        .action(move |_, _, cx| {
+            let on_click = Rc::clone(&on_click);
+            Button::new(id)
+                .outline()
+                .label(label.clone())
+                .on_click(cx.listener(move |note, _, window, cx| {
+                    on_click(window, cx);
+                    note.dismiss(window, cx);
+                }))
+        })
+        .autohide(true);
+    push(toast, window, cx);
+}
+
+// The kit notification behind every toast.
+fn notification(kind: ToastKind, title: SharedString, description: SharedString) -> Notification {
     let label = label(&title, &description);
     let kind = match kind {
         ToastKind::Info => NotificationType::Info,
@@ -105,7 +152,7 @@ pub fn toast(
     };
     // No `id1` key, so two identical toasts both show as v5's sonner does; `message` stays
     // unset so the text draws once, inside the observable content.
-    let toast = Notification::new()
+    Notification::new()
         .with_type(kind)
         .content(move |_, _, cx| {
             let muted = cx.theme().muted_foreground;
@@ -119,7 +166,11 @@ pub fn toast(
                     el.child(div().text_sm().text_color(muted).child(description.clone()))
                 })
                 .into_any_element()
-        });
+        })
+}
+
+// Adds `toast` to this window's stack; a window opened before `register` has none.
+fn push(toast: Notification, window: &mut Window, cx: &mut App) {
     if let Some(list) = ToastLayer::list(window, cx) {
         list.update(cx, |list, cx| list.push(toast, window, cx));
     }

@@ -123,6 +123,16 @@ fn every_kind_of_change_applies(cx: &mut TestAppContext) {
     expect_apply(cx, "slot");
     support::click_id(cx, s.win, ids::CROSSHAIRS_BOARD_EVERYTHING);
     expect_apply(cx, "everything");
+    // Everything's Undo toast sits over the board's bottom-right cells, so it goes first.
+    cx.update_window(s.win, |_, window, cx| {
+        tf2tools_app::shell::toast::clear_toasts(window, cx)
+    })
+    .unwrap();
+    for _ in 0..20 {
+        cx.executor()
+            .advance_clock(std::time::Duration::from_millis(50));
+    }
+    support::settle(cx, s.win);
     cx.update_window(s.win, |_, w, cx| {
         w.drag_to(
             ids::crosshair_builtin(&first),
