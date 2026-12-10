@@ -10,10 +10,11 @@ use gpui_kit::{
 };
 use tf2tools_core::{
     AddonProfile, AddonSection, BrowseError, DownloadProgress, GbAddonCheck, GbAddonDownload,
-    GbAddonEntry, GbAddonInstallError, GbId, GbMapDownload, GbMapInstallError, MapSource,
-    StoreClient, Tf2Install,
+    GbAddonEntry, GbAddonInstallError, GbId, GbMapDownload, GbMapInstallError, LogLevel, MapSource,
+    NewLogEntry, StoreClient, Tf2Install,
 };
 
+use crate::activity;
 use crate::i18n::tr;
 use crate::library_events::LibraryEvents;
 use crate::local_messages::{
@@ -103,6 +104,8 @@ struct Titles {
     done: SharedString,
     failed: SharedString,
     update: bool,
+    /// The Activity Log row's category and action.
+    log: (&'static str, &'static str),
 }
 
 fn install() -> Titles {
@@ -110,6 +113,7 @@ fn install() -> Titles {
         done: tr!("messages.action.addon_installed"),
         failed: tr!("messages.action.addon_install_failed"),
         update: false,
+        log: ("addon_store", "install"),
     }
 }
 
@@ -118,6 +122,7 @@ fn update() -> Titles {
         done: tr!("messages.action.addon_updated"),
         failed: tr!("messages.action.addon_update_failed"),
         update: true,
+        log: ("addon_store", "update"),
     }
 }
 
@@ -126,6 +131,7 @@ fn map_install() -> Titles {
         done: tr!("messages.action.map_installed"),
         failed: tr!("messages.action.map_install_failed"),
         update: false,
+        log: ("maps", "install"),
     }
 }
 
@@ -134,6 +140,7 @@ fn map_update() -> Titles {
         done: tr!("messages.action.map_updated"),
         failed: tr!("messages.action.map_update_failed"),
         update: true,
+        log: ("maps", "update"),
     }
 }
 
@@ -142,6 +149,7 @@ fn map_remove() -> Titles {
         done: tr!("messages.action.map_removed"),
         failed: tr!("messages.action.map_remove_failed"),
         update: false,
+        log: ("maps", "remove"),
     }
 }
 
@@ -150,6 +158,7 @@ fn uninstall() -> Titles {
         done: tr!("messages.action.addon_uninstalled"),
         failed: tr!("messages.action.addon_uninstall_failed"),
         update: false,
+        log: ("addon_store", "uninstall"),
     }
 }
 
@@ -158,6 +167,7 @@ fn remove() -> Titles {
         done: tr!("messages.action.addon_removed"),
         failed: tr!("messages.action.addon_remove_failed"),
         update: false,
+        log: ("addon_store", "remove"),
     }
 }
 
@@ -199,6 +209,8 @@ enum Outcome {
 pub struct GbAddonInstalls {
     entries: Rc<[GbAddonEntry]>,
     active: Option<(GbId, GbAddonStage)>,
+    /// The running operation's item name, for its Activity Log row.
+    subject: String,
     task: Option<Task<()>>,
     reload_task: Option<Task<()>>,
     check_task: Option<Task<()>>,
@@ -220,6 +232,7 @@ impl GbAddonInstalls {
             let mut installs = Self {
                 entries: Rc::from([]),
                 active: None,
+                subject: String::new(),
                 task: None,
                 reload_task: None,
                 check_task: None,
@@ -261,7 +274,7 @@ impl GbAddonInstalls {
         win: AnyWindowHandle,
         cx: &mut Context<Self>,
     ) -> bool {
-        let Some(tf2) = self.begin(profile.id(), DOWNLOADING, win, cx) else {
+        let Some(tf2) = self.begin(profile.id(), profile.name(), DOWNLOADING, win, cx) else {
             return false;
         };
         let titles = if section == AddonSection::MAPS {
@@ -293,7 +306,7 @@ impl GbAddonInstalls {
         let Some(entry) = self.entry(id).cloned() else {
             return false;
         };
-        let Some(tf2) = self.begin(id, DOWNLOADING, win, cx) else {
+        let Some(tf2) = self.begin(id, entry.name(), DOWNLOADING, win, cx) else {
             return false;
         };
         let map = is_map(&entry);
@@ -323,7 +336,7 @@ impl GbAddonInstalls {
         if is_map(&entry) {
             return self.reinstall_map(entry, win, cx);
         }
-        let Some(tf2) = self.begin(id, GbAddonStage::Installing, win, cx) else {
+        let Some(tf2) = self.begin(id, entry.name(), GbAddonStage::Installing, win, cx) else {
             return false;
         };
         let probe = Tf2Probe::get(cx);
@@ -361,7 +374,7 @@ impl GbAddonInstalls {
         win: AnyWindowHandle,
         cx: &mut Context<Self>,
     ) -> bool {
-        let Some(tf2) = self.begin(entry.gb_id(), DOWNLOADING, win, cx) else {
+        let Some(tf2) = self.begin(entry.gb_id(), entry.name(), DOWNLOADING, win, cx) else {
             return false;
         };
         self.task = Some(cx.spawn(async move |this, cx| {
@@ -384,7 +397,7 @@ impl GbAddonInstalls {
             return false;
         }
         let name = entry.name().to_owned();
-        let Some(tf2) = self.begin(id, GbAddonStage::Removing, win, cx) else {
+        let Some(tf2) = self.begin(id, &name, GbAddonStage::Removing, win, cx) else {
             return false;
         };
         let probe = Tf2Probe::get(cx);
@@ -422,7 +435,7 @@ impl GbAddonInstalls {
         if is_map(entry) {
             return self.remove_map(id, name, win, cx);
         }
-        let Some(tf2) = self.begin(id, GbAddonStage::Removing, win, cx) else {
+        let Some(tf2) = self.begin(id, &name, GbAddonStage::Removing, win, cx) else {
             return false;
         };
         let probe = Tf2Probe::get(cx);
@@ -450,7 +463,7 @@ impl GbAddonInstalls {
         win: AnyWindowHandle,
         cx: &mut Context<Self>,
     ) -> bool {
-        let Some(tf2) = self.begin(id, GbAddonStage::Removing, win, cx) else {
+        let Some(tf2) = self.begin(id, &name, GbAddonStage::Removing, win, cx) else {
             return false;
         };
         let probe = Tf2Probe::get(cx);
@@ -504,11 +517,13 @@ impl GbAddonInstalls {
         }));
     }
 
-    /// Marks `id` busy at `stage` and returns the TF2 install to work on. None, doing nothing,
-    /// while another operation runs, and None after a "TF2 not found" toast in `win`.
+    /// Marks `id` (called `name`) busy at `stage` and returns the TF2 install to work on.
+    /// None, doing nothing, while another operation runs, and None after a "TF2 not found"
+    /// toast in `win`.
     fn begin(
         &mut self,
         id: GbId,
+        name: &str,
         stage: GbAddonStage,
         win: AnyWindowHandle,
         cx: &mut Context<Self>,
@@ -525,6 +540,7 @@ impl GbAddonInstalls {
         };
         tokio_bridge::init(cx);
         self.active = Some((id, stage));
+        name.clone_into(&mut self.subject);
         Some(tf2)
     }
 
@@ -548,7 +564,7 @@ impl GbAddonInstalls {
     }
 
     /// Records the outcome before going idle, so the list is current when busy ends; then
-    /// toasts in `win` (if still open) and lists the library again.
+    /// toasts in `win` (if still open), keeps an Activity Log row and lists the library again.
     fn finish(
         &mut self,
         outcome: Outcome,
@@ -604,6 +620,11 @@ impl GbAddonInstalls {
             )),
             Outcome::Cancelled => None,
         };
+        // The toast fades within seconds, so every ending but the player's own cancel also
+        // leaves a row in the Activity Log.
+        if let (Some((kind, _, description)), Some((id, _))) = (&shown, self.active) {
+            activity::record(cx, log_row(&titles, *kind, &self.subject, description, id));
+        }
         self.active = None;
         if let Some((kind, title, description)) = shown {
             let _ = win.update(cx, |_, window, cx| {
@@ -633,6 +654,26 @@ impl GbAddonInstalls {
             cx.notify();
         }
     }
+}
+
+/// The Activity Log row for an operation on `id` (called `name`) that ended as `kind`:
+/// the operation and item as the message, the toast's reason on a failure as the details.
+fn log_row(
+    titles: &Titles,
+    kind: ToastKind,
+    name: &str,
+    description: &str,
+    id: GbId,
+) -> NewLogEntry {
+    let (category, action) = titles.log;
+    let id_line = tr!("activity_log.row.gamebanana_id", id = id.get()).to_string();
+    let (level, title, details) = if kind == ToastKind::Error {
+        let details = format!("{description}\n{id_line}");
+        (LogLevel::Error, &titles.failed, details)
+    } else {
+        (LogLevel::Info, &titles.done, id_line)
+    };
+    NewLogEntry::new(level, category, action, format!("{title}: {name}")).with_details(details)
 }
 
 /// The stage an operation starts in when it downloads first.

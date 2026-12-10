@@ -85,6 +85,7 @@ pub fn category_label(category: &str) -> SharedString {
         "sound_store" => tr!("nav.sound_store"),
         "crosshair_store" => tr!("nav.crosshair_store"),
         "addon_store" => tr!("nav.addon_store"),
+        "maps" => tr!("nav.maps"),
         _ => spaced(category).into(),
     }
 }
