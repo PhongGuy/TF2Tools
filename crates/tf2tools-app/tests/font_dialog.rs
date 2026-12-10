@@ -53,31 +53,14 @@ fn the_dialog_lists_missing_and_protected_fonts(cx: &mut TestAppContext) {
              instead. Restart TF2 after installing them."
         )
     );
+    // A row names the font alone; where the HUD keeps its file is no help to a player.
     assert_eq!(
         support::label_of(cx, win, ids::hud_fonts_font(0)).as_deref(),
-        Some(
-            format!(
-                "Surface: {}",
-                std::path::Path::new("resource")
-                    .join("fonts")
-                    .join("surface.ttf")
-                    .display()
-            )
-            .as_str()
-        )
+        Some("Surface")
     );
     assert_eq!(
         support::label_of(cx, win, ids::hud_fonts_font(1)).as_deref(),
-        Some(
-            format!(
-                "Code Pro: {}",
-                std::path::Path::new("resource")
-                    .join("fonts")
-                    .join("codepro.ttf")
-                    .display()
-            )
-            .as_str()
-        )
+        Some("Code Pro")
     );
     assert_eq!(
         support::label_of(cx, win, ids::hud_fonts_font(2)).as_deref(),
@@ -87,7 +70,8 @@ fn the_dialog_lists_missing_and_protected_fonts(cx: &mut TestAppContext) {
     assert!(!support::present(cx, win, ids::hud_fonts_issue(0)));
     assert!(support::present(cx, win, ids::HUD_FONTS_INSTALL));
     assert!(support::present(cx, win, ids::HUD_FONTS_SKIP));
-    assert!(support::present(cx, win, ids::HUD_FONTS_DONT_ASK));
+    // Skip remembers the answer, so no separate "Don't ask again" is offered.
+    assert!(!support::present(cx, win, "hud-fonts-dont-ask"));
 }
 
 #[gpui_kit::test]
@@ -139,11 +123,6 @@ fn install_answers_install_and_closes(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn skip_answers_skip_and_closes(cx: &mut TestAppContext) {
     answers(cx, ids::HUD_FONTS_SKIP, FontAnswer::Skip);
-}
-
-#[gpui_kit::test]
-fn dont_ask_answers_dont_ask_and_closes(cx: &mut TestAppContext) {
-    answers(cx, ids::HUD_FONTS_DONT_ASK, FontAnswer::DontAsk);
 }
 
 #[gpui_kit::test]

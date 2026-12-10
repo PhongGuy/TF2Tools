@@ -459,6 +459,24 @@ fn a_hand_placed_folder_named_like_a_library_hud_is_asked_about() {
     assert!(found[0].has_changes());
 }
 
+// The player knows a library HUD by its library name, so a changed copy is named that way.
+#[test]
+fn a_changed_library_hud_is_named_as_the_library_names_it() {
+    let env = library_env();
+    hud(&env, "rayshud");
+    common::sql(&env.dir)
+        .execute(
+            "UPDATE library_huds SET name = 'Rays HUD' WHERE folder_name = 'rayshud'",
+            [],
+        )
+        .unwrap();
+    place(&env, "rayshud");
+    place(&env, "manual");
+    let found = env.lib.external_huds(&env.tf2).unwrap();
+    let named: Vec<(&str, &str)> = found.iter().map(|h| (h.folder_name(), h.name())).collect();
+    assert_eq!(named, [("manual", "manual"), ("rayshud", "Rays HUD")]);
+}
+
 #[test]
 fn a_hand_placed_copy_equal_to_the_library_can_be_put_back() {
     let env = library_env();

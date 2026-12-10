@@ -73,8 +73,8 @@ settings:
     curated_huds: { title: "Curated HUD Store", description: "Curated HUDs from hud-db" }
     addons: { title: "Add-on Store", description: "Mastercomfig performance and QoL add-ons" }
   licences:
-    title: "Licences"
-    description: "TF2Tools uses work and content made by others. These are their licences and credits."
+    title: "Licenses"
+    description: "TF2Tools uses work and content made by others. These are their licenses and credits."
     show: "Show notices"
     hide: "Hide notices"
   help:
@@ -167,7 +167,7 @@ demos_tf:
     year: "1 year"
     all: "All"
   widen: "Look further back"
-  keep_looking: "Keep looking"
+  keep_looking: "Search older demos"
   map: "Map"
   all: "All"
   column:
@@ -342,6 +342,8 @@ hud_store:
   curated:
     source: "Curated HUDs from hud-db."
     unloaded: "Could not load store"
+  gamebanana:
+    source: "HUDs from GameBanana."
   filter:
     os: "OS:"
     os_tooltip: "HUDs that work on %{os}"
@@ -361,7 +363,7 @@ hud_store:
     gamemodes: "Gamemodes"
     resolutions: "Resolutions"
     repository: "Repository"
-    verified: "Verified"
+    verified: "Verified by hud-db, the list these HUDs come from"
     social:
       support: "Support"
       steam_group: "Steam group"
@@ -371,7 +373,7 @@ store_download:
   button:
     download: "Download"
     in_library: "In Library"
-    redownload: "Re-download"
+    redownload: "Download again"
   toast:
     downloaded:
       huds: "HUD downloaded"
@@ -379,6 +381,12 @@ store_download:
       crosshairs: "Crosshair downloaded"
       addons: "Add-on downloaded"
       items: "Item downloaded"
+    downloaded_many:
+      huds: { one: "%{count} HUD downloaded", other: "%{count} HUDs downloaded" }
+      sounds: { one: "%{count} sound downloaded", other: "%{count} sounds downloaded" }
+      crosshairs: { one: "%{count} crosshair downloaded", other: "%{count} crosshairs downloaded" }
+      addons: { one: "%{count} add-on downloaded", other: "%{count} add-ons downloaded" }
+      items: { one: "%{count} item downloaded", other: "%{count} items downloaded" }
     failed:
       huds: "Failed to download HUD"
       sounds: "Failed to download sound"
@@ -396,7 +404,7 @@ store_detail:
     loading: "Loading files..."
     none: "No files to download"
   badge:
-    downloaded: "Downloaded"
+    downloaded: "In Library"
   check:
     checking: "Checking..."
     available: "No longer listed in the store, but still downloadable. Download it now to keep a copy."
@@ -548,7 +556,7 @@ logs_tf:
     chip: "+ Add player"
   stop:
     title: "Stop tracking %{name}?"
-    body: "%{name}'s chip goes away. You can add them again later."
+    body: "%{name} leaves your tracked players. You can add them again later."
     ok: "Stop tracking"
     name: "Stop tracking %{name}"
   rename:
@@ -634,7 +642,7 @@ maps:
     no_match: "No maps match your search"
   badge:
     downloaded: "Downloaded"
-    in_game: "In game"
+    in_game: "Already in TF2"
     gone: "No longer on GameBanana"
     not_installed: "Not installed"
     update: "Update"
@@ -651,7 +659,7 @@ maps:
     removed_title: "Map removed"
     removed: "%{name} was deleted from TF2."
   gb:
-    info: "Community maps from GameBanana. Open a map to see it there."
+    info: "Community maps from GameBanana. Click a map to see its details and install it."
     all_gamemodes: "All gamemodes"
     loading: "Loading..."
     installed_empty: "No maps installed"
@@ -679,6 +687,8 @@ store_grid:
     missing: "No longer in the store"
     open_page: "Open page"
     clear: "Clear filters"
+    empty: "No favorites yet"
+    empty_hint: "Click the star on a card to keep it here."
   count:
     huds: { one: "%{shown} of %{count} HUD", other: "%{shown} of %{count} HUDs" }
     sounds: { one: "%{shown} of %{count} sound", other: "%{shown} of %{count} sounds" }
@@ -785,15 +795,15 @@ profiles:
     missing_other_hud: "the HUD you have now"
   apply:
     title: "Switch to %{name}?"
-    intro: "These change now. Everything else stays how it is."
+    intro: "Applying this profile changes:"
     nothing: "This already matches what you have now. Applying marks it as your active profile."
     ok: "Apply %{name}"
   empty:
     title: "No profiles yet"
     body: "Save your current setup as a profile to quickly switch between configurations."
   missing:
-    redownload: "Re-download"
-    local: "Local import — can't re-download"
+    redownload: "Download again"
+    local: "Local import — can't download again"
   editor:
     header_label: "Profile editor"
     modes_label: "What this profile does with %{slot}"
@@ -910,7 +920,7 @@ crosshairs_page:
       melee: "%{class} melee weapons"
     hint: "Click a weapon to give it the picked crosshair"
   conflict:
-    title: "Conflicts Detected"
+    title: "Conflicts detected"
     line: ": Crosshair scripts found in '%{folder}' — may override your assignments"
   toast:
     imported: "Crosshair imported"
@@ -918,14 +928,13 @@ crosshairs_page:
     added_as: "Added to your library as %{name}"
     file_exists: "A file named %{name} is already there. Pick another name."
     exported: "PNG exported"
-    uninstalled: "Crosshairs uninstalled from TF2"
-    deleted: "%{name} has been deleted from your library"
-    removed: "Crosshair removed"
+    uninstalled: "Crosshairs removed from TF2"
+    deleted: "%{name} deleted"
     pick_first: "Pick a crosshair first"
     everything: "%{name} is now on every weapon"
   activity:
     imported: "Imported crosshair: %{name}"
-    uninstalled: "Uninstalled crosshair assignments"
+    uninstalled: "Removed crosshairs from TF2"
     deleted: "Deleted crosshair from library: %{name}"
     installed: { one: "Installed %{count} crosshair assignment", other: "Installed %{count} crosshair assignments" }
 
@@ -934,11 +943,11 @@ confirm:
   delete: "Delete"
   cannot_undo: "This cannot be undone."
   delete_profile:
-    title: "Delete Profile"
+    title: "Delete %{name}?"
     body: "Are you sure you want to delete \"%{name}\"?"
     active: "It's your active profile. Your game stays as it is."
   clear_profile_crosshairs:
-    title: "Clear Crosshairs"
+    title: "Clear crosshairs?"
     body: "Remove all crosshairs from this profile?"
     ok: "Clear all"
   tf2_running:
@@ -946,13 +955,13 @@ confirm:
     body: "TF2 is running; changes take effect after a restart."
     ok: "Continue"
   delete_hud:
-    title: "Delete HUD"
+    title: "Delete %{name}?"
     body: "Are you sure you want to delete %{name} from your library?"
   delete_sound:
-    title: "Delete Sound"
+    title: "Delete %{name}?"
     body: "Are you sure you want to delete this sound from your library?"
   delete_crosshair:
-    title: "Delete Crosshair"
+    title: "Delete %{name}?"
     body: "Are you sure you want to delete %{name} from your library?"
     in_tf2: "It is also removed from TF2."
   crosshair_used: { one: "It is used by %{count} weapon. It goes back to the default crosshair.", other: "It is used by %{count} weapons. They go back to the default crosshair." }
@@ -961,13 +970,13 @@ confirm:
     body: { one: "%{count} weapon goes back to the default crosshair. Your library keeps every crosshair.", other: "%{count} weapons go back to the default crosshair. Your library keeps every crosshair." }
   remove: "Remove"
   delete_addon:
-    title: "Delete Add-on"
-    body: "Are you sure you want to remove this add-on from your library? If installed, it will also be removed from TF2."
+    title: "Delete %{name}?"
+    body: "Are you sure you want to delete this add-on from your library? If it's installed, it is removed from TF2 too."
   remove_gb_map:
-    title: "Remove Map"
+    title: "Remove %{name}?"
     body: "Are you sure you want to remove %{name}? It will be removed from TF2."
   remove_map:
-    title: "Remove map?"
+    title: "Remove %{name}?"
     body: "%{name} will be deleted from TF2. You can download it again later."
   addon_needs_mastercomfig:
     title: "mastercomfig needed"
@@ -986,14 +995,14 @@ confirm:
     body: "TF2Tools closes while the old version is removed. Open it again when it's done."
     ok: "Remove and close"
   clear_logs:
-    title: "Clear All Logs"
+    title: "Clear all logs?"
     body: "Are you sure you want to clear all activity logs? This cannot be undone."
   shrink_canvas:
-    title: "Shrink canvas"
+    title: "Shrink the canvas?"
     body: "Shrinking to 32x32 cuts off the edges of your drawing."
     ok: "Shrink"
   delete_snapshot:
-    title: "Delete this snapshot?"
+    title: "Delete %{name}?"
     body: "%{name} will be gone for good. Your HUD stays as it is."
     keep: "Keep"
   reset_all_options:
@@ -1067,8 +1076,8 @@ huds:
     edit: "Edit"
     edit_in_maker: "Edit in HUD Maker"
     edit_copy: "Edit a copy"
-    uninstall: "Uninstall"
-    uninstall_named: "Uninstall %{name}"
+    uninstall: "Remove from TF2"
+    uninstall_named: "Remove %{name} from TF2"
     update: "Update"
     visit: "Visit page"
     delete: "Delete from library"
@@ -1080,8 +1089,8 @@ huds:
     copy_of: "Copy of %{base}"
     by: "by %{author}"
   conflict:
-    title: "HUD Conflicts Detected"
-    body: "TF2 can only use one HUD at a time. Uninstall the ones you don't want until one is left."
+    title: "HUD conflicts detected"
+    body: "TF2 can only use one HUD at a time. Remove the ones you don't want from TF2 until one is left."
   empty:
     title: "Your library is empty"
     body: "Add a HUD from a ZIP file or browse the store to download one."
@@ -1091,11 +1100,10 @@ huds:
     imported: "HUD imported"
     added: "%{name} added to your library"
     added_as: "Added to your library as %{name}"
-    uninstalled: "HUD uninstalled"
-    removed_yours: "Your HUD has been removed from TF2"
-    removed: "%{name} has been removed from TF2"
-    deleted_title: "HUD removed"
-    deleted: "%{name} has been deleted from your library"
+    uninstalled: "%{name} removed from TF2"
+    removed_yours: "Your HUD was removed from TF2"
+    removed: "%{name} removed from TF2, still in your library"
+    deleted: "%{name} deleted"
     copy_made: "Copy made"
     updated_title: "HUD updated"
     updated: "%{name} is now up to date"
@@ -1105,7 +1113,7 @@ huds:
     blocked: "A folder named %{blocked} is already in your custom folder, so parts of this HUD may not show. Move or rename that folder and install again."
   activity:
     imported: "Imported HUD: %{name}"
-    uninstalled: "Uninstalled HUD(s): %{name}"
+    uninstalled: "Removed HUD from TF2: %{name}"
     deleted: "Deleted HUD from library: %{name}"
     copied: "Copied HUD: %{name}"
     updated_copy: "Updated HUD copy: %{name}"
@@ -1144,7 +1152,7 @@ sounds:
     play: "Play"
     stop: "Stop"
     cancel_preview: "Cancel"
-    uninstall: "Uninstall"
+    uninstall: "Remove from TF2"
     removing: "Removing..."
     delete: "Delete from library"
     hit: "Hit"
@@ -1158,8 +1166,8 @@ sounds:
     hitsound_in: "Hitsound in"
     killsound_in: "Killsound in"
   conflict:
-    title: "Conflicts Detected"
-    aria: "Conflicts Detected. %{lines}"
+    title: "Conflicts detected"
+    aria: "Conflicts detected. %{lines}"
     hitsound: "Hitsound found in '%{folder}' — may override your hitsound"
     killsound: "Killsound found in '%{folder}' — may override your killsound"
   empty:
@@ -1171,19 +1179,19 @@ sounds:
   toast:
     imported: "Sound imported"
     added: "%{name} added to your library"
-    deleted: "Sound deleted"
+    deleted: "%{name} deleted"
     installed_hitsound: "Hitsound installed"
     installed_killsound: "Killsound installed"
-    uninstalled_hitsound: "Hitsound uninstalled"
-    uninstalled_killsound: "Killsound uninstalled"
+    uninstalled_hitsound: "Hitsound removed from TF2"
+    uninstalled_killsound: "Killsound removed from TF2"
   activity:
     imported: "Imported sound: %{name}"
     format: "Format: %{format}"
     deleted: "Deleted sound: %{name}"
     installed_hitsound: "Installed hitsound: %{name}"
     installed_killsound: "Installed killsound: %{name}"
-    uninstalled_hitsound: "Uninstalled hitsound"
-    uninstalled_killsound: "Uninstalled killsound"
+    uninstalled_hitsound: "Removed hitsound from TF2"
+    uninstalled_killsound: "Removed killsound from TF2"
 
 addons:
   no_tf2: "Set the TF2 folder in Settings to manage add-ons."
@@ -1210,8 +1218,8 @@ addons:
     browse: "Browse Add-on Store"
     update: "Update"
     install: "Install"
-    uninstall: "Uninstall"
-    delete: "Remove from library"
+    uninstall: "Remove from TF2"
+    delete: "Delete from library"
     open_gamebanana: "Open on GameBanana"
     installing: "Installing..."
     removing: "Removing..."
@@ -1224,13 +1232,11 @@ addons:
   toast:
     installed_title: "Add-on installed"
     installed: "%{name} is now active"
-    uninstalled_title: "Add-on uninstalled"
-    uninstalled: "%{name} has been removed"
-    removed_title: "Add-on removed"
-    removed: "%{name} removed from library"
+    uninstalled: "%{name} removed from TF2, still in your library"
+    removed: "%{name} deleted"
   activity:
     installed: "Installed add-on: %{name}"
-    uninstalled: "Uninstalled add-on: %{name}"
+    uninstalled: "Removed add-on from TF2: %{name}"
     deleted: "Deleted add-on from library: %{name}"
   movement:
     keys: "Your %{keys} keys now use it."
@@ -1268,9 +1274,9 @@ external_huds:
       single: "Installing this HUD removes %{names} from TF2. TF2Tools has no copy of it, so it can't come back unless you keep one."
       several: "Installing this HUD removes %{names} from TF2. TF2Tools has no copy of them, so they can't come back unless you keep one."
     uninstall:
-      changes: "Uninstalling removes %{names} from TF2. Your changes can't be brought back unless you keep a copy."
-      single: "Uninstalling removes %{names} from TF2. TF2Tools has no copy of it, so it can't come back unless you keep one."
-      several: "Uninstalling removes %{names} from TF2. TF2Tools has no copy of them, so they can't come back unless you keep one."
+      changes: "This removes %{names} from TF2. Your changes can't be brought back unless you keep a copy."
+      single: "This removes %{names} from TF2. TF2Tools has no copy of it, so it can't come back unless you keep one."
+      several: "This removes %{names} from TF2. TF2Tools has no copy of them, so they can't come back unless you keep one."
     activate:
       changes: "Activating this profile removes %{names} from TF2. Your changes can't be brought back unless you keep a copy."
       single: "Activating this profile removes %{names} from TF2. TF2Tools has no copy of it, so it can't come back unless you keep one."
@@ -1298,7 +1304,7 @@ widgets:
     stop: "Stop"
   weapon_assigner:
     all: "All %{class}"
-    none: "None"
+    none: "Default"
     clear: "Clear crosshair"
   crosshair_picker:
     search: "Search crosshairs..."
@@ -1326,17 +1332,17 @@ hud_maker:
     change_row: "Change this row"
     delete_row: "Delete this row"
     only_delete: "Only its row can be deleted here."
-    colour_name: "Colour name"
+    colour_name: "Color name"
     to: "To"
     start: "Start (s)"
     takes: "Takes (s)"
     field:
-      colour: "Colour"
+      colour: "Color"
       fade: "Fade"
       move: "Move"
       resize: "Resize"
     sentence:
-      colour: "Turns colour to %{value} over %{duration} s, starting at %{start} s"
+      colour: "Turns color to %{value} over %{duration} s, starting at %{start} s"
       background: "Turns background to %{value} over %{duration} s, starting at %{start} s"
       fade: "Fades to %{value} over %{duration} s, starting at %{start} s"
       move: "Moves to %{value} over %{duration} s, starting at %{start} s"
@@ -1380,7 +1386,7 @@ hud_maker:
       show: "show %{name}"
       move: "move %{name}"
       resize: "resize %{name}"
-      recolour: "recolour %{name}"
+      recolour: "recolor %{name}"
       font: "change the font of %{name}"
       text: "change the text of %{name}"
       layer: "change the layer of %{name}"
@@ -1442,18 +1448,18 @@ hud_maker:
     close: "Close"
     keys:
       arrows: "Arrow keys"
-      shift_arrows: "Shift + arrow keys"
-      ctrl_drag: "Ctrl + drag"
+      shift_arrows: "Shift+Arrow keys"
+      ctrl_drag: "Ctrl+drag"
       hide: "H or Delete"
       escape: "Esc"
-      alt_click: "Alt + click"
-      shift_click: "Shift + click"
+      alt_click: "Alt+click"
+      shift_click: "Shift+click"
       box: "Drag on empty space"
-      space_drag: "Space + drag"
+      space_drag: "Space+drag"
       middle_drag: "Middle mouse drag"
       wheel: "Mouse wheel"
-      ctrl_wheel: "Ctrl + mouse wheel"
-      ctrl_plus_minus: "Ctrl + plus or minus"
+      ctrl_wheel: "Ctrl+mouse wheel"
+      ctrl_plus_minus: "Ctrl+Plus or Ctrl+Minus"
     does:
       move: "Move the selected parts"
       move_ten: "Move them 10 at a time"
@@ -1476,14 +1482,14 @@ hud_maker:
     ready: "A ready-made HUD"
     ready_about: "A look to start from, which you change your way."
     mine: "One of my HUDs"
-    mine_about: "Pick a HUD in your library and press Edit in HUD Maker."
+    mine_about: "Pick a HUD on the HUDs page and press Edit a copy."
     blank: "Blank"
     blank_about: "TF2's own HUD, nothing changed yet."
   checks:
     overlaps: "%{part} overlaps %{other}"
     off_screen: "%{part} goes off the screen"
   zoom:
-    tip: "Zoom (Ctrl+wheel; middle-drag or Space+drag to pan)"
+    tip: "Zoom (Ctrl+mouse wheel; middle-drag or Space+drag to pan)"
     fit: "Fit"
     fit_tip: "Fit the screen to the window (Ctrl+0)"
   markers:
@@ -1549,7 +1555,7 @@ hud_maker:
       part: "Part %{name}"
       font: "Font %{name}"
       font_file: "The font file for %{family}"
-      colour: "Colour %{name}"
+      colour: "Color %{name}"
       border: "Border %{name}"
       picture: "Picture %{path}"
       code_picture: "Picture %{path}, in place of the game's"
@@ -1578,14 +1584,14 @@ hud_maker:
     every_screen: "Every screen at once"
     backdrop: "Put a screenshot behind the HUD"
     backdrop_clear: "Remove the screenshot"
-    colour_blind: "Colour-blind view"
+    colour_blind: "Color-blind view"
     vision:
       normal: "Normal"
       red_blind: "Red-blind"
       green_blind: "Green-blind"
       blue_blind: "Blue-blind"
     vision_name:
-      normal: "Normal colour vision"
+      normal: "Normal color vision"
       red_blind: "Protanopia"
       green_blind: "Deuteranopia"
       blue_blind: "Tritanopia"
@@ -1617,14 +1623,14 @@ hud_maker:
       top: "Top"
       top_right: "Top right"
       left: "Left"
-      centre: "Centre"
+      centre: "Center"
       right: "Right"
       bottom_left: "Bottom left"
       bottom: "Bottom"
       bottom_right: "Bottom right"
     line_up:
       left: "Align left edges"
-      centre: "Align centres across"
+      centre: "Align centers across"
       right: "Align right edges"
       top: "Align top edges"
       middle: "Align middles up and down"
@@ -1665,8 +1671,8 @@ hud_maker:
     delete: "Delete"
     delete_tip: "Delete this part you added"
     hit_flash: "Flash when you hit someone"
-    flash_colour: "Flash colour"
-    colour: "Colour"
+    flash_colour: "Flash color"
+    colour: "Color"
     attached_to: "Attached to %{name}"
     attach_to: "Attach to"
     attach_tip: "Keep this part beside another as that one moves"
@@ -1676,7 +1682,7 @@ hud_maker:
     match_size: "Match size"
     pick_part: "Click a part"
     hide: "Hide this part"
-    named_colours: "Named colours"
+    named_colours: "Named colors"
     font:
       this_part_only: "%{family}, size %{size} (this part only)"
       fonts: "Fonts"
@@ -1815,7 +1821,7 @@ hud_maker:
       name: "Streamer clean"
       about: "Moves chat to the top and hides the friends list."
     centre_hud:
-      name: "Centre HUD"
+      name: "Center HUD"
       about: "Moves health and ammo next to the crosshair."
   loading: "Loading the default HUD..."
   add_refused: "That part can't be added here."
@@ -1990,22 +1996,22 @@ hud_maker:
     size: "Size"
     layer: "Layer"
     hide: "Hide"
-    colour: "Colour"
+    color: "Color"
     text: "Text"
     alignment: "Alignment"
     font: "Font"
     upper_case: "Upper case"
     wrap: "Wrap"
-    centre_each_line: "Centre each line"
-    background_colour: "Background colour"
+    center_each_line: "Center each line"
+    background_color: "Background color"
     image: "Image"
     stretch_image: "Stretch image"
-    fill_colour: "Fill colour"
+    fill_color: "Fill color"
     tile_image: "Tile image"
     red_image: "RED image"
     blu_image: "BLU image"
     icon: "Icon"
-    icon_colour: "Icon colour"
+    icon_color: "Icon color"
     draw_background: "Draw background"
     corners: "Corners"
     square: "Square"
@@ -2016,10 +2022,10 @@ hud_maker:
     bottom: "Bottom"
     left: "Left"
     right: "Right"
-    bar_colour: "Bar colour"
+    bar_color: "Bar color"
     bar_image: "Bar image"
     background_image: "Background image"
-    outline_colour: "Outline colour"
+    outline_color: "Outline color"
     line_height: "Line height"
     line_spacing: "Line spacing"
     corner_rounding: "Corner rounding"
@@ -2039,7 +2045,7 @@ hud_maker:
     hide_the_friends_list: "Hide the friends list"
     hud_crosshair: "HUD crosshair"
     symbol: "Symbol"
-    item_colours: "Item colours"
+    item_colors: "Item colors"
     normal: "Normal"
     unique: "Unique"
     strange: "Strange"
@@ -2561,32 +2567,32 @@ crosshair_maker:
   drop_a_png: "Drop a PNG image."
   drop_hint: "Drop a PNG to open it"
   recovered: "The saved drawing was damaged, so it was rebuilt from the crosshair file."
-  saved: "Saved"
+  saved: "Saved to your library"
   name: "Name"
   name_placeholder: "Crosshair name"
   save: "Save"
   save_as_new: "Save as new"
   saving: "Saving..."
-  colour: "Colour"
-  paint_colour: "Paint colour"
-  any_colour: "Any colour"
+  colour: "Color"
+  paint_colour: "Paint color"
+  any_colour: "Any color"
   opacity: "Opacity"
   opacity_value: "Opacity: %{percent}"
-  opacity_tip: "See-through paint. Painting over a pixel replaces it; colours never blend."
+  opacity_tip: "See-through paint. Painting over a pixel replaces it; colors never blend."
   outline: "Outline"
-  outline_colour: "Outline colour"
+  outline_colour: "Outline color"
   add_outline: "Add outline"
   preview: "Preview"
   preview_on: "Preview on %{background}"
-  preview_colour: "Preview crosshair colour"
-  in_game_colour: "Crosshair colour in game"
-  follows: "Follows your crosshair colour"
-  follows_tip: "Follows your crosshair colour in game"
-  mixed: "In game this colour is mixed with your crosshair colour"
+  preview_colour: "Preview crosshair color"
+  in_game_colour: "Crosshair color in game"
+  follows: "Follows your crosshair color"
+  follows_tip: "Follows your crosshair color in game"
+  mixed: "In game this color is mixed with your crosshair color"
   filled: "Filled shapes"
   mirror_x: "Mirror left and right"
   mirror_y: "Mirror top and bottom"
-  guides: "Centre guides"
+  guides: "Center guides"
   grid_lines: "Grid lines"
   zoom_in: "Zoom in"
   zoom_out: "Zoom out"
@@ -2615,9 +2621,9 @@ crosshair_maker:
     circle: "Circle"
   swatch:
     white: "White"
-    light_grey: "Light grey"
-    grey: "Grey"
-    dark_grey: "Dark grey"
+    light_grey: "Light gray"
+    grey: "Gray"
+    dark_grey: "Dark gray"
   position:
     right: "%{n} right"
     left: "%{n} left"
@@ -2728,7 +2734,7 @@ messages:
       size: "the size of %{part}"
       layer: "the layer of %{part}"
       visibility: "the visibility of %{part}"
-      colour: "the colour of %{part}"
+      colour: "the color of %{part}"
       font: "the font of %{part}"
       text: "the text of %{part}"
       fallback: "the %{key} of %{part}"
@@ -2759,6 +2765,7 @@ messages:
       wav_too_long: "This sound is longer than five minutes. Trim it, then try again."
       wav: "This sound file couldn't be read. Pick another file."
       vtf: "This image couldn't be read. Pick another PNG or VTF file."
+      crosshair_kind: "Crosshairs must be PNG or VTF files. Pick another file."
     png_read:
       io: "Couldn't read that file. Pick another file."
       too_large: "This picture is too big. Pick a smaller one."
@@ -2920,10 +2927,10 @@ messages:
     addon_install_failed: "Couldn't install the add-on"
     addon_updated: "Add-on updated"
     addon_update_failed: "Couldn't update the add-on"
-    addon_removed: "Add-on removed"
-    addon_remove_failed: "Couldn't remove the add-on"
-    addon_uninstalled: "Add-on uninstalled"
-    addon_uninstall_failed: "Couldn't uninstall the add-on"
+    addon_removed: "Add-on deleted"
+    addon_remove_failed: "Couldn't delete the add-on"
+    addon_uninstalled: "Add-on removed from TF2"
+    addon_uninstall_failed: "Couldn't remove the add-on from TF2"
     map_installed: "Map installed"
     map_install_failed: "Couldn't install the map"
     map_updated: "Map updated"
@@ -2933,7 +2940,7 @@ messages:
     save_crosshairs: "Couldn't save your crosshairs to TF2"
     crosshairs_fixed: "Fixed your crosshairs for the latest TF2 update"
     fix_crosshairs_failed: "Couldn't fix your crosshairs for the latest TF2 update"
-    uninstall_addon: "Failed to uninstall add-on"
+    uninstall_addon: "Failed to remove add-on from TF2"
     delete_addon: "Failed to delete add-on"
     load_addons: "Failed to load add-ons"
     load_the_store: "Failed to load the store"
@@ -2941,7 +2948,7 @@ messages:
     save_grid_lines: "Couldn't save the grid lines"
     load_crosshairs: "Failed to load crosshairs"
     import_crosshair: "Failed to import crosshair"
-    uninstall_crosshairs: "Failed to uninstall crosshairs"
+    uninstall_crosshairs: "Failed to remove crosshairs from TF2"
     assign_crosshair: "Failed to assign crosshair"
     assign_crosshairs: "Failed to assign crosshairs"
     reset_crosshairs: "Failed to reset crosshairs"
@@ -2975,7 +2982,7 @@ messages:
     list_huds: "Couldn't list HUDs"
     import_hud: "Failed to import HUD"
     install_hud: "Failed to install HUD"
-    uninstall_hud: "Failed to uninstall HUD"
+    uninstall_hud: "Failed to remove HUD from TF2"
     update_hud: "Failed to update HUD"
     delete_hud: "Failed to delete HUD"
     copy_hud: "Failed to copy HUD"
@@ -3013,9 +3020,9 @@ messages:
     load_mastercomfig: "Failed to load mastercomfig"
     open_hud: "Failed to open HUD"
     install_hitsound: "Failed to install hitsound"
-    uninstall_hitsound: "Failed to uninstall hitsound"
+    uninstall_hitsound: "Failed to remove hitsound from TF2"
     install_killsound: "Failed to install killsound"
-    uninstall_killsound: "Failed to uninstall killsound"
+    uninstall_killsound: "Failed to remove killsound from TF2"
 header:
   sidebar_toggle: "Toggle Sidebar"
   shortcuts:
@@ -3079,7 +3086,7 @@ activity_log:
     startup: "Startup"
     sync: "Sync"
     take_over: "Take over"
-    uninstall: "Uninstall"
+    uninstall: "Remove from TF2"
     update: "Update"
     update_download: "Update-download"
     update_install: "Update-install"
@@ -3150,7 +3157,7 @@ graphics:
     remove: "Remove"
     take_over: "Take over"
     docs: "mastercomfig docs"
-    credit: "mastercomfig is made by the mastercomfig team and shared under the MIT licence."
+    credit: "mastercomfig is made by the mastercomfig team and shared under the MIT license."
   toast:
     installed_title: "mastercomfig installed"
     installed: "mastercomfig %{version} is ready. Pick a preset below."
@@ -3159,7 +3166,7 @@ graphics:
     checked_title: "Checked for updates"
     taken_over_title: "mastercomfig taken over"
     taken_over: "TF2Tools now looks after mastercomfig."
-    unrecognised: "These lines in your modules.cfg weren't recognised and are kept only in modules.cfg.bak: %{lines}."
+    unrecognised: "These lines in your modules.cfg weren't recognized and are kept only in modules.cfg.bak: %{lines}."
     removed_title: "mastercomfig removed"
     removed: "mastercomfig is no longer in TF2."
     preset_title: "Preset applied"
@@ -3177,7 +3184,7 @@ graphics:
   not_set: "Let TF2 decide"
   not_set_short: "Auto"
   row:
-    preset_value: "%{preset}: %{value}"
+    preset_value: "Preset: %{value}"
     reset: "Reset"
     learn_more: "Learn more"
   pictures:

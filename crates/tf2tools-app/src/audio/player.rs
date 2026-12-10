@@ -4,15 +4,15 @@
 use std::sync::Arc;
 
 use gpui_kit::assets::IconName;
-use gpui_kit::base::{POPUP_PRIORITY, Root, RootPlugin};
+use gpui_kit::base::{Root, RootPlugin};
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::slider::{Slider, SliderState};
 use gpui_kit::component::spinner::Spinner;
 use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, Size, h_flex, v_flex};
 use gpui_kit::{
     AnyWindowHandle, App, AppContext as _, Context, Entity, FontWeight, Global,
-    InteractiveElement as _, IntoElement, ParentElement as _, Render, SharedString, Styled as _,
-    Subscription, Task, TestSupportExt as _, Window, deferred, div, px,
+    InteractiveElement as _, IntoElement, ParentElement as _, Pixels, Render, SharedString,
+    Styled as _, Subscription, Task, TestSupportExt as _, Window, deferred, div, px,
 };
 
 use super::AudioOut;
@@ -24,6 +24,10 @@ use crate::services::{OpError, Services, run_blocking};
 use crate::shell::toast::{lift_above_player, toast_error};
 use crate::widgets::Named as _;
 use crate::widgets::labelled;
+
+/// Room a grid leaves after its last row on a page that shows the player, so that row scrolls
+/// clear of the player and one toast lifted over it.
+pub const PLAYER_CLEARANCE: Pixels = px(152.);
 
 /// What the floating player shows while a sound plays; `key` tells two sounds apart.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -300,9 +304,9 @@ impl Render for PlayerLayer {
     }
 }
 
-// An open dialog keeps anything under the pop-up layer from taking clicks (see
-// tests/sound_store_play.rs), so the player sits just above it and under the tooltips.
-const PLAYER_PRIORITY: usize = POPUP_PRIORITY + 1;
+// Over the page but under the kit's dialogs (deferred from priority 10), so a modal's backdrop
+// dims the player and takes its presses, as v5's dialog overlay covered its player.
+const PLAYER_PRIORITY: usize = 1;
 
 impl Render for Player {
     // v5's SoundPreviewPlayer: a card pinned bottom right, the playing sound over the volume row.
@@ -362,8 +366,8 @@ impl Render for Player {
                     )),
             )
         });
-        // The player floats over the page and any open dialog, and swallows its own clicks so
-        // a press on it never reaches the card or backdrop beneath.
+        // The player floats over the page and swallows its own clicks, so a press on it never
+        // reaches the card beneath.
         let card = v_flex()
             .id(ids::SOUND_PLAYER)
             .test_support()

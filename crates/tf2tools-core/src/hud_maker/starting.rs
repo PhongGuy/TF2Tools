@@ -40,7 +40,7 @@ impl StartingPoint {
             StartingPoint::CompetitiveMinimal => "Competitive minimal",
             StartingPoint::BigNumbers => "Big numbers",
             StartingPoint::StreamerClean => "Streamer clean",
-            StartingPoint::CentreHud => "Centre HUD",
+            StartingPoint::CentreHud => "Center HUD",
         }
     }
 

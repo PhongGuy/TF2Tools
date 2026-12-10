@@ -467,7 +467,7 @@ fn uninstall_removes_the_folder_and_keeps_the_assignments(cx: &mut TestAppContex
     assert!(managed(&env).exists());
     let _page = open_crosshairs(cx, &s);
     support::click_id(cx, s.win, ids::CROSSHAIRS_UNINSTALL);
-    assert_eq!(toast_text(cx, &s), "Crosshairs uninstalled from TF2");
+    assert_eq!(toast_text(cx, &s), "Crosshairs removed from TF2");
     assert!(!managed(&env).exists());
     assert_eq!(s.services.library.assignments().unwrap().len(), 1);
 }
@@ -482,7 +482,7 @@ fn rival_weapon_scripts_show_in_the_conflicts_box(cx: &mut TestAppContext) {
     let _page = open_crosshairs(cx, &s);
     assert_eq!(
         support::label_of(cx, s.win, ids::CROSSHAIRS_CONFLICTS).as_deref(),
-        Some("Conflicts Detected")
+        Some("Conflicts detected")
     );
     assert_eq!(
         support::label_of(cx, s.win, ids::crosshair_conflict("rival")).as_deref(),
@@ -572,7 +572,7 @@ fn the_per_weapon_list_names_each_weapon_of_the_cell(cx: &mut TestAppContext) {
         );
         assert_eq!(
             support::label_of(cx, s.win, ids::weapon_assigned(script)).as_deref(),
-            Some("None")
+            Some("Default")
         );
         assert!(!support::present(cx, s.win, ids::weapon_check(script)));
     }
@@ -745,11 +745,7 @@ fn crosshair_operations_write_v5s_rows(cx: &mut TestAppContext) {
         [
             ("crosshair", "import", "Imported crosshair: Ring"),
             ("crosshair", "install", "Installed 1 crosshair assignment"),
-            (
-                "crosshair",
-                "uninstall",
-                "Uninstalled crosshair assignments"
-            ),
+            ("crosshair", "uninstall", "Removed crosshairs from TF2"),
         ]
     );
     // File paths are developer detail, kept out of the player's log.
@@ -841,10 +837,7 @@ fn delete_asks_then_removes_the_crosshair(cx: &mut TestAppContext) {
         "Are you sure you want to delete Zebra from your library? This cannot be undone."
     );
     support::click_id(cx, s.win, ids::CONFIRM_OK);
-    assert_eq!(
-        toast_text(cx, &s),
-        "Crosshair removed. Zebra has been deleted from your library"
-    );
+    assert_eq!(toast_text(cx, &s), "Zebra deleted");
     assert!(s.services.library.list_crosshairs().unwrap().is_empty());
     let folder = env.data.library_dir(LibraryKind::Crosshairs);
     assert!(!folder.join(zebra.folder_name()).exists());

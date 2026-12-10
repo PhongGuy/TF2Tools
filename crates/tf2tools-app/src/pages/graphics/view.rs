@@ -76,7 +76,6 @@ pub fn row(catalog: &ModuleCatalog, choices: &Choices, module: &ComfigModule) ->
     let preset_name = preset_label(choices.preset());
     let preset_text = tr!(
         "graphics.row.preset_value",
-        preset = preset_name.clone(),
         value = choice_label(module, &preset_value)
     );
     let offered = match kind {

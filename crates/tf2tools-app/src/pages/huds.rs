@@ -67,7 +67,7 @@ use crate::timing;
 use crate::tokio_bridge;
 use crate::widgets::Named as _;
 use crate::widgets::card_grid::CardGrid;
-use crate::widgets::carousel::open_lightbox;
+use crate::widgets::carousel::{open_lightbox, overlay_arrow};
 use crate::widgets::file_drop::FileDrop;
 use crate::widgets::profile_menu::{OnNew, Section, added_title, profile_menu};
 use crate::widgets::scroll::scroll_area;
@@ -118,6 +118,8 @@ pub fn copy_name(base: &str, n: u32) -> String {
 /// The action in flight; its button spins and every other mutating button is disabled.
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Busy {
+    /// The file picker is open; nothing is importing until a file is chosen.
+    Pick,
     Import,
     /// Keyed by the HUD's folder name.
     Install(String),
@@ -671,7 +673,7 @@ impl HudsPage {
             .global::<Services>()
             .picker
             .pick(PickKind::HudArchive, cx);
-        self.busy = Some(Busy::Import);
+        self.busy = Some(Busy::Pick);
         cx.notify();
         cx.spawn(async move |page, cx| {
             let picked = picking.await;
@@ -768,9 +770,14 @@ impl HudsPage {
             Ok(tf2) => tf2,
             Err(err) => return toast_error(window, cx, &err),
         };
-        let name = match &only {
-            Some(folder) => self.hud_name(folder).to_owned(),
-            None => self.installed().map(|hud| hud.name).unwrap_or_default(),
+        let (name, in_library) = match &only {
+            Some(folder) => (
+                self.hud_name(folder).to_owned(),
+                self.huds.iter().any(|hud| hud.folder_name() == folder),
+            ),
+            None => (self.installed())
+                .map(|hud| (hud.name, hud.managed))
+                .unwrap_or_default(),
         };
         let busy = only.clone().map_or(Busy::Uninstall, Busy::UninstallOne);
         let scope = only.clone();
@@ -790,18 +797,15 @@ impl HudsPage {
                     s,
                     &NewLogEntry::new(LogLevel::Info, "hud", "uninstall", message),
                 );
-                let mut removed = match name.as_str() {
-                    "" => tr!("huds.toast.removed_yours").to_string(),
-                    name => tr!("huds.toast.removed", name = name).to_string(),
+                // One line says what left TF2 and whether the library still has it; the body
+                // only carries the note about other HUDs that went with it.
+                let title = match name.as_str() {
+                    "" => tr!("huds.toast.removed_yours"),
+                    name if in_library => tr!("huds.toast.removed", name = name),
+                    name => tr!("huds.toast.uninstalled", name = name),
                 };
-                if let Some(note) = plan.note() {
-                    removed = format!("{removed}. {note}");
-                }
-                Ok((
-                    ToastKind::Success,
-                    tr!("huds.toast.uninstalled"),
-                    removed.into(),
-                ))
+                let note = plan.note().unwrap_or_default();
+                Ok((ToastKind::Success, title, note.into()))
             },
             cx,
             None,
@@ -829,7 +833,7 @@ impl HudsPage {
                         let entry = NewLogEntry::new(LogLevel::Info, "hud", "delete", message);
                         activity::write(s, &entry);
                         let deleted = tr!("huds.toast.deleted", name = name);
-                        Ok((ToastKind::Success, tr!("huds.toast.deleted_title"), deleted))
+                        Ok((ToastKind::Success, deleted, SharedString::default()))
                     },
                     cx,
                     None,
@@ -1545,7 +1549,7 @@ struct CardPictures {
 }
 
 impl CardPictures {
-    // A card at its first screenshot keeps the store thumbnail; a step shows the gallery's own.
+    // A card at its first screenshot keeps its card picture; a step shows the gallery's own.
     fn url(&self, folder: &str) -> Option<&str> {
         match (self.galleries.get(folder), self.index(folder)) {
             (Some(gallery), at) if at > 0 => Some(gallery[at].as_str()),
@@ -1574,9 +1578,12 @@ fn store_links(s: &Services, huds: &[HudEntry]) -> StoreLinks {
     for hud in huds {
         let item = store_row(s, hud.provenance());
         let folder = hud.folder_name().to_owned();
+        // The first full-size screenshot, since the store's thumbnail is too small for a card.
         let image = item
             .as_ref()
-            .and_then(StoreItem::thumbnail_url)
+            .and_then(|item| {
+                (item.images().first().map(String::as_str)).or_else(|| item.thumbnail_url())
+            })
             .map(str::to_owned)
             .or_else(|| {
                 let path = s.library.hud_thumbnail(hud)?;
@@ -1772,6 +1779,17 @@ fn screenshot(
     let start = steps.map_or(0, |(at, _)| at);
     let opener = page.clone();
     let key = url.map(ImageKey::card);
+    // A card with no picture at all shows the empty-card icon in its area, as store cards do.
+    let placeholder = url.is_none().then(|| {
+        div()
+            .id(ids::hud_shot_placeholder(folder))
+            .test_support()
+            .child(
+                Icon::new(IconName::Paintbrush)
+                    .large()
+                    .text_color(cx.theme().muted_foreground),
+            )
+    });
     hud_picture(
         ids::hud_shot(folder),
         ids::hud_image(folder),
@@ -1779,6 +1797,10 @@ fn screenshot(
         cx,
     )
     .relative()
+    .flex()
+    .items_center()
+    .justify_center()
+    .children(placeholder)
     .group(SHOT_GROUP)
     .when(is_store(hud), |area| {
         area.cursor_pointer().on_click(move |_, window, cx| {
@@ -1796,8 +1818,8 @@ fn screenshot(
                 .justify_between()
                 .opacity(0.)
                 .group_hover(SHOT_GROUP, |style| style.opacity(1.))
-                .child(shot_arrow(folder, -1, page))
-                .child(shot_arrow(folder, 1, page)),
+                .child(shot_arrow(folder, -1, page, cx))
+                .child(shot_arrow(folder, 1, page, cx)),
         )
     })
     .into_any_element()
@@ -1806,9 +1828,9 @@ fn screenshot(
 /// The hover group of a card's picture, which shows its arrows.
 const SHOT_GROUP: &str = "hud-shot";
 
-// One of a card picture's arrows. Kit buttons let clicks bubble, and the picture behind would
-// open the lightbox, so the click stops here.
-fn shot_arrow(folder: &str, delta: isize, page: &WeakEntity<HudsPage>) -> Button {
+// One of a card picture's arrows, on the store carousel's dark backdrop. Kit buttons let clicks
+// bubble, and the picture behind would open the lightbox, so the click stops here.
+fn shot_arrow(folder: &str, delta: isize, page: &WeakEntity<HudsPage>, cx: &App) -> Button {
     let (id, icon, name) = if delta < 0 {
         (
             ids::hud_shot_prev(folder),
@@ -1823,16 +1845,10 @@ fn shot_arrow(folder: &str, delta: isize, page: &WeakEntity<HudsPage>) -> Button
         )
     };
     let (page, folder) = (page.clone(), folder.to_owned());
-    Button::new(id)
-        .outline()
-        .icon(icon)
-        .named(name)
-        .size(px(32.))
-        .rounded_full()
-        .on_click(move |_, _, cx| {
-            cx.stop_propagation();
-            let _ = page.update(cx, |page, cx| page.step_shot(&folder, delta, cx));
-        })
+    overlay_arrow(id, icon, name, cx).on_click(move |_, _, cx| {
+        cx.stop_propagation();
+        let _ = page.update(cx, |page, cx| page.step_shot(&folder, delta, cx));
+    })
 }
 
 /// What one library card shows beyond its HUD entry.
@@ -1855,6 +1871,8 @@ struct CardState<'a> {
     detail: Option<&'a DetailItem>,
     /// The HUD in tf/custom now, so its card shows Installed in place of Install.
     active: bool,
+    /// Some card in the grid has a picture, so every card keeps the picture area.
+    pictured: bool,
 }
 
 // v5's Store badge links to the HUD Store: a click there opens this HUD's detail over the
@@ -1866,6 +1884,7 @@ fn source_badge(
     window: &mut Window,
     cx: &mut App,
 ) -> AnyElement {
+    // Store and Local read as one badge style in one place; only the Store one is a link.
     let id = ids::hud_badge(hud.folder_name());
     if !is_store(hud) {
         let text = tr!("huds.badge.local");
@@ -1895,7 +1914,7 @@ fn source_badge(
     styled_tag_button(
         id,
         text,
-        Tag::primary(),
+        Tag::secondary(),
         transparent_black(),
         open,
         window,
@@ -1904,7 +1923,7 @@ fn source_badge(
 }
 
 // v5's HudCard: name, author and source badge, then delete and Install bottom right.
-// Store HUDs, and HUDs with a picture of their own, lead with a 16:9 picture area.
+// When any card in the grid has a picture, every card leads with a 16:9 picture area.
 fn hud_card(
     hud: &HudEntry,
     state: CardState<'_>,
@@ -1923,6 +1942,7 @@ fn hud_card(
         page_url,
         detail,
         active,
+        pictured,
     } = state;
     let folder = hud.folder_name();
     let badge = source_badge(hud, detail, page, window, cx);
@@ -2028,12 +2048,13 @@ fn hud_card(
         .flex()
         .flex_col()
         .overflow_hidden()
-        .children((is_store(hud) || url.is_some()).then(|| screenshot(hud, url, steps, page, cx)))
+        .children(pictured.then(|| screenshot(hud, url, steps, page, cx)))
         .child(
             h_flex()
                 .px_6()
                 .pt_6()
                 .gap_2()
+                .items_start()
                 .justify_between()
                 .child(
                     v_flex()
@@ -2044,17 +2065,16 @@ fn hud_card(
                         .children(update_mark),
                 )
                 // The page link and "Add to profile" sit by the badge, since the action row is
-                // full on a narrow card.
+                // full on a narrow card; the row keeps to the top so every badge sits alike.
                 .child(
                     h_flex()
                         .flex_none()
-                        .items_start()
+                        .items_center()
                         .gap_1()
                         .children(page_url.map(|url| {
                             let url = url.to_owned();
                             Button::new(ids::hud_visit(folder))
                                 .ghost()
-                                .xsmall()
                                 .icon(IconName::ExternalLink)
                                 .named(tr!("huds.button.visit"))
                                 .on_click(move |_, _, cx| cx.open_url(&url))
@@ -2326,6 +2346,7 @@ impl HudsPage {
                             page_url: pages.get(folder).map(String::as_str),
                             detail: details.get(folder),
                             active: active.as_ref() == Some(hud.id()),
+                            pictured: any_picture,
                         };
                         hud_card(hud, state, busy.as_ref(), &page, window, cx)
                     }),
@@ -2378,10 +2399,11 @@ impl HudsPage {
                                     .h_9()
                                     .px_3()
                                     .icon(IconName::Plus)
-                                    .label(if importing {
-                                        tr!("huds.button.importing")
-                                    } else {
-                                        tr!("huds.button.add")
+                                    // The label stays put while importing, so the search box
+                                    // beside it never moves; the spinner and tooltip tell.
+                                    .label(tr!("huds.button.add"))
+                                    .when(importing, |button| {
+                                        button.tooltip(tr!("huds.button.importing"))
                                     })
                                     .loading(importing)
                                     .disabled(self.busy.is_some() && !importing)

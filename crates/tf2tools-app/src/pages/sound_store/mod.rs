@@ -14,7 +14,7 @@ use gpui_kit::{
 };
 use tf2tools_core::{GbId, StoreCard, StoreItemId, StoreKind};
 
-use crate::audio::player::{PlayState, Player, sound_player};
+use crate::audio::player::{PLAYER_CLEARANCE, PlayState, Player, sound_player};
 use crate::i18n::tr;
 use crate::ids;
 use crate::pages::common::filter_badge;
@@ -68,8 +68,10 @@ impl SoundStorePage {
                 sound_card(card, state, &weak, Rc::clone(&on_tag), window, cx)
             })
         };
+        // The page always shows the player, so the last row keeps room to scroll clear of it.
         let config = StoreGridConfig {
             card: CardSize::Fixed(px(CARD_HEIGHT)),
+            foot: PLAYER_CLEARANCE,
             ..StoreGridConfig::new(KIND).external_toolbar().with_filters()
         };
         let grid = cx.new(|cx| StoreGrid::new(config, render, window, cx));
@@ -98,8 +100,12 @@ impl SoundStorePage {
             },
         ));
         // The page draws the grid's search row, count and the banner's rows suffix, so it
-        // redraws when the grid changes.
-        subscriptions.push(cx.observe(&grid, |_, _, cx| cx.notify()));
+        // redraws when the grid changes; the pills follow the grid's category, which the
+        // no-match card's Clear filters can reset.
+        subscriptions.push(cx.observe(&grid, |page, grid, cx| {
+            page.category = Category::of(grid.read(cx).category());
+            cx.notify();
+        }));
         subscriptions.extend(downloaded.track(&grid, cx));
         // A pick from a pack may leave part of it out, which only the library can say, so a
         // finished sound download re-reads the cards' shares.

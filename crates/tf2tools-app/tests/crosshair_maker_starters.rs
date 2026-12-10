@@ -471,3 +471,27 @@ fn a_wider_gap_shortens_the_longest_arm_on_offer(cx: &mut TestAppContext) {
     set_slider(cx, &s, &dialog, Param::Gap, 4.);
     assert_eq!(length_max(cx), 28.);
 }
+
+// The focus ring sits on the shape the dialog has chosen, and moves with each choice, so it
+// never rings Dot while Cross is the shape.
+#[gpui_kit::test]
+fn the_focus_ring_follows_the_chosen_starter_shape(cx: &mut TestAppContext) {
+    let env = support::env();
+    let s = shell(cx, &env);
+    let page = open_maker(cx, &s);
+    let dialog = open_starters(cx, &s, &page);
+    let focused = |cx: &mut TestAppContext, shape: Starter| {
+        support::focused_of(cx, s.win, ids::crosshair_maker_starter(shape.slug()))
+    };
+    assert_eq!(cx.update(|cx| dialog.read(cx).shape()), Starter::Cross);
+    assert_eq!(focused(cx, Starter::Cross), Some(true));
+    assert_ne!(focused(cx, Starter::Dot), Some(true));
+    support::click_id(
+        cx,
+        s.win,
+        ids::crosshair_maker_starter(Starter::Circle.slug()),
+    );
+    assert_eq!(cx.update(|cx| dialog.read(cx).shape()), Starter::Circle);
+    assert_eq!(focused(cx, Starter::Circle), Some(true));
+    assert_ne!(focused(cx, Starter::Cross), Some(true));
+}

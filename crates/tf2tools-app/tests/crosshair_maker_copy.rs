@@ -213,7 +213,7 @@ fn save_as_new_forks_an_opened_crosshair_and_leaves_the_original_alone(cx: &mut 
         &drawing
     );
     assert_eq!(assignments(&s), assigned);
-    assert_eq!(support::toast_labels(cx, s.win), ["Saved"]);
+    assert_eq!(support::toast_labels(cx, s.win), ["Saved to your library"]);
 }
 
 #[gpui_kit::test]
@@ -237,26 +237,27 @@ fn save_as_new_waits_for_a_name_and_always_adds_another(cx: &mut TestAppContext)
     let env = support::env();
     let s = shell(cx, &env);
     let page = open_maker(cx, &s);
+    paint_cell(cx, &s, &page, 1, 1);
+    set_name(cx, &s, &page, "Dot");
+    save_with(cx, &s, &page, ids::CROSSHAIR_MAKER_SAVE);
+    let first = open_id(cx, &page).expect("a saved crosshair");
     assert_eq!(
         support::label_of(cx, s.win, ids::CROSSHAIR_MAKER_SAVE_AS_NEW).as_deref(),
         Some("Save as new")
     );
+    set_name(cx, &s, &page, "   ");
     assert!(support::disabled_of(
         cx,
         s.win,
         ids::CROSSHAIR_MAKER_SAVE_AS_NEW
     ));
-    paint_cell(cx, &s, &page, 1, 1);
-    set_name(cx, &s, &page, "Dot");
+    paint_cell(cx, &s, &page, 2, 2);
+    set_name(cx, &s, &page, "Dot two");
     assert!(!support::disabled_of(
         cx,
         s.win,
         ids::CROSSHAIR_MAKER_SAVE_AS_NEW
     ));
-    save_with(cx, &s, &page, ids::CROSSHAIR_MAKER_SAVE_AS_NEW);
-    let first = open_id(cx, &page).expect("a saved crosshair");
-    paint_cell(cx, &s, &page, 2, 2);
-    set_name(cx, &s, &page, "Dot two");
     save_with(cx, &s, &page, ids::CROSSHAIR_MAKER_SAVE_AS_NEW);
     let second = open_id(cx, &page).expect("another saved crosshair");
     assert_ne!(first, second);
@@ -274,6 +275,10 @@ fn only_the_clicked_save_button_reads_saving_and_both_wait(cx: &mut TestAppConte
     let env = support::env();
     let s = shell(cx, &env);
     let page = open_maker(cx, &s);
+    // Save as new shows once the drawing is in the library, so both buttons are there.
+    paint_cell(cx, &s, &page, 3, 3);
+    set_name(cx, &s, &page, "Dot base");
+    save_with(cx, &s, &page, ids::CROSSHAIR_MAKER_SAVE);
     let buttons = [
         (ids::CROSSHAIR_MAKER_SAVE, "Save"),
         (ids::CROSSHAIR_MAKER_SAVE_AS_NEW, "Save as new"),
@@ -309,6 +314,10 @@ fn both_save_buttons_stay_inside_the_panel_mid_save_at_the_minimum_window(cx: &m
     let env = support::env();
     let s = shell(cx, &env);
     let page = open_maker(cx, &s);
+    // Save as new shows once the drawing is in the library, so both buttons are there.
+    paint_cell(cx, &s, &page, 3, 3);
+    set_name(cx, &s, &page, "Dot base");
+    save_with(cx, &s, &page, ids::CROSSHAIR_MAKER_SAVE);
     cx.simulate_window_resize(
         s.win,
         gpui_kit::size(gpui_kit::px(800.), gpui_kit::px(600.)),

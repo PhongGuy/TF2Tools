@@ -988,15 +988,18 @@ fn apply_summary_dialog(
                                             .font_weight(FontWeight::SEMIBOLD)
                                             .child(title.clone()),
                                     )
-                                    .child(
-                                        div()
-                                            .id(ids::PROFILE_APPLY_INTRO)
-                                            .aria_label(tr!("profiles.apply.intro"))
-                                            .test_support()
-                                            .text_sm()
-                                            .text_color(muted)
-                                            .child(tr!("profiles.apply.intro")),
-                                    ),
+                                    // The intro leads into the change rows, so it goes with them.
+                                    .when(!summary.rows.is_empty(), |intro| {
+                                        intro.child(
+                                            div()
+                                                .id(ids::PROFILE_APPLY_INTRO)
+                                                .aria_label(tr!("profiles.apply.intro"))
+                                                .test_support()
+                                                .text_sm()
+                                                .text_color(muted)
+                                                .child(tr!("profiles.apply.intro")),
+                                        )
+                                    }),
                             )
                             .child(changes)
                             .children(left)

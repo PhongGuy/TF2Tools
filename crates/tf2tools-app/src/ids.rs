@@ -764,7 +764,7 @@ pub const STORE_DETAIL: &str = "store-detail";
 pub const STORE_DETAIL_BODY: &str = "store-detail-body";
 /// The scrollbar beside `STORE_DETAIL_BODY`.
 pub const STORE_DETAIL_SCROLLBAR: &str = "store-detail-scrollbar";
-/// The detail dialog's "Downloaded" (curated) or "In Library" badge; present only when owned.
+/// The detail dialog's "In Library" badge; present only when owned.
 pub const STORE_DETAIL_BADGE: &str = "store-detail-badge";
 /// The detail dialog's verified check after a curated HUD's name; present only when verified.
 pub const STORE_DETAIL_VERIFIED: &str = "store-detail-verified";
@@ -772,6 +772,8 @@ pub const STORE_DETAIL_VERIFIED: &str = "store-detail-verified";
 pub const STORE_DETAIL_VERIFIED_TIP: &str = "store-detail-verified-tip";
 /// The detail dialog's author line under the name, labelled with its text.
 pub const STORE_DETAIL_AUTHOR: &str = "store-detail-author";
+/// A HUD detail's date line, labelled with its text: when the HUD was released or added.
+pub const STORE_DETAIL_DATE: &str = "store-detail-date";
 /// The detail dialog's progress, labelled with the progress text; present only while the item downloads.
 pub const STORE_DETAIL_PROGRESS: &str = "store-detail-progress";
 /// The detail dialog's download progress bar, inside `STORE_DETAIL_PROGRESS`.
@@ -790,10 +792,14 @@ pub const HUD_STORE_TAB_CURATED: &str = "hud-store-tab-curated";
 pub const HUD_STORE_TAB_GAMEBANANA: &str = "hud-store-tab-gamebanana";
 /// The Curated tab's line naming hud-db as its source.
 pub const HUD_STORE_CURATED_SOURCE: &str = "hud-store-curated-source";
+/// The GameBanana tab's source line, as the curated tab names hud-db.
+pub const HUD_STORE_GAMEBANANA_SOURCE: &str = "hud-store-gamebanana-source";
 /// The curated tab's "Hide prereleases" checkbox.
 pub const STORE_FILTER_PRERELEASE: &str = "store-filter-prerelease";
 /// The curated tab's "Clear filters" button.
 pub const STORE_FILTER_CLEAR: &str = "store-filter-clear";
+/// The unseen stand-in that keeps "Clear filters" room while no filter is on.
+pub const STORE_FILTER_CLEAR_SPACE: &str = "store-filter-clear-space";
 /// The curated tab's "More filters" button; it shows or hides the facet chip rows.
 pub const STORE_FILTER_MORE: &str = "store-filter-more";
 /// The curated OS filter's "OS:" label.
@@ -1644,6 +1650,11 @@ pub fn hud_shot(folder: &str) -> ElementId {
     keyed("hud-shot", folder)
 }
 
+/// The placeholder icon of a library card that has no picture of its own.
+pub fn hud_shot_placeholder(folder: &str) -> ElementId {
+    keyed("hud-shot-placeholder", folder)
+}
+
 /// A library HUD card's Previous screenshot arrow, shown when its gallery has several.
 pub fn hud_shot_prev(folder: &str) -> ElementId {
     keyed("hud-shot-prev", folder)
@@ -1767,6 +1778,14 @@ pub fn sound_play_spinner(folder: &str) -> ElementId {
     keyed("sound-play-spinner", folder)
 }
 
+/// A library sound card's name, labelled with the whole name however it is cut.
+pub fn sound_name(folder: &str) -> ElementId {
+    keyed("sound-name", folder)
+}
+
+/// The tooltip naming a library sound in full, over its card's name.
+pub const SOUND_NAME_TIP: &str = "sound-name-tip";
+
 /// A library sound card's "VPK" badge; present only for VPK sounds.
 pub fn sound_vpk(folder: &str) -> ElementId {
     keyed("sound-vpk", folder)
@@ -1851,6 +1870,9 @@ pub fn sound_slot_uninstall(kind: SoundKind) -> ElementId {
 pub fn crosshair_builtin(name: &str) -> ElementId {
     keyed("crosshair-option", &format!("builtin:{name}"))
 }
+
+/// The tooltip naming a crosshair picker tile or row in full.
+pub const CROSSHAIR_TILE_TIP: &str = "crosshair-tile-tip";
 
 /// A library crosshair option, keyed by its folder.
 pub fn crosshair_library(folder: &str) -> ElementId {
@@ -2172,10 +2194,8 @@ pub const HUD_FONTS_TITLE: &str = "hud-fonts-title";
 pub const HUD_FONTS_DESCRIPTION: &str = "hud-fonts-description";
 /// Installs the listed missing fonts; absent when nothing is missing.
 pub const HUD_FONTS_INSTALL: &str = "hud-fonts-install";
-/// Closes the HUD fonts dialog without installing.
+/// Closes the HUD fonts dialog without installing; the HUD is not asked again until its fonts change.
 pub const HUD_FONTS_SKIP: &str = "hud-fonts-skip";
-/// Remembers this check for the HUD so it is not asked again.
-pub const HUD_FONTS_DONT_ASK: &str = "hud-fonts-dont-ask";
 
 /// A font row in the HUD fonts dialog, missing fonts then protected names: "hud-fonts-font:<ix>".
 pub fn hud_fonts_font(ix: usize) -> ElementId {

@@ -218,3 +218,22 @@ fn dragging_a_crosshair_on_the_board_never_shows_the_drop_target(cx: &mut TestAp
     send(cx, &s, up);
     assert!(!support::present(cx, s.win, ids::CROSSHAIRS_DROP_TARGET));
 }
+
+// The open file picker has nothing to import yet, so the button keeps its own label.
+#[gpui_kit::test]
+fn the_button_reads_importing_only_once_a_file_is_picked(cx: &mut TestAppContext) {
+    let env = support::env();
+    let picked = png_file(env.tmp.path(), "Ring");
+    let (picker, release) = ScriptedPicker::held([picked]);
+    let s = shell(cx, &env, Arc::new(picker));
+    let _page = open_crosshairs(cx, &s);
+    support::click_id(cx, s.win, ids::CROSSHAIRS_IMPORT);
+    assert_eq!(
+        support::label_of(cx, s.win, ids::CROSSHAIRS_IMPORT).as_deref(),
+        Some("Import")
+    );
+    release.release();
+    support::wait_real(cx, "the picked import", |cx| {
+        library_crosshairs(&s) == 1 && import_idle(cx, &s)
+    });
+}

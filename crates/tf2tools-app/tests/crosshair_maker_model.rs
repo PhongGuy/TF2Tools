@@ -418,10 +418,10 @@ fn a_position_off_the_grid_clamps_to_the_nearest_edge_cell() {
 #[test]
 fn grey_follows_the_crosshair_colour_and_anything_else_is_mixed() {
     use tf2tools_app::pages::crosshair_maker::model::{SWATCHES, colour_hint, follows, mixed};
-    assert_eq!(follows(), "Follows your crosshair colour");
+    assert_eq!(follows(), "Follows your crosshair color");
     assert_eq!(
         mixed(),
-        "In game this colour is mixed with your crosshair colour"
+        "In game this color is mixed with your crosshair color"
     );
     assert_eq!(
         SWATCHES,
@@ -1002,7 +1002,7 @@ fn the_opacity_tooltip_says_painting_replaces_a_pixel() {
     use tf2tools_app::pages::crosshair_maker::model::opacity_tip;
     assert_eq!(
         opacity_tip(),
-        "See-through paint. Painting over a pixel replaces it; colours never blend."
+        "See-through paint. Painting over a pixel replaces it; colors never blend."
     );
 }
 
@@ -1110,7 +1110,7 @@ fn white_and_grey_swatches_say_they_follow_your_crosshair_colour() {
     for (&rgb, name) in SWATCHES.iter().zip(swatch_names()) {
         assert_eq!(
             swatch_tooltip(rgb, name.clone()),
-            "Follows your crosshair colour in game",
+            "Follows your crosshair color in game",
             "{name}"
         );
     }

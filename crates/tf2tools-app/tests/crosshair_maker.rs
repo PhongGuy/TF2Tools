@@ -372,7 +372,11 @@ fn the_toolbar_stays_above_the_grid_and_clear_of_the_panel_at_small_window_sizes
 ) {
     let env = support::env();
     let s = shell(cx, &env);
-    let _page = open_maker(cx, &s);
+    let page = open_maker(cx, &s);
+    // A saved drawing shows both Save and Save as new, the panel's widest row.
+    paint_cell(cx, &s, &page, 1, 1);
+    set_name(cx, &s, &page, "Dot");
+    save(cx, &s, &page);
     // 800x600 is the app's minimum window size.
     for (w, h) in [(800., 600.), (1280., 800.), (1200., 900.)] {
         cx.simulate_window_resize(s.win, gpui_kit::size(px(w), px(h)));
@@ -758,7 +762,7 @@ fn saving_a_new_drawing_adds_a_painted_crosshair(cx: &mut TestAppContext) {
     );
     assert!(!cx.update(|cx| page.read(cx).editor().is_dirty()));
     assert_eq!(open_id(cx, &page).as_ref(), Some(entry.id()));
-    assert_eq!(support::toast_labels(cx, s.win), ["Saved"]);
+    assert_eq!(support::toast_labels(cx, s.win), ["Saved to your library"]);
     let rows = support::log_rows(&s.services);
     assert_eq!(
         (rows[0].category(), rows[0].action(), rows[0].message()),
@@ -796,7 +800,10 @@ fn resaving_an_assigned_crosshair_puts_it_in_tf2(cx: &mut TestAppContext) {
         .game
         .join("tf/custom/tf2tools-crosshairs/scripts/tf_weapon_scattergun.txt");
     assert!(scattergun.is_file(), "{scattergun:?}");
-    assert_eq!(support::toast_labels(cx, s.win), ["Saved", "Saved"]);
+    assert_eq!(
+        support::toast_labels(cx, s.win),
+        ["Saved to your library", "Saved to your library"]
+    );
     let library = s.services.library.list_crosshairs().unwrap();
     assert_eq!(library.len(), 1);
     assert_eq!((library[0].id(), library[0].name()), (&id, "Big Dot"));
@@ -812,6 +819,40 @@ fn resaving_an_assigned_crosshair_puts_it_in_tf2(cx: &mut TestAppContext) {
         kept,
         [("tf_weapon_scattergun".to_owned(), CrosshairRef::Library(id))]
     );
+}
+
+// Save as new only means something once the drawing is in the library; New starts over.
+#[gpui_kit::test]
+fn a_new_drawing_offers_only_save(cx: &mut TestAppContext) {
+    let env = support::env();
+    let s = shell(cx, &env);
+    let page = open_maker(cx, &s);
+    assert!(support::present(cx, s.win, ids::CROSSHAIR_MAKER_SAVE));
+    assert!(!support::present(
+        cx,
+        s.win,
+        ids::CROSSHAIR_MAKER_SAVE_AS_NEW
+    ));
+    paint_cell(cx, &s, &page, 1, 1);
+    set_name(cx, &s, &page, "Dot");
+    assert!(!support::present(
+        cx,
+        s.win,
+        ids::CROSSHAIR_MAKER_SAVE_AS_NEW
+    ));
+    save(cx, &s, &page);
+    assert!(support::present(
+        cx,
+        s.win,
+        ids::CROSSHAIR_MAKER_SAVE_AS_NEW
+    ));
+    support::click_id(cx, s.win, ids::CROSSHAIR_MAKER_NEW);
+    support::settle(cx, s.win);
+    assert!(!support::present(
+        cx,
+        s.win,
+        ids::CROSSHAIR_MAKER_SAVE_AS_NEW
+    ));
 }
 
 #[gpui_kit::test]
@@ -1054,16 +1095,18 @@ const LOCKED: [&str; 9] = [
     ids::CROSSHAIR_MAKER_SAVE_AS_NEW,
 ];
 
-/// A drawing with undo and redo both available and a name, so every LOCKED control is live.
+/// A saved drawing with undo and redo both available, so every LOCKED control is live.
 fn ready_to_save(
     cx: &mut TestAppContext,
     s: &support::ShellWindow,
     page: &Entity<CrosshairMakerPage>,
 ) {
     paint_cell(cx, s, page, 1, 1);
-    paint_cell(cx, s, page, 2, 2);
-    support::click_id(cx, s.win, ids::CROSSHAIR_MAKER_UNDO);
     set_name(cx, s, page, "Dot");
+    save(cx, s, page);
+    paint_cell(cx, s, page, 2, 2);
+    paint_cell(cx, s, page, 3, 3);
+    support::click_id(cx, s.win, ids::CROSSHAIR_MAKER_UNDO);
     assert!(
         support::disabled_ids(cx, s.win, &LOCKED.map(ElementId::from)).is_empty(),
         "no locked control should stay disabled once the page is idle"
@@ -1186,9 +1229,9 @@ fn undo_and_redo_keys_wait_for_a_running_save(cx: &mut TestAppContext) {
     support::wait_real(cx, "the save", |cx| {
         cx.update(|cx| !page.read(cx).is_saving())
     });
-    // Once the save lands the keys work again.
+    // Once the save lands the keys work again: undo takes back the second stroke.
     support::press(cx, s.win, "ctrl-z");
-    assert!(painted(cx, &page).is_empty());
+    assert_eq!(painted(cx, &page), [(1, 1)]);
 }
 
 #[gpui_kit::test]
@@ -2592,6 +2635,10 @@ fn at_900x600_the_toolbar_keeps_two_rows_and_the_grid_six_pixel_cells(cx: &mut T
     let env = support::env();
     let s = shell(cx, &env);
     let page = open_maker(cx, &s);
+    // A saved drawing shows Save as new too, so every panel control is on screen.
+    paint_cell(cx, &s, &page, 1, 1);
+    set_name(cx, &s, &page, "Dot");
+    save(cx, &s, &page);
     cx.simulate_window_resize(s.win, gpui_kit::size(px(900.), px(600.)));
     let mut wanted: Vec<ElementId> = TOOLBAR.into_iter().map(ElementId::from).collect();
     wanted.push(ids::CROSSHAIR_MAKER_VIEW.into());

@@ -3,7 +3,7 @@
 #   Voice: plain modern UI Chinese as Steam and the TF2 client write it; no "您"/"你" where a sentence
 #     can address no one, "您" where it must. Buttons are short verbs ("安装", "下载", "重试").
 #   Kept in Latin: HUD, TF2, TF2Tools, mastercomfig, logs.tf, GameBanana, hud-db, Steam, UberCharge,
-#     HUD Maker, Crosshair Maker, VDF and command names.
+#     VDF and command names.
 #   settings = "设置"; library = "库"; store = "商店"; item = "物品"; preset = "预设"; profile = "配置文件";
 #     Activity Log = "活动日志"; crosshair = "准星"; hitsound = "命中音效"; killsound = "击杀音效";
 #     add-on = "插件".
@@ -189,7 +189,7 @@ demos_tf:
     year: "1 年"
     all: "全部"
   widen: "查看更早的录像"
-  keep_looking: "继续查找"
+  keep_looking: "查找更早的录像"
   map: "地图"
   all: "全部"
   column:
@@ -215,8 +215,8 @@ nav:
   huds: "HUD"
   sounds: "音效"
   crosshairs: "准星"
-  crosshair_maker: "Crosshair Maker"
-  hud_maker: "HUD Maker"
+  crosshair_maker: "准星制作器"
+  hud_maker: "HUD 制作器"
   profiles: "配置文件"
   addons: "插件"
   graphics: "图形"
@@ -364,6 +364,8 @@ hud_store:
   curated:
     source: "来自 hud-db 的精选 HUD。"
     unloaded: "无法加载商店"
+  gamebanana:
+    source: "来自 GameBanana 的 HUD。"
   filter:
     os: "系统："
     os_tooltip: "适用于 %{os} 的 HUD"
@@ -383,7 +385,7 @@ hud_store:
     gamemodes: "游戏模式"
     resolutions: "分辨率"
     repository: "代码仓库"
-    verified: "已验证"
+    verified: "已由 hud-db 验证，这些 HUD 都来自该列表"
     social:
       support: "支持"
       steam_group: "Steam 群组"
@@ -401,6 +403,12 @@ store_download:
       crosshairs: "准星已下载"
       addons: "插件已下载"
       items: "物品已下载"
+    downloaded_many:
+      huds: { other: "已下载 %{count} 个 HUD" }
+      sounds: { other: "已下载 %{count} 个音效" }
+      crosshairs: { other: "已下载 %{count} 个准星" }
+      addons: { other: "已下载 %{count} 个插件" }
+      items: { other: "已下载 %{count} 个物品" }
     failed:
       huds: "HUD 下载失败"
       sounds: "音效下载失败"
@@ -418,7 +426,7 @@ store_detail:
     loading: "正在加载文件…"
     none: "没有可下载的文件"
   badge:
-    downloaded: "已下载"
+    downloaded: "已在库中"
   check:
     checking: "正在检查…"
     available: "已不在商店列表中，但仍可下载。立即下载以保留副本。"
@@ -570,7 +578,7 @@ logs_tf:
     chip: "+ 添加玩家"
   stop:
     title: "停止追踪 %{name}？"
-    body: "%{name} 的标签将被移除。之后可以重新添加。"
+    body: "将停止追踪 %{name}。之后可以重新添加。"
     ok: "停止追踪"
     name: "停止追踪 %{name}"
   rename:
@@ -656,7 +664,7 @@ maps:
     no_match: "没有符合搜索的地图"
   badge:
     downloaded: "已下载"
-    in_game: "游戏自带"
+    in_game: "TF2 中已有"
     gone: "已不在 GameBanana 上"
     not_installed: "未安装"
     update: "更新"
@@ -673,7 +681,7 @@ maps:
     removed_title: "地图已移除"
     removed: "%{name} 已从 TF2 中删除。"
   gb:
-    info: "来自 GameBanana 的社区地图。打开一张地图即可在 GameBanana 上查看。"
+    info: "来自 GameBanana 的社区地图。点击地图可查看详情并安装。"
     all_gamemodes: "全部游戏模式"
     loading: "正在加载…"
     installed_empty: "没有已安装的地图"
@@ -701,6 +709,8 @@ store_grid:
     missing: "已不在商店中"
     open_page: "打开页面"
     clear: "清除筛选"
+    empty: "还没有收藏"
+    empty_hint: "点击卡片上的星标即可收藏到这里。"
   count:
     huds: { other: "%{shown} / %{count} 个 HUD" }
     sounds: { other: "%{shown} / %{count} 个音效" }
@@ -807,7 +817,7 @@ profiles:
     missing_other_hud: "你当前的 HUD"
   apply:
     title: "切换到 %{name}？"
-    intro: "以下内容会立即更改，其他保持不变。"
+    intro: "应用此配置文件将更改："
     nothing: "这与你当前的设置一致。应用后会将其标记为当前配置。"
     ok: "应用 %{name}"
   empty:
@@ -903,7 +913,7 @@ crosshairs_page:
     edit: "编辑"
     delete: "删除"
     deleting: "正在删除…"
-    copy_to_maker: "复制到 Crosshair Maker"
+    copy_to_maker: "复制到准星制作器"
     add_to_profile: "添加到配置文件"
     export: "导出 PNG"
     exporting: "正在导出…"
@@ -940,14 +950,13 @@ crosshairs_page:
     added_as: "已以 %{name} 为名添加到库中"
     file_exists: "已存在名为 %{name} 的文件。请换一个名称。"
     exported: "PNG 已导出"
-    uninstalled: "已从 TF2 卸载准星"
-    deleted: "%{name} 已从库中删除"
-    removed: "准星已移除"
+    uninstalled: "已从 TF2 移除准星"
+    deleted: "已删除 %{name}"
     pick_first: "请先选择一个准星"
     everything: "%{name} 已应用到所有武器"
   activity:
     imported: "已导入准星：%{name}"
-    uninstalled: "已卸载准星分配"
+    uninstalled: "已从 TF2 移除准星"
     deleted: "已从库中删除准星：%{name}"
     installed: { other: "已安装 %{count} 项准星分配" }
 
@@ -956,11 +965,11 @@ confirm:
   delete: "删除"
   cannot_undo: "此操作无法撤销。"
   delete_profile:
-    title: "删除配置文件"
+    title: "删除 %{name}？"
     body: "确定要删除“%{name}”吗？"
     active: "这是你当前启用的配置文件。游戏保持原样。"
   clear_profile_crosshairs:
-    title: "清除准星"
+    title: "清除准星？"
     body: "要移除此配置文件中的所有准星吗？"
     ok: "全部清除"
   tf2_running:
@@ -968,13 +977,13 @@ confirm:
     body: "TF2 正在运行；更改将在重启游戏后生效。"
     ok: "继续"
   delete_hud:
-    title: "删除 HUD"
+    title: "删除 %{name}？"
     body: "确定要从库中删除 %{name} 吗？"
   delete_sound:
-    title: "删除音效"
+    title: "删除 %{name}？"
     body: "确定要从库中删除此音效吗？"
   delete_crosshair:
-    title: "删除准星"
+    title: "删除 %{name}？"
     body: "确定要从库中删除 %{name} 吗？"
     in_tf2: "它也会从 TF2 中移除。"
   crosshair_used: { other: "有 %{count} 把武器正在使用它。这些武器将恢复为默认准星。" }
@@ -983,13 +992,13 @@ confirm:
     body: { other: "%{count} 把武器将恢复为默认准星。你的库会保留所有准星。" }
   remove: "移除"
   delete_addon:
-    title: "删除插件"
-    body: "确定要从库中移除此插件吗？如果已安装，它也会从 TF2 中移除。"
+    title: "删除 %{name}？"
+    body: "确定要从库中删除此插件吗？如果已安装，它也会从 TF2 中移除。"
   remove_gb_map:
-    title: "移除地图"
+    title: "移除 %{name}？"
     body: "确定要移除 %{name} 吗？它将从 TF2 中移除。"
   remove_map:
-    title: "移除地图？"
+    title: "移除 %{name}？"
     body: "%{name} 将从 TF2 中删除。之后可以重新下载。"
   addon_needs_mastercomfig:
     title: "需要 mastercomfig"
@@ -1008,14 +1017,14 @@ confirm:
     body: "TF2Tools 会在移除旧版本时关闭。完成后请重新打开。"
     ok: "移除并关闭"
   clear_logs:
-    title: "清除所有日志"
+    title: "清除所有日志？"
     body: "确定要清除所有活动日志吗？此操作无法撤销。"
   shrink_canvas:
-    title: "缩小画布"
+    title: "缩小画布？"
     body: "缩小到 32x32 会裁掉绘图的边缘。"
     ok: "缩小"
   delete_snapshot:
-    title: "删除此快照？"
+    title: "删除 %{name}？"
     body: "%{name} 将被永久删除。HUD 本身保持不变。"
     keep: "保留"
   reset_all_options:
@@ -1087,10 +1096,10 @@ huds:
     browse_store: "浏览商店"
     importing: "正在导入…"
     edit: "编辑"
-    edit_in_maker: "在 HUD Maker 中编辑"
+    edit_in_maker: "在 HUD 制作器中编辑"
     edit_copy: "编辑副本"
-    uninstall: "卸载"
-    uninstall_named: "卸载 %{name}"
+    uninstall: "从 TF2 移除"
+    uninstall_named: "从 TF2 移除 %{name}"
     update: "更新"
     visit: "访问页面"
     delete: "从库中删除"
@@ -1103,7 +1112,7 @@ huds:
     by: "作者：%{author}"
   conflict:
     title: "检测到 HUD 冲突"
-    body: "TF2 一次只能使用一个 HUD。请卸载不需要的 HUD，只保留一个。"
+    body: "TF2 一次只能使用一个 HUD。请从 TF2 移除不需要的 HUD，只保留一个。"
   empty:
     title: "库是空的"
     body: "从 ZIP 文件添加 HUD，或浏览商店下载一个。"
@@ -1113,11 +1122,10 @@ huds:
     imported: "HUD 已导入"
     added: "%{name} 已添加到库中"
     added_as: "已以 %{name} 为名添加到库中"
-    uninstalled: "HUD 已卸载"
+    uninstalled: "%{name} 已从 TF2 移除"
     removed_yours: "HUD 已从 TF2 移除"
-    removed: "%{name} 已从 TF2 移除"
-    deleted_title: "HUD 已移除"
-    deleted: "%{name} 已从库中删除"
+    removed: "%{name} 已从 TF2 移除，仍在库中"
+    deleted: "已删除 %{name}"
     copy_made: "已创建副本"
     updated_title: "HUD 已更新"
     updated: "%{name} 已是最新版本"
@@ -1127,7 +1135,7 @@ huds:
     blocked: "custom 文件夹中已有名为 %{blocked} 的文件夹，此 HUD 的部分内容可能无法显示。请移动或重命名该文件夹，然后重新安装。"
   activity:
     imported: "已导入 HUD：%{name}"
-    uninstalled: "已卸载 HUD：%{name}"
+    uninstalled: "已从 TF2 移除 HUD：%{name}"
     deleted: "已从库中删除 HUD：%{name}"
     copied: "已复制 HUD：%{name}"
     updated_copy: "已更新 HUD 副本：%{name}"
@@ -1166,7 +1174,7 @@ sounds:
     play: "播放"
     stop: "停止"
     cancel_preview: "取消"
-    uninstall: "卸载"
+    uninstall: "从 TF2 移除"
     removing: "正在移除…"
     delete: "从库中删除"
     hit: "命中"
@@ -1193,19 +1201,19 @@ sounds:
   toast:
     imported: "音效已导入"
     added: "%{name} 已添加到库中"
-    deleted: "音效已删除"
+    deleted: "已删除 %{name}"
     installed_hitsound: "命中音效已安装"
     installed_killsound: "击杀音效已安装"
-    uninstalled_hitsound: "命中音效已卸载"
-    uninstalled_killsound: "击杀音效已卸载"
+    uninstalled_hitsound: "已从 TF2 移除命中音效"
+    uninstalled_killsound: "已从 TF2 移除击杀音效"
   activity:
     imported: "已导入音效：%{name}"
     format: "格式：%{format}"
     deleted: "已删除音效：%{name}"
     installed_hitsound: "已安装命中音效：%{name}"
     installed_killsound: "已安装击杀音效：%{name}"
-    uninstalled_hitsound: "已卸载命中音效"
-    uninstalled_killsound: "已卸载击杀音效"
+    uninstalled_hitsound: "已从 TF2 移除命中音效"
+    uninstalled_killsound: "已从 TF2 移除击杀音效"
 
 addons:
   no_tf2: "请在设置中指定 TF2 文件夹以管理插件。"
@@ -1232,8 +1240,8 @@ addons:
     browse: "浏览插件商店"
     update: "更新"
     install: "安装"
-    uninstall: "卸载"
-    delete: "从库中移除"
+    uninstall: "从 TF2 移除"
+    delete: "从库中删除"
     open_gamebanana: "在 GameBanana 上打开"
     installing: "正在安装…"
     removing: "正在移除…"
@@ -1246,13 +1254,11 @@ addons:
   toast:
     installed_title: "插件已安装"
     installed: "%{name} 现已启用"
-    uninstalled_title: "插件已卸载"
-    uninstalled: "%{name} 已移除"
-    removed_title: "插件已移除"
-    removed: "%{name} 已从库中移除"
+    uninstalled: "%{name} 已从 TF2 移除，仍在库中"
+    removed: "已删除 %{name}"
   activity:
     installed: "已安装插件：%{name}"
-    uninstalled: "已卸载插件：%{name}"
+    uninstalled: "已从 TF2 移除插件：%{name}"
     deleted: "已从库中删除插件：%{name}"
   movement:
     keys: "按键 %{keys} 现已启用此功能。"
@@ -1290,9 +1296,9 @@ external_huds:
       single: "安装此 HUD 会从 TF2 中移除 %{names}。TF2Tools 没有它的副本，除非保留一份，否则将无法恢复。"
       several: "安装此 HUD 会从 TF2 中移除 %{names}。TF2Tools 没有它们的副本，除非保留一份，否则将无法恢复。"
     uninstall:
-      changes: "卸载会从 TF2 中移除 %{names}。除非保留一份副本，否则所做的更改将无法恢复。"
-      single: "卸载会从 TF2 中移除 %{names}。TF2Tools 没有它的副本，除非保留一份，否则将无法恢复。"
-      several: "卸载会从 TF2 中移除 %{names}。TF2Tools 没有它们的副本，除非保留一份，否则将无法恢复。"
+      changes: "这会从 TF2 中移除 %{names}。除非保留一份副本，否则所做的更改将无法恢复。"
+      single: "这会从 TF2 中移除 %{names}。TF2Tools 没有它的副本，除非保留一份，否则将无法恢复。"
+      several: "这会从 TF2 中移除 %{names}。TF2Tools 没有它们的副本，除非保留一份，否则将无法恢复。"
     activate:
       changes: "激活此配置文件会从 TF2 中移除 %{names}。除非保留一份副本，否则所做的更改将无法恢复。"
       single: "激活此配置文件会从 TF2 中移除 %{names}。TF2Tools 没有它的副本，除非保留一份，否则将无法恢复。"
@@ -1320,7 +1326,7 @@ widgets:
     stop: "停止"
   weapon_assigner:
     all: "%{class} 全部武器"
-    none: "无"
+    none: "默认"
     clear: "清除准星"
   crosshair_picker:
     search: "搜索准星…"
@@ -1464,18 +1470,18 @@ hud_maker:
     close: "关闭"
     keys:
       arrows: "方向键"
-      shift_arrows: "Shift + 方向键"
-      ctrl_drag: "Ctrl + 拖动"
+      shift_arrows: "Shift+方向键"
+      ctrl_drag: "Ctrl+拖动"
       hide: "H 或 Delete"
       escape: "Esc"
-      alt_click: "Alt + 点击"
-      shift_click: "Shift + 点击"
+      alt_click: "Alt+点击"
+      shift_click: "Shift+点击"
       box: "在空白处拖动"
-      space_drag: "空格键 + 拖动"
+      space_drag: "空格键+拖动"
       middle_drag: "鼠标中键拖动"
       wheel: "鼠标滚轮"
-      ctrl_wheel: "Ctrl + 鼠标滚轮"
-      ctrl_plus_minus: "Ctrl + 加号或减号"
+      ctrl_wheel: "Ctrl+鼠标滚轮"
+      ctrl_plus_minus: "Ctrl+加号或 Ctrl+减号"
     does:
       move: "移动所选部件"
       move_ten: "每次移动 10 个单位"
@@ -1498,14 +1504,14 @@ hud_maker:
     ready: "现成的 HUD"
     ready_about: "以一种外观为起点，再按你的方式修改。"
     mine: "我的 HUD"
-    mine_about: "在库中选择一个 HUD，然后点击“在 HUD Maker 中编辑”。"
+    mine_about: "在 HUD 页面选择一个 HUD，然后点击“编辑副本”。"
     blank: "空白"
     blank_about: "TF2 自带的 HUD，尚未做任何更改。"
   checks:
     overlaps: "%{part} 与 %{other} 重叠"
     off_screen: "%{part} 超出了屏幕"
   zoom:
-    tip: "缩放（Ctrl+滚轮；按住中键或空格键拖动可平移）"
+    tip: "缩放（Ctrl+鼠标滚轮；按住中键或空格键拖动可平移）"
     fit: "适应"
     fit_tip: "使界面适应窗口（Ctrl+0）"
   markers:
@@ -1851,7 +1857,7 @@ hud_maker:
     game_places: "此部件由游戏自行放置，因此无法移动。"
     sideways_set: "此部件的左右位置由游戏决定，因此只能上下移动。"
     up_down_set: "此部件的上下位置由游戏决定，因此只能左右移动。"
-    odd_place: "此部件位置的写法 HUD Maker 无法更改，因此无法移动。"
+    odd_place: "此部件位置的写法 HUD 制作器无法更改，因此无法移动。"
     from_base: "此部件来自 HUD 引用的另一个文件，因此暂时无法在此移动。"
     unreadable: "无法读取此部件的文件，因此无法移动。"
     refused: "此部件无法这样移动。"
@@ -2012,22 +2018,22 @@ hud_maker:
     size: "大小"
     layer: "图层"
     hide: "隐藏"
-    colour: "颜色"
+    color: "颜色"
     text: "文字"
     alignment: "对齐"
     font: "字体"
     upper_case: "大写"
     wrap: "自动换行"
-    centre_each_line: "每行居中"
-    background_colour: "背景颜色"
+    center_each_line: "每行居中"
+    background_color: "背景颜色"
     image: "图片"
     stretch_image: "拉伸图片"
-    fill_colour: "填充颜色"
+    fill_color: "填充颜色"
     tile_image: "平铺图片"
     red_image: "红队图片"
     blu_image: "蓝队图片"
     icon: "图标"
-    icon_colour: "图标颜色"
+    icon_color: "图标颜色"
     draw_background: "绘制背景"
     corners: "边角"
     square: "直角"
@@ -2038,10 +2044,10 @@ hud_maker:
     bottom: "底部"
     left: "左侧"
     right: "右侧"
-    bar_colour: "进度条颜色"
+    bar_color: "进度条颜色"
     bar_image: "进度条图片"
     background_image: "背景图片"
-    outline_colour: "描边颜色"
+    outline_color: "描边颜色"
     line_height: "文字行高"
     line_spacing: "行距"
     corner_rounding: "圆角半径"
@@ -2061,7 +2067,7 @@ hud_maker:
     hide_the_friends_list: "隐藏好友列表"
     hud_crosshair: "HUD 准星"
     symbol: "符号"
-    item_colours: "物品颜色"
+    item_colors: "物品颜色"
     normal: "普通"
     unique: "独特"
     strange: "奇异"
@@ -2579,11 +2585,11 @@ hud_maker:
     xp_bar: "XP 条"
 
 crosshair_maker:
-  busy: "请等待 Crosshair Maker 完成，然后重试。"
+  busy: "请等待准星制作器完成，然后重试。"
   drop_a_png: "请拖放 PNG 图片。"
   drop_hint: "拖放 PNG 以打开"
   recovered: "保存的绘图已损坏，已根据准星文件重建。"
-  saved: "已保存"
+  saved: "已保存到库中"
   name: "名称"
   name_placeholder: "准星名称"
   save: "保存"
@@ -2721,7 +2727,7 @@ messages:
       name_taken: "已有名为 %{name} 的 HUD。请换一个名称。"
       empty_name: "请为 HUD 命名，然后保存。"
       not_found: "此 HUD 已被删除。请以新名称保存，将其保留为新的 HUD。"
-      not_made: "此 HUD 并非在 HUD Maker 中制作，因此无法覆盖保存。"
+      not_made: "此 HUD 并非在 HUD 制作器中制作，因此无法覆盖保存。"
     hud_load:
       cant_edit: "无法打开此 HUD 进行编辑，但仍可安装。"
     left_out: { other: "有 %{count} 项更改已不再适用，因此被略去。" }
@@ -2742,7 +2748,7 @@ messages:
       update: "磁盘可用空间不足，无法更新此 HUD。大约需要 %{mb} MB。"
     copy_hud:
       base_missing: "库中缺少此 HUD 的文件。请重新下载或导入。"
-      made_hud: "此 HUD 是在 HUD Maker 中制作的。请改用“编辑”打开。"
+      made_hud: "此 HUD 是在 HUD 制作器中制作的。请改用“编辑”打开。"
       name_taken: "此 HUD 的副本过多。请重命名或删除其中一个，然后重试。"
     copy_in_store: "HUD 商店中有 %{hud} 的新版本。请先下载，然后在此处选择“更新”。"
     key_word:
@@ -2771,7 +2777,7 @@ messages:
       name_taken: "已有名为 %{name} 的准星。请换一个名称。"
       not_found: "此准星已被删除。请以新名称保存，将其保留为新的准星。"
       unreadable: "无法打开此准星进行编辑。仍可使用它，或将其删除后重新绘制。"
-      not_painted: "此准星并非在 Crosshair Maker 中绘制，因此无法在此编辑。"
+      not_painted: "此准星并非在准星制作器中绘制，因此无法在此编辑。"
       empty_name: "请为准星命名，然后保存。"
     import:
       io: "无法读取该文件或将其保存到库中。请确保磁盘有可用空间，然后重试。"
@@ -2781,6 +2787,7 @@ messages:
       wav_too_long: "此音效超过五分钟。请将其剪短，然后重试。"
       wav: "无法读取此音效文件。请选择其他文件。"
       vtf: "无法读取此图像。请选择其他 PNG 或 VTF 文件。"
+      crosshair_kind: "准星必须是 PNG 或 VTF 文件。请选择其他文件。"
     png_read:
       io: "无法读取该文件。请选择其他文件。"
       too_large: "此图片太大。请选择较小的图片。"
@@ -2942,10 +2949,10 @@ messages:
     addon_install_failed: "无法安装插件"
     addon_updated: "插件已更新"
     addon_update_failed: "无法更新插件"
-    addon_removed: "插件已移除"
-    addon_remove_failed: "无法移除插件"
-    addon_uninstalled: "插件已卸载"
-    addon_uninstall_failed: "无法卸载插件"
+    addon_removed: "插件已删除"
+    addon_remove_failed: "无法删除插件"
+    addon_uninstalled: "插件已从 TF2 移除"
+    addon_uninstall_failed: "无法从 TF2 移除插件"
     map_installed: "地图已安装"
     map_install_failed: "无法安装地图"
     map_updated: "地图已更新"
@@ -2955,7 +2962,7 @@ messages:
     save_crosshairs: "无法将准星保存到 TF2"
     crosshairs_fixed: "已修复准星，以适配 TF2 最新更新"
     fix_crosshairs_failed: "无法修复准星以适配 TF2 最新更新"
-    uninstall_addon: "卸载插件失败"
+    uninstall_addon: "从 TF2 移除插件失败"
     delete_addon: "删除插件失败"
     load_addons: "加载插件失败"
     load_the_store: "加载商店失败"
@@ -2963,7 +2970,7 @@ messages:
     save_grid_lines: "无法保存网格线"
     load_crosshairs: "加载准星失败"
     import_crosshair: "导入准星失败"
-    uninstall_crosshairs: "卸载准星失败"
+    uninstall_crosshairs: "从 TF2 移除准星失败"
     assign_crosshair: "分配准星失败"
     assign_crosshairs: "分配准星失败"
     reset_crosshairs: "重置准星失败"
@@ -2997,7 +3004,7 @@ messages:
     list_huds: "无法列出 HUD"
     import_hud: "导入 HUD 失败"
     install_hud: "安装 HUD 失败"
-    uninstall_hud: "卸载 HUD 失败"
+    uninstall_hud: "从 TF2 移除 HUD 失败"
     update_hud: "更新 HUD 失败"
     delete_hud: "删除 HUD 失败"
     copy_hud: "复制 HUD 失败"
@@ -3035,9 +3042,9 @@ messages:
     load_mastercomfig: "加载 mastercomfig 失败"
     open_hud: "打开 HUD 失败"
     install_hitsound: "安装命中音效失败"
-    uninstall_hitsound: "卸载命中音效失败"
+    uninstall_hitsound: "从 TF2 移除命中音效失败"
     install_killsound: "安装击杀音效失败"
-    uninstall_killsound: "卸载击杀音效失败"
+    uninstall_killsound: "从 TF2 移除击杀音效失败"
 header:
   sidebar_toggle: "切换侧边栏"
   shortcuts:
@@ -3101,7 +3108,7 @@ activity_log:
     startup: "启动"
     sync: "同步"
     take_over: "接管"
-    uninstall: "卸载"
+    uninstall: "从 TF2 移除"
     update: "更新"
     update_download: "下载更新"
     update_install: "安装更新"
@@ -3199,7 +3206,7 @@ graphics:
   not_set: "由 TF2 决定"
   not_set_short: "自动"
   row:
-    preset_value: "%{preset}：%{value}"
+    preset_value: "预设：%{value}"
     reset: "重置"
     learn_more: "了解更多"
   pictures:

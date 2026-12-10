@@ -29,7 +29,7 @@ use tf2tools_core::{
 
 use super::common::{SM_ICON_PX, YELLOW_500, badge_of, card_frame, needs_tf2, no_tf2_notice};
 use crate::activity;
-use crate::audio::player::{NowPlaying, PlayState, Player, sound_player};
+use crate::audio::player::{NowPlaying, PLAYER_CLEARANCE, PlayState, Player, sound_player};
 use crate::i18n::{names, tr};
 use crate::ids;
 use crate::library_events::{LibraryChanged, LibraryEvents};
@@ -51,14 +51,11 @@ use crate::widgets::file_drop::FileDrop;
 use crate::widgets::profile_menu::{OnNew, OnPick, Section, added_title, profile_menu};
 use crate::widgets::scroll::scroll_area;
 use crate::widgets::search::search_input;
-use crate::widgets::tip::tip_box;
+use crate::widgets::tip::{tip, tip_box};
 use crate::widgets::{label_width, label_width_at, labelled};
 
 /// A library card's height; a short window scrolls the page rather than cut the grid below a row.
 const CARD_HEIGHT: Pixels = px(136.);
-// Room after the grid's last row, so it scrolls clear of the floating player and one toast lifted
-// over it; the grid's floor keeps that room under one row on a short page.
-const PLAYER_CLEARANCE: Pixels = px(152.);
 /// A card's action row with Hit and Kill labelled, less the two labels: the card's border and
 /// padding (50), play and delete (68), an 8 px gap, and two labelled outline buttons (96).
 const LABELLED_ROW: Pixels = px(222.);
@@ -73,6 +70,8 @@ const SLOT_GAP: Pixels = px(16.);
 /// The action in flight: its button spins and the other mutating buttons disable.
 #[derive(Clone, PartialEq, Eq)]
 enum Busy {
+    /// The file picker is open; nothing is importing until a file is chosen.
+    Pick,
     Import,
     /// Installing the sound in this folder as this kind.
     Install(String, SoundKind),
@@ -287,7 +286,7 @@ impl SoundsPage {
     // stem as its name. A cancelled pick clears the busy state silently.
     fn add(&mut self, cx: &mut Context<Self>) {
         let picking = cx.global::<Services>().picker.pick(PickKind::SoundFile, cx);
-        self.busy = Some(Busy::Import);
+        self.busy = Some(Busy::Pick);
         cx.notify();
         cx.spawn(async move |page, cx| {
             let picked = picking.await;
@@ -427,7 +426,7 @@ impl SoundsPage {
     // Asks first; only a confirmed answer deletes, and a dialog closed unanswered counts as no.
     // The current TF2 install, if any, lets core remove the sound from tf/custom too.
     fn delete(&mut self, sound: &SoundEntry, window: &mut Window, cx: &mut Context<Self>) {
-        let answer = confirm(Confirm::delete_sound(), window, cx);
+        let answer = confirm(Confirm::delete_sound(sound.name()), window, cx);
         let id = sound.id().clone();
         let key = sound_key(sound.folder_name());
         let name = sound.name().to_owned();
@@ -453,7 +452,10 @@ impl SoundsPage {
                         let message = tr!("sounds.activity.deleted", name = name);
                         let entry = NewLogEntry::new(LogLevel::Info, "sound", "delete", message);
                         activity::write(s, &entry);
-                        Ok((tr!("sounds.toast.deleted"), SharedString::default()))
+                        Ok((
+                            tr!("sounds.toast.deleted", name = name),
+                            SharedString::default(),
+                        ))
                     },
                     cx,
                 );
@@ -813,7 +815,9 @@ fn slot_status(
         .tooltip(move |window, cx| tip_box(tip.clone()).build(window, cx))
 }
 
-/// The sound's name, truncated, semibold, with the VPK badge (`ids::sound_vpk`) for a VPK sound.
+/// The sound's name (`ids::sound_name`), semibold over at most two lines so a pack name after
+/// the member's own shows too, the whole name in its tooltip, with the VPK badge
+/// (`ids::sound_vpk`) for a VPK sound.
 pub(crate) fn sound_title(sound: &SoundEntry) -> Div {
     let vpk = (sound.format() == SoundFormat::Vpk).then(|| {
         badge_of(
@@ -827,9 +831,15 @@ pub(crate) fn sound_title(sound: &SoundEntry) -> Div {
         .gap_2()
         .child(
             div()
+                .id(ids::sound_name(sound.folder_name()))
+                .aria_label(sound.name().to_owned())
+                .test_support()
                 .min_w_0()
-                .truncate()
+                .overflow_hidden()
+                .line_clamp(2)
+                .text_ellipsis()
                 .font_weight(FontWeight::SEMIBOLD)
+                .tooltip(tip(ids::SOUND_NAME_TIP, sound.name().to_owned()))
                 .child(sound.name().to_owned()),
         )
         .children(vpk)

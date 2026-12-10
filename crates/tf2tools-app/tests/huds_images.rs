@@ -283,7 +283,12 @@ fn a_local_hud_with_a_menu_background_shows_its_own_picture(cx: &mut TestAppCont
     assert!(asked.lock().unwrap().is_empty());
     assert!(support::present(cx, s.win, ids::hud_image("mine")));
     assert!(!support::present(cx, s.win, ids::hud_image("plain")));
-    assert!(!support::present(cx, s.win, ids::hud_shot("plain")));
+    // Beside a pictured card, a HUD with no picture keeps the area, with the placeholder in it.
+    assert!(support::present(
+        cx,
+        s.win,
+        ids::hud_shot_placeholder("plain")
+    ));
     // With no store HUD shown, the row still makes room for the 16:9 picture.
     let card = support::bounds_of(cx, s.win, ids::hud_card("mine")).unwrap();
     let expected = (card.size.width * (9. / 16.)).floor() + gpui_kit::px(136.);

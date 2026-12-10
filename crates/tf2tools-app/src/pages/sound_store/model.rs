@@ -36,6 +36,14 @@ impl Category {
         self.filter().unwrap_or("all")
     }
 
+    /// The pill for the grid's store category; an unknown one reads as All.
+    pub fn of(filter: Option<&str>) -> Self {
+        Self::ALL
+            .into_iter()
+            .find(|c| c.filter() == filter)
+            .unwrap_or(Category::All)
+    }
+
     /// The store category the grid filters on; `None` shows every sound.
     pub fn filter(self) -> Option<&'static str> {
         match self {

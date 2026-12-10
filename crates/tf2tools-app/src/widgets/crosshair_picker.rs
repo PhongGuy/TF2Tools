@@ -31,6 +31,7 @@ use crate::services::Services;
 use crate::widgets::labelled;
 use crate::widgets::scroll::{BAR_WIDTH, scroll_area};
 use crate::widgets::search::search_input;
+use crate::widgets::tip::tip;
 
 /// Every picker row, header or option, is this tall; `uniform_list` sizes all rows by the first.
 const ROW_HEIGHT: Pixels = px(28.);
@@ -887,7 +888,16 @@ fn option(
                 .justify_center()
                 .children(preview_image(preview, px(12.))),
         )
-        .child(div().min_w_0().truncate().text_sm().child(name))
+        .tooltip(tip(ids::CROSSHAIR_TILE_TIP, name.clone()))
+        .child(
+            div()
+                .min_w_0()
+                .overflow_hidden()
+                .whitespace_nowrap()
+                .text_ellipsis_middle()
+                .text_sm()
+                .child(name),
+        )
         .into_any_element()
 }
 
@@ -986,11 +996,16 @@ fn tile_element(
                 })
                 .children(preview_image(preview, IN_GAME_SIZE)),
         )
+        // A pack's crosshairs share a long prefix, so the cut falls mid-name and keeps the end
+        // that tells them apart; the tooltip names the tile in full.
+        .tooltip(tip(ids::CROSSHAIR_TILE_TIP, name.clone()))
         .child(
             div()
                 .w_full()
                 .text_center()
-                .truncate()
+                .overflow_hidden()
+                .whitespace_nowrap()
+                .text_ellipsis_middle()
                 .text_xs()
                 .text_color(if is_selected { fg } else { muted })
                 .child(name),

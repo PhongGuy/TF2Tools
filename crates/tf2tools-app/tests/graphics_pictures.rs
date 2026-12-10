@@ -156,7 +156,7 @@ fn the_player_model_row_wipes_between_its_two_bundled_pictures_with_zoom() {
         Compare::Wipe {
             preset: dir.join("hud_player_model/on.webp"),
             yours: dir.join("hud_player_model/off.webp"),
-            preset_pill: "Medium: On".into(),
+            preset_pill: "Preset: On".into(),
             yours_pill: "Yours: Off".into(),
         }
     );
@@ -178,7 +178,7 @@ fn a_changed_value_wipes_between_the_preset_s_picture_and_yours() {
     let wipe = |preset: &str, yours: &str| Compare::Wipe {
         preset: dir.join(preset),
         yours: dir.join(yours),
-        preset_pill: "Medium: Medium".into(),
+        preset_pill: "Preset: Medium".into(),
         yours_pill: "Yours: High".into(),
     };
     assert_eq!(lod.compare, wipe("lod/medium.webp", "lod/high.webp"));
@@ -242,7 +242,7 @@ fn a_side_without_a_picture_leaves_the_other_alone() {
         unset.compare,
         Compare::Single {
             picture: dir.join("lod/medium.webp"),
-            pill: "Medium: Medium".into(),
+            pill: "Preset: Medium".into(),
             yours: false
         }
     );

@@ -1177,7 +1177,7 @@ fn favorite_cards_put_the_newest_star_first() {
 }
 
 #[gpui_kit::test]
-fn no_starred_gamebanana_addon_says_the_filters_wording(cx: &mut TestAppContext) {
+fn no_starred_gamebanana_addon_says_no_favorites_yet(cx: &mut TestAppContext) {
     let (env, server) = (support::env(), support::StoreServer::start());
     server.mount_gb_index(
         587,
@@ -1191,7 +1191,7 @@ fn no_starred_gamebanana_addon_says_the_filters_wording(cx: &mut TestAppContext)
     support::click_id(cx, w.win, ids::addon_favorites_filter("textures"));
     assert_eq!(
         support::label_of(cx, w.win, ids::ADDON_EMPTY).as_deref(),
-        Some("No items match your filters")
+        Some("No favorites yet")
     );
 }
 

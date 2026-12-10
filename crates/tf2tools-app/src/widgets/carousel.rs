@@ -2,12 +2,12 @@
 //! Hand-rolled because the kit's carousel fixes its control ids and runs scroll timers.
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::Button;
+use gpui_kit::component::button::{Button, ButtonCustomVariant, ButtonVariants as _};
 use gpui_kit::component::{ActiveTheme as _, WindowExt as _, v_flex};
 use gpui_kit::{
-    App, AppContext as _, Context, Entity, FocusHandle, FontWeight, InteractiveElement,
+    App, AppContext as _, Context, ElementId, Entity, FocusHandle, FontWeight, InteractiveElement,
     IntoElement, ObjectFit, ParentElement as _, Render, SharedString, Styled as _,
-    StyledImage as _, Subscription, TestSupportExt as _, Window, div, img, px,
+    StyledImage as _, Subscription, TestSupportExt as _, Window, black, div, img, px, white,
 };
 
 use crate::i18n::tr;
@@ -161,18 +161,22 @@ impl Render for Carousel {
                     .justify_between()
                     .px_2()
                     .child(
-                        Button::new(ids::CAROUSEL_PREV)
-                            .icon(IconName::ChevronLeft)
-                            .named(tr!("widgets.carousel.previous"))
-                            .outline()
-                            .on_click(cx.listener(|this, _, _, cx| this.prev(cx))),
+                        overlay_arrow(
+                            ids::CAROUSEL_PREV,
+                            IconName::ChevronLeft,
+                            tr!("widgets.carousel.previous"),
+                            cx,
+                        )
+                        .on_click(cx.listener(|this, _, _, cx| this.prev(cx))),
                     )
                     .child(
-                        Button::new(ids::CAROUSEL_NEXT)
-                            .icon(IconName::ChevronRight)
-                            .named(tr!("widgets.carousel.next"))
-                            .outline()
-                            .on_click(cx.listener(|this, _, _, cx| this.next(cx))),
+                        overlay_arrow(
+                            ids::CAROUSEL_NEXT,
+                            IconName::ChevronRight,
+                            tr!("widgets.carousel.next"),
+                            cx,
+                        )
+                        .on_click(cx.listener(|this, _, _, cx| this.next(cx))),
                     ),
             );
             // A small "3 / 26" under the image says where in the gallery the user is.
@@ -195,6 +199,27 @@ impl Render for Carousel {
         }
         area.into_any_element()
     }
+}
+
+/// A round 32 px arrow over a picture, white on a dark see-through disc, so it reads over a
+/// light screenshot as well as a dark one.
+pub fn overlay_arrow(
+    id: impl Into<ElementId>,
+    icon: IconName,
+    name: impl Into<SharedString>,
+    cx: &App,
+) -> Button {
+    let disc = ButtonCustomVariant::new(cx)
+        .color(black().opacity(0.55))
+        .foreground(white())
+        .hover(black().opacity(0.75))
+        .active(black().opacity(0.85));
+    Button::new(id)
+        .custom(disc)
+        .icon(icon)
+        .named(name)
+        .size(px(32.))
+        .rounded_full()
 }
 
 /// Opens a wide dialog (`ids::LIGHTBOX`) titled `title` with a carousel over `urls`, showing

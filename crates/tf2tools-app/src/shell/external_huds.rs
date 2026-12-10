@@ -68,8 +68,7 @@ impl ExternalPlan {
                 .keep_external_huds(&self.huds, tf2)
                 .map_err(|e| describe_keep_hud(&e).into_op(action))?;
             for hud in kept {
-                let message =
-                    tr!("external_huds.activity.kept", name = hud.folder_name()).to_string();
+                let message = tr!("external_huds.activity.kept", name = hud.name()).to_string();
                 let entry = NewLogEntry::new(LogLevel::Info, "hud", "import", message);
                 activity::write(s, &entry);
             }
@@ -102,9 +101,10 @@ impl ExternalPlan {
     }
 }
 
-/// `huds`' names as a sentence would list them, cut short after `MOST_NAMES`.
+/// `huds`' names, as the player knows them, listed as a sentence would and cut short after
+/// `MOST_NAMES`.
 pub fn names_text(huds: &[ExternalHud]) -> String {
-    let names: Vec<&str> = huds.iter().map(ExternalHud::folder_name).collect();
+    let names: Vec<&str> = huds.iter().map(ExternalHud::name).collect();
     if names.len() <= MOST_NAMES {
         return i18n::list(&names).to_string();
     }
@@ -122,12 +122,9 @@ pub fn dialog_text(action: HudAction, huds: &[ExternalHud]) -> (String, String, 
     let changes = huds.iter().any(ExternalHud::has_changes);
     let title = match huds {
         [one] if changes => {
-            tr!(
-                "external_huds.dialog.keep_one_changes",
-                name = one.folder_name()
-            )
+            tr!("external_huds.dialog.keep_one_changes", name = one.name())
         }
-        [one] => tr!("external_huds.dialog.keep_one", name = one.folder_name()),
+        [one] => tr!("external_huds.dialog.keep_one", name = one.name()),
         _ if changes => tr!("external_huds.dialog.keep_many_changes"),
         _ => tr!("external_huds.dialog.keep_many"),
     };
