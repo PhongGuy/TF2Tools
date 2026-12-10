@@ -212,9 +212,11 @@ pub fn font_check_dialog(
                                     .justify_end()
                                     .gap_2()
                                     .child(
+                                        // Skip is remembered, which its tooltip says.
                                         button(ids::HUD_FONTS_SKIP, FontAnswer::Skip)
                                             .outline()
-                                            .label(tr!("font_check.dialog.skip")),
+                                            .label(tr!("font_check.dialog.skip"))
+                                            .tooltip(tr!("font_check.dialog.dont_ask")),
                                     )
                                     .when(can_install, |row| {
                                         row.child(
