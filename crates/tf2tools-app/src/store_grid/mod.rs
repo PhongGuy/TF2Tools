@@ -1137,10 +1137,24 @@ impl StoreGrid {
     fn no_match_card(&self, cx: &mut Context<Self>) -> AnyElement {
         // A tag or Favorites is a filter even in a store that has no filters of its own.
         let filters = self.config.filters || self.tag.is_some() || self.favorites_only;
-        let hint = if filters {
-            tr!("store_grid.hint.filters")
+        // Favorites with nothing starred yet says so, rather than blaming a filter.
+        let unstarred = self.favorites_only
+            && Favorites::global(cx).is_some_and(|f| f.read(cx).none_of_kind(self.config.kind));
+        let (title, hint) = if unstarred {
+            (
+                tr!("store_grid.favorites.empty"),
+                tr!("store_grid.favorites.empty_hint"),
+            )
+        } else if filters {
+            (
+                no_match_text(self.config.kind, true),
+                tr!("store_grid.hint.filters"),
+            )
         } else {
-            tr!("store_grid.hint.search")
+            (
+                no_match_text(self.config.kind, false),
+                tr!("store_grid.hint.search"),
+            )
         };
         // Clear drops the tag and Favorites; the search box keeps its text.
         let this = cx.entity().downgrade();
@@ -1162,7 +1176,7 @@ impl StoreGrid {
         empty_state_with_action(
             ids::STORE_EMPTY,
             IconName::Store,
-            no_match_text(self.config.kind, filters),
+            title,
             Some(ids::STORE_EMPTY_HINT),
             hint,
             clear,

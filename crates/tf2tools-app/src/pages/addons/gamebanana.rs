@@ -116,6 +116,7 @@ fn labelled_group(kind: AddonSection, cx: &App) -> impl IntoElement {
 fn take_out(id: GbId, delete: bool, window: &mut Window, cx: &mut Context<AddonsPage>) {
     let installs = GbAddonInstalls::global(cx);
     let has_vpk = installs.read(cx).entry(id).is_some_and(has_vpk);
+    let name = (installs.read(cx).entry(id)).map_or_else(String::new, |e| e.name().to_owned());
     let probe = Tf2Probe::get(cx);
     let refusing = run_blocking(cx, move |_| {
         if has_vpk {
@@ -135,7 +136,7 @@ fn take_out(id: GbId, delete: bool, window: &mut Window, cx: &mut Context<Addons
             return;
         }
         let Ok(answer) = win.update(cx, |_, window, cx| {
-            confirm(Confirm::delete_addon(), window, cx)
+            confirm(Confirm::delete_addon(&name), window, cx)
         }) else {
             return;
         };

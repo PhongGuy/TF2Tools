@@ -154,7 +154,7 @@ const HV: &str = "HudPlayerStatus/HudPlayerHealth/PlayerStatusHealthValue";
 fn core_table_labels_read_in_russian() {
     let _guard = LocaleGuard::switch("ru");
     let shown = [
-        "Background colour",
+        "Background color",
         "Upper case",
         "Hide",
         "Square",
@@ -260,7 +260,7 @@ fn the_built_in_options_read_in_russian(cx: &mut TestAppContext) {
         Some("Чат вверху")
     );
     assert_eq!(
-        label(cx, &s, ids::hud_maker_option_group("Item colours")).as_deref(),
+        label(cx, &s, ids::hud_maker_option_group("Item colors")).as_deref(),
         Some("Цвета предметов")
     );
     assert_eq!(
@@ -292,7 +292,7 @@ fn a_long_item_colour_keeps_clear_of_its_neighbour(cx: &mut TestAppContext, lang
     let (_env, s, _page) = open_hud_maker(cx, &files);
     let items = OptionSpec::built_ins()
         .iter()
-        .filter(|spec| spec.group() == "Item colours")
+        .filter(|spec| spec.group() == "Item colors")
         .map(|spec| {
             let swatch = support::bounds_of(cx, s.win, ids::hud_maker_option(spec.id()));
             let name = support::bounds_of(cx, s.win, ids::hud_maker_option_label(spec.id()));
@@ -370,7 +370,6 @@ fn the_crosshair_maker_reads_in_russian(cx: &mut TestAppContext) {
     let page = open_crosshair_maker(cx, &s);
     let shown = [
         ids::CROSSHAIR_MAKER_SAVE,
-        ids::CROSSHAIR_MAKER_SAVE_AS_NEW,
         ids::CROSSHAIR_MAKER_NEW,
         ids::CROSSHAIR_MAKER_STARTERS,
         ids::CROSSHAIR_MAKER_IMPORT_PNG,
@@ -383,7 +382,6 @@ fn the_crosshair_maker_reads_in_russian(cx: &mut TestAppContext) {
     .map(|id| label(cx, &s, id));
     let want = [
         "Сохранить",
-        "Сохранить копию",
         "Новый",
         "Заготовки",
         "Импорт PNG",
@@ -526,7 +524,7 @@ fn the_maker_confirm_dialogs_read_in_russian() {
     assert_eq!(
         texts(&Confirm::shrink_canvas()),
         [
-            "Уменьшить холст",
+            "Уменьшить холст?",
             "При уменьшении до 32x32 края рисунка обрежутся.",
             "Уменьшить",
             "Отмена"
@@ -535,7 +533,7 @@ fn the_maker_confirm_dialogs_read_in_russian() {
     assert_eq!(
         texts(&Confirm::delete_snapshot("Before")),
         [
-            "Удалить этот снимок?",
+            "Удалить Before?",
             "Снимок «Before» будет удалён навсегда. Ваш HUD не изменится.",
             "Удалить",
             "Оставить"

@@ -68,10 +68,18 @@ fn the_label_and_bar_follow_the_phase() {
 
 #[test]
 fn toast_titles_and_what_stayed() {
-    assert_eq!(downloaded_title(StoreKind::Sounds), "Sound downloaded");
+    assert_eq!(downloaded_title(StoreKind::Sounds, 1), "Sound downloaded");
     assert_eq!(
-        downloaded_title(StoreKind::GameBananaHuds),
+        downloaded_title(StoreKind::Sounds, 2),
+        "2 sounds downloaded"
+    );
+    assert_eq!(
+        downloaded_title(StoreKind::GameBananaHuds, 1),
         "HUD downloaded"
+    );
+    assert_eq!(
+        downloaded_title(StoreKind::Crosshairs, 3),
+        "3 crosshairs downloaded"
     );
     assert_eq!(
         download_failed_title(StoreKind::CuratedHuds),
@@ -682,6 +690,37 @@ fn a_member_job_imports_only_the_chosen_members(cx: &mut TestAppContext) {
     assert_eq!(
         support::label_of(cx, win, ids::TOAST).as_deref(),
         Some("Sound downloaded. Pack added to your library")
+    );
+}
+
+// A pack that brings several sounds counts them in the toast's title.
+#[gpui_kit::test]
+fn a_whole_pack_counts_every_sound_in_its_toast(cx: &mut TestAppContext) {
+    let env = support::env();
+    let server = support::StoreServer::start();
+    server.mount_sound_files(5, &[("pack.zip", nested_pack())], Duration::ZERO);
+    let (win, _) = support::store_window(
+        cx,
+        &env,
+        &server,
+        |env| support::seed_sounds(env, &[(5, "Pack", "hitsound", None)]),
+        |_, _| support::Blank,
+    );
+    let d = downloads(cx);
+    let file = files(cx, StoreKind::Sounds, &gb(5)).remove(0);
+    assert!(start_job(
+        cx,
+        &d,
+        win,
+        target(StoreKind::Sounds, gb(5), "Pack"),
+        file,
+        DownloadJob::Whole
+    ));
+    wait_idle(cx, &d);
+    support::wait_real(cx, "the toast", |cx| support::present(cx, win, ids::TOAST));
+    assert_eq!(
+        support::label_of(cx, win, ids::TOAST).as_deref(),
+        Some("2 sounds downloaded. Pack added to your library")
     );
 }
 

@@ -341,10 +341,7 @@ mod tests {
     #[test]
     fn a_label_key_is_its_english_slug_and_a_glyph_has_none() {
         assert_eq!(maker_label_key("Hide"), key("hide"));
-        assert_eq!(
-            maker_label_key("Background colour"),
-            key("background_colour")
-        );
+        assert_eq!(maker_label_key("Background color"), key("background_color"));
         assert_eq!(maker_label_key("Collector's"), key("collector_s"));
         assert_eq!(
             maker_label_key("Bonk!, Crit-a-Cola and Mad Milk"),

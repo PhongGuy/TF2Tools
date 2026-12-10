@@ -240,7 +240,7 @@ fn delete_asks_first_and_keep_keeps_it(cx: &mut TestAppContext) {
     click_in_panel(cx, &s, ids::hud_maker_snapshot_delete(&file));
     assert_eq!(
         support::label_of(cx, s.win, ids::CONFIRM_TITLE).as_deref(),
-        Some("Delete this snapshot?")
+        Some("Delete Red?")
     );
     support::click_id(cx, s.win, ids::CONFIRM_CANCEL);
     support::settle(cx, s.win);

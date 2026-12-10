@@ -72,6 +72,8 @@ const SLOT_GAP: Pixels = px(16.);
 /// The action in flight: its button spins and the other mutating buttons disable.
 #[derive(Clone, PartialEq, Eq)]
 enum Busy {
+    /// The file picker is open; nothing is importing until a file is chosen.
+    Pick,
     Import,
     /// Installing the sound in this folder as this kind.
     Install(String, SoundKind),
@@ -285,7 +287,7 @@ impl SoundsPage {
     // stem as its name. A cancelled pick clears the busy state silently.
     fn add(&mut self, cx: &mut Context<Self>) {
         let picking = cx.global::<Services>().picker.pick(PickKind::SoundFile, cx);
-        self.busy = Some(Busy::Import);
+        self.busy = Some(Busy::Pick);
         cx.notify();
         cx.spawn(async move |page, cx| {
             let picked = picking.await;
@@ -425,7 +427,7 @@ impl SoundsPage {
     // Asks first; only a confirmed answer deletes, and a dialog closed unanswered counts as no.
     // The current TF2 install, if any, lets core remove the sound from tf/custom too.
     fn delete(&mut self, sound: &SoundEntry, window: &mut Window, cx: &mut Context<Self>) {
-        let answer = confirm(Confirm::delete_sound(), window, cx);
+        let answer = confirm(Confirm::delete_sound(sound.name()), window, cx);
         let id = sound.id().clone();
         let key = sound_key(sound.folder_name());
         let name = sound.name().to_owned();
@@ -451,7 +453,10 @@ impl SoundsPage {
                         let message = tr!("sounds.activity.deleted", name = name);
                         let entry = NewLogEntry::new(LogLevel::Info, "sound", "delete", message);
                         activity::write(s, &entry);
-                        Ok((tr!("sounds.toast.deleted"), SharedString::default()))
+                        Ok((
+                            tr!("sounds.toast.deleted", name = name),
+                            SharedString::default(),
+                        ))
                     },
                     cx,
                 );

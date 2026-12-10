@@ -490,15 +490,17 @@ impl ProfileDraftEditor {
     }
 
     // Picks an image, imports it as the Crosshairs page does, then reloads the library and
-    // selects the new crosshair; a cancel only stops the spinner.
+    // selects the new crosshair; a cancel changes nothing.
     pub(super) fn import_crosshair(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let picking = (cx.global::<Services>().picker).pick(PickKind::CrosshairImage, cx);
-        self.picker
-            .update(cx, |picker, cx| picker.set_importing(true, cx));
         let win = window.window_handle();
         cx.spawn(async move |editor, cx| {
             let imported = match picking.await {
                 Some(path) => {
+                    // Importing shows only once a file is chosen, never while the picker is open.
+                    let _ = editor.update(cx, |e, cx| {
+                        (e.picker).update(cx, |picker, cx| picker.set_importing(true, cx))
+                    });
                     let importing = cx.update(|cx| run_blocking(cx, move |s| import_job(s, &path)));
                     Some(importing.await)
                 }

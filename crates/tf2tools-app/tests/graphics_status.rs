@@ -25,7 +25,7 @@ fn not_installed_offers_the_install_the_credit_and_the_docs(cx: &mut TestAppCont
     );
     assert_eq!(
         label(cx, &s, ids::GRAPHICS_CREDIT).as_deref(),
-        Some("mastercomfig is made by the mastercomfig team and shared under the MIT licence.")
+        Some("mastercomfig is made by the mastercomfig team and shared under the MIT license.")
     );
     assert_eq!(
         label(cx, &s, ids::GRAPHICS_DOCS).as_deref(),

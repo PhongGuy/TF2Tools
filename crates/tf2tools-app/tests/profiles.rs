@@ -568,7 +568,7 @@ fn apply_first_shows_what_changes_and_cancel_applies_nothing(cx: &mut TestAppCon
     );
     assert_eq!(
         support::label_of(cx, s.win, ids::PROFILE_APPLY_INTRO).as_deref(),
-        Some("These change now. Everything else stays how it is.")
+        Some("Applying this profile changes:")
     );
     assert_eq!(
         row_label(cx, &s, "hud").as_deref(),
@@ -639,6 +639,7 @@ fn a_profile_that_matches_says_nothing_changes_and_still_becomes_active(cx: &mut
         Some("This already matches what you have now. Applying marks it as your active profile.")
     );
     assert!(!support::present(cx, s.win, ids::PROFILE_APPLY_ROWS));
+    assert!(!support::present(cx, s.win, ids::PROFILE_APPLY_INTRO));
     support::click_id(cx, s.win, ids::PROFILE_APPLY_OK);
     support::wait_real(cx, "the mark", |_| {
         s.services.library.active_profile().unwrap() == Some(vanilla.id().clone())
@@ -940,7 +941,7 @@ fn a_missing_item_shows_as_its_row_in_the_summary_and_touches_nothing(cx: &mut T
     );
     assert_eq!(
         support::label_of(cx, s.win, ids::profile_apply_local("hud")).as_deref(),
-        Some("Local import — can't re-download")
+        Some("Local import — can't download again")
     );
     assert!(!support::present(
         cx,

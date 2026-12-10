@@ -117,6 +117,8 @@ pub fn copy_name(base: &str, n: u32) -> String {
 /// The action in flight; its button spins and every other mutating button is disabled.
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Busy {
+    /// The file picker is open; nothing is importing until a file is chosen.
+    Pick,
     Import,
     /// Keyed by the HUD's folder name.
     Install(String),
@@ -669,7 +671,7 @@ impl HudsPage {
             .global::<Services>()
             .picker
             .pick(PickKind::HudArchive, cx);
-        self.busy = Some(Busy::Import);
+        self.busy = Some(Busy::Pick);
         cx.notify();
         cx.spawn(async move |page, cx| {
             let picked = picking.await;
@@ -766,9 +768,14 @@ impl HudsPage {
             Ok(tf2) => tf2,
             Err(err) => return toast_error(window, cx, &err),
         };
-        let name = match &only {
-            Some(folder) => self.hud_name(folder).to_owned(),
-            None => self.installed().map(|hud| hud.name).unwrap_or_default(),
+        let (name, in_library) = match &only {
+            Some(folder) => (
+                self.hud_name(folder).to_owned(),
+                self.huds.iter().any(|hud| hud.folder_name() == folder),
+            ),
+            None => (self.installed())
+                .map(|hud| (hud.name, hud.managed))
+                .unwrap_or_default(),
         };
         let busy = only.clone().map_or(Busy::Uninstall, Busy::UninstallOne);
         let scope = only.clone();
@@ -788,18 +795,15 @@ impl HudsPage {
                     s,
                     &NewLogEntry::new(LogLevel::Info, "hud", "uninstall", message),
                 );
-                let mut removed = match name.as_str() {
-                    "" => tr!("huds.toast.removed_yours").to_string(),
-                    name => tr!("huds.toast.removed", name = name).to_string(),
+                // One line says what left TF2 and whether the library still has it; the body
+                // only carries the note about other HUDs that went with it.
+                let title = match name.as_str() {
+                    "" => tr!("huds.toast.removed_yours"),
+                    name if in_library => tr!("huds.toast.removed", name = name),
+                    name => tr!("huds.toast.uninstalled", name = name),
                 };
-                if let Some(note) = plan.note() {
-                    removed = format!("{removed}. {note}");
-                }
-                Ok((
-                    ToastKind::Success,
-                    tr!("huds.toast.uninstalled"),
-                    removed.into(),
-                ))
+                let note = plan.note().unwrap_or_default();
+                Ok((ToastKind::Success, title, note.into()))
             },
             cx,
             None,
@@ -827,7 +831,7 @@ impl HudsPage {
                         let entry = NewLogEntry::new(LogLevel::Info, "hud", "delete", message);
                         activity::write(s, &entry);
                         let deleted = tr!("huds.toast.deleted", name = name);
-                        Ok((ToastKind::Success, tr!("huds.toast.deleted_title"), deleted))
+                        Ok((ToastKind::Success, deleted, SharedString::default()))
                     },
                     cx,
                     None,

@@ -487,7 +487,7 @@ fn a_hud_that_lands_closes_the_option_picker(cx: &mut TestAppContext) {
 fn the_item_colours_say_restart_once(cx: &mut TestAppContext) {
     let (_env, s, _page) = opened(cx);
     assert_eq!(
-        support::label_of(cx, s.win, ids::hud_maker_option_group_note("Item colours")).as_deref(),
+        support::label_of(cx, s.win, ids::hud_maker_option_group_note("Item colors")).as_deref(),
         Some("Takes effect after TF2 restarts.")
     );
     assert!(!support::present(

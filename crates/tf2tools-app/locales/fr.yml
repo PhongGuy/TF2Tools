@@ -3,7 +3,7 @@
 #   Voice: "vous" throughout; buttons and menu items take the infinitive ("Installer", "Réessayer");
 #     sentence case (only the first word and proper names capitalised); shorter correct wording wins.
 #   Kept as is: HUD (masculine, plural "HUD"), hitsound(s), killsound(s), add-on(s), mod(s), log(s),
-#     mastercomfig, logs.tf, GameBanana, hud-db, Steam, TF2Tools, HUD Maker, Crosshair Maker, OK, cache.
+#     mastercomfig, logs.tf, GameBanana, hud-db, Steam, TF2Tools, OK, cache.
 #   crosshair = "viseur"; settings = "Paramètres"; library = "Bibliothèque"; store = "Magasin";
 #     item = "objet"; cosmetics = "Cosmétiques"; curated = "sélectionné"; the Logs page = "Journaux",
 #     Activity Log = "Journal d'activité"; a logs.tf match log = "log" (masculine, plural "logs").
@@ -193,7 +193,7 @@ demos_tf:
     year: "1 an"
     all: "Tout"
   widen: "Remonter plus loin"
-  keep_looking: "Continuer à chercher"
+  keep_looking: "Chercher des démos plus anciennes"
   map: "Carte"
   all: "Tous"
   column:
@@ -219,8 +219,8 @@ nav:
   huds: "HUD"
   sounds: "Sons"
   crosshairs: "Viseurs"
-  crosshair_maker: "Crosshair Maker"
-  hud_maker: "HUD Maker"
+  crosshair_maker: "Créateur de viseurs"
+  hud_maker: "Créateur de HUD"
   profiles: "Profils"
   addons: "Add-ons"
   graphics: "Graphismes"
@@ -386,7 +386,7 @@ hud_store:
     gamemodes: "Modes de jeu"
     resolutions: "Résolutions"
     repository: "Dépôt"
-    verified: "Vérifié"
+    verified: "Vérifié par hud-db, la liste d'où viennent ces HUD"
     social:
       support: "Soutenir"
       steam_group: "Groupe Steam"
@@ -396,7 +396,7 @@ store_download:
   button:
     download: "Télécharger"
     in_library: "En bibliothèque"
-    redownload: "Retélécharger"
+    redownload: "Télécharger à nouveau"
   toast:
     downloaded:
       huds: "HUD téléchargé"
@@ -404,6 +404,12 @@ store_download:
       crosshairs: "Viseur téléchargé"
       addons: "Add-on téléchargé"
       items: "Objet téléchargé"
+    downloaded_many:
+      huds: { one: "%{count} HUD téléchargé", other: "%{count} HUD téléchargés" }
+      sounds: { one: "%{count} son téléchargé", other: "%{count} sons téléchargés" }
+      crosshairs: { one: "%{count} viseur téléchargé", other: "%{count} viseurs téléchargés" }
+      addons: { one: "%{count} add-on téléchargé", other: "%{count} add-ons téléchargés" }
+      items: { one: "%{count} objet téléchargé", other: "%{count} objets téléchargés" }
     failed:
       huds: "Impossible de télécharger le HUD"
       sounds: "Impossible de télécharger le son"
@@ -421,7 +427,7 @@ store_detail:
     loading: "Chargement des fichiers..."
     none: "Aucun fichier à télécharger"
   badge:
-    downloaded: "Téléchargé"
+    downloaded: "En bibliothèque"
   check:
     checking: "Vérification..."
     available: "N'est plus listé dans la boutique, mais reste téléchargeable. Téléchargez-le maintenant pour en garder une copie."
@@ -573,7 +579,7 @@ logs_tf:
     chip: "+ Ajouter un joueur"
   stop:
     title: "Ne plus suivre %{name}\u00A0?"
-    body: "La puce du joueur %{name} disparaît. Vous pourrez le rajouter plus tard."
+    body: "Vous ne suivrez plus %{name}. Vous pourrez le rajouter plus tard."
     ok: "Ne plus suivre"
     name: "Ne plus suivre %{name}"
   rename:
@@ -659,7 +665,7 @@ maps:
     no_match: "Aucune carte ne correspond à votre recherche"
   badge:
     downloaded: "Téléchargée"
-    in_game: "Dans le jeu"
+    in_game: "Déjà dans TF2"
     gone: "Retirée de GameBanana"
     not_installed: "Non installée"
     update: "Mise à jour"
@@ -676,7 +682,7 @@ maps:
     removed_title: "Carte retirée"
     removed: "La carte %{name} a été supprimée de TF2."
   gb:
-    info: "Cartes communautaires de GameBanana. Ouvrez une carte pour la voir sur le site."
+    info: "Cartes communautaires de GameBanana. Cliquez sur une carte pour voir ses détails et l'installer."
     all_gamemodes: "Tous les modes de jeu"
     loading: "Chargement..."
     installed_empty: "Aucune carte installée"
@@ -704,6 +710,8 @@ store_grid:
     missing: "N'est plus dans la boutique"
     open_page: "Ouvrir la page"
     clear: "Effacer les filtres"
+    empty: "Aucun favori pour l'instant"
+    empty_hint: "Cliquez sur l'étoile d'une carte pour la garder ici."
   count:
     huds: { one: "%{shown} sur %{count} HUD", other: "%{shown} sur %{count} HUD" }
     sounds: { one: "%{shown} sur %{count} son", other: "%{shown} sur %{count} sons" }
@@ -810,15 +818,15 @@ profiles:
     missing_other_hud: "votre HUD actuel"
   apply:
     title: "Passer à %{name}\u00A0?"
-    intro: "Ceci change maintenant. Tout le reste reste tel quel."
+    intro: "Appliquer ce profil change\u00A0:"
     nothing: "Cela correspond déjà à ce que vous avez maintenant. L'appliquer en fait votre profil actif."
     ok: "Appliquer %{name}"
   empty:
     title: "Aucun profil pour l'instant"
     body: "Enregistrez votre configuration actuelle comme profil pour passer vite d'une configuration à l'autre."
   missing:
-    redownload: "Retélécharger"
-    local: "Import local — impossible de retélécharger"
+    redownload: "Télécharger à nouveau"
+    local: "Import local — impossible de télécharger à nouveau"
   editor:
     header_label: "Éditeur de profil"
     modes_label: "Ce que ce profil fait de %{slot}"
@@ -906,7 +914,7 @@ crosshairs_page:
     edit: "Modifier"
     delete: "Supprimer"
     deleting: "Suppression..."
-    copy_to_maker: "Copier dans Crosshair Maker"
+    copy_to_maker: "Copier dans le Créateur de viseurs"
     add_to_profile: "Ajouter au profil"
     export: "Exporter en PNG"
     exporting: "Exportation..."
@@ -943,14 +951,13 @@ crosshairs_page:
     added_as: "Ajouté à votre bibliothèque sous le nom %{name}"
     file_exists: "Un fichier nommé %{name} existe déjà. Choisissez un autre nom."
     exported: "PNG exporté"
-    uninstalled: "Viseurs désinstallés de TF2"
-    deleted: "%{name} a été supprimé de votre bibliothèque"
-    removed: "Viseur retiré"
+    uninstalled: "Viseurs retirés de TF2"
+    deleted: "%{name} supprimé"
     pick_first: "Choisissez d'abord un viseur"
     everything: "%{name} est maintenant sur toutes les armes"
   activity:
     imported: "Viseur importé\u00A0: %{name}"
-    uninstalled: "Attributions de viseurs désinstallées"
+    uninstalled: "Viseurs retirés de TF2"
     deleted: "Viseur supprimé de la bibliothèque\u00A0: %{name}"
     installed: { one: "%{count} attribution de viseur installée", other: "%{count} attributions de viseurs installées" }
 
@@ -959,11 +966,11 @@ confirm:
   delete: "Supprimer"
   cannot_undo: "Cette action est irréversible."
   delete_profile:
-    title: "Supprimer le profil"
+    title: "Supprimer %{name}\u00A0?"
     body: "Voulez-vous vraiment supprimer «\u00A0%{name}\u00A0»\u00A0?"
     active: "C'est votre profil actif. Votre jeu reste tel quel."
   clear_profile_crosshairs:
-    title: "Retirer les viseurs"
+    title: "Retirer les viseurs\u00A0?"
     body: "Retirer tous les viseurs de ce profil\u00A0?"
     ok: "Tout retirer"
   tf2_running:
@@ -971,13 +978,13 @@ confirm:
     body: "TF2 est lancé\u00A0; les changements prendront effet après un redémarrage."
     ok: "Continuer"
   delete_hud:
-    title: "Supprimer le HUD"
+    title: "Supprimer %{name}\u00A0?"
     body: "Voulez-vous vraiment supprimer %{name} de votre bibliothèque\u00A0?"
   delete_sound:
-    title: "Supprimer le son"
+    title: "Supprimer %{name}\u00A0?"
     body: "Voulez-vous vraiment supprimer ce son de votre bibliothèque\u00A0?"
   delete_crosshair:
-    title: "Supprimer le viseur"
+    title: "Supprimer %{name}\u00A0?"
     body: "Voulez-vous vraiment supprimer %{name} de votre bibliothèque\u00A0?"
     in_tf2: "Il est aussi retiré de TF2."
   crosshair_used: { one: "%{count} arme l'utilise et reprendra le viseur par défaut.", other: "%{count} armes l'utilisent et reprendront le viseur par défaut." }
@@ -986,13 +993,13 @@ confirm:
     body: { one: "%{count} arme reprend le viseur par défaut. Votre bibliothèque garde tous les viseurs.", other: "%{count} armes reprennent le viseur par défaut. Votre bibliothèque garde tous les viseurs." }
   remove: "Retirer"
   delete_addon:
-    title: "Supprimer l'add-on"
-    body: "Voulez-vous vraiment retirer cet add-on de votre bibliothèque\u00A0? S'il est installé, il sera aussi retiré de TF2."
+    title: "Supprimer %{name}\u00A0?"
+    body: "Voulez-vous vraiment supprimer cet add-on de votre bibliothèque\u00A0? S'il est installé, il sera aussi retiré de TF2."
   remove_gb_map:
-    title: "Retirer la carte"
+    title: "Retirer %{name}\u00A0?"
     body: "Voulez-vous vraiment retirer la carte %{name}\u00A0? Elle sera retirée de TF2."
   remove_map:
-    title: "Retirer la carte\u00A0?"
+    title: "Retirer %{name}\u00A0?"
     body: "La carte %{name} sera supprimée de TF2. Vous pourrez la télécharger de nouveau plus tard."
   addon_needs_mastercomfig:
     title: "mastercomfig requis"
@@ -1011,14 +1018,14 @@ confirm:
     body: "TF2Tools se ferme pendant la désinstallation de l'ancienne version. Rouvrez-le une fois terminé."
     ok: "Désinstaller et fermer"
   clear_logs:
-    title: "Effacer tout le journal"
+    title: "Effacer tout le journal\u00A0?"
     body: "Voulez-vous vraiment effacer tout le journal d'activité\u00A0? Cette action est irréversible."
   shrink_canvas:
-    title: "Réduire le canevas"
+    title: "Réduire le canevas\u00A0?"
     body: "Réduire à 32x32 coupe les bords de votre dessin."
     ok: "Réduire"
   delete_snapshot:
-    title: "Supprimer cet instantané\u00A0?"
+    title: "Supprimer %{name}\u00A0?"
     body: "L'instantané %{name} sera supprimé définitivement. Votre HUD reste tel quel."
     keep: "Garder"
   reset_all_options:
@@ -1090,10 +1097,10 @@ huds:
     browse_store: "Parcourir le magasin"
     importing: "Importation..."
     edit: "Modifier"
-    edit_in_maker: "Modifier dans HUD Maker"
+    edit_in_maker: "Modifier dans le Créateur de HUD"
     edit_copy: "Modifier une copie"
-    uninstall: "Désinstaller"
-    uninstall_named: "Désinstaller %{name}"
+    uninstall: "Retirer de TF2"
+    uninstall_named: "Retirer %{name} de TF2"
     update: "Mettre à jour"
     visit: "Voir la page"
     delete: "Supprimer de la bibliothèque"
@@ -1106,7 +1113,7 @@ huds:
     by: "par %{author}"
   conflict:
     title: "Conflits de HUD détectés"
-    body: "TF2 ne peut utiliser qu'un HUD à la fois. Désinstallez ceux que vous ne voulez pas jusqu'à n'en garder qu'un."
+    body: "TF2 ne peut utiliser qu'un HUD à la fois. Retirez de TF2 ceux que vous ne voulez pas jusqu'à n'en garder qu'un."
   empty:
     title: "Votre bibliothèque est vide"
     body: "Ajoutez un HUD depuis un fichier ZIP ou parcourez le magasin pour en télécharger un."
@@ -1116,11 +1123,10 @@ huds:
     imported: "HUD importé"
     added: "Ajouté à votre bibliothèque\u00A0: %{name}"
     added_as: "Ajouté à votre bibliothèque sous le nom %{name}"
-    uninstalled: "HUD désinstallé"
+    uninstalled: "%{name} retiré de TF2"
     removed_yours: "Votre HUD a été retiré de TF2"
-    removed: "%{name} a été retiré de TF2"
-    deleted_title: "HUD supprimé"
-    deleted: "%{name} a été supprimé de votre bibliothèque"
+    removed: "%{name} retiré de TF2, toujours dans votre bibliothèque"
+    deleted: "%{name} supprimé"
     copy_made: "Copie créée"
     updated_title: "HUD mis à jour"
     updated: "%{name} est maintenant à jour"
@@ -1130,7 +1136,7 @@ huds:
     blocked: "Un dossier nommé %{blocked} existe déjà dans votre dossier custom, donc certaines parties de ce HUD risquent de ne pas s'afficher. Déplacez ou renommez ce dossier, puis réinstallez."
   activity:
     imported: "HUD importé\u00A0: %{name}"
-    uninstalled: "HUD désinstallé(s)\u00A0: %{name}"
+    uninstalled: "HUD retiré de TF2\u00A0: %{name}"
     deleted: "HUD supprimé de la bibliothèque\u00A0: %{name}"
     copied: "HUD copié\u00A0: %{name}"
     updated_copy: "Copie de HUD mise à jour\u00A0: %{name}"
@@ -1169,7 +1175,7 @@ sounds:
     play: "Lire"
     stop: "Arrêter"
     cancel_preview: "Annuler"
-    uninstall: "Désinstaller"
+    uninstall: "Retirer de TF2"
     removing: "Retrait..."
     delete: "Supprimer de la bibliothèque"
     hit: "Hit"
@@ -1196,19 +1202,19 @@ sounds:
   toast:
     imported: "Son importé"
     added: "Ajouté à votre bibliothèque\u00A0: %{name}"
-    deleted: "Son supprimé"
+    deleted: "%{name} supprimé"
     installed_hitsound: "Hitsound installé"
     installed_killsound: "Killsound installé"
-    uninstalled_hitsound: "Hitsound désinstallé"
-    uninstalled_killsound: "Killsound désinstallé"
+    uninstalled_hitsound: "Hitsound retiré de TF2"
+    uninstalled_killsound: "Killsound retiré de TF2"
   activity:
     imported: "Son importé\u00A0: %{name}"
     format: "Format\u00A0: %{format}"
     deleted: "Son supprimé\u00A0: %{name}"
     installed_hitsound: "Hitsound installé\u00A0: %{name}"
     installed_killsound: "Killsound installé\u00A0: %{name}"
-    uninstalled_hitsound: "Hitsound désinstallé"
-    uninstalled_killsound: "Killsound désinstallé"
+    uninstalled_hitsound: "Hitsound retiré de TF2"
+    uninstalled_killsound: "Killsound retiré de TF2"
 
 addons:
   no_tf2: "Indiquez le dossier de TF2 dans les Paramètres pour gérer les add-ons."
@@ -1235,8 +1241,8 @@ addons:
     browse: "Parcourir le Magasin d'add-ons"
     update: "Mettre à jour"
     install: "Installer"
-    uninstall: "Désinstaller"
-    delete: "Retirer de la bibliothèque"
+    uninstall: "Retirer de TF2"
+    delete: "Supprimer de la bibliothèque"
     open_gamebanana: "Ouvrir sur GameBanana"
     installing: "Installation..."
     removing: "Retrait..."
@@ -1249,13 +1255,11 @@ addons:
   toast:
     installed_title: "Add-on installé"
     installed: "%{name} est maintenant actif"
-    uninstalled_title: "Add-on désinstallé"
-    uninstalled: "%{name} a été retiré"
-    removed_title: "Add-on retiré"
-    removed: "%{name} retiré de la bibliothèque"
+    uninstalled: "%{name} retiré de TF2, toujours dans votre bibliothèque"
+    removed: "%{name} supprimé"
   activity:
     installed: "Add-on installé\u00A0: %{name}"
-    uninstalled: "Add-on désinstallé\u00A0: %{name}"
+    uninstalled: "Add-on retiré de TF2\u00A0: %{name}"
     deleted: "Add-on supprimé de la bibliothèque\u00A0: %{name}"
   movement:
     keys: "Vos touches %{keys} l'utilisent désormais."
@@ -1293,9 +1297,9 @@ external_huds:
       single: "Installer ce HUD retire %{names} de TF2. TF2Tools n'en a pas de copie, il ne pourra donc pas revenir, sauf si vous en gardez une."
       several: "Installer ce HUD retire %{names} de TF2. TF2Tools n'en a pas de copie, ils ne pourront donc pas revenir, sauf si vous en gardez une."
     uninstall:
-      changes: "La désinstallation retire %{names} de TF2. Vos modifications seront perdues, sauf si vous en gardez une copie."
-      single: "La désinstallation retire %{names} de TF2. TF2Tools n'en a pas de copie, il ne pourra donc pas revenir, sauf si vous en gardez une."
-      several: "La désinstallation retire %{names} de TF2. TF2Tools n'en a pas de copie, ils ne pourront donc pas revenir, sauf si vous en gardez une."
+      changes: "Cela retire %{names} de TF2. Vos modifications seront perdues, sauf si vous en gardez une copie."
+      single: "Cela retire %{names} de TF2. TF2Tools n'en a pas de copie, il ne pourra donc pas revenir, sauf si vous en gardez une."
+      several: "Cela retire %{names} de TF2. TF2Tools n'en a pas de copie, ils ne pourront donc pas revenir, sauf si vous en gardez une."
     activate:
       changes: "Activer ce profil retire %{names} de TF2. Vos modifications seront perdues, sauf si vous en gardez une copie."
       single: "Activer ce profil retire %{names} de TF2. TF2Tools n'en a pas de copie, il ne pourra donc pas revenir, sauf si vous en gardez une."
@@ -1323,7 +1327,7 @@ widgets:
     stop: "Arrêter"
   weapon_assigner:
     all: "%{class}\u00A0: toutes"
-    none: "Aucun"
+    none: "Par défaut"
     clear: "Retirer le viseur"
   crosshair_picker:
     search: "Rechercher des viseurs..."
@@ -1467,18 +1471,18 @@ hud_maker:
     close: "Fermer"
     keys:
       arrows: "Touches fléchées"
-      shift_arrows: "Maj + touches fléchées"
-      ctrl_drag: "Ctrl + glisser"
+      shift_arrows: "Maj+touches fléchées"
+      ctrl_drag: "Ctrl+glisser"
       hide: "H ou Suppr"
       escape: "Échap"
-      alt_click: "Alt + clic"
-      shift_click: "Maj + clic"
+      alt_click: "Alt+clic"
+      shift_click: "Maj+clic"
       box: "Glisser sur une zone vide"
-      space_drag: "Espace + glisser"
+      space_drag: "Espace+glisser"
       middle_drag: "Glisser avec le bouton du milieu"
       wheel: "Molette"
-      ctrl_wheel: "Ctrl + molette"
-      ctrl_plus_minus: "Ctrl + plus ou moins"
+      ctrl_wheel: "Ctrl+molette"
+      ctrl_plus_minus: "Ctrl+plus ou Ctrl+moins"
     does:
       move: "Déplacer les éléments sélectionnés"
       move_ten: "Les déplacer de 10 à la fois"
@@ -1501,7 +1505,7 @@ hud_maker:
     ready: "Un HUD tout fait"
     ready_about: "Une base que vous modifiez à votre façon."
     mine: "Un de mes HUD"
-    mine_about: "Choisissez un HUD dans votre bibliothèque et cliquez sur Modifier dans HUD Maker."
+    mine_about: "Choisissez un HUD sur la page HUD et cliquez sur Modifier une copie."
     blank: "Vierge"
     blank_about: "Le HUD d'origine de TF2, sans aucune modification."
   checks:
@@ -1854,7 +1858,7 @@ hud_maker:
     game_places: "Le jeu place lui-même cet élément, il ne peut donc pas être déplacé."
     sideways_set: "Le jeu fixe la position horizontale de cet élément, il ne se déplace donc que vers le haut ou le bas."
     up_down_set: "Le jeu fixe la position verticale de cet élément, il ne se déplace donc que vers la gauche ou la droite."
-    odd_place: "La position de cet élément est écrite d'une façon que le HUD Maker ne peut pas modifier, il ne peut donc pas être déplacé."
+    odd_place: "La position de cet élément est écrite d'une façon que le Créateur de HUD ne peut pas modifier, il ne peut donc pas être déplacé."
     from_base: "Cet élément vient d'un autre fichier inclus par le HUD, il ne peut donc pas encore être déplacé ici."
     unreadable: "Impossible de lire le fichier de cet élément, il ne peut donc pas être déplacé."
     refused: "Cet élément ne peut pas être déplacé ainsi."
@@ -2015,22 +2019,22 @@ hud_maker:
     size: "Taille"
     layer: "Plan"
     hide: "Masquer"
-    colour: "Couleur"
+    color: "Couleur"
     text: "Texte"
     alignment: "Alignement"
     font: "Police"
     upper_case: "Majuscules"
     wrap: "Retour à la ligne"
-    centre_each_line: "Centrer chaque ligne"
-    background_colour: "Couleur du fond"
+    center_each_line: "Centrer chaque ligne"
+    background_color: "Couleur du fond"
     image: "Image"
     stretch_image: "Étirer l'image"
-    fill_colour: "Couleur de remplissage"
+    fill_color: "Couleur de remplissage"
     tile_image: "Image en mosaïque"
     red_image: "Image RED"
     blu_image: "Image BLU"
     icon: "Icône"
-    icon_colour: "Couleur de l'icône"
+    icon_color: "Couleur de l'icône"
     draw_background: "Afficher le fond"
     corners: "Coins"
     square: "Droits"
@@ -2041,10 +2045,10 @@ hud_maker:
     bottom: "Bas"
     left: "Gauche"
     right: "Droite"
-    bar_colour: "Couleur de la barre"
+    bar_color: "Couleur de la barre"
     bar_image: "Image de la barre"
     background_image: "Image de fond"
-    outline_colour: "Couleur du contour"
+    outline_color: "Couleur du contour"
     line_height: "Hauteur de ligne"
     line_spacing: "Interligne"
     corner_rounding: "Arrondi des coins"
@@ -2064,7 +2068,7 @@ hud_maker:
     hide_the_friends_list: "Masquer la liste d'amis"
     hud_crosshair: "Viseur du HUD"
     symbol: "Symbole"
-    item_colours: "Couleurs des objets"
+    item_colors: "Couleurs des objets"
     normal: "Normale"
     unique: "Unique"
     strange: "Étrange"
@@ -2582,11 +2586,11 @@ hud_maker:
     xp_bar: "Barre d'XP"
 
 crosshair_maker:
-  busy: "Attendez que le Crosshair Maker ait fini, puis réessayez."
+  busy: "Attendez que le Créateur de viseurs ait fini, puis réessayez."
   drop_a_png: "Déposez une image PNG."
   drop_hint: "Déposez un PNG pour l'ouvrir"
   recovered: "Le dessin enregistré était endommagé\u00A0; il a été reconstruit à partir du fichier du viseur."
-  saved: "Enregistré"
+  saved: "Enregistré dans votre bibliothèque"
   name: "Nom"
   name_placeholder: "Nom"
   save: "Enregistrer"
@@ -2724,7 +2728,7 @@ messages:
       name_taken: "Vous avez déjà un HUD nommé %{name}. Choisissez un autre nom."
       empty_name: "Donnez un nom à votre HUD, puis enregistrez-le."
       not_found: "Ce HUD a été supprimé. Enregistrez-le sous un nom pour le garder comme nouveau HUD."
-      not_made: "Ce HUD n'a pas été créé dans le HUD Maker, donc il ne peut pas être écrasé."
+      not_made: "Ce HUD n'a pas été créé dans le Créateur de HUD, donc il ne peut pas être écrasé."
     hud_load:
       cant_edit: "Ce HUD ne peut pas être ouvert pour modification. Vous pouvez quand même l'installer."
     left_out: { one: "%{count} de vos modifications ne tient plus et a été omise.", other: "%{count} de vos modifications ne tiennent plus et ont été omises." }
@@ -2745,7 +2749,7 @@ messages:
       update: "Il n'y a pas assez d'espace disque libre pour mettre à jour ce HUD. Il faut environ %{mb}\u00A0Mo."
     copy_hud:
       base_missing: "Les fichiers de ce HUD manquent dans votre bibliothèque. Téléchargez-le ou importez-le à nouveau."
-      made_hud: "Ce HUD a été créé dans le HUD Maker. Ouvrez-le plutôt avec Modifier."
+      made_hud: "Ce HUD a été créé dans le Créateur de HUD. Ouvrez-le plutôt avec Modifier."
       name_taken: "Ce HUD a trop de copies. Renommez-en ou supprimez-en une, puis réessayez."
     copy_in_store: "Une version plus récente du HUD %{hud} est dans le Magasin de HUD. Téléchargez-la, puis choisissez Mettre à jour ici."
     key_word:
@@ -2774,7 +2778,7 @@ messages:
       name_taken: "Vous avez déjà un viseur nommé %{name}. Choisissez un autre nom."
       not_found: "Ce viseur a été supprimé. Enregistrez-le sous un nom pour le garder comme nouveau viseur."
       unreadable: "Ce viseur ne peut pas être ouvert pour modification. Vous pouvez toujours l'utiliser, ou le supprimer et en dessiner un nouveau."
-      not_painted: "Ce viseur n'a pas été dessiné dans le Crosshair Maker, donc il ne peut pas être modifié ici."
+      not_painted: "Ce viseur n'a pas été dessiné dans le Créateur de viseurs, donc il ne peut pas être modifié ici."
       empty_name: "Donnez un nom à votre viseur, puis enregistrez-le."
     import:
       io: "Impossible de lire ce fichier ou de l'enregistrer dans votre bibliothèque. Vérifiez qu'il reste de l'espace disque, puis réessayez."
@@ -2784,6 +2788,7 @@ messages:
       wav_too_long: "Ce son dure plus de cinq minutes. Raccourcissez-le, puis réessayez."
       wav: "Ce fichier son n'a pas pu être lu. Choisissez un autre fichier."
       vtf: "Cette image n'a pas pu être lue. Choisissez un autre fichier PNG ou VTF."
+      crosshair_kind: "Les viseurs doivent être des fichiers PNG ou VTF. Choisissez un autre fichier."
     png_read:
       io: "Impossible de lire ce fichier. Choisissez un autre fichier."
       too_large: "Cette image est trop grande. Choisissez-en une plus petite."
@@ -2945,10 +2950,10 @@ messages:
     addon_install_failed: "Impossible d'installer l'add-on"
     addon_updated: "Add-on mis à jour"
     addon_update_failed: "Impossible de mettre à jour l'add-on"
-    addon_removed: "Add-on retiré"
-    addon_remove_failed: "Impossible de retirer l'add-on"
-    addon_uninstalled: "Add-on désinstallé"
-    addon_uninstall_failed: "Impossible de désinstaller l'add-on"
+    addon_removed: "Add-on supprimé"
+    addon_remove_failed: "Impossible de supprimer l'add-on"
+    addon_uninstalled: "Add-on retiré de TF2"
+    addon_uninstall_failed: "Impossible de retirer l'add-on de TF2"
     map_installed: "Carte installée"
     map_install_failed: "Impossible d'installer la carte"
     map_updated: "Carte mise à jour"
@@ -2958,7 +2963,7 @@ messages:
     save_crosshairs: "Impossible d'enregistrer vos viseurs dans TF2"
     crosshairs_fixed: "Viseurs corrigés pour la dernière mise à jour de TF2"
     fix_crosshairs_failed: "Impossible de corriger vos viseurs pour la dernière mise à jour de TF2"
-    uninstall_addon: "Impossible de désinstaller l'add-on"
+    uninstall_addon: "Impossible de retirer l'add-on de TF2"
     delete_addon: "Impossible de supprimer l'add-on"
     load_addons: "Impossible de charger les add-ons"
     load_the_store: "Impossible de charger le magasin"
@@ -2966,7 +2971,7 @@ messages:
     save_grid_lines: "Impossible d'enregistrer les lignes de la grille"
     load_crosshairs: "Impossible de charger les viseurs"
     import_crosshair: "Impossible d'importer le viseur"
-    uninstall_crosshairs: "Impossible de désinstaller les viseurs"
+    uninstall_crosshairs: "Impossible de retirer les viseurs de TF2"
     assign_crosshair: "Impossible d'attribuer le viseur"
     assign_crosshairs: "Impossible d'attribuer les viseurs"
     reset_crosshairs: "Impossible de réinitialiser les viseurs"
@@ -3000,7 +3005,7 @@ messages:
     list_huds: "Impossible de lister les HUD"
     import_hud: "Impossible d'importer le HUD"
     install_hud: "Impossible d'installer le HUD"
-    uninstall_hud: "Impossible de désinstaller le HUD"
+    uninstall_hud: "Impossible de retirer le HUD de TF2"
     update_hud: "Impossible de mettre à jour le HUD"
     delete_hud: "Impossible de supprimer le HUD"
     copy_hud: "Impossible de copier le HUD"
@@ -3038,9 +3043,9 @@ messages:
     load_mastercomfig: "Impossible de charger mastercomfig"
     open_hud: "Impossible d'ouvrir le HUD"
     install_hitsound: "Impossible d'installer le hitsound"
-    uninstall_hitsound: "Impossible de désinstaller le hitsound"
+    uninstall_hitsound: "Impossible de retirer le hitsound de TF2"
     install_killsound: "Impossible d'installer le killsound"
-    uninstall_killsound: "Impossible de désinstaller le killsound"
+    uninstall_killsound: "Impossible de retirer le killsound de TF2"
 header:
   sidebar_toggle: "Afficher ou masquer la barre latérale"
   shortcuts:
@@ -3104,7 +3109,7 @@ activity_log:
     startup: "Démarrage"
     sync: "Synchroniser"
     take_over: "Prise en charge"
-    uninstall: "Désinstaller"
+    uninstall: "Retirer de TF2"
     update: "Mettre à jour"
     update_download: "Télécharger la mise à jour"
     update_install: "Installer la mise à jour"
@@ -3202,7 +3207,7 @@ graphics:
   not_set: "Laisser TF2 décider"
   not_set_short: "Auto"
   row:
-    preset_value: "%{preset}\u00A0: %{value}"
+    preset_value: "Préréglage\u00A0: %{value}"
     reset: "Réinitialiser"
     learn_more: "En savoir plus"
   pictures:

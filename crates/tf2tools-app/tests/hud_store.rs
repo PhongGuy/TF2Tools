@@ -171,7 +171,7 @@ fn cards_know_what_is_downloaded_and_flip_after_a_download(cx: &mut TestAppConte
     support::click_id(cx, win, ids::STORE_FILTER_CLEAR);
     assert_eq!(
         support::label_of(cx, win, ids::store_download(CURATED, &cid("rayshud"))).as_deref(),
-        Some("Re-download")
+        Some("Download again")
     );
     assert_eq!(
         support::label_of(cx, win, ids::store_download(CURATED, &cid("budhud"))).as_deref(),
@@ -194,7 +194,7 @@ fn cards_know_what_is_downloaded_and_flip_after_a_download(cx: &mut TestAppConte
         .unwrap();
     assert_eq!(
         support::label_of(cx, win, ids::store_download(CURATED, &cid("budhud"))).as_deref(),
-        Some("Re-download")
+        Some("Download again")
     );
 }
 

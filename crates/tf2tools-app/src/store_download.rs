@@ -19,7 +19,7 @@ use tf2tools_core::{
     StoreItemId, StoreKind,
 };
 
-use crate::i18n::{format, tr};
+use crate::i18n::{format, plural, tr};
 use crate::ids;
 use crate::library_events::LibraryEvents;
 use crate::services::Services;
@@ -97,16 +97,26 @@ pub fn download_bar(id: &'static str, p: Option<Progress>) -> ProgressBar {
     }
 }
 
-/// The success toast's title for a download from `kind`'s store.
-pub fn downloaded_title(kind: StoreKind) -> SharedString {
+/// The success toast's title for a download from `kind`'s store that added `count` entries:
+/// the item alone for one, the count for more.
+pub fn downloaded_title(kind: StoreKind, count: usize) -> SharedString {
+    let huds = matches!(kind, StoreKind::CuratedHuds | StoreKind::GameBananaHuds);
+    if count <= 1 {
+        return match kind {
+            _ if huds => tr!("store_download.toast.downloaded.huds"),
+            StoreKind::Sounds => tr!("store_download.toast.downloaded.sounds"),
+            StoreKind::Crosshairs => tr!("store_download.toast.downloaded.crosshairs"),
+            StoreKind::Addons => tr!("store_download.toast.downloaded.addons"),
+            _ => tr!("store_download.toast.downloaded.items"),
+        };
+    }
+    let n = u64::try_from(count).unwrap_or(u64::MAX);
     match kind {
-        StoreKind::CuratedHuds | StoreKind::GameBananaHuds => {
-            tr!("store_download.toast.downloaded.huds")
-        }
-        StoreKind::Sounds => tr!("store_download.toast.downloaded.sounds"),
-        StoreKind::Crosshairs => tr!("store_download.toast.downloaded.crosshairs"),
-        StoreKind::Addons => tr!("store_download.toast.downloaded.addons"),
-        _ => tr!("store_download.toast.downloaded.items"),
+        _ if huds => plural("store_download.toast.downloaded_many.huds", n),
+        StoreKind::Sounds => plural("store_download.toast.downloaded_many.sounds", n),
+        StoreKind::Crosshairs => plural("store_download.toast.downloaded_many.crosshairs", n),
+        StoreKind::Addons => plural("store_download.toast.downloaded_many.addons", n),
+        _ => plural("store_download.toast.downloaded_many.items", n),
     }
 }
 
@@ -370,6 +380,10 @@ impl StoreDownloads {
             }),
             _ => None,
         };
+        let added_count = match &result {
+            Ok(Ok(entries)) => entries.len(),
+            _ => 0,
+        };
         let failure = match result {
             Ok(Ok(_)) => None,
             Ok(Err(err)) => Some(failure_description(target.kind, &err)),
@@ -382,7 +396,7 @@ impl StoreDownloads {
         let (kind, title, description) = match &failure {
             None => (
                 ToastKind::Success,
-                downloaded_title(target.kind),
+                downloaded_title(target.kind, added_count),
                 added.unwrap_or_else(|| {
                     tr!("store_download.toast.added", name = target.name).to_string()
                 }),

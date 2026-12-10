@@ -145,3 +145,22 @@ fn a_drop_while_busy_is_turned_away(cx: &mut TestAppContext) {
         .collect();
     assert_eq!(names, vec!["budhud".to_owned()]);
 }
+
+// The open file picker has nothing to import yet, so the button keeps its own label.
+#[gpui_kit::test]
+fn the_button_reads_importing_only_once_a_file_is_picked(cx: &mut TestAppContext) {
+    let env = support::env();
+    let picked = hud_zip(env.tmp.path(), "budhud");
+    let (picker, release) = ScriptedPicker::held([picked]);
+    let s = shell(cx, &env, Arc::new(picker));
+    let _page = open_huds(cx, &s);
+    support::click_id(cx, s.win, ids::HUDS_ADD);
+    assert_eq!(
+        support::label_of(cx, s.win, ids::HUDS_ADD).as_deref(),
+        Some("Add HUD")
+    );
+    release.release();
+    support::wait_real(cx, "the picked import", |cx| {
+        library_huds(&s) == 1 && !support::disabled_of(cx, s.win, ids::HUDS_ADD)
+    });
+}
