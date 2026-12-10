@@ -1036,3 +1036,160 @@ fn a_slot_spins_while_its_sound_loads(cx: &mut TestAppContext) {
         ids::sound_slot_play_spinner(SoundKind::Hitsound),
     );
 }
+
+const OUTSIDE_HIT: &str = "tf/custom/tf2tools-sounds/sound/ui/hitsound.wav";
+
+fn wait_outside_dialog(cx: &mut TestAppContext, s: &support::ShellWindow) {
+    support::wait_real(cx, "the question", |cx| {
+        support::present(cx, s.win, ids::SOUNDS_OUTSIDE_DIALOG)
+    });
+}
+
+fn wait_toast_text(cx: &mut TestAppContext, s: &support::ShellWindow) -> String {
+    support::wait_real(cx, "the toast", |cx| {
+        support::present(cx, s.win, ids::TOAST)
+    });
+    support::label_of(cx, s.win, ids::TOAST).unwrap_or_default()
+}
+
+fn library_names(s: &support::ShellWindow) -> Vec<String> {
+    let sounds = s.services.library.list_sounds().unwrap();
+    sounds.iter().map(|s| s.name().to_owned()).collect()
+}
+
+/// An outside hitsound in our slot, a library "Ding" that sounds different, and the page open
+/// with Hit clicked on Ding and the question up.
+fn ask_over_outside_hitsound(
+    cx: &mut TestAppContext,
+    env: &support::Env,
+) -> (support::ShellWindow, SoundEntry) {
+    place(env, "tf2tools-sounds", "hitsound.wav");
+    let s = support::shell_window(cx, env, found(env));
+    let ding = seed(&s, env, "Ding", "wav", &wav(882));
+    let _page = open_sounds(cx, &s);
+    support::click_id(cx, s.win, ids::sound_hit(ding.folder_name()));
+    wait_outside_dialog(cx, &s);
+    (s, ding)
+}
+
+#[gpui_kit::test]
+fn assigning_over_an_outside_hitsound_asks_first(cx: &mut TestAppContext) {
+    let env = support::env();
+    let (s, _) = ask_over_outside_hitsound(cx, &env);
+    assert_eq!(
+        support::label_of(cx, s.win, ids::SOUNDS_OUTSIDE_TITLE).as_deref(),
+        Some("Keep the current hitsound?")
+    );
+    assert_eq!(
+        support::label_of(cx, s.win, ids::SOUNDS_OUTSIDE_DESCRIPTION).as_deref(),
+        Some(
+            "Installing this sound replaces a hitsound added outside TF2Tools. TF2Tools has \
+             no copy of it, so it can't come back unless you keep one."
+        )
+    );
+    for (id, text) in [
+        (ids::SOUNDS_OUTSIDE_KEEP, "Keep a copy in my library"),
+        (ids::SOUNDS_OUTSIDE_DISCARD, "Replace without keeping"),
+        (ids::SOUNDS_OUTSIDE_CANCEL, "Cancel"),
+    ] {
+        assert_eq!(support::label_of(cx, s.win, id).as_deref(), Some(text));
+    }
+    assert_eq!(std::fs::read(env.game.join(OUTSIDE_HIT)).unwrap(), wav(441));
+}
+
+#[gpui_kit::test]
+fn cancel_leaves_the_outside_hitsound(cx: &mut TestAppContext) {
+    let env = support::env();
+    let (s, ding) = ask_over_outside_hitsound(cx, &env);
+    support::click_id(cx, s.win, ids::SOUNDS_OUTSIDE_CANCEL);
+    support::wait_real(cx, "the Hit button", |cx| {
+        !support::disabled_of(cx, s.win, ids::sound_hit(ding.folder_name()))
+    });
+    assert!(!support::present(cx, s.win, ids::SOUNDS_OUTSIDE_DIALOG));
+    assert!(!support::present(cx, s.win, ids::TOAST));
+    assert_eq!(std::fs::read(env.game.join(OUTSIDE_HIT)).unwrap(), wav(441));
+    assert_eq!(library_names(&s), ["Ding"]);
+}
+
+#[gpui_kit::test]
+fn keeping_a_copy_imports_the_outside_hitsound_then_installs(cx: &mut TestAppContext) {
+    let env = support::env();
+    let (s, _) = ask_over_outside_hitsound(cx, &env);
+    support::click_id(cx, s.win, ids::SOUNDS_OUTSIDE_KEEP);
+    assert_eq!(
+        wait_toast_text(cx, &s),
+        "Hitsound installed. A copy of the old hitsound is in your library as Previous hitsound."
+    );
+    assert_eq!(library_names(&s), ["Ding", "Previous hitsound"]);
+    let kept = s.services.library.list_sounds().unwrap();
+    let kept = kept
+        .iter()
+        .find(|s| s.name() == "Previous hitsound")
+        .unwrap();
+    assert_eq!(s.services.library.sound_bytes(kept.id()).unwrap(), wav(441));
+    assert_eq!(std::fs::read(env.game.join(OUTSIDE_HIT)).unwrap(), wav(882));
+}
+
+#[gpui_kit::test]
+fn replacing_without_keeping_installs_over_the_outside_hitsound(cx: &mut TestAppContext) {
+    let env = support::env();
+    let (s, _) = ask_over_outside_hitsound(cx, &env);
+    support::click_id(cx, s.win, ids::SOUNDS_OUTSIDE_DISCARD);
+    assert_eq!(
+        wait_toast_text(cx, &s),
+        "Hitsound installed. The old hitsound was replaced without a copy."
+    );
+    assert_eq!(library_names(&s), ["Ding"]);
+    assert_eq!(std::fs::read(env.game.join(OUTSIDE_HIT)).unwrap(), wav(882));
+}
+
+#[gpui_kit::test]
+fn an_outside_vpk_killsound_asks_and_keeps_the_vpk(cx: &mut TestAppContext) {
+    let env = support::env();
+    let pak = support::vpk_bytes(&[("sound/ui/killsound.wav", &wav(441))]);
+    let custom = env.game.join("tf/custom");
+    std::fs::write(custom.join("tf2tools-killsound.vpk"), &pak).unwrap();
+    let s = support::shell_window(cx, &env, found(&env));
+    let boom = seed(&s, &env, "Boom", "wav", &wav(882));
+    let _page = open_sounds(cx, &s);
+    support::click_id(cx, s.win, ids::sound_kill(boom.folder_name()));
+    wait_outside_dialog(cx, &s);
+    assert_eq!(
+        support::label_of(cx, s.win, ids::SOUNDS_OUTSIDE_TITLE).as_deref(),
+        Some("Keep the current killsound?")
+    );
+    support::click_id(cx, s.win, ids::SOUNDS_OUTSIDE_KEEP);
+    assert_eq!(
+        wait_toast_text(cx, &s),
+        "Killsound installed. A copy of the old killsound is in your library as Previous \
+         killsound."
+    );
+    let sounds = s.services.library.list_sounds().unwrap();
+    let kept = sounds.iter().find(|s| s.name() == "Previous killsound");
+    assert_eq!(
+        kept.map(SoundEntry::format),
+        Some(tf2tools_core::SoundFormat::Vpk)
+    );
+    assert!(!custom.join("tf2tools-killsound.vpk").exists());
+    assert_eq!(
+        std::fs::read(custom.join("tf2tools-sounds/sound/ui/killsound.wav")).unwrap(),
+        wav(882)
+    );
+}
+
+#[gpui_kit::test]
+fn a_library_sound_in_the_slot_is_replaced_without_asking(cx: &mut TestAppContext) {
+    let env = support::env();
+    let s = support::shell_window(cx, &env, found(&env));
+    let ding = seed(&s, &env, "Ding", "wav", &wav(441));
+    let bang = seed(&s, &env, "Bang", "wav", &wav(882));
+    s.services
+        .library
+        .install_sound(ding.id(), SoundKind::Hitsound, &tf2(&env))
+        .unwrap();
+    let _page = open_sounds(cx, &s);
+    support::click_id(cx, s.win, ids::sound_hit(bang.folder_name()));
+    assert_eq!(wait_toast_text(cx, &s), "Hitsound installed");
+    assert!(!support::present(cx, s.win, ids::SOUNDS_OUTSIDE_DIALOG));
+    assert_eq!(std::fs::read(env.game.join(OUTSIDE_HIT)).unwrap(), wav(882));
+}

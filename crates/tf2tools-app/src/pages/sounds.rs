@@ -24,7 +24,7 @@ use gpui_kit::{
 
 use tf2tools_core::{
     DraftItem, InstalledSounds, LibraryError, LogLevel, NewLogEntry, ProfileDraft, ProfileError,
-    ProfileId, Provenance, SoundEntry, SoundFormat, SoundKind,
+    ProfileId, Provenance, SoundEntry, SoundFormat, SoundId, SoundKind, Tf2Install,
 };
 
 use super::common::{SM_ICON_PX, YELLOW_500, badge_of, card_frame, needs_tf2, no_tf2_notice};
@@ -41,6 +41,7 @@ use crate::picker::PickKind;
 use crate::services::{OpError, Services, Tf2State, require_tf2, run_blocking, tf2_state};
 use crate::shell::CONTENT_PADDING;
 use crate::shell::confirm::{Confirm, confirm};
+use crate::shell::external_huds::{ExternalAnswer, KeepIds, keep_dialog};
 use crate::shell::route::{NavigateTo, Page};
 use crate::shell::toast::{ToastKind, toast, toast_error};
 use crate::widgets::Named as _;
@@ -336,6 +337,8 @@ impl SoundsPage {
         }
     }
 
+    // Asks first when the slot holds a sound added outside TF2Tools, then installs with
+    // what the player chose: keep a copy in the library, replace it, or stop.
     fn install(
         &mut self,
         sound: &SoundEntry,
@@ -347,34 +350,32 @@ impl SoundsPage {
             Ok(tf2) => tf2,
             Err(err) => return toast_error(window, cx, &err),
         };
-        let name = sound.name().to_owned();
-        let (done, failed, message) = match kind {
-            SoundKind::Hitsound => (
-                tr!("sounds.toast.installed_hitsound"),
-                tr!("messages.action.install_hitsound"),
-                tr!("sounds.activity.installed_hitsound", name = name),
-            ),
-            SoundKind::Killsound | _ => (
-                tr!("sounds.toast.installed_killsound"),
-                tr!("messages.action.install_killsound"),
-                tr!("sounds.activity.installed_killsound", name = name),
-            ),
-        };
         let id = sound.id().clone();
-        self.run(
-            Busy::Install(sound.folder_name().to_owned(), kind),
-            move |s| {
-                s.library
-                    .install_sound(&id, kind, &tf2)
-                    .map_err(|e| describe_tf2_install(&e).into_op(failed))?;
-                activity::write(
-                    s,
-                    &NewLogEntry::new(LogLevel::Info, "sound", "install", message),
-                );
-                Ok((done, SharedString::default()))
-            },
-            cx,
-        );
+        let name = sound.name().to_owned();
+        self.busy = Some(Busy::Install(sound.folder_name().to_owned(), kind));
+        cx.notify();
+        let win = self.win;
+        cx.spawn(async move |page, cx| {
+            let Some(choice) = check_outside(kind, tf2.clone(), win, cx).await else {
+                let _ = page.update(cx, |page, cx| {
+                    page.busy = None;
+                    cx.notify();
+                });
+                return;
+            };
+            let running = cx.update(|cx| {
+                run_blocking(cx, move |s| install_job(s, &id, &name, kind, &tf2, choice))
+            });
+            let ok = announce(running, win, cx).await;
+            let _ = page.update(cx, |page, cx| {
+                page.busy = None;
+                cx.notify();
+                if !ok {
+                    page.reload(cx)
+                }
+            });
+        })
+        .detach();
     }
 
     // Puts `sound` in profile `id` as its `kind`, keeping the other slots. The profile is read
@@ -1174,6 +1175,162 @@ impl Render for SoundsPage {
             )
             .children(target)
     }
+}
+
+/// What the player chose about the sound already in a slot.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum OutsideChoice {
+    /// The slot is empty or holds a library sound, so nothing was asked.
+    NotAsked,
+    Keep,
+    Replace,
+}
+
+// Scans the slot afresh, since tf/custom may have changed since the page drew it, and asks
+// about a sound no library sound accounts for. `None` means stop, after a toast when the
+// scan failed.
+async fn check_outside(
+    kind: SoundKind,
+    tf2: Tf2Install,
+    win: AnyWindowHandle,
+    cx: &AsyncApp,
+) -> Option<OutsideChoice> {
+    let scanning = cx.update(|cx| {
+        run_blocking(cx, move |s| {
+            let installed = (s.library.installed_sounds(&tf2))
+                .map_err(|e| describe_library(&e).into_op(install_texts(kind, "").1))?;
+            let slot = installed.slot(kind);
+            Ok(slot.active().is_some() && slot.managed().is_none())
+        })
+    });
+    match scanning.await {
+        Ok(false) => Some(OutsideChoice::NotAsked),
+        Ok(true) => {
+            let answer = cx
+                .update(|cx| {
+                    win.update(cx, |_, window, cx| {
+                        keep_dialog(OUTSIDE_IDS, outside_text(kind), window, cx)
+                    })
+                })
+                .ok()?;
+            match answer.recv().await.ok()? {
+                ExternalAnswer::Keep => Some(OutsideChoice::Keep),
+                ExternalAnswer::Discard => Some(OutsideChoice::Replace),
+                ExternalAnswer::Cancel => None,
+            }
+        }
+        Err(err) => {
+            let _ = cx.update(|cx| win.update(cx, |_, window, cx| toast_error(window, cx, &err)));
+            None
+        }
+    }
+}
+
+const OUTSIDE_IDS: KeepIds = KeepIds {
+    dialog: ids::SOUNDS_OUTSIDE_DIALOG,
+    title: ids::SOUNDS_OUTSIDE_TITLE,
+    description: ids::SOUNDS_OUTSIDE_DESCRIPTION,
+    keep: ids::SOUNDS_OUTSIDE_KEEP,
+    discard: ids::SOUNDS_OUTSIDE_DISCARD,
+    cancel: ids::SOUNDS_OUTSIDE_CANCEL,
+};
+
+/// The question's title, description and destructive button's label for `kind`.
+fn outside_text(kind: SoundKind) -> (SharedString, SharedString, SharedString) {
+    let (title, description) = match kind {
+        SoundKind::Hitsound => (
+            tr!("sounds.outside.title_hitsound"),
+            tr!("sounds.outside.description_hitsound"),
+        ),
+        SoundKind::Killsound | _ => (
+            tr!("sounds.outside.title_killsound"),
+            tr!("sounds.outside.description_killsound"),
+        ),
+    };
+    (title, description, tr!("external_huds.dialog.replace"))
+}
+
+/// The success toast's title, the failure's action and the activity row for installing
+/// `name` as `kind`.
+fn install_texts(kind: SoundKind, name: &str) -> (SharedString, SharedString, SharedString) {
+    match kind {
+        SoundKind::Hitsound => (
+            tr!("sounds.toast.installed_hitsound"),
+            tr!("messages.action.install_hitsound"),
+            tr!("sounds.activity.installed_hitsound", name = name),
+        ),
+        SoundKind::Killsound | _ => (
+            tr!("sounds.toast.installed_killsound"),
+            tr!("messages.action.install_killsound"),
+            tr!("sounds.activity.installed_killsound", name = name),
+        ),
+    }
+}
+
+// Keeps the outside sound first when asked to, so a failed copy installs nothing; then
+// installs `id` and logs what became of the old sound. The toast's description says it too.
+fn install_job(
+    s: &Services,
+    id: &SoundId,
+    name: &str,
+    kind: SoundKind,
+    tf2: &Tf2Install,
+    choice: OutsideChoice,
+) -> Result<(SharedString, SharedString), OpError> {
+    let (done, failed, message) = install_texts(kind, name);
+    let hit = kind == SoundKind::Hitsound;
+    let mut note = SharedString::default();
+    if choice == OutsideChoice::Keep {
+        let kept_name = if hit {
+            tr!("sounds.outside.kept_hitsound")
+        } else {
+            tr!("sounds.outside.kept_killsound")
+        };
+        let kept = (s.library.keep_installed_sound(kind, tf2, &kept_name))
+            .map_err(|e| describe_import(&e).into_op(failed.clone()))?;
+        if let Some(kept) = kept {
+            let (_, format) = format_texts(kept.format());
+            let entry = NewLogEntry::new(
+                LogLevel::Info,
+                "sound",
+                "import",
+                tr!("sounds.activity.imported", name = kept.name()),
+            )
+            .with_details(tr!("sounds.activity.format", format = format));
+            activity::write(s, &entry);
+            note = if hit {
+                tr!("sounds.outside.note_kept_hitsound", name = kept.name())
+            } else {
+                tr!("sounds.outside.note_kept_killsound", name = kept.name())
+            };
+        }
+    }
+    s.library
+        .install_sound(id, kind, tf2)
+        .map_err(|e| describe_tf2_install(&e).into_op(failed))?;
+    if choice == OutsideChoice::Replace {
+        let (row, replaced) = if hit {
+            (
+                tr!("sounds.outside.replaced_hitsound"),
+                tr!("sounds.outside.note_replaced_hitsound"),
+            )
+        } else {
+            (
+                tr!("sounds.outside.replaced_killsound"),
+                tr!("sounds.outside.note_replaced_killsound"),
+            )
+        };
+        activity::write(
+            s,
+            &NewLogEntry::new(LogLevel::Warning, "sound", "remove", row),
+        );
+        note = replaced;
+    }
+    activity::write(
+        s,
+        &NewLogEntry::new(LogLevel::Info, "sound", "install", message),
+    );
+    Ok((done, note))
 }
 
 // Imports the sound file at `path` into the library as a local sound named after the file's
