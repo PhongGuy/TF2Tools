@@ -1299,6 +1299,8 @@ widgets:
     unavailable: "Screenshot nicht verfügbar"
     previous: "Vorheriges Bild"
     next: "Nächstes Bild"
+  search:
+    clear: "Suche leeren"
   profile_menu:
     added: "%{item} zu %{profile} hinzugefügt"
     added_hitsound: "%{item} als Hitsound zu %{profile} hinzugefügt"

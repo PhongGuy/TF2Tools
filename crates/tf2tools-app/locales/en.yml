@@ -1276,6 +1276,8 @@ widgets:
     unavailable: "Screenshot unavailable"
     previous: "Previous image"
     next: "Next image"
+  search:
+    clear: "Clear search"
   profile_menu:
     added: "Added %{item} to %{profile}"
     added_hitsound: "Added %{item} to %{profile} as its hitsound"

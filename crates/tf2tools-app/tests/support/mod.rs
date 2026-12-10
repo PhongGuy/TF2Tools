@@ -365,6 +365,44 @@ pub fn press(cx: &mut TestAppContext, win: AnyWindowHandle, keys: &str) {
     settle(cx, win);
 }
 
+/// Checks the search box `input` in `win`: its clear button `clear` shows only while the box
+/// holds text and empties it, and Escape in the focused box empties it too.
+pub fn assert_search_clears(
+    cx: &mut TestAppContext,
+    win: AnyWindowHandle,
+    input: &Entity<gpui_kit::component::input::InputState>,
+    clear: impl Into<ElementId>,
+) {
+    let clear = clear.into();
+    let fill = |cx: &mut TestAppContext, focus: bool| {
+        cx.update_window(win, |_, window, cx| {
+            input.update(cx, |st, cx| {
+                st.set_value("zzz", window, cx);
+                if focus {
+                    st.focus(window, cx);
+                }
+            })
+        })
+        .unwrap();
+    };
+    let value = |cx: &mut TestAppContext| cx.update(|cx| input.read(cx).value().to_string());
+    assert!(
+        !present(cx, win, clear.clone()),
+        "an empty box offers a clear button"
+    );
+    fill(cx, true);
+    press(cx, win, "escape");
+    assert_eq!(value(cx), "", "Escape left the search");
+    fill(cx, false);
+    assert!(
+        present(cx, win, clear.clone()),
+        "a filled box has no clear button"
+    );
+    click_id(cx, win, clear.clone());
+    assert_eq!(value(cx), "", "the clear button left the search");
+    assert!(!present(cx, win, clear));
+}
+
 /// Polls `done` for up to ten seconds, for work that leaves the test executor.
 pub fn wait_real(
     cx: &mut TestAppContext,

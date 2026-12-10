@@ -1301,6 +1301,8 @@ widgets:
     unavailable: "Capture d'écran indisponible"
     previous: "Image précédente"
     next: "Image suivante"
+  search:
+    clear: "Effacer la recherche"
   profile_menu:
     added: "%{item} ajouté à %{profile}"
     added_hitsound: "%{item} ajouté à %{profile} comme hitsound"
