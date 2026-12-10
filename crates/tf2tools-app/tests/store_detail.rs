@@ -92,7 +92,7 @@ fn a_gamebanana_item_lists_its_files_and_downloads_one(cx: &mut TestAppContext) 
     });
     assert_eq!(
         support::label_of(cx, win, ids::STORE_DETAIL_BADGE).as_deref(),
-        Some("In Library")
+        Some("Downloaded")
     );
     assert!(cx.update(|cx| d.read(cx).item().in_library));
 }
@@ -291,7 +291,7 @@ fn a_curated_item_shows_its_data_and_one_archive(cx: &mut TestAppContext) {
     assert!(!support::present(cx, win, ids::store_file(1)));
     assert_eq!(
         support::label_of(cx, win, ids::STORE_DETAIL_BADGE).as_deref(),
-        Some("In Library")
+        Some("Downloaded")
     );
     assert_eq!(
         cx.update(|cx| d.read(cx).carousel().read(cx).len()),

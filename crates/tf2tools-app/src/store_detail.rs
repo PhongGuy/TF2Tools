@@ -652,7 +652,14 @@ impl Render for StoreDetail {
         };
         let badge_text = match self.share {
             Some(share) => crate::store_pack::text::in_library_part(share.held, share.total),
-            // Every store names an owned item alike, so the HUD tabs' details match.
+            // Both HUD stores name an owned HUD alike, so the two tabs' details match.
+            None if matches!(
+                self.item.kind,
+                StoreKind::CuratedHuds | StoreKind::GameBananaHuds
+            ) =>
+            {
+                tr!("store_detail.badge.downloaded")
+            }
             None => tr!("store_download.button.in_library"),
         };
         // Update mode is about replacing the library copy, so it shows no ownership badge.
