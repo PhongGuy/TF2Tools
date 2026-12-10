@@ -1,5 +1,5 @@
 //! The HUD fonts dialog: lists a HUD's missing fonts, protected names and Linux issues, and
-//! asks whether to install, skip, or stop asking for this HUD.
+//! asks whether to install them or skip, which holds for the HUD until its fonts change.
 
 use std::rc::Rc;
 
@@ -33,15 +33,15 @@ use crate::widgets::scroll::{BAR_WIDTH, scroll_area};
 pub enum FontAnswer {
     Install,
     Skip,
-    DontAsk,
 }
 
 /// Claims `folder` up front, so a page load landing mid-check skips it, then runs `prompt_job`
 /// in `run_blocking` (a check that never returns releases the folder); on a prompt, unless a
 /// font dialog already shows, opens `font_check_dialog` on `win`. A check dropped behind
 /// another HUD's dialog releases its folder. Install runs `install_job` in
-/// `run_blocking` and toasts its `FontToast` (or `toast_error`); DontAsk runs `dismiss_job`
-/// (an error toasts); Skip, Escape or a dropped dialog do nothing.
+/// `run_blocking` and toasts its `FontToast` (or `toast_error`); Skip, Enter or Escape run
+/// `dismiss_job` (an error toasts), so the HUD is not asked about again until its fonts
+/// change; a dropped dialog does nothing.
 pub fn ask_about_fonts(win: AnyWindowHandle, tf2: Tf2Install, folder: String, cx: &mut App) {
     FontCheckSession::begin(cx);
     FontCheckSession::claim(cx, &folder);
@@ -70,11 +70,11 @@ pub fn ask_about_fonts(win: AnyWindowHandle, tf2: Tf2Install, folder: String, cx
             }
         });
         let Some((prompt, rx)) = opened else { return };
-        let answer = rx.recv().await.unwrap_or(FontAnswer::Skip);
+        let answer = rx.recv().await;
         cx.update(FontCheckSession::hide);
         match answer {
-            FontAnswer::Skip => {}
-            FontAnswer::Install => {
+            Err(_) => {}
+            Ok(FontAnswer::Install) => {
                 let installing = cx.update(|cx| run_blocking(cx, move |s| install_job(s, &prompt)));
                 let done = installing.await;
                 let _ = cx.update(|cx| {
@@ -84,7 +84,7 @@ pub fn ask_about_fonts(win: AnyWindowHandle, tf2: Tf2Install, folder: String, cx
                     })
                 });
             }
-            FontAnswer::DontAsk => {
+            Ok(FontAnswer::Skip) => {
                 let saving = cx.update(|cx| run_blocking(cx, move |s| dismiss_job(s, &prompt)));
                 if let Err(err) = saving.await {
                     let _ = cx
@@ -106,19 +106,12 @@ pub fn font_check_dialog(
     // A one-slot channel and try_send: the first answer wins, any later one drops.
     let (tx, rx) = async_channel::bounded(1);
     let description = tr!("font_check.dialog.body", folder = prompt.folder);
-    // Font rows read missing fonts first, then protected names the install never touches.
+    // Font rows name missing fonts first, then protected names the install never touches.
     let fonts: Rc<[SharedString]> = prompt
         .check
         .missing()
         .iter()
-        .map(|font| {
-            let files: Vec<String> = font
-                .files()
-                .iter()
-                .map(|file| file.display().to_string())
-                .collect();
-            crate::i18n::labelled(font.name(), crate::i18n::separated(&files)).into()
-        })
+        .map(|font| SharedString::from(font.name().to_owned()))
         .chain(
             prompt
                 .check
@@ -159,7 +152,7 @@ pub fn font_check_dialog(
             let font_rows = fonts
                 .iter()
                 .enumerate()
-                .map(|(ix, label)| font_row(ids::hud_fonts_font(ix), label.clone(), cx));
+                .map(|(ix, label)| font_row(ids::hud_fonts_font(ix), label.clone()));
             let issue_rows = issues
                 .iter()
                 .enumerate()
@@ -219,11 +212,6 @@ pub fn font_check_dialog(
                                     .justify_end()
                                     .gap_2()
                                     .child(
-                                        button(ids::HUD_FONTS_DONT_ASK, FontAnswer::DontAsk)
-                                            .ghost()
-                                            .label(tr!("font_check.dialog.dont_ask")),
-                                    )
-                                    .child(
                                         button(ids::HUD_FONTS_SKIP, FontAnswer::Skip)
                                             .outline()
                                             .label(tr!("font_check.dialog.skip")),
@@ -243,17 +231,13 @@ pub fn font_check_dialog(
     rx
 }
 
-/// A bordered row naming one font and where the HUD ships it.
-fn font_row(id: ElementId, label: SharedString, cx: &App) -> AnyElement {
+/// A plain list row naming one font.
+fn font_row(id: ElementId, label: SharedString) -> AnyElement {
     div()
         .id(id)
         .aria_label(label.clone())
         .test_support()
-        .px_3()
-        .py_2()
-        .rounded(cx.theme().radius_lg)
-        .border_1()
-        .border_color(cx.theme().border)
+        .py_1()
         .text_sm()
         .child(label)
         .into_any_element()
@@ -268,11 +252,7 @@ fn issue_row(ix: usize, label: SharedString, cx: &App) -> AnyElement {
         .test_support()
         .items_start()
         .gap_2()
-        .px_3()
-        .py_2()
-        .rounded(cx.theme().radius_lg)
-        .border_1()
-        .border_color(cx.theme().border)
+        .py_1()
         .child(
             Icon::new(IconName::TriangleAlert)
                 .with_size(Size::Size(px(16.)))
