@@ -298,6 +298,33 @@ fn the_picture_says_tf2s_own_hud_only_under_none(cx: &mut TestAppContext) {
     );
 }
 
+// A card with no HUD picture to show draws the placeholder icon other empty cards use, never a
+// bare grey block; TF2's own HUD keeps its words instead.
+#[gpui_kit::test]
+fn a_card_without_a_hud_picture_shows_a_placeholder(cx: &mut TestAppContext) {
+    let env = support::env();
+    let s = support::shell_window(cx, &env, found(&env));
+    let local = full_profile(&s, &env, "Local");
+    let vanilla = empty_profile(&s, "Vanilla");
+    let untouched = s
+        .services
+        .library
+        .create_profile(&ProfileDraft::new("Untouched").with_hud(SlotMode::Leave))
+        .unwrap();
+    let _page = open_profiles(cx, &s);
+    for p in [&local, &untouched] {
+        let picture = support::bounds_of(cx, s.win, ids::profile_card_picture(p.id())).unwrap();
+        let icon = support::bounds_of(cx, s.win, ids::profile_card_placeholder(p.id()))
+            .unwrap_or_else(|| panic!("{} has no placeholder", p.name()));
+        assert!(picture.contains(&icon.center()), "{icon:?} in {picture:?}");
+    }
+    assert!(!support::present(
+        cx,
+        s.win,
+        ids::profile_card_placeholder(vanilla.id())
+    ));
+}
+
 #[gpui_kit::test]
 fn without_tf2_new_profile_and_apply_are_disabled(cx: &mut TestAppContext) {
     let env = support::env();

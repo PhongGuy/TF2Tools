@@ -1493,6 +1493,12 @@ pub fn profile_card_image(id: &ProfileId) -> ElementId {
     keyed("profile-card-image", id.as_str())
 }
 
+/// The placeholder icon a card's picture shows without a HUD picture:
+/// "profile-card-placeholder:<id>".
+pub fn profile_card_placeholder(id: &ProfileId) -> ElementId {
+    keyed("profile-card-placeholder", id.as_str())
+}
+
 /// A card's "Active" pill over its picture: "profile-card-active:<id>".
 pub fn profile_card_active(id: &ProfileId) -> ElementId {
     keyed("profile-card-active", id.as_str())
@@ -1697,6 +1703,12 @@ pub const PROFILE_MENU_EMPTY: &str = "profile-menu-empty";
 
 /// The disabled line an "Add to profile" menu shows when the profiles can't be read.
 pub const PROFILE_MENU_UNREADABLE: &str = "profile-menu-unreadable";
+
+/// The "New profile" item an "Add to profile" menu with no profiles offers, keyed by what the
+/// new draft takes the item as: "profile-menu-new:hud", ":hitsound", ":killsound", ":crosshair".
+pub fn profile_menu_new(role: &str) -> ElementId {
+    keyed("profile-menu-new", role)
+}
 
 /// A store HUD card's "Visit page" button, opening the HUD's own page in the browser.
 pub fn hud_visit(folder: &str) -> ElementId {

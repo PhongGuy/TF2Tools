@@ -231,6 +231,10 @@ fn profile_ids_are_keyed_by_profile_id() {
     for (el, want) in [
         (ids::profile_card_picture(&id), "profile-card-picture:"),
         (ids::profile_card_image(&id), "profile-card-image:"),
+        (
+            ids::profile_card_placeholder(&id),
+            "profile-card-placeholder:",
+        ),
         (ids::profile_card_active(&id), "profile-card-active:"),
         (ids::profile_card_name(&id), "profile-card-name:"),
         (ids::profile_card_apply(&id), "profile-card-apply:"),
@@ -897,3 +901,12 @@ fn pack_dialog_ids_are_keyed_by_row_index() {
     assert_eq!(name(ids::store_pack_skip(0)), "store-pack-skip:0");
 }
 
+#[test]
+fn the_profile_menu_new_item_is_keyed_by_role() {
+    for role in ["hud", "hitsound", "killsound", "crosshair"] {
+        assert_eq!(
+            name(ids::profile_menu_new(role)),
+            format!("profile-menu-new:{role}")
+        );
+    }
+}
