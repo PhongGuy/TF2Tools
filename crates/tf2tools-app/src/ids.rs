@@ -110,6 +110,8 @@ pub const SETTINGS_LANGUAGE: &str = "settings-language";
 pub const SETTINGS_LANGUAGE_NOTE: &str = "settings-language-note";
 /// Wraps the TF2 path input.
 pub const SETTINGS_PATH: &str = "settings-path";
+/// The tooltip showing the whole TF2 path over its field.
+pub const SETTINGS_PATH_TIP: &str = "settings-path-tip";
 pub const SETTINGS_BROWSE: &str = "settings-browse";
 pub const SETTINGS_DETECT: &str = "settings-detect";
 /// Wraps the install select; present only when Auto-detect found 2 or more installs.
@@ -717,6 +719,8 @@ pub const STORE_SEARCH: &str = "store-search";
 pub const STORE_SORT: &str = "store-sort";
 /// The "Sort:" label before a store's sort select.
 pub const STORE_SORT_LABEL: &str = "store-sort-label";
+/// The tooltip showing a store card's tag whole.
+pub const STORE_TAG_TIP: &str = "store-tag-tip";
 /// Labelled "{shown} of {total} {noun}", once both counts are read.
 pub const STORE_COUNT: &str = "store-count";
 /// A store grid's virtualized card list.
@@ -834,6 +838,8 @@ pub const ADDON_SORT: &str = "addon-sort";
 pub const ADDON_SORT_LABEL: &str = "addon-sort-label";
 /// Wraps a GameBanana add-on tab's subcategory select.
 pub const ADDON_CATEGORY: &str = "addon-category";
+/// The "Category:" label before a GameBanana add-on tab's subcategory select.
+pub const ADDON_CATEGORY_LABEL: &str = "addon-category-label";
 /// Wraps the weapon select, shown only for a Skins class.
 pub const ADDON_WEAPON: &str = "addon-weapon";
 /// A GameBanana add-on tab's card grid.
@@ -3744,6 +3750,14 @@ pub fn demos_tf_row_map(id: u64) -> ElementId {
 /// A Demos.tf row's length, labelled as minutes and seconds.
 pub fn demos_tf_row_duration(id: u64) -> ElementId {
     keyed("demos-tf-row-duration", &id.to_string())
+}
+
+/// The tooltip naming a Demos.tf row button.
+pub const DEMOS_TF_TIP: &str = "demos-tf-tip";
+
+/// The holder giving a Demos.tf row button its tooltip: "demos-tf-tip-holder:<button id>".
+pub fn demos_tf_tip_holder(button: &ElementId) -> ElementId {
+    keyed("demos-tf-tip-holder", &button.to_string())
 }
 
 /// A Demos.tf row's Download button, which saves the demo to a file the player picks.

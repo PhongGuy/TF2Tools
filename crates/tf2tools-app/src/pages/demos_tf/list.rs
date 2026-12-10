@@ -10,13 +10,13 @@ use gpui_kit::component::slider::{Slider, SliderState};
 use gpui_kit::component::{ActiveTheme as _, Disableable as _, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, Context, Div, Entity, FontWeight, InteractiveElement as _, IntoElement,
+    AnyElement, App, Context, Div, ElementId, Entity, FontWeight, InteractiveElement as _, IntoElement,
     ListState, ParentElement as _, Pixels, SharedString, StatefulInteractiveElement as _,
     Styled as _, TestSupportExt as _, WeakEntity, Window, div, list, px,
 };
 use tf2tools_core::DemosRange;
 
-use super::text::{demo_title, format_label, range_label};
+use super::text::{demo_title, download_text, format_label, range_label};
 use super::{DemoRow, DemosTfPage};
 use crate::i18n::tr;
 use crate::ids;
@@ -29,7 +29,8 @@ use crate::pages::logs_tf::text::{demo_button_label, duration_text};
 use crate::store_grid::feed::FeedItem as _;
 use crate::widgets::scroll::scroll_beside;
 use crate::widgets::store_error::error_line;
-use crate::widgets::{Named as _, labelled};
+use crate::widgets::labelled;
+use crate::widgets::tip::tip;
 
 // Column widths beyond the ones shared with logs.tf's rows; ACTIONS keeps room for the row's
 // Download and Show file buttons.
@@ -123,12 +124,12 @@ fn top(
         .id(ids::DEMOS_TF_FORMAT)
         .test_support()
         .w(FORMAT_SELECT)
-        .child(Select::new(&page.format_select).small());
+        .child(Select::new(&page.format_select).h_9());
     let map = div()
         .id(ids::DEMOS_TF_MAP)
         .test_support()
         .w(MAP_INPUT)
-        .child(Input::new(&page.map_input).small());
+        .child(Input::new(&page.map_input).h_9());
     let tools = h_flex()
         .w_full()
         .flex_wrap()
@@ -264,31 +265,35 @@ fn demo_row(
     let public = !demo.url().is_empty();
     let save_page = this.clone();
     let show_page = this;
+    // A demo without a file says so on its disabled button, so the row explains itself; a
+    // running save shows its percent beside the icon.
+    let name = if public {
+        demo_button_label(saving)
+    } else {
+        tr!("demos_tf.private")
+    };
     let download = Button::new(ids::demos_tf_download(id))
         .outline()
-        .small()
         .icon(IconName::Download)
-        .named(demo_button_label(saving))
-        // A demo without a file says so on its disabled button, so the row explains itself.
-        .when(!public, |button| {
-            let private = tr!("demos_tf.private");
-            button.label(private.clone()).named(private)
-        })
+        .accessibility_label(name.clone())
+        .when(!public, |button| button.label(name.clone()))
+        .when_some(download_text(saving), |button, percent| button.label(percent))
         .loading(saving.is_some())
         .disabled(!public || saving.is_some())
         .on_click(move |_, window, cx| {
             let _ = save_page.update(cx, |page, cx| page.save(id, window, cx));
         });
     let show_file = saved.then(|| {
-        Button::new(ids::demos_tf_show_file(id))
+        let button = Button::new(ids::demos_tf_show_file(id))
             .outline()
-            .small()
             .icon(IconName::FolderOpen)
-            .named(tr!("demos_tf.show_file"))
+            .accessibility_label(tr!("demos_tf.show_file"))
             .on_click(move |_, window, cx| {
                 let _ = show_page.update(cx, |_, cx| show_saved_demo(id, window, cx));
-            })
+            });
+        tipped(ids::demos_tf_show_file(id), tr!("demos_tf.show_file"), button)
     });
+    let download = tipped(ids::demos_tf_download(id), name, download);
     let under = (!fit.side_columns).then(|| {
         h_flex()
             .gap_2()
@@ -357,12 +362,20 @@ fn demo_row(
                 .w(ACTIONS)
                 .flex_none()
                 .flex()
-                .justify_end()
                 .gap_1()
                 .child(download)
                 .children(show_file),
         )
         .into_any_element()
+}
+
+// `button` in a holder showing `text` in GPUI's own tooltip, which the rows' list keeps
+// drawing; the button carries the same words as its accessible name.
+fn tipped(button_id: ElementId, text: SharedString, button: Button) -> impl IntoElement {
+    div()
+        .id(ids::demos_tf_tip_holder(&button_id))
+        .tooltip(tip(ids::DEMOS_TF_TIP, text))
+        .child(button)
 }
 
 // What follows the rows: the failed page's error with Retry, Keep looking past the skip

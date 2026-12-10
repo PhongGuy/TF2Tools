@@ -256,3 +256,55 @@ fn show_file_fits_an_800_px_window(cx: &mut TestAppContext) {
         left = part.right();
     }
 }
+
+// The row's actions follow Length at the row's own gap, with no empty stretch before them.
+#[gpui_kit::test]
+fn download_follows_length_closely(cx: &mut TestAppContext) {
+    let s = served(cx, &[demo(7)], Vec::new());
+    let length = support::bounds_of(cx, s.d.s.win, ids::demos_tf_row_duration(7)).unwrap();
+    let download = support::bounds_of(cx, s.d.s.win, ids::demos_tf_download(7)).unwrap();
+    let gap = download.left() - length.right();
+    assert!(gap <= px(16.5), "{gap:?} between {length:?} and {download:?}");
+}
+
+// A running save shows its percent on the button itself once the size is known.
+#[test]
+fn a_running_save_shows_its_percent_inline() {
+    use tf2tools_app::pages::demos_tf::text::download_text;
+    assert_eq!(download_text(None), None);
+    assert_eq!(download_text(Some(None)), None);
+    assert_eq!(download_text(Some(Some(42))).as_deref(), Some("42%"));
+}
+
+// Hovering a row's icon buttons names them in a tooltip.
+#[gpui_kit::test]
+fn the_row_buttons_name_themselves_on_hover(cx: &mut TestAppContext) {
+    use gpui_kit::AppContext as _;
+    use gpui_kit::test::TestWindowExt as _;
+    let target = tempfile::tempdir().unwrap();
+    let path = target.path().join("m.dem");
+    let s = served(cx, &[demo(7)], vec![path]);
+    s.server.mount_bytes(ROUTE, FILE.to_vec());
+    let hover_tip = |cx: &mut TestAppContext, id: gpui_kit::ElementId| {
+        cx.update_window(s.d.s.win, |_, w, cx| w.hover(id, cx))
+            .unwrap();
+        support::settle(cx, s.d.s.win);
+        cx.executor()
+            .advance_clock(std::time::Duration::from_millis(800));
+        support::settle(cx, s.d.s.win);
+        support::label_of(cx, s.d.s.win, ids::DEMOS_TF_TIP)
+    };
+    assert_eq!(
+        hover_tip(cx, ids::demos_tf_download(7)).as_deref(),
+        Some("Download demo")
+    );
+    support::click_id(cx, s.d.s.win, ids::demos_tf_download(7));
+    toast(cx, &s);
+    support::wait_real(cx, "Show file", |cx| {
+        support::present(cx, s.d.s.win, ids::demos_tf_show_file(7))
+    });
+    assert_eq!(
+        hover_tip(cx, ids::demos_tf_show_file(7)).as_deref(),
+        Some("Show file")
+    );
+}
