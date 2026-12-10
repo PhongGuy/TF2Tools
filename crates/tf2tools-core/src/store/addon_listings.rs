@@ -181,7 +181,7 @@ mod tests {
             date_added: 1_700_000_000,
             category_id: Some(1649),
             category_name: Some("Sub".to_owned()),
-            obsolete: id % 2 == 0,
+            obsolete: id.is_multiple_of(2),
             mature: false,
             profile_url: format!("https://gamebanana.com/mods/{id}"),
             tags: vec!["Dark".to_owned()],
