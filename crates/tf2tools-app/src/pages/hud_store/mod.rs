@@ -63,7 +63,8 @@ impl HudStorePage {
     pub fn select(&mut self, tab: HudStoreTab, window: &mut Window, cx: &mut Context<Self>) {
         self.tab = tab;
         if tab == HudStoreTab::Curated && self.curated.is_none() {
-            self.curated = Some(cx.new(|cx| CuratedTab::new(window, cx)));
+            let scroll = self.scroll.clone();
+            self.curated = Some(cx.new(|cx| CuratedTab::new(window, cx).in_page(scroll)));
         }
         if tab == HudStoreTab::GameBanana && self.gamebanana.is_none() {
             self.gamebanana = Some(cx.new(|cx| GameBananaTab::new(window, cx)));
