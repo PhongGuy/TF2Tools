@@ -11,6 +11,7 @@ pub mod label_option;
 pub mod loadout_board;
 pub mod profile_menu;
 pub mod scroll;
+pub mod search;
 pub mod store_error;
 pub mod sync_banner;
 pub mod sync_ring;

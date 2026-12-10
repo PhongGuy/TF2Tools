@@ -1124,3 +1124,12 @@ fn the_install_row_counts_one_assignment() {
     assert_eq!(installed_text(1), "Installed 1 crosshair assignment");
     assert_eq!(installed_text(3), "Installed 3 crosshair assignments");
 }
+
+#[gpui_kit::test]
+fn escape_and_the_clear_button_empty_the_search(cx: &mut TestAppContext) {
+    let env = support::env();
+    let s = support::shell_window(cx, &env, found(&env));
+    let page = open_crosshairs(cx, &s);
+    let input = cx.update(|cx| page.read(cx).search_input().clone());
+    support::assert_search_clears(cx, s.win, &input, ids::CROSSHAIRS_SEARCH_CLEAR);
+}

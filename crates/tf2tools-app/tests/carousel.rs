@@ -3,15 +3,19 @@ use crate::support;
 use std::sync::{Arc, Mutex};
 
 use gpui_kit::component::WindowExt as _;
+use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{AnyWindowHandle, AppContext as _, Entity, TestAppContext};
+use gpui_kit::{
+    Context, FocusHandle, IntoElement, ParentElement as _, Render, Styled as _, Window, div,
+};
 use tf2tools_app::ids;
 use tf2tools_app::remote_images::queue::MAX_FETCHES;
 use tf2tools_app::remote_images::{FetchFailure, ImageFetch, ImageKey, RemoteImage, RemoteImages};
 use tf2tools_app::services::Tf2State;
 use tf2tools_app::shell::route::Page;
 use tf2tools_app::tokio_bridge;
-use tf2tools_app::widgets::carousel::{Carousel, open_lightbox};
+use tf2tools_app::widgets::carousel::{Carousel, gallery_keys, open_lightbox};
 use tf2tools_core::{GbId, Provenance, Tf2Install};
 
 fn urls(n: usize) -> Vec<String> {
@@ -372,4 +376,90 @@ fn a_card_with_one_screenshot_has_no_arrows(cx: &mut TestAppContext) {
     let (_env, s, _) = card_with_gallery(cx, 1);
     assert!(!support::present(cx, s.win, ids::hud_shot_prev("flawhud")));
     assert!(!support::present(cx, s.win, ids::hud_shot_next("flawhud")));
+}
+
+// Opened from a library card, the lightbox steps on Left and Right with no click into it, and
+// Escape still closes it.
+#[gpui_kit::test]
+fn the_lightbox_steps_with_the_arrow_keys_and_escape_closes_it(cx: &mut TestAppContext) {
+    let (_env, s, _) = card_with_gallery(cx, 3);
+    support::click_id(cx, s.win, ids::hud_shot("flawhud"));
+    support::wait_real(cx, "the lightbox", |cx| {
+        support::present(cx, s.win, ids::LIGHTBOX)
+    });
+    let position = |cx: &mut TestAppContext| support::label_of(cx, s.win, ids::CAROUSEL_POSITION);
+    assert_eq!(position(cx).as_deref(), Some("1 / 3"));
+    support::press(cx, s.win, "right");
+    assert_eq!(position(cx).as_deref(), Some("2 / 3"));
+    support::press(cx, s.win, "left");
+    support::press(cx, s.win, "left");
+    assert_eq!(
+        position(cx).as_deref(),
+        Some("3 / 3"),
+        "left wraps as the button does"
+    );
+    support::press(cx, s.win, "escape");
+    assert!(!support::present(cx, s.win, ids::LIGHTBOX));
+}
+
+// A view holding a text field inside a gallery's key scope, as a dialog with a field would.
+struct FieldInGallery {
+    focus: FocusHandle,
+    carousel: Entity<Carousel>,
+    field: Entity<InputState>,
+}
+
+impl Render for FieldInGallery {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        gallery_keys(div().size_full(), &self.focus, &self.carousel)
+            .child(Input::new(&self.field))
+            .child(self.carousel.clone())
+    }
+}
+
+#[gpui_kit::test]
+fn a_focused_text_field_keeps_its_arrow_keys(cx: &mut TestAppContext) {
+    support::init(cx);
+    let (win, view) = cx
+        .update(|cx| {
+            gpui_kit::open_window(support::window_options(), cx, |window, cx| {
+                cx.new(|cx| FieldInGallery {
+                    focus: cx.focus_handle(),
+                    carousel: cx.new(|cx| Carousel::new(urls(3), 0, cx)),
+                    field: cx.new(|cx| InputState::new(window, cx)),
+                })
+            })
+        })
+        .unwrap();
+    let (focus, carousel, field) = cx.update(|cx| {
+        let v = view.read(cx);
+        (v.focus.clone(), v.carousel.clone(), v.field.clone())
+    });
+    cx.update_window(win, |_, window, cx| focus.focus(window, cx))
+        .unwrap();
+    support::press(cx, win, "right");
+    assert_eq!(
+        index(cx, &carousel),
+        1,
+        "the gallery steps while it holds focus"
+    );
+    cx.update_window(win, |_, window, cx| {
+        field.update(cx, |f, cx| {
+            f.set_value("ab", window, cx);
+            f.focus(window, cx);
+        })
+    })
+    .unwrap();
+    support::press(cx, win, "left");
+    assert_eq!(
+        index(cx, &carousel),
+        1,
+        "the field's Left moved the gallery"
+    );
+    support::press(cx, win, "backspace");
+    assert_eq!(
+        cx.update(|cx| field.read(cx).value()).as_ref(),
+        "b",
+        "Left moved the field's cursor"
+    );
 }
