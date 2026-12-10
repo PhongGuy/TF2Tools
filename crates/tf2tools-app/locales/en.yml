@@ -71,8 +71,7 @@ settings:
     crosshairs: { title: "Crosshair Store", description: "GameBanana crosshair mods" }
     gamebanana_huds: { title: "GameBanana HUD Store", description: "GameBanana HUD mods" }
     curated_huds: { title: "Curated HUD Store", description: "Curated HUDs from hud-db" }
-    addons: { title: "Addon Store", description: "Mastercomfig performance and QoL addons" }
-  save: "Save Settings"
+    addons: { title: "Add-on Store", description: "Mastercomfig performance and QoL add-ons" }
   licences:
     title: "Licences"
     description: "TF2Tools uses work and content made by others. These are their licences and credits."
@@ -197,12 +196,12 @@ nav:
   crosshair_maker: "Crosshair Maker"
   hud_maker: "HUD Maker"
   profiles: "Profiles"
-  addons: "Addons"
+  addons: "Add-ons"
   graphics: "Graphics"
   hud_store: "HUD Store"
   sound_store: "Sound Store"
   crosshair_store: "Crosshair Store"
-  addon_store: "Addon Store"
+  addon_store: "Add-on Store"
   maps: "Maps"
   logs_tf: "logs.tf"
   demos_tf: "Demos.tf"
@@ -301,11 +300,11 @@ addon_store:
   badge:
     update: "Update"
     installed: "Installed"
-  info: "These addons work best with a mastercomfig preset installed. Download addons to your library, then install them from the Addons page."
-  heading: "Mastercomfig performance and quality-of-life addons"
-  no_tf2: "Set the TF2 folder in Settings to install addons."
-  syncing: "Syncing addons..."
-  unloaded: "Could not load addons"
+  info: "These add-ons work best with a mastercomfig preset installed. Download add-ons to your library, then install them from the Add-ons page."
+  heading: "Mastercomfig performance and quality-of-life add-ons"
+  no_tf2: "Set the TF2 folder in Settings to install add-ons."
+  syncing: "Syncing add-ons..."
+  unloaded: "Could not load add-ons"
   empty: "No add-ons found"
   empty_tag: "No add-ons with this tag"
   tag_partial: "GameBanana can't filter by tag, so TF2Tools checks a few pages at a time."
@@ -322,6 +321,7 @@ addon_store:
     most_downloaded: "Most downloaded"
     newest: "Newest"
   category:
+    title: "Category:"
     all: "All"
     all_weapons: "All weapons"
   hint:
@@ -377,13 +377,13 @@ store_download:
       huds: "HUD downloaded"
       sounds: "Sound downloaded"
       crosshairs: "Crosshair downloaded"
-      addons: "Addon downloaded"
+      addons: "Add-on downloaded"
       items: "Item downloaded"
     failed:
       huds: "Failed to download HUD"
       sounds: "Failed to download sound"
       crosshairs: "Failed to download crosshair"
-      addons: "Failed to download addon"
+      addons: "Failed to download add-on"
       items: "Failed to download item"
     added: "%{name} added to your library"
   stayed: "%{message} Still in your library: %{items}."
@@ -417,9 +417,9 @@ addon_detail:
     remove: "Remove"
     removing: "Removing..."
   activity:
-    installed: "Installed addon: %{name}"
+    installed: "Installed add-on: %{name}"
   toast:
-    installed: "Addon installed"
+    installed: "Add-on installed"
 
 sound_store:
   source: "Hitsounds and killsounds from GameBanana."
@@ -820,7 +820,7 @@ profiles:
     addons_only_off: "Add-ons switched on here are turned on; the rest stay as they are."
     addons_need_graphics: "Add-ons need mastercomfig, and Graphics is set to None"
     addons_empty: "No mastercomfig add-ons in your library yet."
-    addons_store: "Open the Addon Store"
+    addons_store: "Open the Add-on Store"
   toast:
     saved: "%{name} saved."
     saved_active: "%{name} saved. Apply it to use the changes."
@@ -961,8 +961,8 @@ confirm:
     body: { one: "%{count} weapon goes back to the default crosshair. Your library keeps every crosshair.", other: "%{count} weapons go back to the default crosshair. Your library keeps every crosshair." }
   remove: "Remove"
   delete_addon:
-    title: "Delete Addon"
-    body: "Are you sure you want to remove this addon from your library? If installed, it will also be removed from TF2."
+    title: "Delete Add-on"
+    body: "Are you sure you want to remove this add-on from your library? If installed, it will also be removed from TF2."
   remove_gb_map:
     title: "Remove Map"
     body: "Are you sure you want to remove %{name}? It will be removed from TF2."
@@ -971,7 +971,7 @@ confirm:
     body: "%{name} will be deleted from TF2. You can download it again later."
   addon_needs_mastercomfig:
     title: "mastercomfig needed"
-    body: "This addon needs mastercomfig. Install both?"
+    body: "This add-on needs mastercomfig. Install both?"
     ok: "Install both"
   discard_changes:
     title: "Unsaved changes"
@@ -1186,12 +1186,12 @@ sounds:
     uninstalled_killsound: "Uninstalled killsound"
 
 addons:
-  no_tf2: "Set the TF2 folder in Settings to manage addons."
+  no_tf2: "Set the TF2 folder in Settings to manage add-ons."
   count:
-    none: "No addons in library"
+    none: "No add-ons in library"
     some: "%{library} in library, %{installed} installed"
   heading:
-    installed: "Installed Addons"
+    installed: "Installed Add-ons"
     library: "Your Library"
     gamebanana: "GameBanana add-ons"
   section:
@@ -1202,12 +1202,12 @@ addons:
     gamefiles: "Game files"
     maps: "Maps"
   empty:
-    installed_title: "No addons installed"
-    installed_body: "Install addons from your library below or browse the Addon Store."
-    library_title: "No addons in your library"
-    library_body: "Browse the Addon Store to find performance and quality-of-life addons for TF2."
+    installed_title: "No add-ons installed"
+    installed_body: "Install add-ons from your library below or browse the Add-on Store."
+    library_title: "No add-ons in your library"
+    library_body: "Browse the Add-on Store to find performance and quality-of-life add-ons for TF2."
   button:
-    browse: "Browse Addon Store"
+    browse: "Browse Add-on Store"
     update: "Update"
     install: "Install"
     uninstall: "Uninstall"
@@ -1222,16 +1222,16 @@ addons:
   card:
     by: "by %{author}"
   toast:
-    installed_title: "Addon installed"
+    installed_title: "Add-on installed"
     installed: "%{name} is now active"
-    uninstalled_title: "Addon uninstalled"
+    uninstalled_title: "Add-on uninstalled"
     uninstalled: "%{name} has been removed"
-    removed_title: "Addon removed"
+    removed_title: "Add-on removed"
     removed: "%{name} removed from library"
   activity:
-    installed: "Installed addon: %{name}"
-    uninstalled: "Uninstalled addon: %{name}"
-    deleted: "Deleted addon from library: %{name}"
+    installed: "Installed add-on: %{name}"
+    uninstalled: "Uninstalled add-on: %{name}"
+    deleted: "Deleted add-on from library: %{name}"
   movement:
     keys: "Your %{keys} keys now use it."
     unbound: "No key moves you %{directions}, so set one in TF2."
@@ -1423,8 +1423,8 @@ hud_maker:
     misfits: { one: "%{count} option doesn't fit this version of the HUD.", other: "%{count} options don't fit this version of the HUD." }
     restart: "Takes effect after TF2 restarts."
     already_on: "This HUD already does this."
-    get_viewmodels: "Get Transparent Viewmodels from the Addon store first."
-    needs_viewmodels: "Needs Transparent Viewmodels. Get it from the Addon store, then turn it on at the end of the options."
+    get_viewmodels: "Get Transparent Viewmodels from the Add-on Store first."
+    needs_viewmodels: "Needs Transparent Viewmodels. Get it from the Add-on Store, then turn it on at the end of the options."
     turn_on_viewmodels: "Needs Transparent viewmodels turned on at the end of the options."
     no_tf2: "TF2 wasn't found. Set the TF2 folder in Settings to use Transparent viewmodels."
     hud_crosshair_note: "This crosshair is drawn by the HUD itself. It is separate from the weapon crosshairs on the Crosshairs page."
@@ -2681,7 +2681,7 @@ messages:
     hud_gone: "This HUD isn't in your library any more."
     gb_install:
       io: "Couldn't write the add-on into TF2. Make sure your disk has free space, then try again."
-      not_in_library: "This add-on's files are no longer in your library. Install it again from the Addon Store."
+      not_in_library: "This add-on's files are no longer in your library. Install it again from the Add-on Store."
     gb_map_install:
       io: "Couldn't write the map into TF2. If TF2 is running, close it and try again. Otherwise make sure your disk has free space."
     gb_map_remove:
@@ -2809,7 +2809,7 @@ messages:
   addon_install:
     reinstall_gone: "This add-on is no longer on GameBanana and its copy in your library is incomplete, so it can't be installed again. Remove it."
     map_reinstall_gone: "This map is no longer on GameBanana, so it can't be installed again. Remove it."
-    unknown_section: "TF2Tools can't tell where this add-on goes. Remove it, then install it again from the Addon Store."
+    unknown_section: "TF2Tools can't tell where this add-on goes. Remove it, then install it again from the Add-on Store."
   huds:
     download_gone: "This HUD is no longer in the HUD Store."
   maps:
@@ -2871,8 +2871,8 @@ messages:
       unavailable: "Couldn't play this preview. Try again later."
       gone: "This sound is no longer in the store."
     install:
-      io: "Couldn't copy the addon into TF2. Make sure TF2Tools can write to your TF2 folder, then try again."
-      not_in_library: "This addon is no longer in your library. Download it again."
+      io: "Couldn't copy the add-on into TF2. Make sure TF2Tools can write to your TF2 folder, then try again."
+      not_in_library: "This add-on is no longer in your library. Download it again."
       unknown: "Something went wrong while installing. Try again later."
   map:
     database: "TF2Tools couldn't update its map list. Restart TF2Tools and try again."
@@ -2895,7 +2895,7 @@ messages:
       gamebanana_huds: "Failed to sync GameBanana HUDs"
       sounds: "Failed to sync Sounds"
       crosshairs: "Failed to sync Crosshairs"
-      addons: "Failed to sync Addons"
+      addons: "Failed to sync Add-ons"
       store: "Failed to sync Store"
   action:
     load_settings: "Couldn't load settings"
@@ -2912,8 +2912,8 @@ messages:
     read_store: "Failed to read the store"
     play_sound: "Failed to play sound"
     play_preview: "Couldn't play the preview"
-    download_addon: "Failed to download addon"
-    install_addon: "Failed to install addon"
+    download_addon: "Failed to download add-on"
+    install_addon: "Failed to install add-on"
     list_addons: "Couldn't list add-ons"
     record_addon_gone: "Couldn't record the add-on as gone"
     addon_installed: "Add-on installed"
@@ -2933,9 +2933,9 @@ messages:
     save_crosshairs: "Couldn't save your crosshairs to TF2"
     crosshairs_fixed: "Fixed your crosshairs for the latest TF2 update"
     fix_crosshairs_failed: "Couldn't fix your crosshairs for the latest TF2 update"
-    uninstall_addon: "Failed to uninstall addon"
-    delete_addon: "Failed to delete addon"
-    load_addons: "Failed to load addons"
+    uninstall_addon: "Failed to uninstall add-on"
+    delete_addon: "Failed to delete add-on"
+    load_addons: "Failed to load add-ons"
     load_the_store: "Failed to load the store"
     load_grid_lines: "Couldn't load the grid lines"
     save_grid_lines: "Couldn't save the grid lines"
@@ -3056,7 +3056,7 @@ activity_log:
     hud: "HUD"
     sound: "Sound"
     crosshair: "Crosshair"
-    addon: "Addon"
+    addon: "Add-on"
     profile: "Profile"
     store: "Store"
     system: "System"
@@ -3091,19 +3091,19 @@ activity_log:
       huds: { one: "Synced %{count} HUDs from GameBanana", other: "Synced %{count} HUDs from GameBanana" }
       sounds: { one: "Synced %{count} sounds from GameBanana", other: "Synced %{count} sounds from GameBanana" }
       crosshairs: { one: "Synced %{count} crosshairs from GameBanana", other: "Synced %{count} crosshairs from GameBanana" }
-      addons: { one: "Synced %{count} addons from mastercomfig", other: "Synced %{count} addons from mastercomfig" }
+      addons: { one: "Synced %{count} add-ons from mastercomfig", other: "Synced %{count} add-ons from mastercomfig" }
       curated: { one: "Synced %{count} curated HUDs", other: "Synced %{count} curated HUDs" }
     downloaded:
       gb_hud: "Downloaded HUD from GameBanana: %{name}"
       sound: "Downloaded sound from store: %{name}"
       crosshair: "Downloaded crosshair from store: %{name}"
-      addon: "Downloaded addon to library: %{name}"
+      addon: "Downloaded add-on to library: %{name}"
       hud: "Downloaded HUD: %{name}"
     failed:
       gb_hud: "HUD download failed (GameBanana ID: %{id})"
       sound: "Sound download failed (GameBanana ID: %{id})"
       crosshair: "Crosshair download failed (GameBanana ID: %{id})"
-      addon: "Addon download failed: %{name}"
+      addon: "Add-on download failed: %{name}"
       hud: "HUD download failed: %{name}"
     gamebanana_id: "GameBanana ID: %{id}"
 

@@ -63,8 +63,8 @@ impl PathPicker for NativePicker {
             .spawn(async move { answer.await.ok()?.ok()??.into_iter().next() })
     }
 
-    fn save_to(&self, _: PickKind, suggested_name: &str, cx: &App) -> Task<Option<PathBuf>> {
-        let dir = std::env::home_dir().unwrap_or_else(std::env::temp_dir);
+    fn save_to(&self, kind: PickKind, suggested_name: &str, cx: &App) -> Task<Option<PathBuf>> {
+        let dir = save_dir(kind, cx);
         let answer = cx.prompt_for_new_path(&dir, Some(suggested_name));
         cx.background_executor()
             .spawn(async move { answer.await.ok()?.ok()? })
@@ -73,6 +73,29 @@ impl PathPicker for NativePicker {
     fn reveal(&self, path: &Path, cx: &App) {
         cx.reveal_path(path);
     }
+}
+
+/// The folder a demo's save dialog opens in: `tf_dir`'s demos folder, else `tf_dir` itself,
+/// else `downloads`, whichever exists first; `home` when none does.
+pub fn demo_save_dir(tf_dir: Option<&Path>, downloads: Option<&Path>, home: &Path) -> PathBuf {
+    let demos = tf_dir.map(|tf| tf.join("demos"));
+    [demos.as_deref(), tf_dir, downloads]
+        .into_iter()
+        .flatten()
+        .find(|dir| dir.is_dir())
+        .map_or_else(|| home.to_owned(), Path::to_owned)
+}
+
+// Where a save dialog for `kind` opens: TF2's own demos folder for a demo, home otherwise.
+fn save_dir(kind: PickKind, cx: &App) -> PathBuf {
+    let home = std::env::home_dir().unwrap_or_else(std::env::temp_dir);
+    if kind != PickKind::Demo {
+        return home;
+    }
+    let tf_dir = cx
+        .try_global::<crate::services::Tf2Global>()
+        .and_then(|tf2| tf2.0.read(cx).install().map(|install| install.tf_dir()));
+    demo_save_dir(tf_dir.as_deref(), dirs::download_dir().as_deref(), &home)
 }
 
 /// One entry in an open dialog's file-type list: a translated label and the lowercase

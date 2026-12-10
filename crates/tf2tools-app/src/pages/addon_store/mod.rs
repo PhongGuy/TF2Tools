@@ -1,4 +1,4 @@
-//! The Addon Store page: a mastercomfig tab of addons with Download, Update and Installed
+//! The Add-on Store page: a mastercomfig tab of addons with Download, Update and Installed
 //! states, then one tab per GameBanana section.
 
 pub mod card;
@@ -56,7 +56,7 @@ pub fn info_text() -> SharedString {
     tr!("addon_store.info")
 }
 
-/// An underlined word in the Addon Store's info box.
+/// An underlined word in the Add-on Store's info box.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum InfoLink {
     /// "mastercomfig": opens mastercomfig's site.
@@ -109,7 +109,7 @@ pub fn info_links(info: &str) -> Vec<(InfoLink, std::ops::Range<usize>)> {
     links
 }
 
-/// Which of the Addon Store's tabs shows.
+/// Which of the Add-on Store's tabs shows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AddonStoreTab {
     Mastercomfig,
@@ -137,7 +137,7 @@ impl AddonStoreTab {
 /// The library's addons by name, as the last load read them.
 type Library = Rc<HashMap<AddonName, AddonEntry>>;
 
-/// The Addon Store. The whole addon table and the library's addons load together off the UI
+/// The Add-on Store. The whole addon table and the library's addons load together off the UI
 /// thread, and reload when TF2's state changes or an addon sync ends.
 pub struct AddonStorePage {
     items: Rc<[StoreItem]>,

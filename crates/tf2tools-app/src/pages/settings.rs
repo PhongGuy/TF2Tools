@@ -1,7 +1,7 @@
 //! v5's Settings page: the app version with update status and actions, the language, the TF2 path
 //! with Browse and Auto-detect, the preview volume, a Storage card of what TF2Tools keeps on disk,
-//! the logs.tf options, one Stores card with each store's Resync, the cache duration and the mature
-//! switch, and Save. Below them, a Licences card shows the third-party notices the app carries, and
+//! the logs.tf options, and one Stores card with each store's Resync, the cache duration and the
+//! mature switch. Every setting saves as it changes. Below them, a Licences card shows the third-party notices the app carries, and
 //! a Help and feedback card links to the help page and the place to report a problem.
 
 use std::cell::RefCell;
@@ -12,12 +12,13 @@ use std::rc::Rc;
 use gpui_kit::component::IndexPath;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::chart::PieChart;
-use gpui_kit::component::input::{Input, InputState};
+use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::searchable_list::SearchableListItem;
 use gpui_kit::component::select::{Select, SelectEvent, SelectState};
-use gpui_kit::component::slider::{Slider, SliderState};
+use gpui_kit::component::slider::{Slider, SliderEvent, SliderState};
 use gpui_kit::component::switch::Switch;
 use gpui_kit::component::{ActiveTheme as _, Disableable as _, h_flex, v_flex};
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, AnyWindowHandle, App, AppContext as _, Context, Entity, Font, FontWeight, Hsla,
     InteractiveElement as _, IntoElement, ParentElement as _, Pixels, Render, ScrollHandle,
@@ -26,8 +27,8 @@ use gpui_kit::{
 };
 
 use tf2tools_core::{
-    KeepFullLogs, LogLevel, LogsSpace, NewLogEntry, Settings, SettingsError, StorageKind,
-    StorageUse, StoreKind, StoreSyncStatus, Tf2Install,
+    KeepFullLogs, LogLevel, LogsSpace, NewLogEntry, Settings, StorageKind, StorageUse, StoreKind,
+    StoreSyncStatus, Tf2Install,
 };
 
 use crate::activity;
@@ -43,6 +44,7 @@ use crate::log_nicknames::LogNicknames;
 use crate::logs_trim::{LogsTrim, LogsTrimEvent};
 use crate::mature::MatureAddons;
 use crate::notices::{self, Notice};
+use crate::pages::logs_tf::list::MAX_WIDTH;
 use crate::picker::PickKind;
 use crate::services::{Services, Tf2State, run_blocking, tf2_state};
 use crate::shell::CONTENT_PADDING;
@@ -51,6 +53,7 @@ use crate::shell::toast::{ToastKind, error_label, toast, toast_error};
 use crate::sync::{SyncEvent, SyncHub, sync_hub};
 use crate::updater::{self, updater};
 use crate::widgets::scroll::{BAR_WIDTH, scroll_area};
+use crate::widgets::tip::tip;
 
 /// What the page is waiting on; while set, the form's buttons are disabled.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -258,8 +261,10 @@ pub fn storage_slices(space: &StorageUse) -> Vec<(StorageKind, u64, u32)> {
         .collect()
 }
 
-/// The Settings form. The shell keeps it across visits, so unsaved edits stay until Save; it
-/// loads the saved settings on creation and rereads them each time it shows again.
+/// The Settings form. Every field saves as it changes: the TF2 path once it is picked, found or
+/// typed and confirmed with Enter or by leaving the field, since a half-typed path is no install.
+/// The shell keeps the page across visits; it loads the saved settings on creation and rereads
+/// them each time it shows again.
 pub struct SettingsPage {
     window: AnyWindowHandle,
     path: Entity<InputState>,
@@ -268,6 +273,8 @@ pub struct SettingsPage {
     /// The path and hours last read or saved; a field still holding them is untouched.
     saved_path: SharedString,
     saved_hours: u32,
+    /// The last typed path that failed to save, so leaving the field again says nothing new.
+    failed_path: Option<SharedString>,
     /// The install select, present only after Auto-detect found several installs.
     candidates: Option<Candidates>,
     language: Entity<SelectState<Vec<LanguageRow>>>,
@@ -415,6 +422,24 @@ impl SettingsPage {
         let volume_bound = bind_slider(&volume, window, cx);
         cx.observe(&cache_hours, |_, _, cx| cx.notify()).detach();
         cx.observe(&path, |_, _, cx| cx.notify()).detach();
+        // The duration saves when the slider is let go; the path on Enter, or on leaving the
+        // field with a new path in it.
+        cx.subscribe_in(&cache_hours, window, |page, _, event, _, cx| {
+            if let SliderEvent::Release(_) = event {
+                page.save_hours(cx);
+            }
+        })
+        .detach();
+        cx.subscribe_in(&path, window, |page, input, event, window, cx| {
+            let typed = input.read(cx).value();
+            let enter = matches!(event, InputEvent::PressEnter { .. });
+            let left =
+                matches!(event, InputEvent::Blur) && page.failed_path.as_ref() != Some(&typed);
+            if enter || left {
+                page.save_path(window, cx);
+            }
+        })
+        .detach();
         let mature = MatureAddons::global(cx);
         cx.observe(&mature, |_, _, cx| cx.notify()).detach();
         let nicknames = LogNicknames::global(cx);
@@ -459,6 +484,7 @@ impl SettingsPage {
             cache_hours,
             saved_path: SharedString::default(),
             saved_hours: 0,
+            failed_path: None,
             candidates: None,
             language,
             trim,
@@ -727,7 +753,7 @@ impl SettingsPage {
         });
     }
 
-    // Asks for a folder and puts it in the input; a cancel leaves the input as it was.
+    // Asks for a folder, puts it in the input and saves it; a cancel leaves the input as it was.
     fn browse(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let picking = cx.global::<Services>().picker.pick(PickKind::Tf2Folder, cx);
         self.busy = Some(Busy::Browse);
@@ -735,20 +761,21 @@ impl SettingsPage {
         cx.spawn_in(window, async move |page, cx| {
             let picked = picking.await;
             let _ = page.update_in(cx, |page, window, cx| {
+                page.busy = None;
+                cx.notify();
                 if let Some(path) = picked {
                     let path = path.display().to_string();
                     page.path
                         .update(cx, |input, cx| input.set_value(path, window, cx));
+                    page.save_path(window, cx);
                 }
-                page.busy = None;
-                cx.notify();
             });
         })
         .detach();
     }
 
-    // Runs the detector off the UI thread and fills the input with the first install; with
-    // several, a select lists them all. Nothing is saved until Save.
+    // Runs the detector off the UI thread and fills the input with the first install and saves
+    // it; with several, a select lists them all and saves the one picked.
     fn detect(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let detecting = run_blocking(cx, |s| {
             (s.detector)()
@@ -779,6 +806,7 @@ impl SettingsPage {
                 };
                 page.path
                     .update(cx, |input, cx| input.set_value(first.clone(), window, cx));
+                page.save_typed(false, window, cx);
                 let description = if paths.len() == 1 {
                     first
                 } else {
@@ -821,7 +849,7 @@ impl SettingsPage {
     }
 
     // The keep select over the trim job's figures. Every landed pass retitles the rows and
-    // shows the saved choice; a confirmed row goes to the job at once, outside "Save Settings".
+    // shows the saved choice; a confirmed row goes to the job at once.
     fn keep_select(
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -893,7 +921,8 @@ impl SettingsPage {
         cx.refresh_windows();
     }
 
-    // A select over `paths` with the first chosen; confirming a row puts its path in the input.
+    // A select over `paths` with the first chosen; confirming a row puts its path in the input
+    // and saves it.
     fn candidate_select(
         &self,
         paths: Vec<SharedString>,
@@ -910,77 +939,66 @@ impl SettingsPage {
             if let SelectEvent::Confirm(Some(path)) = event {
                 page.path
                     .update(cx, |input, cx| input.set_value(path.clone(), window, cx));
+                page.save_typed(false, window, cx);
             }
         })
         .detach();
         select
     }
 
-    /// Validates a non-empty path before any write, so a bad path leaves the database as it
-    /// was; an empty one keeps the saved path, as v5 does. A found install then drives `Tf2State`.
-    pub fn save(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    /// Saves the typed TF2 path once it differs from the saved one. A non-empty path is
+    /// validated before any write, so a bad path leaves the database as it was; an empty one
+    /// keeps the saved path, as v5 does. A found install then drives `Tf2State`.
+    pub fn save_path(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.save_typed(true, window, cx);
+    }
+
+    // `save_path`, saying "Settings saved" only when `announce`: Auto-detect has said what it
+    // found already, so its save speaks only to fail.
+    fn save_typed(&mut self, announce: bool, window: &mut Window, cx: &mut Context<Self>) {
         let typed = self.path.read(cx).value();
         let path = typed.trim().to_owned();
-        let hours = whole(&self.cache_hours, cx).clamp(1, 720);
+        if !self.loaded || path.is_empty() || typed == self.saved_path {
+            return;
+        }
         let saving = run_blocking(cx, move |s| {
-            let failed = |e: SettingsError| {
-                describe_settings(&e).into_op(tr!("messages.action.save_failed"))
-            };
-            let install = if path.is_empty() {
-                None
-            } else {
-                let install = Tf2Install::from_path(Path::new(&path)).map_err(|e| {
-                    describe_tf2_folder(&e).into_op(tr!("messages.action.save_failed"))
-                })?;
-                s.db.set_tf2_path(Some(install.game_dir()))
-                    .map_err(failed)?;
-                Some(install)
-            };
-            s.db.set_sync_cache_hours(hours).map_err(failed)?;
-            let entry = NewLogEntry::new(
-                LogLevel::Info,
-                "settings",
-                "update",
-                tr!("settings.activity.updated").to_string(),
-            );
-            activity::write(s, &entry);
+            let install = Tf2Install::from_path(Path::new(&path))
+                .map_err(|e| describe_tf2_folder(&e).into_op(tr!("messages.action.save_failed")))?;
+            s.db.set_tf2_path(Some(install.game_dir()))
+                .map_err(|e| describe_settings(&e).into_op(tr!("messages.action.save_failed")))?;
+            write_updated(s);
             Ok(install)
         });
         self.busy = Some(Busy::Save);
         cx.notify();
         // The state and the toast go through the app and the window, so they land even if the
-        // page is gone; the page only takes its busy flag and its new untouched values.
+        // page is gone; the page only takes its busy flag and its new saved path.
         let win = window.window_handle();
         cx.spawn(async move |page, cx| {
             let saved = saving.await;
-            // The volume goes through its one writer, so Save can't undo a newer drag.
-            let saved = match saved {
-                Ok(install) => cx
-                    .update(|cx| shared_volume(cx).update(cx, |shared, cx| shared.save(cx)))
-                    .await
-                    .map(|()| install),
-                failed => failed,
-            };
             let ok = saved.is_ok();
             cx.update(|cx| {
-                if let Ok(Some(install)) = &saved {
+                if let Ok(install) = &saved {
                     tf2_state(cx).update(cx, |tf2, cx| {
                         *tf2 = Tf2State::Found(install.clone());
                         cx.notify();
                     });
                 }
                 let _ = win.update(cx, |_, window, cx| match &saved {
-                    Ok(_) => {
+                    Ok(_) if announce => {
                         let saved = tr!("settings.toast.saved");
                         toast(window, cx, ToastKind::Success, saved, "")
                     }
+                    Ok(_) => {}
                     Err(err) => toast_error(window, cx, err),
                 });
             });
             let _ = page.update(cx, |page, cx| {
                 if ok {
                     page.saved_path = typed;
-                    page.saved_hours = hours;
+                    page.failed_path = None;
+                } else {
+                    page.failed_path = Some(typed);
                 }
                 page.busy = None;
                 cx.notify();
@@ -988,6 +1006,42 @@ impl SettingsPage {
         })
         .detach();
     }
+
+    // Saves the cache duration once it differs from the saved one; only a failure is said.
+    fn save_hours(&mut self, cx: &mut Context<Self>) {
+        let hours = whole(&self.cache_hours, cx).clamp(1, 720);
+        if !self.loaded || hours == self.saved_hours {
+            return;
+        }
+        let saving = run_blocking(cx, move |s| {
+            s.db.set_sync_cache_hours(hours)
+                .map_err(|e| describe_settings(&e).into_op(tr!("messages.action.save_failed")))?;
+            write_updated(s);
+            Ok(())
+        });
+        let win = self.window;
+        cx.spawn(async move |page, cx| {
+            let saved = saving.await;
+            let _ = cx.update_window(win, |_, window, cx| match &saved {
+                Ok(()) => {
+                    let _ = page.update(cx, |page, _| page.saved_hours = hours);
+                }
+                Err(err) => toast_error(window, cx, err),
+            });
+        })
+        .detach();
+    }
+}
+
+// Notes a saved settings change in the activity log.
+fn write_updated(s: &Services) {
+    let entry = NewLogEntry::new(
+        LogLevel::Info,
+        "settings",
+        "update",
+        tr!("settings.activity.updated").to_string(),
+    );
+    activity::write(s, &entry);
 }
 
 /// v5's `formatDate`: "Never" without a sync, "Unknown" for a time that does not parse, else
@@ -1018,7 +1072,7 @@ pub fn format_hours(hours: u32) -> String {
     }
 }
 
-// Saves the moment it flips, outside "Save Settings", as an open log redraws on it.
+// Saves the moment it flips, as an open log redraws on it.
 fn nicknames_switch(cx: &mut App) -> AnyElement {
     let nicknames = LogNicknames::global(cx);
     Switch::new(ids::SETTINGS_LOG_NICKNAMES)
@@ -1028,7 +1082,7 @@ fn nicknames_switch(cx: &mut App) -> AnyElement {
         .into_any_element()
 }
 
-// Saves the moment it flips, outside "Save Settings", as the add-on tabs relist on it.
+// Saves the moment it flips, as the add-on tabs relist on it.
 fn mature_switch(cx: &mut App) -> AnyElement {
     let mature = MatureAddons::global(cx);
     Switch::new(ids::SETTINGS_MATURE_ADDONS)
@@ -1172,7 +1226,7 @@ fn help_content() -> AnyElement {
         .into_any_element()
 }
 
-// A slider's single value as the whole number the label and Save use.
+// A slider's single value as the whole number the label and the save use.
 fn whole(slider: &Entity<SliderState>, cx: &App) -> u32 {
     slider.read(cx).value().start().round() as u32
 }
@@ -1367,6 +1421,7 @@ impl Render for SettingsPage {
         let muted = cx.theme().muted_foreground;
         let volume = whole(&self.volume, cx);
         let hours = whole(&self.cache_hours, cx);
+        let path_text = self.path.read(cx).value();
 
         let version = labelled(
             ids::SETTINGS_VERSION,
@@ -1422,10 +1477,14 @@ impl Render for SettingsPage {
                 h_flex()
                     .gap_2()
                     .child(
+                        // A path longer than the field shows whole in the tooltip.
                         div()
                             .id(ids::SETTINGS_PATH)
                             .test_support()
                             .flex_1()
+                            .when(!path_text.is_empty(), |el| {
+                                el.tooltip(tip(ids::SETTINGS_PATH_TIP, path_text.clone()))
+                            })
                             .child(Input::new(&self.path)),
                     )
                     .child(
@@ -1526,7 +1585,7 @@ impl Render for SettingsPage {
             .child(
                 v_flex()
                     .w_full()
-                    .max_w(px(512.))
+                    .max_w(MAX_WIDTH)
                     .mx_auto()
                     .px_6()
                     .gap_4()
@@ -1573,19 +1632,6 @@ impl Render for SettingsPage {
                         Some(stores.into_any_element()),
                         cx,
                     ))
-                    // v5's default-size button (h-9 px-4), at its own width.
-                    .child(
-                        h_flex().child(
-                            Button::new(ids::SETTINGS_SAVE)
-                                .primary()
-                                .h_9()
-                                .px_4()
-                                .label(tr!("settings.save"))
-                                .loading(self.busy == Some(Busy::Save))
-                                .disabled(busy)
-                                .on_click(cx.listener(|page, _, window, cx| page.save(window, cx))),
-                        ),
-                    )
                     .child(card(
                         tr!("settings.licences.title"),
                         tr!("settings.licences.description"),

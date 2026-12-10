@@ -10,9 +10,9 @@ use std::time::{Duration, Instant};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::IndexPath;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::input::{Input, InputEvent, InputState};
+use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::select::{Select, SelectEvent, SelectState};
-use gpui_kit::component::{ActiveTheme as _, Icon, h_flex, v_flex};
+use gpui_kit::component::{ActiveTheme as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, Entity, FontWeight, InteractiveElement as _,
@@ -38,6 +38,7 @@ use crate::sync::{SyncEvent, SyncHub, sync_hub};
 use crate::widgets::card_grid::{CardGrid, SHELL_CHROME_WIDTH, columns_for_store};
 use crate::widgets::label_option::LabelOption;
 use crate::widgets::labelled;
+use crate::widgets::search::search_input;
 use crate::widgets::store_error::store_error_line;
 use feed::{
     Feed, FeedItem as _, Gate, PAGE, REQUERY_INTERVAL, Throttle, anchored_scroll, first_visible,
@@ -172,7 +173,7 @@ fn sort_rows() -> Vec<LabelOption> {
 }
 
 // Each store's texts are whole sentences per kind, so a language can inflect the noun; the
-// Addon Store and any later kind read the generic "items" wording.
+// Add-on Store and any later kind read the generic "items" wording.
 fn search_placeholder(kind: StoreKind) -> SharedString {
     match kind {
         StoreKind::CuratedHuds | StoreKind::GameBananaHuds => tr!("store_grid.search.huds"),
@@ -282,7 +283,11 @@ impl StoreGrid {
         cx: &mut Context<Self>,
     ) -> Self {
         let placeholder = search_placeholder(config.kind);
-        let search_input = cx.new(|cx| InputState::new(window, cx).placeholder(placeholder));
+        let search_input = cx.new(|cx| {
+            InputState::new(window, cx)
+                .placeholder(placeholder)
+                .clean_on_escape()
+        });
         let sort_select =
             cx.new(|cx| SelectState::new(sort_rows(), Some(IndexPath::default()), window, cx));
         let mut subscriptions = vec![
@@ -464,6 +469,11 @@ impl StoreGrid {
                 grid.restart(cx);
             });
         }));
+    }
+
+    /// The store search box.
+    pub fn search_input(&self) -> &Entity<InputState> {
+        &self.search_input
     }
 
     /// The search the grid queries, once typing has paused.
@@ -962,9 +972,13 @@ impl StoreGrid {
             .test_support()
             .w(px(288.))
             .child(
-                Input::new(&self.search_input)
-                    .h_9()
-                    .prefix(Icon::new(IconName::Search).text_color(cx.theme().muted_foreground)),
+                search_input(
+                    &self.search_input,
+                    ids::STORE_SEARCH_CLEAR,
+                    cx.theme().muted_foreground,
+                    cx,
+                )
+                .h_9(),
             )
     }
 

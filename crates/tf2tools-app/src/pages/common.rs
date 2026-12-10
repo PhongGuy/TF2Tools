@@ -20,6 +20,7 @@ use crate::ids;
 use crate::shell::route::{NavigateTo, Page};
 use crate::store_detail::OnTag;
 use crate::widgets::labelled;
+use crate::widgets::tip::tip;
 
 /// v5's size-sm button with an icon (h-8 px-2.5): kit Medium height with this padding.
 pub(super) const SM_ICON_PX: Pixels = px(10.);
@@ -151,8 +152,8 @@ pub(crate) fn removable_filter_badge<I: Into<ElementId>, T: Into<SharedString>>(
     button.min_w_0().overflow_hidden().child(steady(body))
 }
 
-/// A store tag as a button: `tag_badge`'s outline pill, truncating at its row's width, on the
-/// tab order with Enter and Space as a click. A click stops there, so the card behind stays
+/// A store tag as a button: `tag_badge`'s outline pill, truncating at its row's width with the
+/// whole tag in a tooltip, on the tab order with Enter and Space as a click. A click stops there, so the card behind stays
 /// shut, and hands the tag text to `on_tag`.
 pub(crate) fn tag_button(
     id: impl Into<ElementId>,
@@ -185,6 +186,7 @@ pub(crate) fn styled_tag_button(
         .max_w_full()
         .overflow_hidden()
         .cursor_pointer()
+        .tooltip(tip(ids::STORE_TAG_TIP, text.clone()))
         .on_click(move |_, window, cx| {
             cx.stop_propagation();
             on_tag(&clicked, window, cx);

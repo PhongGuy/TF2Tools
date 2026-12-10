@@ -502,7 +502,7 @@ fn without_the_addon_the_row_says_where_to_get_it(cx: &mut TestAppContext) {
     let (_env, s, _page) = opened(cx);
     assert_eq!(
         support::label_of(cx, s.win, ids::HUD_MAKER_VIEWMODELS).as_deref(),
-        Some("Get Transparent Viewmodels from the Addon store first.")
+        Some("Get Transparent Viewmodels from the Add-on Store first.")
     );
 }
 
@@ -543,7 +543,7 @@ fn viewmodels_without_mastercomfig_ask_and_a_cancel_installs_nothing(cx: &mut Te
     });
     assert_eq!(
         support::label_of(cx, s.win, ids::CONFIRM_DESCRIPTION).as_deref(),
-        Some("This addon needs mastercomfig. Install both?")
+        Some("This add-on needs mastercomfig. Install both?")
     );
     assert!(cx.update(|cx| page.read(cx).viewmodels_held()));
     support::click_id(cx, s.win, ids::CONFIRM_CANCEL);

@@ -283,28 +283,6 @@ fn only_one_write_runs_at_a_time(cx: &mut TestAppContext) {
     assert_eq!(writes, ["20", "40"]);
 }
 
-#[gpui_kit::test(iterations = 50)]
-fn settings_save_never_overwrites_a_newer_volume(cx: &mut TestAppContext) {
-    let env = support::env();
-    let s = shell(cx, &env);
-    let page = open_settings(cx, &s);
-    let slider = settings_slider(cx, &page);
-    slide(cx, s.win, &slider, 60.);
-
-    cx.update_window(s.win, |_, window, cx| {
-        page.update(cx, |page, cx| page.save(window, cx))
-    })
-    .unwrap();
-    release(cx, s.win, &slider, 30.);
-
-    support::wait_real(cx, "the Save toast", |cx| {
-        support::present(cx, s.win, ids::TOAST)
-    });
-    support::settle(cx, s.win);
-    assert_eq!(value_of(cx, &slider), 30.);
-    assert_eq!(saved(&s.services), 30);
-}
-
 #[gpui_kit::test]
 fn a_change_before_the_saved_volume_arrives_is_kept(cx: &mut TestAppContext) {
     let env = support::env();

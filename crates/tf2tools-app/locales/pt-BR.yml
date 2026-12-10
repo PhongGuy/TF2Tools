@@ -4,7 +4,7 @@
 #   Case: sentence case for titles and buttons ("Loja de sons", not "Loja de Sons").
 #   Kept as is: HUD(s), hitsound(s), killsound(s), mod(s), cache, log(s), mastercomfig, logs.tf,
 #     GameBanana, hud-db, Steam, TF2Tools; class names stay English as the TF2 client shows them.
-#   add-on = "add-on" (plural "add-ons", hyphenated, masculine); Addon Store = "Loja de add-ons".
+#   add-on = "add-on" (plural "add-ons", hyphenated, masculine); Add-on Store = "Loja de add-ons".
 #   crosshair = "mira"; Crosshair Maker = "Criador de miras"; HUD Maker = "Criador de HUD".
 #   library = "biblioteca"; store = "loja"; curated = "selecionados"; reset = "redefinir".
 #   install = "instalar", installed = "instalado"; uninstall = "desinstalar".
@@ -96,7 +96,6 @@ settings:
     gamebanana_huds: { title: "Loja de HUDs do GameBanana", description: "Mods de HUD do GameBanana" }
     curated_huds: { title: "Loja de HUDs selecionados", description: "HUDs selecionados do hud-db" }
     addons: { title: "Loja de add-ons", description: "Add-ons de desempenho e conforto do mastercomfig" }
-  save: "Salvar configurações"
   licences:
     title: "Licenças"
     description: "O TF2Tools usa obras e conteúdos feitos por outras pessoas. Estas são as licenças e os créditos delas."
@@ -346,6 +345,7 @@ addon_store:
     most_downloaded: "Mais baixados"
     newest: "Mais recentes"
   category:
+    title: "Categoria:"
     all: "Todos"
     all_weapons: "Todas as armas"
   hint:

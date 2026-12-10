@@ -2,7 +2,6 @@
 
 use gpui_kit::component::button::Toggle;
 use gpui_kit::component::{ActiveTheme as _, Disableable as _, h_flex, v_flex};
-use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, Context, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _,
     Styled as _, TestSupportExt as _, div, linear_color_stop, linear_gradient, px,
@@ -22,9 +21,9 @@ const RANKED: [Preset; 4] = [Preset::Low, Preset::Medium, Preset::High, Preset::
 
 impl GraphicsChoicesEditor {
     /// A card holding the heading and the current preset's line, then the ranked four as one
-    /// pill over the frames-to-looks scale, with Custom in its own pill beside it; on a narrow
-    /// page Custom wraps under the four instead.
-    pub fn presets_card(&self, narrow: bool, cx: &mut Context<Self>) -> AnyElement {
+    /// pill over the frames-to-looks scale, with Custom in its own pill beside it; Custom wraps
+    /// under the four only when their labels would not fit beside it.
+    pub fn presets_card(&self, cx: &mut Context<Self>) -> AnyElement {
         let current = self.choices.preset();
         let theme = cx.theme();
         let (border, muted, accent) = (theme.border, theme.muted_foreground, theme.sidebar_primary);
@@ -46,7 +45,7 @@ impl GraphicsChoicesEditor {
         let ranked = pill::track(cx).w_full().children(
             RANKED
                 .into_iter()
-                .map(|preset| self.segment(preset, current, cx).flex_1().min_w_0()),
+                .map(|preset| self.segment(preset, current, cx).flex_1()),
         );
         // The rule warms from the border grey to the accent as the presets grow richer.
         let scale = h_flex()
@@ -62,19 +61,14 @@ impl GraphicsChoicesEditor {
                 linear_color_stop(accent, 1.),
             )))
             .child(tr!("graphics.preset.better_looking"));
-        let column = v_flex()
-            .flex_1()
-            .min_w_0()
-            .when(narrow, |c| c.w_full())
-            .gap(px(10.))
-            .child(ranked)
-            .child(scale);
+        // The segments keep their labels' width as their floor, so the row wraps Custom only
+        // once the four can no longer share a line with it.
+        let column = v_flex().flex_1().gap(px(10.)).child(ranked).child(scale);
         let custom = pill::track(cx)
             .flex_none()
             .child(self.segment(Preset::Custom, current, cx).px_3());
-        let row = div()
-            .flex()
-            .when(narrow, |f| f.flex_col())
+        let row = h_flex()
+            .flex_wrap()
             .items_start()
             .gap_3()
             .child(column)

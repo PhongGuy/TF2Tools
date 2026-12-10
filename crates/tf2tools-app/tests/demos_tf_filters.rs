@@ -285,3 +285,13 @@ fn a_player_tracked_on_logs_tf_shows_up_on_return(cx: &mut TestAppContext) {
         support::present(cx, d.s.win, ids::demos_tf_chip(sid(ARIE)))
     });
 }
+
+// The toolbar's format Select and map Input stand 36 px tall, as every other page's controls.
+#[gpui_kit::test]
+fn the_toolbar_controls_are_the_standard_height(cx: &mut TestAppContext) {
+    let (_env, _server, d) = one_demo(cx);
+    for id in [ids::DEMOS_TF_FORMAT, ids::DEMOS_TF_MAP] {
+        let b = support::bounds_of(cx, d.s.win, id).unwrap();
+        assert_eq!(b.size.height, px(36.), "{id} {b:?}");
+    }
+}

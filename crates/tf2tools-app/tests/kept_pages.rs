@@ -201,7 +201,7 @@ fn the_crosshair_store_keeps_its_sort(cx: &mut TestAppContext) {
     assert_eq!(cx.update(|cx| grid.read(cx).sort()), StoreSort::Newest);
 }
 
-// The Addon Store is kept, and rereads the library on return, since the Addons page may have
+// The Add-on Store is kept, and rereads the library on return, since the Addons page may have
 // changed it meanwhile.
 #[gpui_kit::test]
 fn the_addon_store_is_kept_and_rereads_on_return(cx: &mut TestAppContext) {
@@ -210,7 +210,7 @@ fn the_addon_store_is_kept_and_rereads_on_return(cx: &mut TestAppContext) {
     support::click_id(cx, s.win, ids::nav(Page::AddonStore));
     let page = cx
         .update(|cx| s.shell.read(cx).addon_store_page())
-        .expect("the Addon Store");
+        .expect("the Add-on Store");
     support::wait_real(cx, "the first load", |cx| {
         cx.update(|cx| page.read(cx).reloads() == 1)
     });
@@ -218,7 +218,7 @@ fn the_addon_store_is_kept_and_rereads_on_return(cx: &mut TestAppContext) {
     away_and_back(cx, &s, Page::AddonStore);
     let again = cx
         .update(|cx| s.shell.read(cx).addon_store_page())
-        .expect("the Addon Store again");
+        .expect("the Add-on Store again");
     assert_eq!(again.entity_id(), page.entity_id(), "the same page");
     support::wait_real(cx, "the reload on return", |cx| {
         cx.update(|cx| page.read(cx).reloads() == 2)
@@ -534,7 +534,7 @@ fn set_hours(
     support::settle(cx, s.win);
 }
 
-// Unsaved Settings edits outlive a trip to another page, and Save then writes them.
+// A path typed but not yet saved outlives a trip to another page, and saving then writes it.
 #[gpui_kit::test]
 fn settings_keeps_unsaved_edits_until_save(cx: &mut TestAppContext) {
     let env = support::env();
@@ -552,13 +552,12 @@ fn settings_keeps_unsaved_edits_until_save(cx: &mut TestAppContext) {
     assert_eq!(settings_hours(cx, &again), 48.);
 
     cx.update_window(s.win, |_, window, cx| {
-        again.update(cx, |page, cx| page.save(window, cx))
+        again.update(cx, |page, cx| page.save_path(window, cx))
     })
     .unwrap();
     support::wait_real(cx, "the saved path", |_| {
         s.services.db.settings().unwrap().tf2_path() == Some(env.game.as_path())
     });
-    assert_eq!(s.services.db.settings().unwrap().sync_cache_hours(), 48);
 }
 
 // A field left untouched shows what was saved elsewhere while Settings was hidden, while an

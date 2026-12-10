@@ -411,8 +411,9 @@ pub fn click_segment(cx: &mut TestAppContext, s: &super::ShellWindow, module: &s
     );
 }
 
-/// Asserts each changed `module`'s preset note, Reset and segments lie inside its row and the
-/// `width` px window, under the row's text, on a page already `width` px wide.
+/// Asserts each changed `module`'s preset note and Reset follow Learn more in the text, and that
+/// they and the segments lie inside its row and the `width` px window, the segments under the
+/// text, on a page already `width` px wide.
 pub fn assert_changed_rows_fit(
     cx: &mut TestAppContext,
     s: &super::ShellWindow,
@@ -426,6 +427,7 @@ pub fn assert_changed_rows_fit(
         };
         let row = found(cx, "row", ids::graphics_row(name));
         let more = found(cx, "Learn more", ids::graphics_learn_more(name));
+        let mut text_bottom = more.bottom();
         for (part, id) in [
             ("note", ids::graphics_module_preset(name)),
             ("Reset", ids::graphics_module_reset(name)),
@@ -440,24 +442,33 @@ pub fn assert_changed_rows_fit(
                 b.right() <= gpui_kit::px(width) && b.size.width > gpui_kit::px(0.),
                 "{name}'s {part} {b:?} is cut off at {width} px"
             );
-            assert!(
-                b.top() >= more.bottom(),
-                "{name}'s {part} {b:?} sits under the row's text {more:?}"
-            );
+            if part == "control" {
+                assert!(
+                    b.top() >= text_bottom,
+                    "{name}'s {part} {b:?} sits under the row's text, ending at {text_bottom:?}"
+                );
+            } else {
+                assert!(
+                    b.left() >= more.right() || b.top() >= more.bottom(),
+                    "{name}'s {part} {b:?} follows Learn more {more:?}"
+                );
+                text_bottom = text_bottom.max(b.bottom());
+            }
         }
     }
 }
 
-/// The choices `assert_rows_readable` checks: two five-value rows whose preset note and
-/// Reset make the controls widest, and one left to TF2, whose extra segment is widest of all.
+/// The choices `assert_rows_readable` checks: two changed five-value rows, which carry a preset
+/// note and Reset, and one left to TF2, whose extra segment is widest of all.
 pub const CHANGED_WIDE: &str =
     r#"{"shadows":"high","texture_quality":"very_high","color_filter":null}"#;
 /// The modules `CHANGED_WIDE` changes.
 pub const WIDE: [&str; 3] = ["shadows", "texture_quality", "color_filter"];
 
 /// At `width`, asserts each changed `module` under `scope` keeps a text column at least 240 px
-/// wide with a visible label, that its note, Reset and track lie inside the row and overlap
-/// neither the text nor the thumbnail, and that every segment lies inside its track.
+/// wide with a visible label, that its note and Reset sit in the text clear of the name, link,
+/// picture and track, that the track lies inside the row clear of the text and thumbnail, and
+/// that every segment lies inside its track.
 pub fn assert_rows_readable(
     cx: &mut TestAppContext,
     s: &super::ShellWindow,
@@ -486,35 +497,53 @@ pub fn assert_rows_readable(
             label.size.width >= px(240.),
             "{name}'s text column {label:?} is under 240 px at {width} px"
         );
-        let text =
-            Bounds::from_corners(label.origin, gpui_kit::point(label.right(), more.bottom()));
         let thumb = super::bounds_of(cx, s.win, scope.id(ids::graphics_thumb(name)));
         let track = found(cx, "track", ids::graphics_segments(name));
         let row = found(cx, "row", ids::graphics_row(name));
+        let inside = |b: Bounds<Pixels>| {
+            b.left() >= row.left()
+                && b.right() <= row.right()
+                && b.top() >= row.top()
+                && b.bottom() <= row.bottom()
+        };
+        // The note and Reset sit in the text column after Learn more, clear of the name, the
+        // link, the picture and the control.
+        let mut text_bottom = more.bottom();
         for (part, id) in [
             ("note", ids::graphics_module_preset(name)),
             ("Reset", ids::graphics_module_reset(name)),
-            ("track", ids::graphics_segments(name)),
         ] {
             let b = found(cx, part, id);
-            // Controls kept beside text that cannot shrink further would run past the row.
             assert!(
-                b.left() >= row.left()
-                    && b.right() <= row.right()
-                    && b.top() >= row.top()
-                    && b.bottom() <= row.bottom(),
+                inside(b),
                 "{name}'s {part} {b:?} spills out of its row {row:?} at {width} px"
             );
-            assert!(
-                !overlap(b, text),
-                "{name}'s {part} {b:?} covers its text {text:?} at {width} px"
-            );
-            if let Some(thumb) = thumb {
+            for (other, o) in [("name", label), ("Learn more", more), ("track", track)]
+                .into_iter()
+                .chain(thumb.map(|t| ("thumbnail", t)))
+            {
                 assert!(
-                    !overlap(b, thumb),
-                    "{name}'s {part} {b:?} covers its thumbnail {thumb:?} at {width} px"
+                    !overlap(b, o),
+                    "{name}'s {part} {b:?} covers its {other} {o:?} at {width} px"
                 );
             }
+            text_bottom = text_bottom.max(b.bottom());
+        }
+        let text = Bounds::from_corners(label.origin, gpui_kit::point(label.right(), text_bottom));
+        // Controls kept beside text that cannot shrink further would run past the row.
+        assert!(
+            inside(track),
+            "{name}'s track {track:?} spills out of its row {row:?} at {width} px"
+        );
+        assert!(
+            !overlap(track, text),
+            "{name}'s track {track:?} covers its text {text:?} at {width} px"
+        );
+        if let Some(thumb) = thumb {
+            assert!(
+                !overlap(track, thumb),
+                "{name}'s track {track:?} covers its thumbnail {thumb:?} at {width} px"
+            );
         }
         let module = catalog
             .categories()

@@ -37,6 +37,7 @@ use crate::local_messages::{
     describe_import, describe_library, describe_profile, describe_tf2_install,
 };
 use crate::pages::profiles::model::{not_applied, sound as profile_sound, sounds_with};
+use crate::pages::profiles::{NewProfileSeed, NewProfileWith};
 use crate::picker::PickKind;
 use crate::services::{OpError, Services, Tf2State, require_tf2, run_blocking, tf2_state};
 use crate::shell::CONTENT_PADDING;
@@ -47,7 +48,7 @@ use crate::shell::toast::{ToastKind, toast, toast_error};
 use crate::widgets::Named as _;
 use crate::widgets::card_grid::CardGrid;
 use crate::widgets::file_drop::FileDrop;
-use crate::widgets::profile_menu::{OnPick, Section, added_title, profile_menu};
+use crate::widgets::profile_menu::{OnNew, OnPick, Section, added_title, profile_menu};
 use crate::widgets::scroll::scroll_area;
 use crate::widgets::search::search_input;
 use crate::widgets::tip::{tip, tip_box};
@@ -81,6 +82,7 @@ enum Busy {
 
 // Its TF2 notice asks the shell for the Settings page.
 impl EventEmitter<NavigateTo> for SoundsPage {}
+impl EventEmitter<NewProfileWith> for SoundsPage {}
 
 /// The Sounds page. Built fresh on each visit and plays through the app's one player; it
 /// reloads whenever the TF2 state changes.
@@ -1005,6 +1007,13 @@ fn add_to_profile_button(
             let _ = page.update(cx, |page, cx| page.add_to_profile(&entry, kind, id, cx));
         })
     };
+    let new = |kind: SoundKind, role: &str| -> Option<(ElementId, OnNew)> {
+        let (page, seed) = (page.clone(), NewProfileSeed::Sound(kind, sound.clone()));
+        let on_new: OnNew = Rc::new(move |_: &mut Window, cx: &mut App| {
+            let _ = page.update(cx, |_, cx| cx.emit(NewProfileWith(seed.clone())));
+        });
+        Some((ids::profile_menu_new(role), on_new))
+    };
     let adding = busy == Some(&Busy::AddToProfile(sound.folder_name().to_owned()));
     Button::new(ids::sound_add_to_profile(sound.folder_name()))
         .ghost()
@@ -1018,11 +1027,13 @@ fn add_to_profile_button(
                 heading: Some(tr!("sounds.menu.hitsound_in")),
                 item_id: ids::sound_hit_pick,
                 on_pick: pick(SoundKind::Hitsound),
+                new_profile: new(SoundKind::Hitsound, "hitsound"),
             },
             Section {
                 heading: Some(tr!("sounds.menu.killsound_in")),
                 item_id: ids::sound_kill_pick,
                 on_pick: pick(SoundKind::Killsound),
+                new_profile: new(SoundKind::Killsound, "killsound"),
             },
         ]))
 }

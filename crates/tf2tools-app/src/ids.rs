@@ -110,6 +110,8 @@ pub const SETTINGS_LANGUAGE: &str = "settings-language";
 pub const SETTINGS_LANGUAGE_NOTE: &str = "settings-language-note";
 /// Wraps the TF2 path input.
 pub const SETTINGS_PATH: &str = "settings-path";
+/// The tooltip showing the whole TF2 path over its field.
+pub const SETTINGS_PATH_TIP: &str = "settings-path-tip";
 pub const SETTINGS_BROWSE: &str = "settings-browse";
 pub const SETTINGS_DETECT: &str = "settings-detect";
 /// Wraps the install select; present only when Auto-detect found 2 or more installs.
@@ -122,7 +124,6 @@ pub const SETTINGS_VOLUME_LABEL: &str = "settings-volume-label";
 pub const SETTINGS_CACHE: &str = "settings-cache";
 /// Labelled "Cache duration: {format_hours}".
 pub const SETTINGS_CACHE_LABEL: &str = "settings-cache-label";
-pub const SETTINGS_SAVE: &str = "settings-save";
 /// A store's status line: "{n} items cached. Last synced: {when}", plus ". Sync failed: {error}" while failed.
 pub const SETTINGS_SYNC: &str = "settings-sync";
 /// A store's "Resync" button, "Syncing..." and disabled while that store syncs.
@@ -719,10 +720,14 @@ pub const SOUND_PLAYER_VOLUME: &str = "sound-player-volume";
 pub const SOUND_PLAYER_VOLUME_VALUE: &str = "sound-player-volume-value";
 /// Wraps a store grid's search input.
 pub const STORE_SEARCH: &str = "store-search";
+/// The x inside a store grid's search box that empties it; present only while it holds text.
+pub const STORE_SEARCH_CLEAR: &str = "store-search-clear";
 /// Wraps a store grid's sort select: "Most Liked", "Most Viewed" or "Newest".
 pub const STORE_SORT: &str = "store-sort";
 /// The "Sort:" label before a store's sort select.
 pub const STORE_SORT_LABEL: &str = "store-sort-label";
+/// The tooltip showing a store card's tag whole.
+pub const STORE_TAG_TIP: &str = "store-tag-tip";
 /// Labelled "{shown} of {total} {noun}", once both counts are read.
 pub const STORE_COUNT: &str = "store-count";
 /// A store grid's virtualized card list.
@@ -819,15 +824,15 @@ pub const STORE_PREVIEW_SPINNER: &str = "store-preview-spinner";
 pub const STORE_PREVIEW_LABEL: &str = "store-preview-label";
 /// A store's sync button, labelled "Refresh", or "Syncing..." while that store syncs.
 pub const STORE_REFRESH: &str = "store-refresh";
-/// The Addon Store header badge, labelled with the store's release tag.
+/// The Add-on Store header badge, labelled with the store's release tag.
 pub const ADDON_STORE_TAG: &str = "addon-store-tag";
-/// The Addon Store's info box about how addons install.
+/// The Add-on Store's info box about how addons install.
 pub const ADDON_STORE_INFO: &str = "addon-store-info";
-/// The Addon Store info line's clickable text, whose underlined ranges open their links.
+/// The Add-on Store info line's clickable text, whose underlined ranges open their links.
 pub const ADDON_STORE_INFO_TEXT: &str = "addon-store-info-text";
-/// The Addon Store's "TF2 not found" warning, present only without a TF2 install.
+/// The Add-on Store's "TF2 not found" warning, present only without a TF2 install.
 pub const ADDON_STORE_NO_TF2: &str = "addon-store-no-tf2";
-/// The Addon Store's tab strip: mastercomfig, then one tab per GameBanana section. The
+/// The Add-on Store's tab strip: mastercomfig, then one tab per GameBanana section. The
 /// sections wrap to a second line when the page is narrower than the strip.
 pub const ADDON_STORE_TABS: &str = "addon-store-tabs";
 /// The mastercomfig tab's group inside `ADDON_STORE_TABS`.
@@ -836,12 +841,16 @@ pub const ADDON_STORE_TAB_GROUP: &str = "addon-store-tab-group";
 pub const ADDON_STORE_SECTION_TABS: &str = "addon-store-section-tabs";
 /// Wraps a GameBanana add-on tab's search input.
 pub const ADDON_SEARCH: &str = "addon-search";
+/// The x inside a GameBanana add-on tab's search box that empties it; present only while it holds text.
+pub const ADDON_SEARCH_CLEAR: &str = "addon-search-clear";
 /// Wraps a GameBanana add-on tab's sort select.
 pub const ADDON_SORT: &str = "addon-sort";
 /// The "Sort:" label before a GameBanana add-on tab's sort select.
 pub const ADDON_SORT_LABEL: &str = "addon-sort-label";
 /// Wraps a GameBanana add-on tab's subcategory select.
 pub const ADDON_CATEGORY: &str = "addon-category";
+/// The "Category:" label before a GameBanana add-on tab's subcategory select.
+pub const ADDON_CATEGORY_LABEL: &str = "addon-category-label";
 /// Wraps the weapon select, shown only for a Skins class.
 pub const ADDON_WEAPON: &str = "addon-weapon";
 /// A GameBanana add-on tab's card grid.
@@ -920,15 +929,15 @@ pub const LOGS_MORE: &str = "logs-more";
 pub const ADDONS_NO_TF2: &str = "addons-no-tf2";
 /// The Addons page's count line under the title.
 pub const ADDONS_COUNT: &str = "addons-count";
-/// The Addons header's "Browse Addon Store" button.
+/// The Addons header's "Browse Add-on Store" button.
 pub const ADDONS_BROWSE: &str = "addons-browse";
 /// The Addons page's empty state, present only with an empty library.
 pub const ADDONS_EMPTY: &str = "addons-empty";
-/// The empty state's "Browse Addon Store" button.
+/// The empty state's "Browse Add-on Store" button.
 pub const ADDONS_EMPTY_BROWSE: &str = "addons-empty-browse";
-/// The "Installed Addons" section title.
+/// The "Installed Add-ons" section title.
 pub const ADDONS_INSTALLED: &str = "addons-installed";
-/// Labelled "No addons installed" when nothing in the library is installed.
+/// Labelled "No add-ons installed" when nothing in the library is installed.
 pub const ADDONS_INSTALLED_EMPTY: &str = "addons-installed-empty";
 /// The "Your Library" section title.
 pub const ADDONS_LIBRARY: &str = "addons-library";
@@ -1029,8 +1038,10 @@ pub const PROFILE_EDITOR_CANCEL: &str = "profile-editor-cancel";
 pub const PROFILE_EDITOR_SAVE: &str = "profile-editor-save";
 /// The editor's name field.
 pub const PROFILE_EDITOR_NAME: &str = "profile-editor-name";
-/// The line under the name field saying why Save is off.
+/// The line under the name field saying why Save is off: a blank or taken name.
 pub const PROFILE_EDITOR_NAME_ERROR: &str = "profile-editor-name-error";
+/// The HUD card's "Pick a HUD, or choose None" line, shown while that keeps Save off.
+pub const PROFILE_EDITOR_HUD_HINT: &str = "profile-editor-hud-hint";
 /// The new draft's note on what it copied.
 pub const PROFILE_EDITOR_NOTE: &str = "profile-editor-note";
 /// The editor's scrolling body.
@@ -1107,7 +1118,7 @@ pub const PROFILE_ADDONS_ONLY_NAME: &str = "profile-addons-only-name";
 pub const PROFILE_ADDONS_NEED_GRAPHICS: &str = "profile-addons-need-graphics";
 /// The Add-ons Set body's line when the library has no add-ons.
 pub const PROFILE_ADDONS_EMPTY: &str = "profile-addons-empty";
-/// The empty Add-ons body's link to the Addon Store.
+/// The empty Add-ons body's link to the Add-on Store.
 pub const PROFILE_ADDONS_STORE: &str = "profile-addons-store";
 
 /// The sidebar item for `page`: "nav-<slug>".
@@ -1499,6 +1510,12 @@ pub fn profile_card_image(id: &ProfileId) -> ElementId {
     keyed("profile-card-image", id.as_str())
 }
 
+/// The placeholder icon a card's picture shows without a HUD picture:
+/// "profile-card-placeholder:<id>".
+pub fn profile_card_placeholder(id: &ProfileId) -> ElementId {
+    keyed("profile-card-placeholder", id.as_str())
+}
+
 /// A card's "Active" pill over its picture: "profile-card-active:<id>".
 pub fn profile_card_active(id: &ProfileId) -> ElementId {
     keyed("profile-card-active", id.as_str())
@@ -1703,6 +1720,12 @@ pub const PROFILE_MENU_EMPTY: &str = "profile-menu-empty";
 
 /// The disabled line an "Add to profile" menu shows when the profiles can't be read.
 pub const PROFILE_MENU_UNREADABLE: &str = "profile-menu-unreadable";
+
+/// The "New profile" item an "Add to profile" menu with no profiles offers, keyed by what the
+/// new draft takes the item as: "profile-menu-new:hud", ":hitsound", ":killsound", ":crosshair".
+pub fn profile_menu_new(role: &str) -> ElementId {
+    keyed("profile-menu-new", role)
+}
 
 /// A store HUD card's "Visit page" button, opening the HUD's own page in the browser.
 pub fn hud_visit(folder: &str) -> ElementId {
@@ -2985,6 +3008,8 @@ pub const MAPS_SOURCE_GROUP: &str = "maps-source-group";
 pub const MAPS_GB_INFO: &str = "maps-gb-info";
 /// Wraps the GameBanana maps search box.
 pub const MAPS_GB_SEARCH: &str = "maps-gb-search";
+/// The x inside the GameBanana maps search box that empties it; present only while it holds text.
+pub const MAPS_GB_SEARCH_CLEAR: &str = "maps-gb-search-clear";
 /// Wraps the GameBanana maps sort select.
 pub const MAPS_GB_SORT: &str = "maps-gb-sort";
 /// Wraps the GameBanana maps gamemode select.
@@ -3595,7 +3620,7 @@ pub fn map_state(name: &str) -> ElementId {
     keyed("map-state", name)
 }
 
-/// An Addon Store tab: "addon-store-tab:<key>", the key being "mastercomfig" or a section key.
+/// An Add-on Store tab: "addon-store-tab:<key>", the key being "mastercomfig" or a section key.
 pub fn addon_store_tab(key: &str) -> ElementId {
     keyed("addon-store-tab", key)
 }
@@ -3775,6 +3800,14 @@ pub fn demos_tf_row_map(id: u64) -> ElementId {
 /// A Demos.tf row's length, labelled as minutes and seconds.
 pub fn demos_tf_row_duration(id: u64) -> ElementId {
     keyed("demos-tf-row-duration", &id.to_string())
+}
+
+/// The tooltip naming a Demos.tf row button.
+pub const DEMOS_TF_TIP: &str = "demos-tf-tip";
+
+/// The holder giving a Demos.tf row button its tooltip: "demos-tf-tip-holder:<button id>".
+pub fn demos_tf_tip_holder(button: &ElementId) -> ElementId {
+    keyed("demos-tf-tip-holder", &button.to_string())
 }
 
 /// A Demos.tf row's Download button, which saves the demo to a file the player picks.

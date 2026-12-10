@@ -407,3 +407,111 @@ fn the_crosshair_menu_says_no_profiles_and_stays(cx: &mut TestAppContext) {
     support::click_id(cx, s.win, ids::PROFILE_MENU_EMPTY);
     assert_eq!(cx.update(|cx| s.shell.read(cx).page()), Page::Crosshairs);
 }
+
+/// Waits for the Profiles page that "New profile" in an empty menu opens, then returns its new,
+/// unsaved draft editor.
+fn new_draft_opened(
+    cx: &mut TestAppContext,
+    s: &support::ShellWindow,
+) -> gpui_kit::Entity<tf2tools_app::pages::profiles::draft_editor::ProfileDraftEditor> {
+    cx.executor().allow_parking();
+    assert_eq!(
+        cx.update(|cx| s.shell.read(cx).page()),
+        Page::Profiles,
+        "New profile shows Profiles"
+    );
+    let page = cx
+        .update(|cx| s.shell.read(cx).profiles_page())
+        .expect("a Profiles page");
+    support::wait_real(cx, "the new draft", |cx| {
+        cx.update(|cx| page.read(cx).editor().is_some() && page.read(cx).is_loaded())
+    });
+    support::settle(cx, s.win);
+    let editor = cx.update(|cx| page.read(cx).editor()).unwrap();
+    assert_eq!(
+        cx.update(|cx| editor.read(cx).profile_id().cloned()),
+        None,
+        "a new draft, not a saved profile"
+    );
+    assert!(
+        s.services.library.profiles().unwrap().is_empty(),
+        "nothing saved yet"
+    );
+    editor
+}
+
+#[gpui_kit::test]
+fn with_no_profiles_new_profile_opens_a_draft_with_the_hud(cx: &mut TestAppContext) {
+    let env = support::env();
+    let s = support::shell_window(cx, &env, found(&env));
+    let hud = seed_hud(&s, &env, "rayshud");
+    open_huds(cx, &s);
+    support::click_id(cx, s.win, ids::hud_add_to_profile("rayshud"));
+    assert_eq!(
+        support::label_of(cx, s.win, ids::profile_menu_new("hud")).as_deref(),
+        Some("New profile")
+    );
+    support::click_id(cx, s.win, ids::profile_menu_new("hud"));
+    let editor = new_draft_opened(cx, &s);
+    let (mode, folder) = cx.update(|cx| {
+        let d = editor.read(cx).draft();
+        (
+            d.mode(SlotKind::Hud),
+            d.hud.as_ref().map(|h| h.folder.clone()),
+        )
+    });
+    assert_eq!(mode, Mode::Set);
+    assert_eq!(folder.as_deref(), Some(hud.folder_name()));
+}
+
+#[gpui_kit::test]
+fn with_no_profiles_new_profile_takes_the_sound_in_its_role(cx: &mut TestAppContext) {
+    let env = support::env();
+    let s = support::shell_window(cx, &env, found(&env));
+    let bell = seed_sound(&s, &env, "bell");
+    open_sounds(cx, &s);
+    support::click_id(cx, s.win, ids::sound_add_to_profile(bell.folder_name()));
+    support::click_id(cx, s.win, ids::profile_menu_new("killsound"));
+    let editor = new_draft_opened(cx, &s);
+    let (mode, kill) = cx.update(|cx| {
+        let d = editor.read(cx).draft();
+        (
+            d.mode(SlotKind::Sounds),
+            d.kill.as_ref().map(|k| k.folder.clone()),
+        )
+    });
+    assert_eq!(mode, Mode::Set);
+    assert_eq!(kill.as_deref(), Some(bell.folder_name()));
+}
+
+#[gpui_kit::test]
+fn with_no_profiles_new_profile_picks_the_crosshair(cx: &mut TestAppContext) {
+    let env = support::env();
+    let s = support::shell_window(cx, &env, found(&env));
+    let entry = seed_crosshair(&s, &env, "Dot");
+    open_crosshairs(cx, &s);
+    support::click_id(cx, s.win, ids::crosshair_library(entry.folder_name()));
+    support::click_id(cx, s.win, ids::CROSSHAIRS_ADD_TO_PROFILE);
+    support::click_id(cx, s.win, ids::profile_menu_new("crosshair"));
+    let editor = new_draft_opened(cx, &s);
+    let (mode, picked) = cx.update(|cx| {
+        let e = editor.read(cx);
+        (
+            e.draft().mode(SlotKind::Crosshairs),
+            e.picker().read(cx).selected().cloned(),
+        )
+    });
+    assert_eq!(mode, Mode::Set);
+    assert_eq!(picked, Some(CrosshairRef::Library(entry.id().clone())));
+}
+
+#[gpui_kit::test]
+fn with_profiles_the_menu_offers_no_new_profile(cx: &mut TestAppContext) {
+    let env = support::env();
+    let s = support::shell_window(cx, &env, found(&env));
+    seed_hud(&s, &env, "rayshud");
+    profile(&s, ProfileDraft::new("Alpha"));
+    open_huds(cx, &s);
+    support::click_id(cx, s.win, ids::hud_add_to_profile("rayshud"));
+    assert!(!support::present(cx, s.win, ids::profile_menu_new("hud")));
+}

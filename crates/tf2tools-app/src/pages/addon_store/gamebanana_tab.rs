@@ -1,4 +1,4 @@
-//! One GameBanana section of the Addon Store: a grid that streams cards from
+//! One GameBanana section of the Add-on Store: a grid that streams cards from
 //! `AddonCatalog::step`, one step at a time, as the player scrolls.
 
 use std::collections::HashSet;
@@ -7,9 +7,9 @@ use std::rc::Rc;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::input::{Input, InputEvent, InputState};
+use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::select::{Select, SelectEvent, SelectItem, SelectState};
-use gpui_kit::component::{ActiveTheme as _, Icon, IndexPath, h_flex, v_flex};
+use gpui_kit::component::{ActiveTheme as _, IndexPath, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, ElementId, Entity, FontWeight,
@@ -42,6 +42,7 @@ use crate::tokio_bridge;
 use crate::widgets::card_grid::{CardGrid, SHELL_CHROME_WIDTH, columns_for_store};
 use crate::widgets::label_option::LabelOption;
 use crate::widgets::labelled;
+use crate::widgets::search::search_input;
 use crate::widgets::store_error::store_error_line;
 
 /// The most columns an add-on grid lays out.
@@ -266,7 +267,11 @@ impl AddonTab {
             let _ = this.update(cx, |tab, cx| tab.next_step(cx));
         });
         let placeholder = search_placeholder(section);
-        let search_input = cx.new(|cx| InputState::new(window, cx).placeholder(placeholder));
+        let search_input = cx.new(|cx| {
+            InputState::new(window, cx)
+                .placeholder(placeholder)
+                .clean_on_escape()
+        });
         let sort_select =
             cx.new(|cx| SelectState::new(sort_rows(), Some(IndexPath::default()), window, cx));
         let rows = category_rows(&[]);
@@ -351,6 +356,11 @@ impl AddonTab {
         tab.categories_task = Some(tab.load_categories(section.root_category(), window, cx));
         tab.restart(cx);
         tab
+    }
+
+    /// The store search box.
+    pub fn search_input(&self) -> &Entity<InputState> {
+        &self.search_input
     }
 
     /// The order the tab lists the section in.
@@ -797,7 +807,7 @@ impl AddonTab {
         images.update(cx, |images, cx| images.want(&self.viewer, keys, cx));
     }
 
-    // The tab is kept with the Addon Store, so a language switched meanwhile retitles the search
+    // The tab is kept with the Add-on Store, so a language switched meanwhile retitles the search
     // box and the Selects here; each Select keeps its chosen value.
     fn follow_language(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.language == i18n::current() {
@@ -859,8 +869,9 @@ impl AddonTab {
 
     // Two rows whether or not a tag is set, so neither the tag chip nor the weapon Select moves
     // the grid: search, Favorites and the chip grouped as the other stores do, then the sort
-    // and the Selects. The weapon Select shows only once a class has weapons, so it never
-    // opens empty. Search mode and the Favorites view disable all three.
+    // and category Selects after their labels, and the weapon Select. That one shows only once
+    // a class has weapons, so it never opens empty. Search mode and the Favorites view disable
+    // all three.
     fn toolbar(&self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let enabled = self.selects_enabled();
         let muted = cx.theme().muted_foreground;
@@ -874,9 +885,8 @@ impl AddonTab {
             .child(select(
                 ids::ADDON_SEARCH,
                 288.,
-                Input::new(&self.search_input)
+                search_input(&self.search_input, ids::ADDON_SEARCH_CLEAR, muted, cx)
                     .h_9()
-                    .prefix(Icon::new(IconName::Search).text_color(muted))
                     .into_any_element(),
             ))
             .child(
@@ -914,14 +924,27 @@ impl AddonTab {
                             .into_any_element(),
                     )),
             )
-            .child(select(
-                ids::ADDON_CATEGORY,
-                192.,
-                Select::new(&self.category_select)
-                    .h_9()
-                    .disabled(!enabled)
-                    .into_any_element(),
-            ))
+            .child(
+                h_flex()
+                    .gap_2()
+                    .items_center()
+                    .child(labelled(
+                        div()
+                            .text_sm()
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(muted),
+                        ids::ADDON_CATEGORY_LABEL,
+                        tr!("addon_store.category.title"),
+                    ))
+                    .child(select(
+                        ids::ADDON_CATEGORY,
+                        192.,
+                        Select::new(&self.category_select)
+                            .h_9()
+                            .disabled(!enabled)
+                            .into_any_element(),
+                    )),
+            )
             .when(!self.weapons.is_empty(), |row| {
                 row.child(select(
                     ids::ADDON_WEAPON,
