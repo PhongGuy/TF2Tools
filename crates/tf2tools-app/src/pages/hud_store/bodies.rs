@@ -172,13 +172,16 @@ pub fn gamebanana_body(on_tag: Option<OnTag>) -> DetailBody {
             ))
             .into_any_element()
     })
-    .with_action(|item, _, _| {
-        let (StoreItemId::GameBanana(id), url) = (item.id(), item.profile_url()) else {
-            return None;
-        };
-        (!url.is_empty()).then(|| {
-            link_button("gamebanana", "GameBanana", gamebanana_page(url, *id)).into_any_element()
-        })
+    .with_action(|item, _, _| gamebanana_link(item))
+}
+
+/// The detail header's GameBanana button for a GameBanana item with a profile page, else `None`.
+pub fn gamebanana_link(item: &StoreItem) -> Option<AnyElement> {
+    let (StoreItemId::GameBanana(id), url) = (item.id(), item.profile_url()) else {
+        return None;
+    };
+    (!url.is_empty()).then(|| {
+        link_button("gamebanana", "GameBanana", gamebanana_page(url, *id)).into_any_element()
     })
 }
 
