@@ -6,7 +6,6 @@ use std::rc::Rc;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::progress::Progress as ProgressBar;
 use gpui_kit::component::tag::Tag;
 use gpui_kit::component::{ActiveTheme as _, Disableable as _, WindowExt as _, h_flex, v_flex};
 use gpui_kit::{
@@ -33,7 +32,7 @@ use crate::pages::common::{badge_of, needs_tf2, tag_button};
 use crate::services::{Services, tf2_state};
 use crate::shell::confirm::{Confirm, confirm};
 use crate::store_detail::{OnTag, closing_detail};
-use crate::store_download::{Progress, format_bytes, progress_label, progress_percent};
+use crate::store_download::{Progress, download_bar, format_bytes, progress_label};
 use crate::store_messages::{addon_stopped, addon_stopped_phrase, browse_phrase, describe_browse};
 use crate::tokio_bridge;
 use crate::widgets::carousel::Carousel;
@@ -323,7 +322,7 @@ impl AddonDetail {
                 .test_support()
                 .gap_1()
                 .child(div().text_sm().child(label))
-                .child(ProgressBar::new(ids::ADDON_DETAIL_BAR).value(progress_percent(progress)))
+                .child(download_bar(ids::ADDON_DETAIL_BAR, progress))
                 .into_any_element(),
         )
     }

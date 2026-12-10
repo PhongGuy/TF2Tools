@@ -250,6 +250,24 @@ impl Library {
         self.import_store_sound(path, name, provenance, None)
     }
 
+    /// Imports the file `kind`'s slot plays (its VPK when one is there, else its WAV) as a
+    /// local library sound named `name`, leaving `tf/custom` as it was. `None` when the slot
+    /// is empty. Errors as `import_sound` does.
+    pub fn keep_installed_sound(
+        &self,
+        kind: SoundKind,
+        tf2: &Tf2Install,
+        name: &str,
+    ) -> Result<Option<SoundEntry>, ImportError> {
+        let custom = tf2.custom_dir();
+        let playing = [kind.vpk_target(&custom), kind.wav_target(&custom)]
+            .into_iter()
+            .find(|path| path.is_file());
+        playing
+            .map(|path| self.import_sound(&path, name, Provenance::Local))
+            .transpose()
+    }
+
     /// Imports like `import_sound` and records `member`: the download member key the file
     /// came from and how many usable sounds its pack holds. A local sound records neither.
     pub(crate) fn import_store_sound(

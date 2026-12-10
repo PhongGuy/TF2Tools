@@ -400,6 +400,13 @@ fn managed(env: &support::Env) -> std::path::PathBuf {
         .join("tf2tools-crosshairs")
 }
 
+// Puts a weapon script in the managed folder, so Remove from TF2 has something to take out.
+fn seed_in_game(env: &support::Env) {
+    let scripts = managed(env).join("scripts");
+    std::fs::create_dir_all(&scripts).unwrap();
+    std::fs::write(scripts.join("tf_weapon_scattergun.txt"), b"x").unwrap();
+}
+
 fn toast_text(cx: &mut TestAppContext, s: &support::ShellWindow) -> String {
     support::wait_real(cx, "the toast", |cx| {
         support::present(cx, s.win, ids::TOAST)
@@ -438,6 +445,7 @@ fn finding_tf2_clears_the_warning_and_opens_installs(cx: &mut TestAppContext) {
     let s = support::shell_window(cx, &env, Tf2State::Missing { saved: None });
     let _page = open_crosshairs(cx, &s);
     assert!(support::present(cx, s.win, ids::CROSSHAIRS_NO_TF2));
+    seed_in_game(&env);
     set_tf2(cx, &s, found(&env));
     assert!(!support::present(cx, s.win, ids::CROSSHAIRS_NO_TF2));
     assert!(!support::disabled_of(cx, s.win, ids::CROSSHAIRS_UNINSTALL));
@@ -507,6 +515,7 @@ fn copy_and_export_wait_for_an_import_or_uninstall(cx: &mut TestAppContext) {
     std::fs::write(&path, support::crosshair_png([255, 0, 0, 255])).unwrap();
     let picker = Arc::new(ScriptedPicker::new([path]));
     let s = support::shell_window_with(cx, &env, found(&env), picker, support::no_steam());
+    seed_in_game(&env);
     let _page = open_crosshairs(cx, &s);
     select_first_builtin(cx, &s);
     assert!(!support::disabled_of(
@@ -888,6 +897,7 @@ fn delete_waits_for_a_running_removal(cx: &mut TestAppContext) {
     let env = support::env();
     let s = support::shell_window(cx, &env, found(&env));
     let zebra = support::seed_crosshair(&s.services, &env, "Zebra");
+    seed_in_game(&env);
     let page = open_crosshairs(cx, &s);
     select_library(cx, &s, &page, &zebra);
     // Click and draw before the executor runs the job, so the frame shows it running.

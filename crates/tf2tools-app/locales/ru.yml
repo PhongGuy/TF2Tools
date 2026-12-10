@@ -897,6 +897,7 @@ crosshairs_page:
     everything: "Всё оружие"
     default: "Игровой"
     mixed: "Разные"
+    not_in_tf2: "Не в TF2"
   details:
     title:
       primary: "%{class}: основное"
@@ -1114,6 +1115,19 @@ sounds:
     outside: "Звук, добавленный не через TF2Tools"
     playing_hitsound: "Установленный хитсаунд"
     playing_killsound: "Установленный килсаунд"
+  outside:
+    title_hitsound: "Сохранить текущий хитсаунд?"
+    title_killsound: "Сохранить текущий киллсаунд?"
+    description_hitsound: "Установка этого звука заменит хитсаунд, добавленный не через TF2Tools. У TF2Tools нет его копии, поэтому вернуть его можно, только если сохранить копию."
+    description_killsound: "Установка этого звука заменит киллсаунд, добавленный не через TF2Tools. У TF2Tools нет его копии, поэтому вернуть его можно, только если сохранить копию."
+    kept_hitsound: "Прежний хитсаунд"
+    kept_killsound: "Прежний киллсаунд"
+    note_kept_hitsound: "Копия старого хитсаунда есть в вашей библиотеке: %{name}."
+    note_kept_killsound: "Копия старого киллсаунда есть в вашей библиотеке: %{name}."
+    note_replaced_hitsound: "Старый хитсаунд заменён без копии."
+    note_replaced_killsound: "Старый киллсаунд заменён без копии."
+    replaced_hitsound: "Хитсаунд, добавленный не через TF2Tools, заменён без копии"
+    replaced_killsound: "Киллсаунд, добавленный не через TF2Tools, заменён без копии"
   badge:
     installed: "В игре"
     none: "Нет"
@@ -3051,6 +3065,7 @@ activity_log:
     save_current: "Сохранение текущей настройки"
     startup: "Запуск"
     sync: "Синхронизация"
+    take_over: "Взять под управление"
     uninstall: "Удаление из TF2"
     update: "Обновление"
     update_download: "Скачивание обновления"
@@ -3139,6 +3154,9 @@ graphics:
     dropped_title: "Некоторые настройки вернулись к пресету"
     dropped: "Этих настроек нет в этой версии mastercomfig, и они вернулись к пресету: %{names}."
     own_kept: "Ваш собственный modules.cfg сохранён, поэтому настройки ниже не используются. Измените любую из них, чтобы использовать их вместо него."
+  activity:
+    imported: { one: "Из вашего modules.cfg импортирована %{count} настройка.", few: "Из вашего modules.cfg импортированы %{count} настройки.", many: "Из вашего modules.cfg импортировано %{count} настроек." }
+    changed: { one: "Изменена %{count} настройка mastercomfig", few: "Изменены %{count} настройки mastercomfig", many: "Изменено %{count} настроек mastercomfig" }
   settings_note:
     loading: "Загрузка списка настроек..."
     offline: "В первый раз списку настроек нужно подключение к интернету. Подключитесь и откройте эту страницу снова."

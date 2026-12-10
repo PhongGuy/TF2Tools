@@ -921,6 +921,7 @@ crosshairs_page:
     everything: "全部"
     default: "默认"
     mixed: "混合"
+    not_in_tf2: "未写入 TF2"
   details:
     title:
       primary: "%{class} 主武器"
@@ -1138,6 +1139,19 @@ sounds:
     outside: "非经 TF2Tools 添加的音效"
     playing_hitsound: "已安装的命中音效"
     playing_killsound: "已安装的击杀音效"
+  outside:
+    title_hitsound: "保留当前的命中音效？"
+    title_killsound: "保留当前的击杀音效？"
+    description_hitsound: "安装此音效会替换在 TF2Tools 之外添加的命中音效。TF2Tools 没有它的副本，除非保留一份，否则将无法恢复。"
+    description_killsound: "安装此音效会替换在 TF2Tools 之外添加的击杀音效。TF2Tools 没有它的副本，除非保留一份，否则将无法恢复。"
+    kept_hitsound: "之前的命中音效"
+    kept_killsound: "之前的击杀音效"
+    note_kept_hitsound: "旧命中音效的副本已作为 %{name} 保存在库中。"
+    note_kept_killsound: "旧击杀音效的副本已作为 %{name} 保存在库中。"
+    note_replaced_hitsound: "旧命中音效已被替换，未保留副本。"
+    note_replaced_killsound: "旧击杀音效已被替换，未保留副本。"
+    replaced_hitsound: "已替换在 TF2Tools 之外添加的命中音效，未保留副本"
+    replaced_killsound: "已替换在 TF2Tools 之外添加的击杀音效，未保留副本"
   badge:
     installed: "已安装"
     none: "无"
@@ -3075,6 +3089,7 @@ activity_log:
     save_current: "保存当前设置"
     startup: "启动"
     sync: "同步"
+    take_over: "接管"
     uninstall: "卸载"
     update: "更新"
     update_download: "下载更新"
@@ -3163,6 +3178,9 @@ graphics:
     dropped_title: "部分设置已恢复为预设值"
     dropped: "此 mastercomfig 版本中没有以下设置，已恢复为预设值：%{names}。"
     own_kept: "已保留您自己的 modules.cfg，因此下方的设置不会生效。更改其中任意一项即可改用这些设置。"
+  activity:
+    imported: { other: "已从您的 modules.cfg 导入 %{count} 项设置。" }
+    changed: { other: "已更改 %{count} 项 mastercomfig 设置" }
   settings_note:
     loading: "正在加载设置列表…"
     offline: "首次加载设置列表需要联网。请连接网络后重新打开此页面。"

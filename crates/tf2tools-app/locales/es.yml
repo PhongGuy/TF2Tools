@@ -922,6 +922,7 @@ crosshairs_page:
     everything: "Todo"
     default: "Predeterminada"
     mixed: "Mixtas"
+    not_in_tf2: "No está en TF2"
   details:
     title:
       primary: "%{class}: arma principal"
@@ -1139,6 +1140,19 @@ sounds:
     outside: "Un sonido añadido fuera de TF2Tools"
     playing_hitsound: "Hitsound instalado"
     playing_killsound: "Killsound instalado"
+  outside:
+    title_hitsound: "¿Conservar el hitsound actual?"
+    title_killsound: "¿Conservar el killsound actual?"
+    description_hitsound: "Instalar este sonido reemplaza un hitsound añadido fuera de TF2Tools. TF2Tools no tiene una copia, así que no se puede recuperar salvo que conserves una."
+    description_killsound: "Instalar este sonido reemplaza un killsound añadido fuera de TF2Tools. TF2Tools no tiene una copia, así que no se puede recuperar salvo que conserves una."
+    kept_hitsound: "Hitsound anterior"
+    kept_killsound: "Killsound anterior"
+    note_kept_hitsound: "Hay una copia del hitsound anterior en tu biblioteca como %{name}."
+    note_kept_killsound: "Hay una copia del killsound anterior en tu biblioteca como %{name}."
+    note_replaced_hitsound: "El hitsound anterior se reemplazó sin copia."
+    note_replaced_killsound: "El killsound anterior se reemplazó sin copia."
+    replaced_hitsound: "Hitsound añadido fuera de TF2Tools reemplazado sin conservar"
+    replaced_killsound: "Killsound añadido fuera de TF2Tools reemplazado sin conservar"
   badge:
     installed: "Instalado"
     none: "Ninguno"
@@ -3076,6 +3090,7 @@ activity_log:
     save_current: "Guardar configuración actual"
     startup: "Inicio"
     sync: "Sincronizar"
+    take_over: "Tomar el control"
     uninstall: "Desinstalar"
     update: "Actualizar"
     update_download: "Descargar actualización"
@@ -3164,6 +3179,9 @@ graphics:
     dropped_title: "Algunos ajustes volvieron al preajuste"
     dropped: "Estos ajustes no existen en esta versión de mastercomfig y volvieron al preajuste: %{names}."
     own_kept: "Se conservó tu propio modules.cfg, así que los ajustes de abajo no se usan. Cambia uno para usarlos en su lugar."
+  activity:
+    imported: { one: "%{count} ajuste importado de tu modules.cfg.", other: "%{count} ajustes importados de tu modules.cfg." }
+    changed: { one: "%{count} ajuste de mastercomfig cambiado", other: "%{count} ajustes de mastercomfig cambiados" }
   settings_note:
     loading: "Cargando la lista de ajustes..."
     offline: "La lista de ajustes necesita conexión a internet la primera vez. Conéctate y vuelve a abrir esta página."

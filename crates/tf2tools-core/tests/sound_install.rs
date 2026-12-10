@@ -670,3 +670,55 @@ fn an_8_bit_22_khz_hitsound_vpk_becomes_a_playable_killsound() {
     env.lib.repair_sound_vpks(&env.tf2).unwrap();
     assert_playable_killsound(&env);
 }
+
+#[test]
+fn keeping_an_outside_wav_hitsound_imports_it_and_leaves_tf2_alone() {
+    let env = library_env();
+    let custom = env.tf2.custom_dir();
+    write_file(&custom.join(UI).join("hitsound.wav"), &good_wav());
+    let kept = env
+        .lib
+        .keep_installed_sound(SoundKind::Hitsound, &env.tf2, "Previous hitsound")
+        .unwrap()
+        .expect("the slot holds a sound");
+    assert_eq!(kept.name(), "Previous hitsound");
+    assert_eq!(kept.format(), SoundFormat::Wav);
+    assert_eq!(library_bytes(&env, &kept), good_wav());
+    assert_eq!(env.lib.list_sounds().unwrap(), [kept]);
+    assert_eq!(tree(&custom), [format!("{UI}/hitsound.wav")]);
+}
+
+#[test]
+fn keeping_an_outside_vpk_killsound_imports_the_vpk_the_game_plays() {
+    let env = library_env();
+    let custom = env.tf2.custom_dir();
+    let wav = good_wav();
+    let vpk = vpk_bytes(&[("sound/ui/killsound.wav", wav.as_slice())]);
+    write_file(&custom.join(UI).join("killsound.wav"), b"shadowed");
+    write_file(&custom.join("tf2tools-killsound.vpk"), &vpk);
+    let kept = env
+        .lib
+        .keep_installed_sound(SoundKind::Killsound, &env.tf2, "Previous killsound")
+        .unwrap()
+        .expect("the slot holds a sound");
+    assert_eq!(kept.format(), SoundFormat::Vpk);
+    assert_eq!(library_bytes(&env, &kept), vpk);
+    env.lib
+        .install_sound(kept.id(), SoundKind::Killsound, &env.tf2)
+        .unwrap();
+    assert_eq!(
+        fs::read(custom.join(UI).join("killsound.wav")).unwrap(),
+        wav
+    );
+}
+
+#[test]
+fn keeping_an_empty_slot_imports_nothing() {
+    let env = library_env();
+    let kept = env
+        .lib
+        .keep_installed_sound(SoundKind::Hitsound, &env.tf2, "Previous hitsound")
+        .unwrap();
+    assert_eq!(kept, None);
+    assert!(env.lib.list_sounds().unwrap().is_empty());
+}

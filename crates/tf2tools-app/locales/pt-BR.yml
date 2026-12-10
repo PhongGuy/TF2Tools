@@ -923,6 +923,7 @@ crosshairs_page:
     everything: "Tudo"
     default: "Padrão"
     mixed: "Misto"
+    not_in_tf2: "Não está no TF2"
   details:
     title:
       primary: "%{class}: arma primária"
@@ -1140,6 +1141,19 @@ sounds:
     outside: "Um som adicionado fora do TF2Tools"
     playing_hitsound: "Hitsound instalado"
     playing_killsound: "Killsound instalado"
+  outside:
+    title_hitsound: "Manter o hitsound atual?"
+    title_killsound: "Manter o killsound atual?"
+    description_hitsound: "Instalar este som substitui um hitsound adicionado fora do TF2Tools. O TF2Tools não tem uma cópia dele, então ele não pode voltar a menos que você mantenha uma."
+    description_killsound: "Instalar este som substitui um killsound adicionado fora do TF2Tools. O TF2Tools não tem uma cópia dele, então ele não pode voltar a menos que você mantenha uma."
+    kept_hitsound: "Hitsound anterior"
+    kept_killsound: "Killsound anterior"
+    note_kept_hitsound: "Uma cópia do hitsound antigo está na sua biblioteca como %{name}."
+    note_kept_killsound: "Uma cópia do killsound antigo está na sua biblioteca como %{name}."
+    note_replaced_hitsound: "O hitsound antigo foi substituído sem cópia."
+    note_replaced_killsound: "O killsound antigo foi substituído sem cópia."
+    replaced_hitsound: "Hitsound adicionado fora do TF2Tools substituído sem manter"
+    replaced_killsound: "Killsound adicionado fora do TF2Tools substituído sem manter"
   badge:
     installed: "Instalado"
     none: "Nenhum"
@@ -3077,6 +3091,7 @@ activity_log:
     save_current: "Salvar configuração atual"
     startup: "Inicialização"
     sync: "Sincronizar"
+    take_over: "Assumir o controle"
     uninstall: "Desinstalar"
     update: "Atualizar"
     update_download: "Baixar atualização"
@@ -3165,6 +3180,9 @@ graphics:
     dropped_title: "Algumas configurações voltaram à predefinição"
     dropped: "Estas configurações não existem nesta versão do mastercomfig e voltaram à predefinição: %{names}."
     own_kept: "Seu próprio modules.cfg foi mantido, então as configurações abaixo não estão em uso. Altere uma para usá-las no lugar."
+  activity:
+    imported: { one: "%{count} configuração importada do seu modules.cfg.", other: "%{count} configurações importadas do seu modules.cfg." }
+    changed: { one: "%{count} configuração do mastercomfig alterada", other: "%{count} configurações do mastercomfig alteradas" }
   settings_note:
     loading: "Carregando a lista de configurações..."
     offline: "A lista de configurações precisa de internet na primeira vez. Conecte-se e abra esta página de novo."

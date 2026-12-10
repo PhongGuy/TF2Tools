@@ -441,3 +441,29 @@ fn a_folder_deleted_outside_the_app_reads_not_installed_when_the_tab_opens_again
         support::label_of(cx, s.win, ids::ADDON_DETAIL_INSTALL).as_deref() == Some("Install again")
     });
 }
+
+#[gpui_kit::test]
+fn a_map_the_game_already_has_is_kept_in_the_activity_log(cx: &mut TestAppContext) {
+    let (env, server) = (support::env(), support::StoreServer::start());
+    stock(&env, "tr_aim");
+    let body = support::zip_of(&[("tr_aim.bsp", &bsp(b"a"))]);
+    server.mount_gb_addon(33, "tr_aim", &[("tr_aim.zip", body, 100)]);
+    let w = window(cx, &env, &server);
+    install(cx, &w, 33);
+    idle(cx);
+    let services = cx.update(|cx| cx.global::<tf2tools_app::services::Services>().clone());
+    support::wait_real(cx, "the activity row", |_| {
+        !support::log_rows(&services).is_empty()
+    });
+    let row = support::log_rows(&services).remove(0);
+    assert_eq!(
+        (row.level(), row.category(), row.action()),
+        (tf2tools_core::LogLevel::Error, "maps", "install")
+    );
+    assert_eq!(row.message(), "Couldn't install the map: tr_aim");
+    let details = row.details().unwrap_or_default();
+    assert!(
+        details.contains("already have tr_aim") && details.contains("GameBanana ID: 33"),
+        "{details}"
+    );
+}

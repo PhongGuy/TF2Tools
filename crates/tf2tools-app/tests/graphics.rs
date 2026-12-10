@@ -11,7 +11,7 @@ use tf2tools_app::pages::profiles::probe::Tf2Probe;
 use tf2tools_app::services::Tf2State;
 use tf2tools_app::shell::nav_icon;
 use tf2tools_app::shell::route::Page;
-use tf2tools_core::{ModuleChoice, Preset, Tf2Install};
+use tf2tools_core::{LogLevel, ModuleChoice, Preset, Tf2Install};
 
 fn found(env: &support::Env) -> Tf2State {
     Tf2State::Found(Tf2Install::from_path(&env.game).unwrap())
@@ -459,4 +459,125 @@ fn only_the_running_job_s_button_spins(cx: &mut TestAppContext) {
     assert!(!cx.update(|cx| page.read(cx).is_installing()));
     idle(cx, &page);
     assert!(!cx.update(|cx| page.read(cx).is_checking()));
+}
+
+/// The newest Graphics row for `action`: its level, message and details.
+fn graphics_row(cx: &mut TestAppContext, action: &str) -> (LogLevel, String, String) {
+    let row = support::log_row(cx, "graphics", action);
+    let details = row.details().unwrap_or_default().to_owned();
+    (row.level(), row.message().to_owned(), details)
+}
+
+#[gpui_kit::test]
+fn an_install_is_kept_in_the_activity_log(cx: &mut TestAppContext) {
+    let env = support::env();
+    let server = support::StoreServer::start();
+    server.mount_bytes(BASE_ROUTE, support::mastercomfig_base("9.100.1"));
+    let s = shell(cx, &env, &server);
+    support::seed_mastercomfig_release(&env, &server.uri(), "9.100.1");
+    let page = open_graphics(cx, &s);
+    support::click_id(cx, s.win, ids::GRAPHICS_INSTALL);
+    support::wait_real(cx, "the install", |cx| installed(cx, &page, "9.100.1"));
+    let (level, message, _) = graphics_row(cx, "install");
+    assert_eq!(
+        (level, message.as_str()),
+        (LogLevel::Info, "mastercomfig installed: 9.100.1")
+    );
+}
+
+#[gpui_kit::test]
+fn an_update_is_kept_in_the_activity_log(cx: &mut TestAppContext) {
+    let env = support::env();
+    let server = support::StoreServer::start();
+    server.mount_bytes(BASE_ROUTE, support::mastercomfig_base("9.101.0"));
+    let s = shell(cx, &env, &server);
+    support::seed_managed_mastercomfig(&env, "9.100.1", "low");
+    support::seed_mastercomfig_release(&env, &server.uri(), "9.101.0");
+    let page = open_graphics(cx, &s);
+    support::click_id(cx, s.win, ids::GRAPHICS_UPDATE);
+    support::wait_real(cx, "the update", |cx| installed(cx, &page, "9.101.0"));
+    let (level, message, _) = graphics_row(cx, "update");
+    assert_eq!(
+        (level, message.as_str()),
+        (LogLevel::Info, "mastercomfig updated: 9.101.0")
+    );
+}
+
+#[gpui_kit::test]
+fn a_refused_install_is_kept_in_the_activity_log_with_its_reason(cx: &mut TestAppContext) {
+    let env = support::env();
+    let server = support::StoreServer::start();
+    let s = shell(cx, &env, &server);
+    support::seed_mastercomfig_release(&env, &server.uri(), "9.100.1");
+    tf2_running(cx);
+    let _page = open_graphics(cx, &s);
+    support::click_id(cx, s.win, ids::GRAPHICS_INSTALL);
+    let (level, message, details) = graphics_row(cx, "install");
+    assert_eq!(
+        (level, message.as_str()),
+        (LogLevel::Error, "Failed to install mastercomfig")
+    );
+    assert_eq!(details, "TF2 is running. Close the game, then try again.");
+}
+
+#[gpui_kit::test]
+fn taking_over_is_kept_in_the_activity_log_with_the_settings_it_imported(cx: &mut TestAppContext) {
+    let env = support::env();
+    let s = support::shell_window(cx, &env, found(&env));
+    std::fs::write(env.game.join(BASE), support::mastercomfig_base("9.99.0")).unwrap();
+    let modules = env.game.join("tf/cfg/overrides/modules.cfg");
+    std::fs::create_dir_all(modules.parent().unwrap()).unwrap();
+    std::fs::write(&modules, "lod=low\nwater=low\nexec mine\n").unwrap();
+    let _page = open_graphics(cx, &s);
+    support::click_id(cx, s.win, ids::GRAPHICS_TAKE_OVER);
+    let (level, message, details) = graphics_row(cx, "take_over");
+    assert_eq!(
+        (level, message.as_str()),
+        (LogLevel::Info, "mastercomfig taken over")
+    );
+    assert!(
+        details.starts_with("2 settings imported from your modules.cfg.")
+            && details.contains("kept only in modules.cfg.bak: exec mine."),
+        "{details}"
+    );
+}
+
+#[gpui_kit::test]
+fn a_failed_take_over_is_kept_in_the_activity_log(cx: &mut TestAppContext) {
+    let env = support::env();
+    let s = support::shell_window(cx, &env, found(&env));
+    std::fs::write(env.game.join(BASE), support::mastercomfig_base("9.99.0")).unwrap();
+    let page = open_graphics(cx, &s);
+    // The base goes after the page showed it, so the take over finds nothing to take.
+    std::fs::remove_file(env.game.join(BASE)).unwrap();
+    support::click_id(cx, s.win, ids::GRAPHICS_TAKE_OVER);
+    let (level, message, details) = graphics_row(cx, "take_over");
+    assert_eq!(
+        (level, message.as_str()),
+        (LogLevel::Error, "Failed to take over mastercomfig")
+    );
+    assert!(!details.is_empty());
+    idle(cx, &page);
+}
+
+#[gpui_kit::test]
+fn a_preset_pick_and_a_removal_are_kept_in_the_activity_log(cx: &mut TestAppContext) {
+    let env = support::env();
+    let s = support::shell_window(cx, &env, found(&env));
+    support::seed_managed_mastercomfig(&env, "9.100.1", "ultra");
+    let page = open_graphics(cx, &s);
+    support::click_id(cx, s.win, ids::graphics_preset(Preset::High));
+    let (level, message, _) = graphics_row(cx, "apply");
+    assert_eq!(
+        (level, message.as_str()),
+        (LogLevel::Info, "Preset applied: High")
+    );
+    idle(cx, &page);
+    support::click_id(cx, s.win, ids::GRAPHICS_REMOVE);
+    support::click_id(cx, s.win, ids::CONFIRM_OK);
+    let (level, message, _) = graphics_row(cx, "remove");
+    assert_eq!(
+        (level, message.as_str()),
+        (LogLevel::Info, "mastercomfig removed")
+    );
 }

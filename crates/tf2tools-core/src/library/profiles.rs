@@ -380,8 +380,9 @@ impl ProfileDraft {
 
     /// A new draft of what is installed now: the HUD as found, the managed sounds and the
     /// crosshair assignments as kept references, and Graphics as found. Sounds or crosshairs
-    /// the library did not install leave their slot alone. Add-ons are the installed ones
-    /// only, unless mastercomfig is not installed, where they are left alone.
+    /// the library did not install, and crosshairs not in the game, leave their slot alone.
+    /// Add-ons are the installed ones only, unless mastercomfig is not installed, where they
+    /// are left alone.
     pub fn from_current(name: impl Into<String>, setup: &CurrentSetup) -> Self {
         let keep = |item: &Option<ProfileItem>| item.clone().map(DraftItem::Keep);
         let hud = setup.hud.map_ref(|item| DraftItem::Keep(item.clone()));
@@ -400,7 +401,7 @@ impl ProfileDraft {
             } else {
                 SlotMode::Set((keep(&setup.sounds.hit), keep(&setup.sounds.kill)))
             },
-            crosshairs: if setup.unmanaged_crosshairs {
+            crosshairs: if setup.unmanaged_crosshairs || setup.crosshairs_out_of_game {
                 SlotMode::Leave
             } else {
                 let list = setup.crosshairs.iter().cloned();

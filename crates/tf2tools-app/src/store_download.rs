@@ -75,17 +75,25 @@ pub fn progress_label(p: Option<Progress>) -> String {
     }
 }
 
-/// 0..=100; 0 without a total (or a zero total), 100 while importing.
-pub fn progress_percent(p: Option<Progress>) -> f32 {
-    let Some(p) = p else {
-        return 0.0;
-    };
+/// 0..=100 of a known total, 100 while importing; None while downloading without a total
+/// (or with a zero total), when only an indeterminate bar is honest.
+pub fn progress_percent(p: Option<Progress>) -> Option<f32> {
+    let p = p?;
     match (p.phase, p.total) {
-        (DownloadPhase::Importing, _) => 100.0,
+        (DownloadPhase::Importing, _) => Some(100.0),
         (_, Some(total)) if total > 0 => {
-            (p.downloaded as f64 / total as f64 * 100.0).clamp(0.0, 100.0) as f32
+            Some((p.downloaded as f64 / total as f64 * 100.0).clamp(0.0, 100.0) as f32)
         }
-        _ => 0.0,
+        _ => None,
+    }
+}
+
+/// The kit bar for `p`: filled to its percent, or the sliding indeterminate bar when the
+/// size is unknown (the kit holds it still under reduce motion).
+pub fn download_bar(id: &'static str, p: Option<Progress>) -> ProgressBar {
+    match progress_percent(p) {
+        Some(percent) => ProgressBar::new(id).value(percent),
+        None => ProgressBar::new(id).loading(true),
     }
 }
 
@@ -481,9 +489,11 @@ pub fn download_button(
             ))
             // Kit Progress does not register for lookup, so a test-supported wrapper holds the id.
             .child(
-                div().id(ids::STORE_PROGRESS).test_support().w_full().child(
-                    ProgressBar::new(ids::STORE_PROGRESS_BAR).value(progress_percent(progress)),
-                ),
+                div()
+                    .id(ids::STORE_PROGRESS)
+                    .test_support()
+                    .w_full()
+                    .child(download_bar(ids::STORE_PROGRESS_BAR, progress)),
             )
             .into_any_element();
     }

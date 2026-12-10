@@ -899,6 +899,7 @@ crosshairs_page:
     everything: "Everything"
     default: "Default"
     mixed: "Mixed"
+    not_in_tf2: "Not in TF2"
   details:
     title:
       primary: "%{class} primary weapons"
@@ -1116,6 +1117,19 @@ sounds:
     outside: "A sound added outside TF2Tools"
     playing_hitsound: "Installed hitsound"
     playing_killsound: "Installed killsound"
+  outside:
+    title_hitsound: "Keep the current hitsound?"
+    title_killsound: "Keep the current killsound?"
+    description_hitsound: "Installing this sound replaces a hitsound added outside TF2Tools. TF2Tools has no copy of it, so it can't come back unless you keep one."
+    description_killsound: "Installing this sound replaces a killsound added outside TF2Tools. TF2Tools has no copy of it, so it can't come back unless you keep one."
+    kept_hitsound: "Previous hitsound"
+    kept_killsound: "Previous killsound"
+    note_kept_hitsound: "A copy of the old hitsound is in your library as %{name}."
+    note_kept_killsound: "A copy of the old killsound is in your library as %{name}."
+    note_replaced_hitsound: "The old hitsound was replaced without a copy."
+    note_replaced_killsound: "The old killsound was replaced without a copy."
+    replaced_hitsound: "Replaced a hitsound added outside TF2Tools without keeping it"
+    replaced_killsound: "Replaced a killsound added outside TF2Tools without keeping it"
   badge:
     installed: "Installed"
     none: "None"
@@ -3053,6 +3067,7 @@ activity_log:
     save_current: "Save current setup"
     startup: "Startup"
     sync: "Sync"
+    take_over: "Take over"
     uninstall: "Uninstall"
     update: "Update"
     update_download: "Update-download"
@@ -3141,6 +3156,9 @@ graphics:
     dropped_title: "Some settings went back to the preset"
     dropped: "These settings aren't in this mastercomfig version and went back to the preset: %{names}."
     own_kept: "Your own modules.cfg was kept, so the settings below aren't in use. Change one to use them instead."
+  activity:
+    imported: { one: "%{count} setting imported from your modules.cfg.", other: "%{count} settings imported from your modules.cfg." }
+    changed: { one: "Changed %{count} mastercomfig setting", other: "Changed %{count} mastercomfig settings" }
   settings_note:
     loading: "Loading the settings list..."
     offline: "The settings list needs an internet connection the first time. Connect, then open this page again."

@@ -2,6 +2,7 @@
 //! which runs off the UI thread with at most one in flight and one rerun queued behind it.
 //! Without TF2 the change waits and applies once the game is found. A failure toasts once.
 
+use gpui_kit::assets::IconName;
 use gpui_kit::{
     AnyWindowHandle, App, AppContext as _, Context, Entity, Global, SharedString, Subscription,
 };
@@ -59,6 +60,20 @@ impl SyncStatus {
             SyncStatus::Idle => tr!("crosshairs_page.sync.in_game"),
         }
         .to_string()
+    }
+
+    /// The line's icon: a check only while the board is in TF2, a dashed circle while saved
+    /// choices are not, read with the same `waiting` as `line`.
+    pub fn icon(&self, waiting: usize) -> IconName {
+        match self {
+            SyncStatus::Saving => IconName::Loader,
+            SyncStatus::Skipped(_) | SyncStatus::Failed => IconName::TriangleAlert,
+            SyncStatus::Removed | SyncStatus::WaitingForTf2 => IconName::CircleDashed,
+            SyncStatus::Idle if waiting > 0 => IconName::CircleDashed,
+            SyncStatus::Idle | SyncStatus::InGame | SyncStatus::InGameWhileRunning => {
+                IconName::Check
+            }
+        }
     }
 }
 

@@ -296,6 +296,26 @@ fn unmanaged_game_items_come_into_a_new_draft_as_leave() {
 }
 
 #[test]
+fn crosshairs_removed_from_tf2_come_into_a_new_draft_as_leave() {
+    let f = fixture();
+    let tf2 = f.tf2();
+    f.s.library
+        .assign("tf_weapon_scattergun", &f.builtin(0))
+        .unwrap();
+    f.s.library.apply_crosshairs(&tf2, &f.s.builtins).unwrap();
+    f.s.library.remove_crosshairs(&tf2).unwrap();
+    let mut d = Draft::from_current(&f.s.library.current_setup(&tf2).unwrap(), &label);
+    assert_eq!(modes(&d)[2], Mode::Leave, "Crosshairs");
+    d.name = "Fresh".into();
+    let made = f.create(d.to_profile_draft());
+    assert_eq!(made.crosshairs(), &SlotMode::Leave);
+    f.s.library
+        .apply_profile(made.id(), &tf2, &f.s.builtins, false)
+        .unwrap();
+    assert!(!tf2.custom_dir().join("tf2tools-crosshairs").exists());
+}
+
+#[test]
 fn a_managed_mastercomfig_fills_graphics_and_addons() {
     let f = fixture();
     let tf2 = f.tf2();

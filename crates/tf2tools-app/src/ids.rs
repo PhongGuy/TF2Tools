@@ -159,6 +159,18 @@ pub const SOUNDS_NO_TF2_SETTINGS: &str = "sounds-no-tf2-settings";
 pub const SOUNDS_GRID: &str = "sounds-grid";
 /// The box the Sounds page's grid fills, under the library search.
 pub const SOUNDS_LIBRARY: &str = "sounds-library";
+/// The question before a sound added outside TF2Tools is replaced; labelled by its parts.
+pub const SOUNDS_OUTSIDE_DIALOG: &str = "sounds-outside-dialog";
+/// The question's title, "Keep the current hitsound?" or the killsound's.
+pub const SOUNDS_OUTSIDE_TITLE: &str = "sounds-outside-title";
+/// The question's description.
+pub const SOUNDS_OUTSIDE_DESCRIPTION: &str = "sounds-outside-description";
+/// "Keep a copy in my library": imports the outside sound, then installs.
+pub const SOUNDS_OUTSIDE_KEEP: &str = "sounds-outside-keep";
+/// "Replace without keeping": installs over the outside sound.
+pub const SOUNDS_OUTSIDE_DISCARD: &str = "sounds-outside-discard";
+/// "Cancel": changes nothing.
+pub const SOUNDS_OUTSIDE_CANCEL: &str = "sounds-outside-cancel";
 /// Wraps the picker's search input.
 pub const CROSSHAIRS_SEARCH: &str = "crosshairs-search";
 /// The picker's virtualized list.
@@ -1812,6 +1824,11 @@ pub fn class_tab(class: &str) -> ElementId {
 /// "loadout-cell:<class>:<slot>".
 pub fn loadout_cell(class: TfClass, slot: WeaponSlot) -> ElementId {
     keyed("loadout-cell", &board_key(class, slot))
+}
+
+/// A board cell's "Not in TF2" mark, present while a saved crosshair there is not in the game.
+pub fn loadout_cell_not_in_tf2(class: TfClass, slot: WeaponSlot) -> ElementId {
+    keyed("loadout-cell-not-in-tf2", &board_key(class, slot))
 }
 
 /// A board cell's menu button, opening its per-weapon panel.

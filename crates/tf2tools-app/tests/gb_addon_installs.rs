@@ -113,6 +113,56 @@ fn a_refused_download_names_its_reason(cx: &mut TestAppContext) {
     );
 }
 
+// The toast fades after a few seconds, so the Activity Log is where a player finds out later.
+fn wait_log_row(cx: &mut TestAppContext, action: &str) -> tf2tools_core::LogEntry {
+    let services = cx.update(|cx| cx.global::<Services>().clone());
+    support::wait_real(cx, "the activity row", |_| {
+        support::log_rows(&services)
+            .iter()
+            .any(|r| r.action() == action)
+    });
+    support::log_rows(&services)
+        .into_iter()
+        .find(|r| r.action() == action)
+        .unwrap()
+}
+
+#[gpui_kit::test]
+fn a_refused_download_is_kept_in_the_activity_log(cx: &mut TestAppContext) {
+    // Loose textures at the archive's root, as the Cinematic Lightwarp download ships them.
+    let (env, server) = (support::env(), support::StoreServer::start());
+    let body = support::zip_of(&[("hand_lightwarp.vtf", b"v"), ("Readme.txt", b"r")]);
+    server.mount_gb_addon(13, "Cinematic Lightwarp", &[("lightwarp.zip", body, 100)]);
+    let w = window(cx, &env, &server);
+    assert!(start_install(cx, &w, 13));
+    idle(cx);
+    let row = wait_log_row(cx, "install");
+    assert_eq!(row.level(), tf2tools_core::LogLevel::Error);
+    assert_eq!(row.category(), "addon_store");
+    assert_eq!(
+        row.message(),
+        "Couldn't install the add-on: Cinematic Lightwarp"
+    );
+    let details = row.details().unwrap_or_default();
+    assert!(
+        details.contains("found nothing in this download") && details.contains("GameBanana ID: 13"),
+        "{details}"
+    );
+}
+
+#[gpui_kit::test]
+fn an_install_is_kept_in_the_activity_log(cx: &mut TestAppContext) {
+    let (env, server) = (support::env(), support::StoreServer::start());
+    server.mount_gb_addon(14, "Toon FX", &[("toon.vpk", vpk(b"v"), 100)]);
+    let w = window(cx, &env, &server);
+    assert!(start_install(cx, &w, 14));
+    toast_is(cx, w.win, "Add-on installed. Toon FX");
+    let row = wait_log_row(cx, "install");
+    assert_eq!(row.level(), tf2tools_core::LogLevel::Info);
+    assert_eq!(row.message(), "Add-on installed: Toon FX");
+    assert_eq!(row.details(), Some("GameBanana ID: 14"));
+}
+
 #[gpui_kit::test]
 fn blockers_are_read_from_the_newest_file(cx: &mut TestAppContext) {
     let (env, server) = (support::env(), support::StoreServer::start());
