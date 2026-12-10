@@ -954,7 +954,8 @@ impl Render for EditorCrumb {
         let (compact, icon_cancel) = (fit.compact(), fit.icon_cancel());
         let cancel = tr!("confirm.cancel");
         // Only a saved profile can be deleted; a new draft is dropped with Cancel. It leads the
-        // actions in the danger colour and keeps only its icon once the header is compact.
+        // actions as a danger-coloured trash icon, named by its tooltip, so the header's
+        // Cancel and Save keep the room they had.
         let delete = saved.then(|| {
             let editor = editor.clone();
             let label = tr!("profiles.editor.delete");
@@ -962,13 +963,10 @@ impl Render for EditorCrumb {
                 .ghost()
                 .flex_none()
                 .text_color(cx.theme().danger)
-                .when(compact, |b| {
-                    b.small()
-                        .icon(IconName::Trash)
-                        .accessibility_label(label.clone())
-                        .tooltip(label.clone())
-                })
-                .when(!compact, |b| b.label(label.clone()))
+                .when(compact, |b| b.small())
+                .icon(IconName::Trash)
+                .accessibility_label(label.clone())
+                .tooltip(label)
                 .disabled(busy)
                 .on_click(move |_, window, cx| {
                     editor.update(cx, |e, cx| e.delete(window, cx));
