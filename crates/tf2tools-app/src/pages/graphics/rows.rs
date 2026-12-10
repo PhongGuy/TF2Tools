@@ -26,9 +26,8 @@ pub(super) const CHANGED: u32 = 0x1447e6;
 /// The narrowest list or card that keeps rows wide, controls beside the text; any narrower and
 /// the controls drop under it.
 pub(crate) const WIDE_ROWS_MIN_WIDTH: f32 = 740.;
-/// The narrowest a wide row's text column gets before its controls wrap under it; it leaves
-/// room for the "Preset: value" label at 1280 px.
-const TEXT_MIN_WIDTH: f32 = 216.;
+/// The narrowest a wide row's text column gets before its controls wrap under it.
+const TEXT_MIN_WIDTH: f32 = 240.;
 
 impl GraphicsChoicesEditor {
     /// One settings row, with its thumbnail and open panel when the module has pictures;
