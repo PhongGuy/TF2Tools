@@ -263,6 +263,8 @@ pub struct StoreGrid {
     hidden: bool,
     /// A sync or a library change landed while hidden, so the rows need a re-read on return.
     stale: bool,
+    /// The pointer is over the cards; a sync's re-reads wait until it leaves.
+    pointer_over: bool,
     /// The page's downloads this session, which each re-read retires.
     session: Option<SessionDownloads>,
     _subscriptions: Vec<Subscription>,
@@ -375,6 +377,7 @@ impl StoreGrid {
             query_started: Instant::now(),
             hidden: false,
             stale: false,
+            pointer_over: false,
             session: None,
             _subscriptions: subscriptions,
         };
@@ -495,6 +498,25 @@ impl StoreGrid {
             self.requery(cx);
         }
         cx.notify();
+    }
+
+    /// Notes the pointer entering or leaving the cards. While it is over them a sync's
+    /// re-reads are owed instead of run, so no card moves under it; leaving runs the owed one.
+    pub fn set_pointer_over(&mut self, over: bool, cx: &mut Context<Self>) {
+        if over == std::mem::replace(&mut self.pointer_over, over) {
+            return;
+        }
+        if over {
+            self.stale |= self.trailing.take().is_some();
+        } else if !self.hidden && std::mem::take(&mut self.stale) {
+            self.requery(cx);
+        }
+    }
+
+    // Whether a sync's re-read must wait: the page is away, or the player looks at its cards.
+    // An empty grid has nothing to move, so it fills as rows arrive.
+    fn holds_requeries(&self) -> bool {
+        self.hidden || (self.pointer_over && !self.feed.items().is_empty())
     }
 
     /// Reorders the store from its first card.
@@ -743,7 +765,7 @@ impl StoreGrid {
         if fetched == std::mem::replace(&mut self.sync_fetched, fetched) || fetched == 0 {
             return;
         }
-        if self.hidden {
+        if self.holds_requeries() {
             self.stale = true;
             return;
         }
@@ -761,9 +783,9 @@ impl StoreGrid {
     }
 
     // A re-query now: it marks the throttle run, which also covers a trailing run it replaces.
-    // A hidden grid only notes that one is owed.
+    // A hidden or pointed-at grid only notes that one is owed.
     fn requery(&mut self, cx: &mut Context<Self>) {
-        if self.hidden {
+        if self.holds_requeries() {
             self.stale = true;
             return;
         }
@@ -1221,7 +1243,16 @@ impl Render for StoreGrid {
                 this.child(self.header(window, cx))
             })
             .children(self.error_line(cx))
-            .child(div().flex_1().min_h_0().child(self.body(window, cx)))
+            .child(
+                div()
+                    .id(ids::STORE_GRID_AREA)
+                    .flex_1()
+                    .min_h_0()
+                    .on_hover(
+                        cx.listener(|grid, over: &bool, _, cx| grid.set_pointer_over(*over, cx)),
+                    )
+                    .child(self.body(window, cx)),
+            )
             .when(!self.missing.is_empty(), |this| {
                 this.child(missing_section(self.config.kind, &self.missing, cx))
             })
