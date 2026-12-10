@@ -270,6 +270,32 @@ fn a_new_draft_copies_what_is_installed() {
 }
 
 #[test]
+fn unmanaged_game_items_come_into_a_new_draft_as_leave() {
+    let f = fixture();
+    let custom = f.tf2().custom_dir();
+    for file in [
+        "foreign/info.vdf",
+        "tf2tools-sounds/sound/ui/hitsound.wav",
+        "tf2tools-crosshairs/scripts/tf_weapon_scattergun.txt",
+    ] {
+        let path = custom.join(file);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, b"not ours").unwrap();
+    }
+    let mut d = Draft::from_current(&f.s.library.current_setup(&f.tf2()).unwrap(), &label);
+    assert_eq!(
+        modes(&d)[..3],
+        [Mode::Leave; 3],
+        "HUD, Sounds and Crosshairs"
+    );
+    d.name = "Fresh".into();
+    let made = f.create(d.to_profile_draft());
+    assert_eq!(made.hud(), &SlotMode::Leave);
+    assert_eq!(made.sounds(), &SlotMode::Leave);
+    assert_eq!(made.crosshairs(), &SlotMode::Leave);
+}
+
+#[test]
 fn a_managed_mastercomfig_fills_graphics_and_addons() {
     let f = fixture();
     let tf2 = f.tf2();

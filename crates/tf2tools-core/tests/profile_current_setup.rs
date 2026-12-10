@@ -3,9 +3,9 @@
 use crate::common;
 
 use common::{
-    FLAT_ADDON as FLAT, LibraryEnv, PYRO_ADDON as PYRO, gb, import_addon_as as addon,
-    import_hud_as, import_png_as, import_wav_as, library_env, place_mastercomfig,
-    set_mastercomfig_state, write_file,
+    FLAT_ADDON as FLAT, LibraryEnv, PYRO_ADDON as PYRO, builtin_catalog, gb,
+    import_addon_as as addon, import_hud_as, import_png_as, import_wav_as, library_env,
+    place_mastercomfig, set_mastercomfig_state, write_file,
 };
 use tf2tools_core::{
     CrosshairRef, Preset, ProfileCrosshairRef, ProfileItem, Provenance, SlotMode, SoundKind,
@@ -163,7 +163,7 @@ fn save_current_over_an_outside_mastercomfig_leaves_graphics_and_sets_addons() {
 }
 
 #[test]
-fn an_unmanaged_hud_is_leave_in_the_setup_and_none_in_a_saved_profile() {
+fn an_unmanaged_hud_is_leave_in_the_setup_and_in_a_saved_profile() {
     let env = library_env();
     write_file(&env.tf2.custom_dir().join("foreign/info.vdf"), b"x");
     assert_eq!(
@@ -171,5 +171,56 @@ fn an_unmanaged_hud_is_leave_in_the_setup_and_none_in_a_saved_profile() {
         SlotMode::Leave
     );
     let p = env.lib.save_current_profile("Mine", &env.tf2).unwrap();
-    assert_eq!(p.hud(), &SlotMode::None);
+    assert_eq!(p.hud(), &SlotMode::Leave);
+}
+
+#[test]
+fn unmanaged_sounds_and_crosshairs_are_flagged_and_saved_as_leave() {
+    let env = library_env();
+    let custom = env.tf2.custom_dir();
+    let hit = import_wav_as(&env, "Ding", Provenance::Local);
+    env.lib
+        .install_sound(hit.id(), SoundKind::Hitsound, &env.tf2)
+        .unwrap();
+    let setup = env.lib.current_setup(&env.tf2).unwrap();
+    assert!(!setup.unmanaged_sounds && !setup.unmanaged_crosshairs);
+
+    // One managed sound beside a foreign one still leaves the whole Sounds slot alone.
+    write_file(&custom.join("tf2tools-killsound.vpk"), b"not ours");
+    write_file(
+        &custom.join("tf2tools-crosshairs/scripts/tf_weapon_scattergun.txt"),
+        b"not ours",
+    );
+    let setup = env.lib.current_setup(&env.tf2).unwrap();
+    assert!(setup.unmanaged_sounds && setup.unmanaged_crosshairs);
+    let p = env.lib.save_current_profile("Mine", &env.tf2).unwrap();
+    assert_eq!(p.sounds(), &SlotMode::Leave);
+    assert_eq!(p.crosshairs(), &SlotMode::Leave);
+}
+
+#[test]
+fn applying_a_fresh_profile_over_unmanaged_items_changes_nothing() {
+    let env = library_env();
+    let custom = env.tf2.custom_dir();
+    let files = [
+        custom.join("foreign/info.vdf"),
+        custom.join("tf2tools-sounds/sound/ui/hitsound.wav"),
+        custom.join("tf2tools-killsound.vpk"),
+        custom.join("tf2tools-crosshairs/scripts/tf_weapon_scattergun.txt"),
+    ];
+    for file in &files {
+        write_file(file, b"not ours");
+    }
+    let p = env.lib.save_current_profile("Mine", &env.tf2).unwrap();
+    env.lib
+        .apply_profile(p.id(), &env.tf2, &builtin_catalog(), false)
+        .unwrap();
+    for file in &files {
+        assert_eq!(
+            std::fs::read(file).unwrap(),
+            b"not ours",
+            "{}",
+            file.display()
+        );
+    }
 }
