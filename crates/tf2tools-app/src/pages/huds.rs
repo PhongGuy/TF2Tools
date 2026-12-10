@@ -1846,6 +1846,8 @@ struct CardState<'a> {
     page_url: Option<&'a str>,
     /// The HUD Store detail its Store badge opens; None opens the store alone.
     detail: Option<&'a DetailItem>,
+    /// The HUD in tf/custom now, so its card shows Installed in place of Install.
+    active: bool,
 }
 
 // v5's Store badge links to the HUD Store: a click there opens this HUD's detail over the
@@ -1913,6 +1915,7 @@ fn hud_card(
         behind_store,
         page_url,
         detail,
+        active,
     } = state;
     let folder = hud.folder_name();
     let badge = source_badge(hud, detail, page, window, cx);
@@ -2097,13 +2100,17 @@ fn hud_card(
                         .disabled(busy.is_some() && !deleting)
                         .on_click(on_page(HudsPage::delete)),
                 )
-                .child(needs_tf2(
-                    install_button(folder, window, cx)
-                        .loading(installing)
-                        .disabled(busy.is_some() && !installing)
-                        .on_click(on_page(HudsPage::install)),
-                    has_tf2,
-                )),
+                .child(if active {
+                    installed_mark(folder, window, cx)
+                } else {
+                    needs_tf2(
+                        install_button(folder, window, cx)
+                            .loading(installing)
+                            .disabled(busy.is_some() && !installing)
+                            .on_click(on_page(HudsPage::install)),
+                        has_tf2,
+                    )
+                }),
         )
         .into_any_element()
 }
@@ -2117,6 +2124,22 @@ fn install_button(folder: &str, window: &Window, cx: &App) -> Button {
     label_or_named(
         button,
         tr!("huds.button.install"),
+        INSTALL_LABEL_BUDGET,
+        window,
+        cx,
+    )
+}
+
+// The active HUD's mark where Install would be: installing it again would only redo the install.
+fn installed_mark(folder: &str, window: &Window, cx: &App) -> Button {
+    let button = Button::new(ids::hud_active(folder))
+        .outline()
+        .px(SM_ICON_PX)
+        .icon(IconName::CircleCheck)
+        .disabled(true);
+    label_or_named(
+        button,
+        tr!("huds.button.installed"),
         INSTALL_LABEL_BUDGET,
         window,
         cx,
@@ -2256,6 +2279,10 @@ impl HudsPage {
                 image + CARD_TEXT_HEIGHT + note
             };
             let (busy, page) = (self.busy.clone(), cx.entity().downgrade());
+            let active = match &self.status {
+                Some((_, HudStatus::Managed { id, .. })) => Some(id.clone()),
+                _ => None,
+            };
             let (huds, pictures, pages, details) = (
                 Rc::clone(&self.huds),
                 self.card_pictures(),
@@ -2284,6 +2311,7 @@ impl HudsPage {
                             behind_store: behind.contains(folder),
                             page_url: pages.get(folder).map(String::as_str),
                             detail: details.get(folder),
+                            active: active.as_ref() == Some(hud.id()),
                         };
                         hud_card(hud, state, busy.as_ref(), &page, window, cx)
                     }),

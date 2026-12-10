@@ -1062,6 +1062,7 @@ huds:
     visit: "Открыть страницу"
     delete: "Удалить из библиотеки"
     install: "Установить"
+    installed: "Установлен"
     add_to_profile: "Добавить в профиль"
   card:
     update_available: "Доступно обновление"

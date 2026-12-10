@@ -1064,6 +1064,7 @@ huds:
     visit: "Visit page"
     delete: "Delete from library"
     install: "Install"
+    installed: "Installed"
     add_to_profile: "Add to profile"
   card:
     update_available: "Update available"

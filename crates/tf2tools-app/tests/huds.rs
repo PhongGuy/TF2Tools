@@ -421,6 +421,28 @@ fn install_makes_a_hud_active(cx: &mut TestAppContext) {
     );
 }
 
+#[gpui_kit::test]
+fn the_active_huds_card_shows_installed_not_install(cx: &mut TestAppContext) {
+    let env = support::env();
+    let s = support::shell_window(cx, &env, found(&env));
+    seed(&s.services, &env, "budhud", Provenance::Local);
+    seed(&s.services, &env, "m0rehud", Provenance::Local);
+    let _page = revisit(cx, &s);
+    support::click_id(cx, s.win, ids::hud_install("budhud"));
+    support::wait_real(cx, "the active mark", |cx| {
+        support::present(cx, s.win, ids::hud_active("budhud"))
+    });
+    assert!(!support::present(cx, s.win, ids::hud_install("budhud")));
+    assert!(support::disabled_of(cx, s.win, ids::hud_active("budhud")));
+    assert_eq!(
+        support::label_of(cx, s.win, ids::hud_active("budhud")).as_deref(),
+        Some("Installed")
+    );
+    // Another library HUD still offers Install, to switch to it.
+    assert!(support::present(cx, s.win, ids::hud_install("m0rehud")));
+    assert!(!support::present(cx, s.win, ids::hud_active("m0rehud")));
+}
+
 // Sets the shared TF2 state, as Settings or a recheck would.
 fn set_tf2(cx: &mut TestAppContext, s: &support::ShellWindow, state: Tf2State) {
     cx.update(|cx| {
