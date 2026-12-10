@@ -3,7 +3,9 @@
 use crate::common;
 
 use common::{gb, import_hud_as, import_png_as, import_wav_as, library_env, write_file};
-use tf2tools_core::{CrosshairRef, ProfileCrosshairRef, ProfileError, Provenance, SoundKind};
+use tf2tools_core::{
+    CrosshairRef, ProfileCrosshairRef, ProfileError, Provenance, SlotMode, SoundKind,
+};
 
 #[test]
 fn save_current_reads_the_installed_state_from_disk() {
@@ -61,12 +63,12 @@ fn save_current_reads_the_installed_state_from_disk() {
 }
 
 #[test]
-fn an_unmanaged_or_ambiguous_hud_leaves_the_slot_empty() {
+fn an_unmanaged_or_ambiguous_hud_is_left_as_is() {
     let env = library_env();
     let custom = env.tf2.custom_dir();
     write_file(&custom.join("foreign/info.vdf"), b"x");
     let p = env.lib.save_current_profile("One", &env.tf2).unwrap();
-    assert!(p.hud().as_set().is_none());
+    assert_eq!(p.hud(), &SlotMode::Leave);
 
     let hud = import_hud_as(&env, "budhud", Provenance::Local);
     let named = env.lib.external_huds(&env.tf2).unwrap();
@@ -75,7 +77,7 @@ fn an_unmanaged_or_ambiguous_hud_leaves_the_slot_empty() {
         .unwrap();
     write_file(&custom.join("second/info.vdf"), b"x");
     let p = env.lib.save_current_profile("Two", &env.tf2).unwrap();
-    assert!(p.hud().as_set().is_none());
+    assert_eq!(p.hud(), &SlotMode::Leave);
 }
 
 #[test]
@@ -88,7 +90,7 @@ fn a_foreign_sound_file_is_not_saved() {
         b"not ours",
     );
     let p = env.lib.save_current_profile("Mine", &env.tf2).unwrap();
-    assert!(p.sounds().as_set().and_then(|s| s.hit.as_ref()).is_none());
+    assert_eq!(p.sounds(), &SlotMode::Leave);
 }
 
 #[test]

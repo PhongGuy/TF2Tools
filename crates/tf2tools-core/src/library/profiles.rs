@@ -378,15 +378,13 @@ impl ProfileDraft {
         }
     }
 
-    /// A new draft of what is installed now: a managed HUD, the managed sounds and the
-    /// crosshair assignments as kept references, and Graphics as found. Add-ons are the
-    /// installed ones only, unless mastercomfig is not installed, where they are left alone.
+    /// A new draft of what is installed now: the HUD as found, the managed sounds and the
+    /// crosshair assignments as kept references, and Graphics as found. Sounds or crosshairs
+    /// the library did not install leave their slot alone. Add-ons are the installed ones
+    /// only, unless mastercomfig is not installed, where they are left alone.
     pub fn from_current(name: impl Into<String>, setup: &CurrentSetup) -> Self {
         let keep = |item: &Option<ProfileItem>| item.clone().map(DraftItem::Keep);
-        let hud = match &setup.hud {
-            SlotMode::Set(item) => SlotMode::Set(DraftItem::Keep(item.clone())),
-            SlotMode::None | SlotMode::Leave => SlotMode::None,
-        };
+        let hud = setup.hud.map_ref(|item| DraftItem::Keep(item.clone()));
         let addons = match setup.graphics {
             SlotMode::None => SlotMode::Leave,
             SlotMode::Set(_) | SlotMode::Leave => {
@@ -397,15 +395,17 @@ impl ProfileDraft {
         Self {
             name: name.into(),
             hud,
-            sounds: SlotMode::Set((keep(&setup.sounds.hit), keep(&setup.sounds.kill))),
-            crosshairs: SlotMode::Set(
-                setup
-                    .crosshairs
-                    .iter()
-                    .cloned()
-                    .map(DraftCrosshair::Keep)
-                    .collect(),
-            ),
+            sounds: if setup.unmanaged_sounds {
+                SlotMode::Leave
+            } else {
+                SlotMode::Set((keep(&setup.sounds.hit), keep(&setup.sounds.kill)))
+            },
+            crosshairs: if setup.unmanaged_crosshairs {
+                SlotMode::Leave
+            } else {
+                let list = setup.crosshairs.iter().cloned();
+                SlotMode::Set(list.map(DraftCrosshair::Keep).collect())
+            },
             graphics: setup.graphics.map_ref(|g| g.choices.clone()),
             addons,
         }

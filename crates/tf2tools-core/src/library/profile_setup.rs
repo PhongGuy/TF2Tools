@@ -17,8 +17,12 @@ pub struct CurrentSetup {
     pub hud: SlotMode<ProfileItem>,
     /// Each managed sound, else `None`.
     pub sounds: ProfileSounds,
+    /// Whether a hitsound or killsound is in the game that no library sound matches.
+    pub unmanaged_sounds: bool,
     /// The crosshair assignments, sorted by weapon script.
     pub crosshairs: Vec<ProfileCrosshair>,
+    /// Whether `tf2tools-crosshairs` holds weapon scripts while the library assigns none.
+    pub unmanaged_crosshairs: bool,
     /// Set: the managed choices; None: mastercomfig not installed; Leave: not managed.
     pub graphics: SlotMode<ProfileGraphics>,
     /// The installed library mastercomfig add-ons, sorted.
@@ -57,7 +61,18 @@ impl Library {
             hit: sound(SoundKind::Hitsound)?,
             kill: sound(SoundKind::Killsound)?,
         };
+        let unmanaged_sounds =
+            [SoundKind::Hitsound, SoundKind::Killsound]
+                .into_iter()
+                .any(|kind| {
+                    let slot = installed.slot(kind);
+                    slot.active().is_some() && slot.managed().is_none()
+                });
         let assignments = self.assignments()?;
+        // An apply would rebuild or remove the folder from the assignments, so scripts
+        // there with nothing assigned are someone else's.
+        let unmanaged_crosshairs =
+            assignments.is_empty() && self.installed_crosshairs(tf2)?.script_count() > 0;
         let crosshairs = self
             .db
             .read(|conn| Ok(assigned_crosshairs(conn, &assignments)))
@@ -81,7 +96,9 @@ impl Library {
         Ok(CurrentSetup {
             hud,
             sounds,
+            unmanaged_sounds,
             crosshairs,
+            unmanaged_crosshairs,
             graphics,
             addons,
         })

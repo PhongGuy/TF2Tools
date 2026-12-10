@@ -247,9 +247,9 @@ impl Draft {
         d
     }
 
-    /// The new-draft fill: name empty; HUD Set only for a managed HUD, else None; Sounds and
-    /// Crosshairs Set; Graphics copied (Set, None or Leave); Add-ons Set to the installed ones
-    /// with Only these, or Leave when Graphics is None.
+    /// The new-draft fill: name empty; HUD copied (Set, None or Leave); Sounds and Crosshairs
+    /// Set, or Leave when the game has ones the library did not install; Graphics copied; Add-ons
+    /// Set to the installed ones with Only these, or Leave when Graphics is None.
     pub fn from_current(setup: &CurrentSetup, addon_name: &dyn Fn(&AddonName) -> String) -> Self {
         let graphics = Mode::of(&setup.graphics);
         let addons = if graphics == Mode::None {
@@ -257,11 +257,16 @@ impl Draft {
         } else {
             Mode::Set
         };
-        let hud = setup.hud.as_set().map(Picked::kept);
-        let hud_mode = if hud.is_some() { Mode::Set } else { Mode::None };
-        let modes = [hud_mode, Mode::Set, Mode::Set, graphics, addons];
+        let set_unless = |unmanaged: bool| if unmanaged { Mode::Leave } else { Mode::Set };
+        let modes = [
+            Mode::of(&setup.hud),
+            set_unless(setup.unmanaged_sounds),
+            set_unless(setup.unmanaged_crosshairs),
+            graphics,
+            addons,
+        ];
         let mut d = Self::empty(String::new(), modes);
-        d.hud = hud;
+        d.hud = setup.hud.as_set().map(Picked::kept);
         d.hit = setup.sounds.hit.as_ref().map(Picked::kept);
         d.kill = setup.sounds.kill.as_ref().map(Picked::kept);
         d.crosshairs = setup.crosshairs.iter().map(WeaponPick::kept).collect();
