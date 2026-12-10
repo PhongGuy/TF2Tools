@@ -1133,7 +1133,7 @@ fn the_update_banner_states_read_in_russian(cx: &mut TestAppContext) {
     );
 }
 
-// One sound (seed_sounds tags it "Purity: Fun"), so the unmatched tag "Pack" shows the
+// One sound (seed_sounds tags it "Mood: Fun"), so the unmatched tag "Pack" shows the
 // no-match card; an empty store would show "could not load" instead.
 fn tag_chip_reads_in(cx: &mut TestAppContext, lang: &str, chip: &str, clear: &str) {
     let _guard = LocaleGuard::switch(lang);
