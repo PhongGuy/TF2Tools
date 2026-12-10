@@ -244,6 +244,14 @@ pub enum VtfError {
         /// What the encoder reported.
         message: String,
     },
+    /// The header claims more than `VTF_MAX_PIXELS` pixels, so the file is not decoded.
+    #[error("a {width}x{height} VTF is over the pixel limit")]
+    TooLarge {
+        /// The width the header claims.
+        width: u32,
+        /// The height the header claims.
+        height: u32,
+    },
 }
 
 /// Why a crosshair PNG could not be read.

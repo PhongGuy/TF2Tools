@@ -157,9 +157,9 @@ pub use store::{
     CommunityMap, MapEntry, MapSource, MapState, find_installed_map, parse_serveme_maps,
 };
 pub use texture::{
-    FitChange, PNG_MAX_FILE_BYTES, PNG_MAX_SIDE, RgbaImage, decode_vtf, fit_hud_texture,
-    fit_to_maker, hud_texture_vtf, menu_textures, png_to_vtf, read_picture, read_png, rgba_to_vtf,
-    write_png,
+    FitChange, PNG_MAX_FILE_BYTES, PNG_MAX_SIDE, RgbaImage, VTF_MAX_PIXELS, decode_vtf,
+    fit_hud_texture, fit_to_maker, hud_texture_vtf, menu_textures, png_to_vtf, read_picture,
+    read_png, rgba_to_vtf, write_png,
 };
 pub use tf2::{Tf2Install, tf2_running, tf2_running_in};
 pub use update::{

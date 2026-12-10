@@ -155,11 +155,21 @@ fn encode_bgra(image: &RgbaImage, flags: u32) -> Result<Vec<u8>, VtfError> {
     Ok(out)
 }
 
+/// The most pixels a VTF header may claim before `decode_vtf` refuses it, 4096x4096.
+pub const VTF_MAX_PIXELS: u64 = 16_777_216;
+
 /// Decodes frame 0 of the full-resolution image of a VTF.
 ///
-/// Fails with `UnsupportedFormat` for pixel formats the decoder lacks and with
-/// `Malformed` for anything that does not parse, including truncated files.
+/// Fails with `TooLarge` when the header claims more than `VTF_MAX_PIXELS` pixels, with
+/// `UnsupportedFormat` for pixel formats the decoder lacks and with `Malformed` for
+/// anything that does not parse, including truncated files.
 pub fn decode_vtf(bytes: &[u8]) -> Result<RgbaImage, VtfError> {
+    // Trust no header: refuse an oversized claim before the parser sizes any buffer from it.
+    if let Some((width, height)) = vtf_size(bytes)
+        && u64::from(width) * u64::from(height) > VTF_MAX_PIXELS
+    {
+        return Err(VtfError::TooLarge { width, height });
+    }
     match catching(|| decode_unguarded(bytes)) {
         Ok(result) => result.map_err(vtf_error),
         Err(_) => Err(parser_panicked()),

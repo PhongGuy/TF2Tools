@@ -295,6 +295,7 @@ mod update_download;
 mod vendor_vpk;
 mod vpk;
 mod vtf;
+mod vtf_decode_guard;
 mod wav;
 mod weapon_names;
 mod weapons;
