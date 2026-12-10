@@ -813,7 +813,7 @@ impl ProfileDraftEditor {
             .child(header);
         self.graphics.update(cx, |g, cx| {
             g.want_images(cx);
-            let presets = g.presets_card(narrow, cx);
+            let presets = g.presets_card(cx);
             if g.catalog().is_none() {
                 let line = labelled(
                     div().p_4().text_sm().text_color(muted),

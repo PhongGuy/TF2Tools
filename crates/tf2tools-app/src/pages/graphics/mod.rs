@@ -163,9 +163,6 @@ pub struct GraphicsPage {
 /// above the list. It is the width wide rows need, the same in the Profiles editor.
 const LIST_MIN_WIDTH: f32 = WIDE_ROWS_MIN_WIDTH;
 
-/// The mock's side padding, narrower than other pages' so the settings list matches its width.
-const SIDE_PADDING: f32 = 24.;
-
 impl GraphicsPage {
     /// Needs the `Services` and `Tf2Global` globals. Loads the status and release off the UI thread.
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
@@ -962,9 +959,9 @@ impl Render for GraphicsPage {
         let mut items = BTreeMap::new();
         let mut toolbar = None;
         if self.preset().is_some() {
-            let (presets, changes) = self.editor.update(cx, |e, cx| {
-                (e.presets_card(narrow, cx), e.changes_strip(cx))
-            });
+            let (presets, changes) = self
+                .editor
+                .update(cx, |e, cx| (e.presets_card(cx), e.changes_strip(cx)));
             children.push(presets);
             children.push(changes);
             toolbar = settings::push(
@@ -988,8 +985,7 @@ impl Render for GraphicsPage {
             .size_full()
             .track_scroll(&self.scroll)
             .overflow_y_scroll()
-            .py(CONTENT_PADDING)
-            .px(px(SIDE_PADDING))
+            .p(CONTENT_PADDING)
             .gap_6()
             .children(children)
             .child(watch);
@@ -1023,7 +1019,7 @@ fn log_entry(log: &Logged, done: &Result<Option<Ending>, OpError>) -> Option<New
 
 fn list_is_narrow(column: Option<Pixels>, viewport: Pixels) -> bool {
     let column = column.unwrap_or(viewport - SIDEBAR_WIDTH);
-    column - px(2. * SIDE_PADDING) - px(RAIL_WIDTH + RAIL_GUTTER) < px(LIST_MIN_WIDTH)
+    column - CONTENT_PADDING * 2. - px(RAIL_WIDTH + RAIL_GUTTER) < px(LIST_MIN_WIDTH)
 }
 
 #[cfg(test)]
@@ -1032,10 +1028,10 @@ mod tests {
 
     #[test]
     fn the_window_estimate_switches_where_the_full_sidebar_column_does() {
-        // At 1252 px with the full sidebar the integration tests measure a 996 px column.
-        assert!(!list_is_narrow(None, px(1252.)));
-        assert!(list_is_narrow(None, px(1251.)));
-        assert!(!list_is_narrow(Some(px(996.)), px(1252.)));
-        assert!(list_is_narrow(Some(px(995.)), px(1252.)));
+        // At 1300 px with the full sidebar the integration tests measure a 1044 px column.
+        assert!(!list_is_narrow(None, px(1300.)));
+        assert!(list_is_narrow(None, px(1299.)));
+        assert!(!list_is_narrow(Some(px(1044.)), px(1300.)));
+        assert!(list_is_narrow(Some(px(1043.)), px(1300.)));
     }
 }
