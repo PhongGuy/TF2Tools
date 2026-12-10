@@ -43,7 +43,7 @@ use crate::error::{
     ApplyModulesError, ApplyPresetError, ApplyProfileError, ArchiveError, GbAddonFetchError,
     GbAddonInstallError, HistoryError, HudFilesError, HudLoadError, ImportError, InstallError,
     InstallMastercomfigError, KeepHudError, LibraryError, MakeHudError, PaintError, PresetError,
-    ProfileError, ReinstallError, RemoveMastercomfigError, RestoreMastercomfigError,
+    ProfileError, ReinstallError, RemoveMastercomfigError, RestoreMastercomfigError, TakeOverError,
 };
 use crate::fonts::Platform;
 use crate::hud_maker::{HudFiles, HudOptions, HudSchemas, MakerBase};
@@ -65,7 +65,7 @@ pub use hud_presets::{PresetEntry, read_recipe_file};
 pub use huds::{ExternalHud, HudEntry, HudInstall, HudStatus};
 pub use live_link::{Recovery, Reinstall};
 pub use made_huds::{HudAssets, MadeHud, MakeTarget, SavedHud, pictures_fit};
-pub use mastercomfig::{MastercomfigStatus, Preset};
+pub use mastercomfig::{MastercomfigStatus, Preset, TakenOver};
 pub(crate) use mastercomfig::{
     back_up, modules_cfg_path, modules_json, parse_modules, read_choices, record_install,
     save_modules, write_modules_cfg, write_setup_hook, written_by_us,
@@ -440,6 +440,12 @@ impl From<IoFailure> for RemoveMastercomfigError {
 }
 
 impl From<IoFailure> for ApplyPresetError {
+    fn from(IoFailure { path, source }: IoFailure) -> Self {
+        Self::Io { path, source }
+    }
+}
+
+impl From<IoFailure> for TakeOverError {
     fn from(IoFailure { path, source }: IoFailure) -> Self {
         Self::Io { path, source }
     }

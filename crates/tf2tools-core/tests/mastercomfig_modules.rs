@@ -218,3 +218,31 @@ fn a_preset_switch_keeps_every_module_choice() {
     let back = high.with_preset(Preset::Medium);
     assert_eq!(back, choices);
 }
+
+#[tokio::test]
+async fn after_take_over_one_change_keeps_every_imported_setting() {
+    let env = store_env().await;
+    let (_game, tf2) = common::temp_tf2_tree();
+    let tf2 = Tf2Install::from_path(&tf2).unwrap();
+    write_file(
+        &tf2.custom_dir().join("mastercomfig-base.vpk"),
+        &mastercomfig_base("9.100.1"),
+    );
+    let overrides = tf2.tf_dir().join("cfg/overrides");
+    write_file(
+        &overrides.join("modules.cfg"),
+        b"lod=low\nhud_avatars=off\nphong=off\n",
+    );
+    env.lib.take_over_mastercomfig(&tf2).unwrap();
+    let mut choices = env.lib.mastercomfig_choices().unwrap().unwrap();
+    choices.set(&module_catalog(), "fpscap", value("144"));
+    assert!(
+        apply(&env, &tf2, &choices, false).await.unwrap().is_empty(),
+        "the imported file is no longer foreign"
+    );
+    assert_eq!(
+        modules_cfg(&tf2),
+        format!("{HEADER}lod=low\nphong=off\nfpscap=144\nhud_avatars=off\n")
+    );
+    assert_eq!(tree(&overrides), ["modules.cfg", "modules.cfg.bak"]);
+}

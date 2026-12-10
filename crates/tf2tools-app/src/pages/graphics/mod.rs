@@ -44,7 +44,7 @@ use editor::ValueSelect;
 use jobs::{ModulesFailure, save_failed};
 use model::{
     SettingsNote, StatusCard, describe_apply, describe_remove, describe_take_over, dropped_note,
-    foreign_modules_cfg, own_modules_cfg_kept, preset_label, status_card,
+    foreign_modules_cfg, own_modules_cfg_kept, preset_label, status_card, unrecognised_note,
 };
 use pictures::PictureIndex;
 use settings::{RAIL_GUTTER, RAIL_WIDTH};
@@ -468,10 +468,13 @@ impl GraphicsPage {
         };
         self.run(
             move |s| {
-                s.library.take_over_mastercomfig(&tf2).map_err(|e| {
+                let taken = s.library.take_over_mastercomfig(&tf2).map_err(|e| {
                     describe_take_over(&e).into_op(tr!("messages.action.take_over_mastercomfig"))
                 })?;
-                let text = tr!("graphics.toast.taken_over");
+                let mut text = tr!("graphics.toast.taken_over");
+                if let Some(note) = unrecognised_note(taken.unrecognised_lines()) {
+                    text = format!("{text} {note}").into();
+                }
                 Ok((tr!("graphics.toast.taken_over_title"), text))
             },
             cx,

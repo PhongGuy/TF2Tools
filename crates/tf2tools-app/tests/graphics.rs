@@ -11,7 +11,7 @@ use tf2tools_app::pages::profiles::probe::Tf2Probe;
 use tf2tools_app::services::Tf2State;
 use tf2tools_app::shell::nav_icon;
 use tf2tools_app::shell::route::Page;
-use tf2tools_core::{Preset, Tf2Install};
+use tf2tools_core::{ModuleChoice, Preset, Tf2Install};
 
 fn found(env: &support::Env) -> Tf2State {
     Tf2State::Found(Tf2Install::from_path(&env.game).unwrap())
@@ -247,6 +247,26 @@ fn a_hand_install_is_taken_over_with_its_own_preset(cx: &mut TestAppContext) {
     support::wait_real(cx, "the take over", |cx| installed(cx, &page, "9.99.0"));
     assert!(selected(cx, &s, Preset::Low));
     assert_eq!(hook(&env), "preset=low\n");
+}
+
+#[gpui_kit::test]
+fn taking_over_imports_the_players_modules_cfg_and_names_what_it_left_out(cx: &mut TestAppContext) {
+    let env = support::env();
+    let s = support::shell_window(cx, &env, found(&env));
+    std::fs::write(env.game.join(BASE), support::mastercomfig_base("9.99.0")).unwrap();
+    let modules = env.game.join("tf/cfg/overrides/modules.cfg");
+    std::fs::create_dir_all(modules.parent().unwrap()).unwrap();
+    std::fs::write(&modules, "lod=low\nexec mine\n").unwrap();
+    let page = open_graphics(cx, &s);
+    support::click_id(cx, s.win, ids::GRAPHICS_TAKE_OVER);
+    support::wait_real(cx, "the take over", |cx| installed(cx, &page, "9.99.0"));
+    toasted(cx, &s, "kept only in modules.cfg.bak: exec mine.");
+    let lod = cx.update(|cx| page.read(cx).choices().and_then(|c| c.get("lod").cloned()));
+    assert_eq!(lod, Some(ModuleChoice::Value("low".to_owned())));
+    assert_eq!(
+        std::fs::read_to_string(&modules).unwrap(),
+        "// Written by TF2Tools; changes here are replaced\nlod=low\n"
+    );
 }
 
 #[gpui_kit::test]

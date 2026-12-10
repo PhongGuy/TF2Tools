@@ -3156,6 +3156,7 @@ graphics:
     checked_title: "Mises à jour vérifiées"
     taken_over_title: "mastercomfig pris en charge"
     taken_over: "TF2Tools gère désormais mastercomfig."
+    unrecognised: "Ces lignes de votre modules.cfg n'ont pas été reconnues et ne restent que dans modules.cfg.bak\u00A0: %{lines}."
     removed_title: "mastercomfig retiré"
     removed: "mastercomfig n'est plus dans TF2."
     preset_title: "Préréglage appliqué"

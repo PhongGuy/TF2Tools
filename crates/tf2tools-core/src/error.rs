@@ -2354,6 +2354,14 @@ pub enum TakeOverError {
     /// TF2Tools already manages this mastercomfig.
     #[error("TF2Tools already manages mastercomfig")]
     AlreadyManaged,
+    /// The player's `modules.cfg` could not be read, backed up or rewritten.
+    #[error("cannot read or write {path}: {source}")]
+    Io {
+        /// The path that failed.
+        path: PathBuf,
+        /// The underlying I/O error.
+        source: std::io::Error,
+    },
     /// The library database failed.
     #[error("library database error: {message}")]
     Database {

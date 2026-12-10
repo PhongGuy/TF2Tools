@@ -3131,6 +3131,7 @@ graphics:
     checked_title: "Checked for updates"
     taken_over_title: "mastercomfig taken over"
     taken_over: "TF2Tools now looks after mastercomfig."
+    unrecognised: "These lines in your modules.cfg weren't recognised and are kept only in modules.cfg.bak: %{lines}."
     removed_title: "mastercomfig removed"
     removed: "mastercomfig is no longer in TF2."
     preset_title: "Preset applied"
