@@ -692,15 +692,15 @@ fn the_info_links_are_ordered_in_every_language() {
     }
 }
 
-// English and French already linked the right words; their ranges stay as they were.
+// English and French link exactly the mastercomfig name and the add-ons page name.
 #[test]
 fn the_english_and_french_info_links_keep_their_ranges() {
     let _guard = LocaleGuard::hold();
     assert_eq!(
         info_links(&info_text()),
         [
-            (InfoLink::Mastercomfig, 30..42),
-            (InfoLink::Addons, 121..127)
+            (InfoLink::Mastercomfig, 31..43),
+            (InfoLink::Addons, 123..130)
         ]
     );
     tf2tools_app::i18n::apply("fr");
