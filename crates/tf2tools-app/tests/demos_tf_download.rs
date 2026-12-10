@@ -264,7 +264,10 @@ fn download_follows_length_closely(cx: &mut TestAppContext) {
     let length = support::bounds_of(cx, s.d.s.win, ids::demos_tf_row_duration(7)).unwrap();
     let download = support::bounds_of(cx, s.d.s.win, ids::demos_tf_download(7)).unwrap();
     let gap = download.left() - length.right();
-    assert!(gap <= px(16.5), "{gap:?} between {length:?} and {download:?}");
+    assert!(
+        gap <= px(16.5),
+        "{gap:?} between {length:?} and {download:?}"
+    );
 }
 
 // A running save shows its percent on the button itself once the size is known.

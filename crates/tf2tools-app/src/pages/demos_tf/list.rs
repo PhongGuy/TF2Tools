@@ -10,9 +10,10 @@ use gpui_kit::component::slider::{Slider, SliderState};
 use gpui_kit::component::{ActiveTheme as _, Disableable as _, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, Context, Div, ElementId, Entity, FontWeight, InteractiveElement as _, IntoElement,
-    ListState, ParentElement as _, Pixels, SharedString, StatefulInteractiveElement as _,
-    Styled as _, TestSupportExt as _, WeakEntity, Window, div, list, px,
+    AnyElement, App, Context, Div, ElementId, Entity, FontWeight, InteractiveElement as _,
+    IntoElement, ListState, ParentElement as _, Pixels, SharedString,
+    StatefulInteractiveElement as _, Styled as _, TestSupportExt as _, WeakEntity, Window, div,
+    list, px,
 };
 use tf2tools_core::DemosRange;
 
@@ -27,9 +28,9 @@ use crate::pages::logs_tf::list::{
 };
 use crate::pages::logs_tf::text::{demo_button_label, duration_text};
 use crate::store_grid::feed::FeedItem as _;
+use crate::widgets::labelled;
 use crate::widgets::scroll::scroll_beside;
 use crate::widgets::store_error::error_line;
-use crate::widgets::labelled;
 use crate::widgets::tip::tip;
 
 // Column widths beyond the ones shared with logs.tf's rows; ACTIONS keeps room for the row's
@@ -277,7 +278,9 @@ fn demo_row(
         .icon(IconName::Download)
         .accessibility_label(name.clone())
         .when(!public, |button| button.label(name.clone()))
-        .when_some(download_text(saving), |button, percent| button.label(percent))
+        .when_some(download_text(saving), |button, percent| {
+            button.label(percent)
+        })
         .loading(saving.is_some())
         .disabled(!public || saving.is_some())
         .on_click(move |_, window, cx| {
@@ -291,7 +294,11 @@ fn demo_row(
             .on_click(move |_, window, cx| {
                 let _ = show_page.update(cx, |_, cx| show_saved_demo(id, window, cx));
             });
-        tipped(ids::demos_tf_show_file(id), tr!("demos_tf.show_file"), button)
+        tipped(
+            ids::demos_tf_show_file(id),
+            tr!("demos_tf.show_file"),
+            button,
+        )
     });
     let download = tipped(ids::demos_tf_download(id), name, download);
     let under = (!fit.side_columns).then(|| {

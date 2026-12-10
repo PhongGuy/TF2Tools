@@ -1656,9 +1656,15 @@ fn the_category_select_is_labelled_like_the_sort(cx: &mut TestAppContext) {
     );
     let label = support::bounds_of(cx, w.win, ids::ADDON_CATEGORY_LABEL).unwrap();
     let select = support::bounds_of(cx, w.win, ids::ADDON_CATEGORY).unwrap();
-    assert!(label.right() <= select.left(), "{label:?} not before {select:?}");
+    assert!(
+        label.right() <= select.left(),
+        "{label:?} not before {select:?}"
+    );
     let off = support::mid_y(label) - support::mid_y(select);
-    assert!(off.abs() <= gpui_kit::px(1.), "{label:?} not level with {select:?}");
+    assert!(
+        off.abs() <= gpui_kit::px(1.),
+        "{label:?} not level with {select:?}"
+    );
 }
 
 // A tag cut short on its card shows whole in a tooltip on hover.
