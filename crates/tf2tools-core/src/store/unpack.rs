@@ -5,6 +5,7 @@ use std::collections::HashMap;
 use std::fs::File;
 use std::io::Read;
 use std::path::{Component, Path, PathBuf};
+use std::sync::Arc;
 
 use walkdir::WalkDir;
 
@@ -14,19 +15,23 @@ use crate::archive::{
     Budget, NestLimits, NestedFile, SkippedArchive, VPK_MAGIC, extract_archive_within,
     extract_nested,
 };
-use crate::error::{ArchiveError, DownloadError, WavError};
+use crate::error::{ArchiveError, DownloadError, PngReadError, WavError};
+use crate::texture::{PNG_MAX_SIDE, RgbaImage, as_buffer, decode_vtf, read_png};
 use crate::wav::{check_convertible, inspect_wav};
 
-/// How many WAV refusals a NoUsableFiles reason lists before "and N more".
+/// How many refusals a NoUsableFiles reason lists before "and N more".
 const SHOWN_REFUSALS: usize = 3;
 
 /// One sound download and every archive inside it unpack to at most this much, together.
 const SOUND_UNPACK_BYTES: u64 = 512 * 1024 * 1024;
 const SOUND_UNPACK_ENTRIES: u64 = 8_192;
 
-/// One sound member of a download: where it is, its member key through the archives, the
-/// short label that tells it apart from its siblings, its length on disk, and what import
-/// would make of it.
+/// A crosshair member's thumbnail fits in a square this many pixels a side.
+const THUMBNAIL_SIDE: u32 = 64;
+
+/// One sound or crosshair member of a download: where it is, its member key through the
+/// archives, the short label that tells it apart from its siblings, its length on disk, and
+/// what import would make of it.
 #[derive(Debug)]
 pub(super) struct ListedMember {
     pub(super) path: PathBuf,
@@ -36,11 +41,13 @@ pub(super) struct ListedMember {
     pub(super) verdict: MemberVerdict,
     /// A VPK, which holds sounds rather than being one.
     pub(super) vpk: bool,
+    /// A crosshair's picture fitted to 64x64; None for sounds and undecodable crosshairs.
+    pub(super) thumbnail: Option<Arc<RgbaImage>>,
 }
 
-/// Every sound member of a download, and the inner archives that did not open.
+/// Every member of a download, and the inner archives that did not open.
 #[derive(Debug)]
-pub(super) struct SoundListing {
+pub(super) struct MemberListing {
     pub(super) members: Vec<ListedMember>,
     pub(super) skipped: Vec<SkippedArchive>,
 }
@@ -50,7 +57,7 @@ pub(super) struct SoundListing {
 /// opened too, up to three levels down. Labels are drawn over every VPK, or every WAV, with
 /// MP3/OGG labelled apart, so a WAV's label never depends on which siblings are usable.
 /// `work` is an empty scratch directory.
-pub(super) fn sound_members(saved: &Path, work: &Path) -> Result<SoundListing, DownloadError> {
+pub(super) fn sound_members(saved: &Path, work: &Path) -> Result<MemberListing, DownloadError> {
     if starts_with_vpk_magic(saved)? {
         let key = display_name(saved);
         let label = member_labels(&[key.as_str()]).remove(0);
@@ -61,8 +68,9 @@ pub(super) fn sound_members(saved: &Path, work: &Path) -> Result<SoundListing, D
             size: file_size(saved)?,
             verdict: MemberVerdict::Ready,
             vpk: true,
+            thumbnail: None,
         };
-        return Ok(SoundListing {
+        return Ok(MemberListing {
             members: vec![member],
             skipped: Vec::new(),
         });
@@ -116,7 +124,7 @@ pub(super) fn sound_members(saved: &Path, work: &Path) -> Result<SoundListing, D
             .collect::<Result<_, _>>()?
     };
     members.sort_by(|a, b| a.key.cmp(&b.key));
-    Ok(SoundListing {
+    Ok(MemberListing {
         members,
         skipped: tree.skipped,
     })
@@ -168,7 +176,9 @@ pub(super) fn no_usable_reason(members: &[ListedMember]) -> String {
                 MemberRefusal::TooLong { max_seconds } => WavError::TooLong {
                     max_seconds: *max_seconds,
                 },
-                MemberRefusal::Compressed => return None,
+                MemberRefusal::Compressed
+                | MemberRefusal::BadImage { .. }
+                | MemberRefusal::TooLarge { .. } => return None,
             };
             Some(format!("{}: {error}", display_name(&m.path)))
         })
@@ -206,6 +216,7 @@ fn listed(
         key: file.key,
         label,
         verdict,
+        thumbnail: None,
     })
 }
 
@@ -270,41 +281,152 @@ fn label_at(parts: &[&str], level: usize) -> String {
     }
 }
 
-/// The files a crosshair download imports, in path order: the VTFs outside any `scripts`
-/// directory (VPKs inside opened first), else the PNGs. `work` is an empty scratch directory.
-pub(super) fn crosshair_files(saved: &Path, work: &Path) -> Result<Vec<PathBuf>, DownloadError> {
+/// Every crosshair member of a download in member-key order, each with its verdict and a
+/// thumbnail: the VTFs outside any `scripts` directory (VPKs inside opened first), else the
+/// PNGs. Keys are paths relative to the unpacked root; a bare file is keyed by its name.
+/// `work` is an empty scratch directory.
+pub(super) fn crosshair_members(saved: &Path, work: &Path) -> Result<MemberListing, DownloadError> {
     // The outer archive and every VPK inside it draw on one unpack budget.
-    let mut budget = Budget::default();
+    let mut budget = Budget::new(SOUND_UNPACK_BYTES, SOUND_UNPACK_ENTRIES);
     let root = extract_archive_within(saved, work, &mut budget)?;
-    if root.is_dir() {
-        open_inner_vpks(&root, &mut budget)?;
-    }
-    let files = files_under(&root)?;
+    let skipped = if root.is_dir() {
+        open_inner_vpks(&root, &mut budget)?
+    } else {
+        Vec::new()
+    };
+    let keyed: Vec<(PathBuf, PathBuf)> = files_under(&root)?
+        .into_iter()
+        .map(|f| {
+            // A bare download is its own root, so it would strip to an empty path.
+            let rel = match f.strip_prefix(&root) {
+                Ok(rel) if !rel.as_os_str().is_empty() => rel.to_path_buf(),
+                _ => PathBuf::from(display_name(&f)),
+            };
+            (f, rel)
+        })
+        .collect();
 
     // Weapon scripts ship beside crosshairs; only the root-relative path is tested, so a
     // data dir that happens to sit under a `scripts` folder is not mistaken for one.
-    let usable: Vec<&PathBuf> = files
+    let usable: Vec<&(PathBuf, PathBuf)> = keyed
         .iter()
-        .filter(|f| {
-            !f.strip_prefix(&root)
-                .unwrap_or(f)
-                .components()
+        .filter(|(_, rel)| {
+            !rel.components()
                 .any(|c| c == Component::Normal("scripts".as_ref()))
         })
         .collect();
-    for ext in ["vtf", "png"] {
-        let picked: Vec<PathBuf> = usable
+    let Some((ext, picked)) = ["vtf", "png"].into_iter().find_map(|ext| {
+        let picked: Vec<NestedFile> = usable
             .iter()
-            .filter(|f| has_extension(f, ext))
-            .map(|f| (*f).clone())
+            .filter(|(f, _)| has_extension(f, ext))
+            .map(|(f, rel)| NestedFile {
+                path: f.clone(),
+                key: slash_key(rel),
+            })
             .collect();
-        if !picked.is_empty() {
-            return Ok(picked);
-        }
+        (!picked.is_empty()).then_some((ext, picked))
+    }) else {
+        return Err(DownloadError::NoUsableFiles {
+            reason: "no VTF or PNG crosshair files in this download".to_owned(),
+        });
+    };
+
+    let mut members = Vec::with_capacity(picked.len());
+    for (file, label) in labelled(picked) {
+        let (verdict, thumbnail) = if ext == "vtf" {
+            // TF2 loads the VTF as shipped, so a picture that will not decode only costs the
+            // thumbnail.
+            let bytes = std::fs::read(&file.path).map_err(io_at(&file.path))?;
+            (MemberVerdict::Ready, decode_vtf(&bytes).ok())
+        } else {
+            match read_png(&file.path) {
+                Ok(image) => (MemberVerdict::Converted, Some(image)),
+                Err(PngReadError::TooLarge { .. }) => (
+                    MemberVerdict::Refused(MemberRefusal::TooLarge {
+                        max_side: PNG_MAX_SIDE,
+                    }),
+                    None,
+                ),
+                Err(e) => (
+                    MemberVerdict::Refused(MemberRefusal::BadImage {
+                        message: e.to_string(),
+                    }),
+                    None,
+                ),
+            }
+        };
+        let mut member = listed(file, label, verdict)?;
+        member.thumbnail = thumbnail.map(|image| Arc::new(fit_thumbnail(image)));
+        members.push(member);
     }
-    Err(DownloadError::NoUsableFiles {
-        reason: "no VTF or PNG crosshair files in this download".to_owned(),
-    })
+    members.sort_by(|a, b| a.key.cmp(&b.key));
+    Ok(MemberListing { members, skipped })
+}
+
+/// The files a crosshair download imports: the usable members of `crosshair_members`, in its
+/// order. With none usable it fails naming the refused PNGs.
+pub(super) fn crosshair_files(
+    saved: &Path,
+    work: &Path,
+) -> Result<Vec<ListedMember>, DownloadError> {
+    let listing = crosshair_members(saved, work)?;
+    // A VPK that does not open costs only its own crosshairs, as v5 skipped it.
+    for skipped in &listing.skipped {
+        tracing::warn!(
+            vpk = %skipped.key,
+            reason = %skipped.reason,
+            "skipping a VPK that does not open"
+        );
+    }
+    if !listing.members.iter().any(|m| m.verdict.usable()) {
+        return Err(DownloadError::NoUsableFiles {
+            reason: crosshair_no_usable_reason(&listing.members),
+        });
+    }
+    Ok(listing
+        .members
+        .into_iter()
+        .filter(|m| m.verdict.usable())
+        .collect())
+}
+
+/// The NoUsableFiles reason for a crosshair listing with no usable member.
+pub(super) fn crosshair_no_usable_reason(members: &[ListedMember]) -> String {
+    let refusals: Vec<String> = members
+        .iter()
+        .filter_map(|m| {
+            let why = match refusal(m)? {
+                MemberRefusal::BadImage { message } => message.clone(),
+                MemberRefusal::TooLarge { max_side } => format!("over {max_side} px a side"),
+                MemberRefusal::Compressed
+                | MemberRefusal::Unsupported { .. }
+                | MemberRefusal::Malformed { .. }
+                | MemberRefusal::TooLong { .. } => return None,
+            };
+            Some(format!("{}: {why}", display_name(&m.path)))
+        })
+        .collect();
+    let mut reason = format!(
+        "no PNG here converts to a crosshair: {}",
+        refusals[..refusals.len().min(SHOWN_REFUSALS)].join("; ")
+    );
+    if refusals.len() > SHOWN_REFUSALS {
+        reason.push_str(&format!(", and {} more", refusals.len() - SHOWN_REFUSALS));
+    }
+    reason
+}
+
+/// `image` shrunk to fit `THUMBNAIL_SIDE` square keeping its shape; one that fits is kept.
+fn fit_thumbnail(image: RgbaImage) -> RgbaImage {
+    let (w, h) = (image.width(), image.height());
+    if w <= THUMBNAIL_SIDE && h <= THUMBNAIL_SIDE {
+        return image;
+    }
+    let scale = f64::from(THUMBNAIL_SIDE) / f64::from(w.max(h));
+    let side = |n: u32| ((f64::from(n) * scale).round() as u32).clamp(1, THUMBNAIL_SIDE);
+    let small = image::imageops::thumbnail(&as_buffer(&image), side(w), side(h));
+    let (sw, sh) = small.dimensions();
+    RgbaImage::from_pixels(sw, sh, small.into_raw()).unwrap_or(image)
 }
 
 /// v5's names: one file takes the store item's name, several are "<store name> - <stem>",
@@ -322,9 +444,10 @@ pub(super) fn entry_name(file: &Path, store_name: Option<&str>, several: bool) -
 }
 
 /// Extracts every VPK under `root` into a sibling `<stem>-vpk/` directory, charging `budget`.
-/// A VPK past the budget fails the download; one that does not open is skipped with a
-/// warning, as v5 skipped it. Either way its partial output is removed.
-fn open_inner_vpks(root: &Path, budget: &mut Budget) -> Result<(), DownloadError> {
+/// A VPK past the budget fails the download; one that does not open is returned as skipped,
+/// keyed relative to `root`. Either way its partial output is removed.
+fn open_inner_vpks(root: &Path, budget: &mut Budget) -> Result<Vec<SkippedArchive>, DownloadError> {
+    let mut skipped = Vec::new();
     for vpk in files_under(root)?
         .into_iter()
         .filter(|f| has_extension(f, "vpk"))
@@ -338,12 +461,16 @@ fn open_inner_vpks(root: &Path, budget: &mut Budget) -> Result<(), DownloadError
                 return Err(DownloadError::Archive(e));
             }
             Err(e) => {
-                tracing::warn!(vpk = %vpk.display(), error = %e, "skipping a VPK that does not open");
                 let _ = std::fs::remove_dir_all(&dest);
+                let rel = vpk.strip_prefix(root).unwrap_or(&vpk);
+                skipped.push(SkippedArchive {
+                    key: slash_key(rel),
+                    reason: e.to_string(),
+                });
             }
         }
     }
-    Ok(())
+    Ok(skipped)
 }
 
 /// Every file at or under `root`, sorted by path so imports run in path order.
@@ -367,6 +494,14 @@ fn starts_with_vpk_magic(path: &Path) -> Result<bool, DownloadError> {
         .and_then(|f| f.take(VPK_MAGIC.len() as u64).read_to_end(&mut header))
         .map_err(io_at(path))?;
     Ok(header == VPK_MAGIC)
+}
+
+/// A relative path as a member key: its parts joined by `/` on every platform.
+fn slash_key(rel: &Path) -> String {
+    rel.components()
+        .map(|c| c.as_os_str().to_string_lossy())
+        .collect::<Vec<_>>()
+        .join("/")
 }
 
 fn has_extension(path: &Path, ext: &str) -> bool {
@@ -603,7 +738,7 @@ mod tests {
     fn members_in(
         name: &str,
         bytes: &[u8],
-    ) -> (tempfile::TempDir, Result<SoundListing, DownloadError>) {
+    ) -> (tempfile::TempDir, Result<MemberListing, DownloadError>) {
         let tmp = tempfile::tempdir().unwrap();
         let saved = tmp.path().join(name);
         std::fs::write(&saved, bytes).unwrap();
@@ -611,7 +746,7 @@ mod tests {
         (tmp, result)
     }
 
-    fn keys_and_labels(listing: &SoundListing) -> Vec<(&str, &str)> {
+    fn keys_and_labels(listing: &MemberListing) -> Vec<(&str, &str)> {
         listing
             .members
             .iter()
@@ -750,5 +885,136 @@ mod tests {
         assert_eq!(keys_and_labels(&listing), [("good.zip/ok.wav", "ok")]);
         let skipped: Vec<&str> = listing.skipped.iter().map(|s| s.key.as_str()).collect();
         assert_eq!(skipped, ["evil.zip"]);
+    }
+
+    use crate::archive::VPK_MAGIC;
+    use crate::texture::{RgbaImage, rgba_to_vtf};
+
+    fn vtf_of(width: u32, height: u32) -> Vec<u8> {
+        let pixels = vec![200; (width * height * 4) as usize];
+        rgba_to_vtf(&RgbaImage::from_pixels(width, height, pixels).unwrap()).unwrap()
+    }
+
+    fn png_of(width: u32, height: u32) -> Vec<u8> {
+        let img = image::RgbaImage::from_pixel(width, height, image::Rgba([0, 255, 0, 255]));
+        let mut out = std::io::Cursor::new(Vec::new());
+        img.write_to(&mut out, image::ImageFormat::Png).unwrap();
+        out.into_inner()
+    }
+
+    fn crosshairs_in(
+        name: &str,
+        bytes: &[u8],
+    ) -> (tempfile::TempDir, Result<MemberListing, DownloadError>) {
+        let tmp = tempfile::tempdir().unwrap();
+        let saved = tmp.path().join(name);
+        std::fs::write(&saved, bytes).unwrap();
+        let result = crosshair_members(&saved, &tmp.path().join("work"));
+        (tmp, result)
+    }
+
+    fn thumb_size(m: &ListedMember) -> Option<(u32, u32)> {
+        m.thumbnail.as_ref().map(|t| (t.width(), t.height()))
+    }
+
+    #[test]
+    fn crosshair_members_take_the_vtfs_outside_scripts_with_thumbnails() {
+        let (small, wide, png) = (vtf_of(32, 32), vtf_of(128, 32), png_of(8, 8));
+        let outer = zip_bytes(&[
+            ("pack/x/b.vtf", &wide[..]),
+            ("pack/x/a.vtf", &small[..]),
+            ("pack/scripts/c.vtf", &small[..]),
+            ("pack/preview.png", &png[..]),
+        ]);
+        let (_tmp, result) = crosshairs_in("pack.zip", &outer);
+        let listing = result.unwrap();
+        type Row<'a> = (
+            &'a str,
+            &'a str,
+            &'a MemberVerdict,
+            Option<(u32, u32)>,
+            bool,
+        );
+        let rows: Vec<Row> = listing
+            .members
+            .iter()
+            .map(|m| {
+                (
+                    m.key.as_str(),
+                    m.label.as_str(),
+                    &m.verdict,
+                    thumb_size(m),
+                    m.vpk,
+                )
+            })
+            .collect();
+        assert_eq!(
+            rows,
+            [
+                ("x/a.vtf", "a", &MemberVerdict::Ready, Some((32, 32)), false),
+                ("x/b.vtf", "b", &MemberVerdict::Ready, Some((64, 16)), false),
+            ]
+        );
+    }
+
+    #[test]
+    fn pngs_are_members_only_without_vtfs_and_a_bad_one_is_refused() {
+        let outer = zip_bytes(&[
+            ("dot.png", &png_of(16, 16)[..]),
+            ("broken.png", b"not a png".as_slice()),
+            ("readme.txt", b"x".as_slice()),
+        ]);
+        let (_tmp, result) = crosshairs_in("pack.zip", &outer);
+        let listing = result.unwrap();
+        assert_eq!(listing.members.len(), 2);
+        assert_eq!(listing.members[0].key, "broken.png");
+        assert!(matches!(
+            &listing.members[0].verdict,
+            MemberVerdict::Refused(MemberRefusal::BadImage { .. })
+        ));
+        assert_eq!(thumb_size(&listing.members[0]), None);
+        assert_eq!(listing.members[1].key, "dot.png");
+        assert_eq!(listing.members[1].verdict, MemberVerdict::Converted);
+        assert_eq!(thumb_size(&listing.members[1]), Some((16, 16)));
+    }
+
+    #[test]
+    fn an_undecodable_vtf_is_still_ready_with_no_thumbnail() {
+        let (_tmp, result) = crosshairs_in("odd.vtf", b"VTF\0garbage");
+        let listing = result.unwrap();
+        assert_eq!(listing.members.len(), 1);
+        assert_eq!(listing.members[0].key, "odd.vtf");
+        assert_eq!(listing.members[0].verdict, MemberVerdict::Ready);
+        assert_eq!(thumb_size(&listing.members[0]), None);
+    }
+
+    #[test]
+    fn a_vpk_that_does_not_open_is_skipped_and_the_rest_lists() {
+        let mut bad = VPK_MAGIC.to_vec();
+        bad.extend_from_slice(b"not a directory tree");
+        let outer = zip_bytes(&[("bad.vpk", &bad[..]), ("a.vtf", &vtf_of(4, 4)[..])]);
+        let (_tmp, result) = crosshairs_in("pack.zip", &outer);
+        let listing = result.unwrap();
+        let keys: Vec<&str> = listing.members.iter().map(|m| m.key.as_str()).collect();
+        assert_eq!(keys, ["a.vtf"]);
+        let skipped: Vec<&str> = listing.skipped.iter().map(|s| s.key.as_str()).collect();
+        assert_eq!(skipped, ["bad.vpk"]);
+    }
+
+    #[test]
+    fn only_refused_pngs_name_their_refusals() {
+        let outer = zip_bytes(&[("a.png", b"junk".as_slice()), ("b.png", b"junk".as_slice())]);
+        let (_tmp, result) = crosshairs_in("pack.zip", &outer);
+        let listing = result.unwrap();
+        let tmp = tempfile::tempdir().unwrap();
+        let saved = tmp.path().join("pack.zip");
+        std::fs::write(&saved, &outer).unwrap();
+        let err = crosshair_files(&saved, &tmp.path().join("work")).unwrap_err();
+        assert_eq!(listing.members.len(), 2);
+        assert!(
+            matches!(&err, DownloadError::NoUsableFiles { reason }
+                if reason.starts_with("no PNG here converts to a crosshair: a.png: ")),
+            "{err:?}"
+        );
     }
 }

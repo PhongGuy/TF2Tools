@@ -12,6 +12,7 @@ use super::unpack::{ListedMember, no_usable_reason, sound_members};
 use super::{DownloadProgress, StoreClient, StoreFile, StoreKind};
 use crate::error::{DownloadError, PackAudioError};
 use crate::library::{GbId, Library, LibraryEntry};
+use crate::texture::RgbaImage;
 use crate::wav::WavInfo;
 
 /// Every sound member of an open pack, and the inner archives that did not open.
@@ -34,7 +35,7 @@ impl PackListing {
     }
 }
 
-/// One sound member of an open pack.
+/// One sound or crosshair member of an open pack.
 #[derive(Debug, Clone)]
 #[non_exhaustive]
 pub struct PackMember {
@@ -44,6 +45,7 @@ pub struct PackMember {
     verdict: MemberVerdict,
     in_library: bool,
     vpk: bool,
+    thumbnail: Option<Arc<RgbaImage>>,
 }
 
 impl PackMember {
@@ -76,6 +78,12 @@ impl PackMember {
     /// Whether `pack_audio` can return this member for preview; false for a VPK.
     pub fn previewable(&self) -> bool {
         !self.vpk
+    }
+
+    /// A crosshair member's picture fitted to 64x64; None for a sound or a picture that does
+    /// not decode.
+    pub fn thumbnail(&self) -> Option<&RgbaImage> {
+        self.thumbnail.as_deref()
     }
 }
 
@@ -283,6 +291,7 @@ impl StoreClient {
                 verdict: m.verdict.clone(),
                 in_library: unrecorded || recorded.contains(&m.key),
                 vpk: m.vpk,
+                thumbnail: m.thumbnail.clone(),
             })
             .collect();
         Ok(PackListing {
@@ -426,7 +435,7 @@ fn list_pack(
     })
 }
 
-/// What import would do with one member of a sound pack.
+/// What import would do with one member of a pack.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum MemberVerdict {
@@ -445,7 +454,7 @@ impl MemberVerdict {
     }
 }
 
-/// Why a member of a sound pack cannot be imported.
+/// Why a member of a pack cannot be imported.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum MemberRefusal {
@@ -465,5 +474,15 @@ pub enum MemberRefusal {
     TooLong {
         /// The cap in seconds.
         max_seconds: u32,
+    },
+    /// A crosshair picture that does not read as a PNG.
+    BadImage {
+        /// Why it is not a readable crosshair image.
+        message: String,
+    },
+    /// A crosshair picture wider or taller than import converts.
+    TooLarge {
+        /// The widest or tallest side accepted, in pixels.
+        max_side: u32,
     },
 }

@@ -71,7 +71,9 @@ pub fn refusal(refusal: &MemberRefusal) -> SharedString {
         MemberRefusal::TooLong { max_seconds } => {
             tr!("sound_store.pack.refused.too_long", seconds = max_seconds)
         }
-        _ => tr!("sound_store.pack.refused.unplayable"),
+        MemberRefusal::BadImage { .. } | MemberRefusal::TooLarge { .. } | _ => {
+            tr!("sound_store.pack.refused.unplayable")
+        }
     }
 }
 

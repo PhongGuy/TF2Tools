@@ -443,7 +443,10 @@ fn import(
         Target::Addon(name, tag) => LibraryEntry::Addon(library.import_addon(saved, &name, &tag)?),
         Target::Sound(gb_id) => return import_sounds(library, db, gb_id, saved, scratch),
         Target::Crosshair(gb_id) => {
-            let files = crosshair_files(saved, &extract_dir(scratch)?)?;
+            let files: Vec<PathBuf> = crosshair_files(saved, &extract_dir(scratch)?)?
+                .into_iter()
+                .map(|m| m.path)
+                .collect();
             let (name, author) = media_row(db, StoreKind::Crosshairs, gb_id)?;
             return import_each(
                 &files,
