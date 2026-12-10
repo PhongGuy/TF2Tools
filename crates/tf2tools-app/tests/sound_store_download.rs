@@ -391,3 +391,37 @@ fn picking_part_of_a_pack_leaves_the_rest_downloadable(cx: &mut TestAppContext) 
             == Some("1 of 2 in library")
     });
 }
+
+// The player's own download re-reads the cards even with the pointer still over them, as it
+// is after clicking a card's Download; only a sync's re-reads wait for the pointer to leave.
+#[gpui_kit::test]
+fn a_download_with_the_pointer_over_the_cards_updates_the_card_at_once(cx: &mut TestAppContext) {
+    let env = support::env();
+    let server = support::StoreServer::start();
+    let w = partly_held_store(cx, &env, &server, &[]);
+    support::click_id(cx, w.win, ids::store_download(S, &gb(5)));
+    support::wait_real(cx, "the file row", |cx| {
+        support::present(cx, w.win, ids::store_pack_choose(0))
+    });
+    support::click_id(cx, w.win, ids::store_pack_choose(0));
+    support::wait_real(cx, "the members", |cx| {
+        support::present(cx, w.win, ids::store_pack_check(1))
+    });
+    support::click_id(cx, w.win, ids::store_pack_check(1));
+    let grid = cx.update(|cx| w.page.read(cx).grid().clone());
+    cx.update(|cx| grid.update(cx, |g, cx| g.set_pointer_over(true, cx)));
+    support::click_id(cx, w.win, ids::STORE_PACK_DOWNLOAD);
+    let dl = cx.update(|cx| StoreDownloads::global(cx)).unwrap();
+    support::wait_real(cx, "the import", |cx| {
+        cx.update(|cx| !dl.read(cx).is_busy())
+    });
+    support::wait_real(cx, "the card share", |cx| {
+        cx.update(|cx| {
+            grid.read(cx)
+                .cards()
+                .first()
+                .and_then(|card| card.partly_in_library)
+                .is_some_and(|share| (share.held, share.total) == (1, 2))
+        })
+    });
+}

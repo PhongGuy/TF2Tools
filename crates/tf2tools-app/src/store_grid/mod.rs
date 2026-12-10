@@ -782,18 +782,27 @@ impl StoreGrid {
         }
     }
 
-    /// Re-reads the loaded cards now, as a finished sync does; a hidden grid re-reads on return.
+    /// Re-reads the loaded cards now, for a change the player made; a hidden grid re-reads on
+    /// return. Unlike a sync's re-read it runs under the pointer, since the player asked for it.
     pub fn refresh(&mut self, cx: &mut Context<Self>) {
-        self.requery(cx);
+        if self.hidden {
+            self.stale = true;
+            return;
+        }
+        self.reread(cx);
     }
 
-    // A re-query now: it marks the throttle run, which also covers a trailing run it replaces.
-    // A hidden or pointed-at grid only notes that one is owed.
+    // A sync's re-query now; a hidden or pointed-at grid only notes that one is owed.
     fn requery(&mut self, cx: &mut Context<Self>) {
         if self.holds_requeries() {
             self.stale = true;
             return;
         }
+        self.reread(cx);
+    }
+
+    // Marks the throttle run, which also covers a trailing run this replaces, and reloads.
+    fn reread(&mut self, cx: &mut Context<Self>) {
         self.trailing = None;
         self.throttle.ran(cx.background_executor().now());
         self.start_reload(cx);
