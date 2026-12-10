@@ -19,9 +19,9 @@ fn the_page_wants_each_row_s_current_picture(cx: &mut TestAppContext) {
         ImageKey::card(&picture_url(cx, &s, &page, module, file))
     };
     let (high, decals, medium) = (
-        key(cx, "lod", "high.webp"),
+        key(cx, "lod", "high.zoom.webp"),
         key(cx, "decals", "low.webp"),
-        key(cx, "lod", "medium.webp"),
+        key(cx, "lod", "medium.zoom.webp"),
     );
     assert!(wants(cx, &page, &high));
     assert!(wants(cx, &page, &decals));
@@ -29,13 +29,15 @@ fn the_page_wants_each_row_s_current_picture(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn under_custom_an_untouched_row_wants_nothing(cx: &mut TestAppContext) {
+fn under_custom_an_untouched_row_wants_only_its_stand_in(cx: &mut TestAppContext) {
     let env = support::env();
     let (s, page) = picture_page(cx, &env, "custom", "{}");
     for file in ["low.webp", "medium.webp", "high.webp", "ultra.webp"] {
         let key = ImageKey::card(&picture_url(cx, &s, &page, "lod", file));
         assert!(!wants(cx, &page, &key), "{file}");
     }
+    let stand_in = ImageKey::card(&picture_url(cx, &s, &page, "lod", "high.zoom.webp"));
+    assert!(wants(cx, &page, &stand_in), "the base value's crop");
 }
 
 #[gpui_kit::test]
@@ -64,7 +66,7 @@ fn pictures_decode_off_the_ui_thread_and_leave_with_the_page(cx: &mut TestAppCon
     let page = open(cx, &s);
     wait_for_list(cx, &s, &page);
     wait_for_pictures(cx, &s, &page);
-    let lod = ImageKey::card(&picture_url(cx, &s, &page, "lod", "medium.webp"));
+    let lod = ImageKey::card(&picture_url(cx, &s, &page, "lod", "medium.zoom.webp"));
     support::wait_real(cx, "the lod picture", |cx| {
         support::settle(cx, s.win);
         cx.update(|cx| matches!(images.read(cx).image(&lod), RemoteImage::Ready(_)))

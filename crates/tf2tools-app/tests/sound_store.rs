@@ -670,3 +670,12 @@ fn the_sound_store_shows_the_tag_chip_after_search(cx: &mut TestAppContext) {
         "{bounds:?} left of {search:?}"
     );
 }
+
+#[gpui_kit::test]
+fn escape_and_the_clear_button_empty_the_search(cx: &mut TestAppContext) {
+    let env = support::env();
+    let server = support::StoreServer::start();
+    let w = support::sound_store_window(cx, &env, &server, seed);
+    let input = cx.update(|cx| w.page.read(cx).grid().read(cx).search_input().clone());
+    support::assert_search_clears(cx, w.win, &input, ids::STORE_SEARCH_CLEAR);
+}

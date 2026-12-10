@@ -4,7 +4,7 @@ use crate::support;
 
 use std::path::PathBuf;
 
-use gpui_kit::{Entity, TestAppContext};
+use gpui_kit::{Entity, TestAppContext, px};
 use tf2tools_app::ids;
 use tf2tools_app::pages::hud_maker::live::live_failure;
 use tf2tools_app::pages::huds::HudsPage;
@@ -163,6 +163,38 @@ fn the_buttons_fit_inside_the_dialog(cx: &mut TestAppContext) {
             button.bottom() <= dialog.bottom(),
             "{id} {button:?} {dialog:?}"
         );
+    }
+}
+
+// Every dialog ends its buttons at the right edge, wrapped or not: the last button of each
+// line of buttons sits flush with the dialog's right.
+#[gpui_kit::test]
+fn the_buttons_end_at_the_right_like_every_dialog(cx: &mut TestAppContext) {
+    let env = support::env();
+    let s = support::shell_window(cx, &env, found(&env));
+    seed(&s, &env, "budhud");
+    place(&env, "manual");
+    let _page = open_huds(cx, &s);
+    support::click_id(cx, s.win, ids::hud_install("budhud"));
+    wait_dialog(cx, &s);
+    support::settle(cx, s.win);
+    let dialog = support::bounds_of(cx, s.win, ids::EXTERNAL_HUDS_DIALOG).unwrap();
+    let buttons: Vec<_> = [
+        ids::EXTERNAL_HUDS_CANCEL,
+        ids::EXTERNAL_HUDS_DISCARD,
+        ids::EXTERNAL_HUDS_KEEP,
+    ]
+    .iter()
+    .map(|id| support::bounds_of(cx, s.win, *id).unwrap())
+    .collect();
+    for (i, b) in buttons.iter().enumerate() {
+        let last_on_line = buttons.get(i + 1).is_none_or(|next| next.top() != b.top());
+        if last_on_line {
+            assert!(
+                (b.right() - dialog.right()).abs() <= px(0.5),
+                "button {i} {b:?} ends short of {dialog:?}"
+            );
+        }
     }
 }
 

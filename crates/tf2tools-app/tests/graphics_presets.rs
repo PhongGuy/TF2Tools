@@ -124,7 +124,7 @@ fn a_segment_applies_its_preset_and_the_line_follows(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn on_a_narrow_page_custom_wraps_and_every_segment_shows_whole(cx: &mut TestAppContext) {
+fn custom_stays_beside_while_it_fits_and_every_segment_shows_whole(cx: &mut TestAppContext) {
     let env = support::env();
     let s = support::shell_window(cx, &env, found(&env));
     support::seed_managed_mastercomfig(&env, "9.100.1", "medium");
@@ -132,8 +132,8 @@ fn on_a_narrow_page_custom_wraps_and_every_segment_shows_whole(cx: &mut TestAppC
     let ultra = at(cx, &s, ids::graphics_preset(Preset::Ultra));
     let custom = at(cx, &s, ids::graphics_preset(Preset::Custom));
     assert!(
-        custom.top() >= ultra.bottom(),
-        "1200 px is narrow: {ultra:?} {custom:?}"
+        custom.left() >= ultra.right() && custom.top() < ultra.bottom(),
+        "1200 px keeps Custom in the bar: {ultra:?} {custom:?}"
     );
     cx.simulate_window_resize(s.win, gpui_kit::size(px(800.), px(600.)));
     support::settle(cx, s.win);
@@ -152,7 +152,7 @@ fn on_a_narrow_page_custom_wraps_and_every_segment_shows_whole(cx: &mut TestAppC
     let ultra = at(cx, &s, ids::graphics_preset(Preset::Ultra));
     let custom = at(cx, &s, ids::graphics_preset(Preset::Custom));
     assert!(
-        custom.top() >= ultra.bottom(),
-        "Custom wraps under the ranked four: {ultra:?} {custom:?}"
+        custom.left() >= ultra.right() || custom.top() >= ultra.bottom(),
+        "Custom clears the ranked four: {ultra:?} {custom:?}"
     );
 }

@@ -3,7 +3,6 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
-use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{AppContext as _, Entity, TestAppContext, px, size};
 use tf2tools_app::ids;
 use tf2tools_app::pages::profiles::ProfilesPage;
@@ -277,14 +276,8 @@ pub fn type_name(
     super::settle(cx, s.win);
 }
 
-/// Wheels the editor body to its foot and clicks Delete, as a player scrolls down to it.
+/// Clicks Delete in the editor's header.
 pub fn click_delete(cx: &mut TestAppContext, s: &super::ShellWindow) {
-    let down = gpui_kit::ScrollDelta::Lines(gpui_kit::point(0., -1000.));
-    cx.update_window(s.win, |_, w, cx| {
-        w.scroll(ids::PROFILE_EDITOR_BODY, down, cx)
-    })
-    .unwrap();
-    super::settle(cx, s.win);
     super::click_id(cx, s.win, ids::PROFILE_EDITOR_DELETE);
 }
 
@@ -304,11 +297,16 @@ pub fn assert_crumb_fits(cx: &mut TestAppContext, s: &super::ShellWindow) {
     for id in [
         ids::PROFILE_EDITOR_CRUMB,
         ids::PROFILE_EDITOR_CRUMB_NAME,
+        ids::PROFILE_EDITOR_DELETE,
         ids::PROFILE_EDITOR_CANCEL,
         ids::PROFILE_EDITOR_SAVE,
     ] {
+        // "Profiles /" gives way on a narrow header; a new draft has no Delete.
         let Some(b) = super::bounds_of(cx, s.win, id) else {
-            assert_eq!(id, ids::PROFILE_EDITOR_CRUMB, "{id} is drawn");
+            assert!(
+                [ids::PROFILE_EDITOR_CRUMB, ids::PROFILE_EDITOR_DELETE].contains(&id),
+                "{id} is drawn"
+            );
             continue;
         };
         assert!(
@@ -316,10 +314,12 @@ pub fn assert_crumb_fits(cx: &mut TestAppContext, s: &super::ShellWindow) {
             "{id} {b:?} leaves {slot:?}"
         );
     }
-    let cancel = super::bounds_of(cx, s.win, ids::PROFILE_EDITOR_CANCEL).unwrap();
+    let first = super::bounds_of(cx, s.win, ids::PROFILE_EDITOR_DELETE)
+        .or_else(|| super::bounds_of(cx, s.win, ids::PROFILE_EDITOR_CANCEL))
+        .unwrap();
     let name = super::bounds_of(cx, s.win, ids::PROFILE_EDITOR_CRUMB_NAME).unwrap();
     assert!(
-        name.right() <= cancel.left(),
-        "the name truncates before Cancel"
+        name.right() <= first.left(),
+        "the name truncates before the actions"
     );
 }

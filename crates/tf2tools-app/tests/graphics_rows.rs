@@ -291,7 +291,7 @@ const FIVE: [&str; 5] = [
 ];
 
 #[gpui_kit::test]
-fn a_changed_row_puts_its_preset_note_and_reset_inline_before_the_control(cx: &mut TestAppContext) {
+fn a_changed_row_puts_its_preset_note_and_reset_after_learn_more(cx: &mut TestAppContext) {
     let env = support::env();
     let (s, _page) = full_page(cx, &env, r#"{"shadows":"high"}"#);
     cx.simulate_window_resize(s.win, size(px(1280.), px(900.)));
@@ -301,25 +301,22 @@ fn a_changed_row_puts_its_preset_note_and_reset_inline_before_the_control(cx: &m
     let more = b(cx, ids::graphics_learn_more("shadows"));
     let note = b(cx, ids::graphics_module_preset("shadows"));
     let reset = b(cx, ids::graphics_module_reset("shadows"));
-    let control = b(cx, ids::graphics_segments("shadows"));
     assert!(more.right() <= note.left(), "{more:?} {note:?}");
     assert!(
-        note.right() <= reset.left()
-            && reset.left() - note.right() <= px(12.)
-            && reset.right() <= control.left(),
-        "note, Reset, then the control, side by side: {note:?} {reset:?} {control:?}"
+        note.right() <= reset.left() && reset.left() - note.right() <= px(12.),
+        "Learn more, the note, then Reset, side by side: {note:?} {reset:?}"
     );
     for (name, el) in [("note", note), ("Reset", reset)] {
         assert!(
-            (el.center().y - control.center().y).abs() <= px(2.),
-            "the {name} {el:?} sits level with the control {control:?}"
+            (el.center().y - more.center().y).abs() <= px(2.),
+            "the {name} {el:?} sits level with Learn more {more:?}"
         );
     }
     assert!(
         note.size.height <= px(18.),
         "the note keeps to one line: {note:?}"
     );
-    assert!(reset.size.height <= px(28.), "{reset:?}");
+    assert!(reset.size.height <= px(20.), "{reset:?}");
 }
 
 #[gpui_kit::test]
@@ -346,7 +343,7 @@ fn changed_five_value_rows_fit_at_800_px(cx: &mut TestAppContext) {
 fn changed_rows_keep_their_text_readable_on_a_wide_page(cx: &mut TestAppContext) {
     let env = support::env();
     let (s, _page) = full_page(cx, &env, support::graphics::CHANGED_WIDE);
-    for width in [1252., 1280.] {
+    for width in [1300., 1400.] {
         support::graphics::assert_rows_readable(
             cx,
             &s,
@@ -370,7 +367,7 @@ fn changed_rows_with_thumbnails_keep_their_text_readable(cx: &mut TestAppContext
             "{name} draws a thumbnail"
         );
     }
-    for width in [1252., 1280., 1600.] {
+    for width in [1300., 1400., 1600.] {
         support::graphics::assert_rows_readable(
             cx,
             &s,
@@ -378,6 +375,29 @@ fn changed_rows_with_thumbnails_keep_their_text_readable(cx: &mut TestAppContext
             &support::graphics::WIDE,
             width,
         );
+    }
+}
+
+// A pick adds the preset note and Reset to a row, but never drops its control under the text.
+#[gpui_kit::test]
+fn a_changed_row_keeps_its_control_on_the_text_s_line(cx: &mut TestAppContext) {
+    let env = support::env();
+    let (s, _page) =
+        support::graphics::picture_page(cx, &env, "medium", support::graphics::CHANGED_WIDE);
+    for width in [1400., 1600.] {
+        cx.simulate_window_resize(s.win, size(px(width), px(900.)));
+        support::settle(cx, s.win);
+        for name in support::graphics::WIDE {
+            // Beside the text: right of the name and starting above the text's last line,
+            // where a wrapped control would start below it.
+            let label = support::bounds_of(cx, s.win, ids::graphics_module(name)).unwrap();
+            let more = support::bounds_of(cx, s.win, ids::graphics_learn_more(name)).unwrap();
+            let track = support::bounds_of(cx, s.win, ids::graphics_segments(name)).unwrap();
+            assert!(
+                track.left() >= label.right() && track.top() < more.bottom(),
+                "{width}: {name}'s control {track:?} left the line of {label:?} {more:?}"
+            );
+        }
     }
 }
 

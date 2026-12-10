@@ -447,3 +447,14 @@ fn at_800_by_600_every_map_card_scrolls_wholly_into_view(cx: &mut TestAppContext
         ids::addon_gb_card("maps", GbId::new(last)),
     );
 }
+
+#[gpui_kit::test]
+fn escape_and_the_clear_button_empty_the_search(cx: &mut TestAppContext) {
+    let (env, server) = (support::env(), support::StoreServer::start());
+    let s = maps_shell(cx, &env, &server);
+    seed_maps(&env);
+    let page = open_maps(cx, &s);
+    let tab = open_gamebanana(cx, &s, &page);
+    let input = cx.update(|cx| tab.read(cx).search_input().clone());
+    support::assert_search_clears(cx, s.win, &input, ids::MAPS_GB_SEARCH_CLEAR);
+}

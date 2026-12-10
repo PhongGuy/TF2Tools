@@ -113,7 +113,7 @@ fn a_folder_that_cannot_be_read_has_no_pictures() {
 fn the_preset_s_own_value_shows_one_picture_and_the_strip_tags_it() {
     let dir = bundled();
     let lod = pictures_of(Preset::Medium, &[], "lod", false).unwrap();
-    assert_eq!(lod.thumb, Some(dir.join("lod/medium.webp")));
+    assert_eq!(lod.thumb, Some(dir.join("lod/medium.zoom.webp")));
     assert_eq!(
         lod.compare,
         Compare::Same {
@@ -150,7 +150,7 @@ fn the_player_model_row_wipes_between_its_two_bundled_pictures_with_zoom() {
         false,
     )
     .unwrap();
-    assert_eq!(row.thumb, Some(dir.join("hud_player_model/off.webp")));
+    assert_eq!(row.thumb, Some(dir.join("hud_player_model/off.zoom.webp")));
     assert_eq!(
         row.compare,
         Compare::Wipe {
@@ -174,7 +174,7 @@ fn the_player_model_row_wipes_between_its_two_bundled_pictures_with_zoom() {
 fn a_changed_value_wipes_between_the_preset_s_picture_and_yours() {
     let dir = bundled();
     let lod = pictures_of(Preset::Medium, &[("lod", value("high"))], "lod", false).unwrap();
-    assert_eq!(lod.thumb, Some(dir.join("lod/high.webp")));
+    assert_eq!(lod.thumb, Some(dir.join("lod/high.zoom.webp")));
     let wipe = |preset: &str, yours: &str| Compare::Wipe {
         preset: dir.join(preset),
         yours: dir.join(yours),
@@ -194,7 +194,10 @@ fn a_changed_value_wipes_between_the_preset_s_picture_and_yours() {
         zoomed.compare,
         wipe("lod/medium.zoom.webp", "lod/high.zoom.webp")
     );
-    assert_eq!(zoomed.thumb, lod.thumb, "thumbnails stay whole");
+    assert_eq!(
+        zoomed.thumb, lod.thumb,
+        "the thumbnail is the crop either way"
+    );
     assert_eq!(zoomed.strip, lod.strip, "the strip stays whole");
     let decals = pictures_of(Preset::Medium, &[], "decals", true).unwrap();
     assert!(!decals.has_zoom);
@@ -230,7 +233,11 @@ fn a_side_without_a_picture_leaves_the_other_alone() {
         false,
     )
     .unwrap();
-    assert_eq!(unset.thumb, None);
+    assert_eq!(
+        unset.thumb,
+        Some(dir.join("lod/medium.zoom.webp")),
+        "a row left to TF2 shows the preset's picture"
+    );
     assert_eq!(
         unset.compare,
         Compare::Single {
@@ -246,7 +253,8 @@ fn under_custom_nothing_carries_the_preset_tag_and_unpictured_modules_have_none(
     let lod = pictures_of(Preset::Custom, &[], "lod", false).unwrap();
     assert_eq!(
         (lod.thumb, lod.compare, lod.strip.len()),
-        (None, Compare::None, 4)
+        (Some(bundled().join("lod/high.zoom.webp")), Compare::None, 4),
+        "Custom's thumbnail falls back on the value the other shots used"
     );
     assert!(lod.strip.iter().all(|p| !p.preset && !p.chosen));
     for module in ["vsync", "motion_blur", "fpscap", "hud_achievement"] {
@@ -389,5 +397,57 @@ fn the_wipe_label_names_whose_side_it_slides_to() {
     assert_eq!(
         wipe_label(ChoicesOwner::Profile).as_ref(),
         "Slide between the preset's picture and this profile's"
+    );
+}
+
+#[test]
+fn every_pictured_row_shows_its_own_crop_under_every_preset() {
+    // Whole shots of one spot look alike as thumbnails, so a crop leads wherever there is one,
+    // and Custom, which leaves most settings to TF2, still shows a picture on every row.
+    let catalog = support::full_module_catalog();
+    let index = PictureIndex::open(&bundled());
+    for preset in [Preset::Low, Preset::Medium, Preset::Custom] {
+        let mut thumbs = Vec::new();
+        for module in catalog.categories().iter().flat_map(|c| c.modules()) {
+            if !index.has_pictures(module.name()) {
+                continue;
+            }
+            let row = row(&catalog, &Choices::new(preset), module);
+            let pictures = row_pictures(&index, &row, false, ChoicesOwner::Player).unwrap();
+            let thumb = pictures
+                .thumb
+                .unwrap_or_else(|| panic!("{} has no thumbnail under {preset:?}", module.name()));
+            let has_crop = std::fs::read_dir(bundled().join(module.name()))
+                .unwrap()
+                .any(|f| f.unwrap().file_name().to_string_lossy().contains(".zoom."));
+            assert_eq!(
+                thumb.to_string_lossy().contains(".zoom."),
+                has_crop,
+                "{}'s thumbnail {thumb:?} under {preset:?}",
+                module.name()
+            );
+            thumbs.push(thumb);
+        }
+        let mut unique = thumbs.clone();
+        unique.sort();
+        unique.dedup();
+        assert_eq!(unique.len(), thumbs.len(), "{preset:?}: {thumbs:?}");
+    }
+}
+
+#[test]
+fn the_stand_in_is_the_base_value_else_the_first_picture() {
+    let tmp = folder();
+    let index = PictureIndex::open(tmp.path());
+    assert_eq!(
+        index.stand_in("lod").map(|p| p.full.clone()),
+        Some(tmp.path().join("lod/low.webp")),
+        "no base value: the first pictured one"
+    );
+    assert_eq!(index.stand_in("vsync"), None);
+    let bundled = PictureIndex::open(&bundled());
+    assert_eq!(
+        bundled.stand_in("lod").map(|p| p.full.clone()),
+        Some(self::bundled().join("lod/high.webp"))
     );
 }

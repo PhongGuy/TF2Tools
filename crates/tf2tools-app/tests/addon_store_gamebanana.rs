@@ -1639,3 +1639,91 @@ fn a_card_without_tags_shows_its_profile_s_tags(cx: &mut TestAppContext) {
         Some("Resolution: 1920x1080")
     );
 }
+
+// The category Select carries a "Category:" label before it, as the sort Select does.
+#[gpui_kit::test]
+fn the_category_select_is_labelled_like_the_sort(cx: &mut TestAppContext) {
+    let (env, server) = (support::env(), support::StoreServer::start());
+    server.mount_gb_index(
+        587,
+        MD,
+        1,
+        support::gb_listing(vec![support::gb_addon(1, 587, None)], true),
+    );
+    let w = window(cx, &env, &server);
+    let tab = open_tab(cx, &w, "textures");
+    settled(cx, &tab, "the first step");
+    assert_eq!(
+        support::label_of(cx, w.win, ids::ADDON_CATEGORY_LABEL).as_deref(),
+        Some("Category:")
+    );
+    let label = support::bounds_of(cx, w.win, ids::ADDON_CATEGORY_LABEL).unwrap();
+    let select = support::bounds_of(cx, w.win, ids::ADDON_CATEGORY).unwrap();
+    assert!(
+        label.right() <= select.left(),
+        "{label:?} not before {select:?}"
+    );
+    let off = support::mid_y(label) - support::mid_y(select);
+    assert!(
+        off.abs() <= gpui_kit::px(1.),
+        "{label:?} not level with {select:?}"
+    );
+}
+
+// A tag cut short on its card shows whole in a tooltip on hover.
+#[gpui_kit::test]
+fn a_long_tag_shows_whole_in_its_tooltip(cx: &mut TestAppContext) {
+    use gpui_kit::test::TestWindowExt as _;
+    let (env, server) = (support::env(), support::StoreServer::start());
+    let long = "an extraordinarily long tag that cannot fit on any card";
+    let records = vec![tagged(1, 1644, &[long])];
+    server.mount_gb_index(1644, MD, 1, support::gb_listing(records, true));
+    let w = window(cx, &env, &server);
+    let tab = open_tab(cx, &w, "guis");
+    settled(cx, &tab, "the first step");
+    let tag = ids::store_card_tag(StoreKind::Addons, &StoreItemId::GameBanana(GbId::new(1)), 0);
+    cx.update_window(w.win, |_, window, cx| window.hover(tag, cx))
+        .unwrap();
+    support::settle(cx, w.win);
+    cx.executor()
+        .advance_clock(std::time::Duration::from_millis(800));
+    support::settle(cx, w.win);
+    assert_eq!(
+        support::label_of(cx, w.win, ids::STORE_TAG_TIP).as_deref(),
+        Some(long)
+    );
+}
+
+#[gpui_kit::test]
+fn escape_and_the_clear_button_empty_the_search_and_rerun_it(cx: &mut TestAppContext) {
+    let (env, server) = (support::env(), support::StoreServer::start());
+    server.mount_gb_categories(7951, &[(7962, "The Scout")]);
+    server.mount_gb_index(
+        7951,
+        MD,
+        1,
+        support::gb_listing(vec![support::gb_addon(9, 7951, None)], true),
+    );
+    server.mount_gb_search(
+        1,
+        support::gb_listing(vec![support::gb_addon(1, 7951, None)], true),
+    );
+    let w = window(cx, &env, &server);
+    let tab = open_tab(cx, &w, "skins");
+    settled(cx, &tab, "the first step");
+    let input = cx.update(|cx| tab.read(cx).search_input().clone());
+    support::assert_search_clears(cx, w.win, &input, ids::ADDON_SEARCH_CLEAR);
+    // `set_value` fills the box without an edit event, so the query runs through `search_typed`.
+    cx.update_window(w.win, |_, window, cx| {
+        input.update(cx, |st, cx| st.set_value("pink", window, cx))
+    })
+    .unwrap();
+    cx.update(|cx| tab.update(cx, |t, cx| t.search_typed("pink".into(), cx)));
+    cx.executor().advance_clock(SEARCH_DEBOUNCE);
+    let first =
+        |cx: &mut TestAppContext| cx.update(|cx| tab.read(cx).cards().first().map(|c| c.id.get()));
+    support::wait_real(cx, "the search", |cx| first(cx) == Some(1));
+    support::click_id(cx, w.win, ids::ADDON_SEARCH_CLEAR);
+    cx.executor().advance_clock(SEARCH_DEBOUNCE);
+    support::wait_real(cx, "the listing again", |cx| first(cx) == Some(9));
+}

@@ -1409,19 +1409,22 @@ fn a_matrix_class_header_sorts_its_column_flips_and_holds_across_tabs(cx: &mut T
     ));
 }
 
+// Text columns start their titles at the left; number columns end theirs at the right, over
+// their right-aligned numbers, with the sort arrow before the title.
 #[gpui_kit::test]
-fn each_players_title_and_its_arrow_sit_centred_in_the_full_column_button(cx: &mut TestAppContext) {
+fn each_players_title_lines_up_with_its_column(cx: &mut TestAppContext) {
     // The highlander fixture records every column logs.tf can show, all in view at 1280.
     let (_env, _server, s, _page) = opened_at(cx, 2, 1280., 800., ids::LOGSTF_PLAYERS_HEAD);
     let bounds = |cx: &mut TestAppContext, id: gpui_kit::ElementId| {
         let found = support::bounds_of(cx, s.win, id.clone());
         found.unwrap_or_else(|| panic!("{id:?} not drawn"))
     };
-    let titles = PlayerColumn::ALL
-        .iter()
-        .map(|c| c.title())
-        .collect::<Vec<_>>();
-    for title in titles {
+    for column in PlayerColumn::ALL {
+        let title = column.title();
+        let text_column = matches!(
+            column,
+            PlayerColumn::Team | PlayerColumn::Name | PlayerColumn::Class
+        );
         let before = bounds(cx, ids::logstf_sort_title(title));
         let head = bounds(cx, ids::logstf_sort(title));
         let line = bounds(cx, ids::LOGSTF_PLAYERS_HEAD.into());
@@ -1441,18 +1444,30 @@ fn each_players_title_and_its_arrow_sit_centred_in_the_full_column_button(cx: &m
         );
         // The button spans its column, at least a number column's 40 px.
         assert!(head.size.width >= gpui_kit::px(40.), "{title}: {head:?}");
-        let (left, right) = (f32::from(text.left()), f32::from(arrow.right()));
+        let (left, right) = (f32::from(head.left()), f32::from(head.right()));
         assert!(
-            arrow.left() >= text.right(),
-            "{title}: {arrow:?} not after {text:?}"
-        );
-        assert!(
-            left >= f32::from(head.left()) - 0.5 && right <= f32::from(head.right()) + 0.5,
+            f32::from(text.left().min(arrow.left())) >= left - 0.5
+                && f32::from(text.right().max(arrow.right())) <= right + 0.5,
             "{title}: {text:?} and {arrow:?} spill out of {head:?}"
         );
-        assert!(
-            ((left + right) / 2. - f32::from(head.center().x)).abs() <= 1.,
-            "{title}: {text:?} and {arrow:?} not centred in {head:?}"
-        );
+        if text_column {
+            assert!(
+                (f32::from(text.left()) - left).abs() <= 0.5,
+                "{title}: {text:?} not at the start of {head:?}"
+            );
+            assert!(
+                arrow.left() >= text.right(),
+                "{title}: {arrow:?} not after {text:?}"
+            );
+        } else {
+            assert!(
+                (f32::from(text.right()) - right).abs() <= 0.5,
+                "{title}: {text:?} not at the end of {head:?}"
+            );
+            assert!(
+                arrow.right() <= text.left(),
+                "{title}: {arrow:?} not before {text:?}"
+            );
+        }
     }
 }

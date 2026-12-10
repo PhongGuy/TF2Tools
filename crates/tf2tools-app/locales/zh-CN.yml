@@ -94,7 +94,6 @@ settings:
     gamebanana_huds: { title: "GameBanana HUD 商店", description: "GameBanana HUD 模组" }
     curated_huds: { title: "精选 HUD 商店", description: "来自 hud-db 的精选 HUD" }
     addons: { title: "插件商店", description: "mastercomfig 性能与易用性插件" }
-  save: "保存设置"
   licences:
     title: "许可证"
     description: "TF2Tools 使用了他人制作的作品和内容。以下是它们的许可证和致谢。"
@@ -344,6 +343,7 @@ addon_store:
     most_downloaded: "下载最多"
     newest: "最新"
   category:
+    title: "分类："
     all: "全部"
     all_weapons: "全部武器"
   hint:

@@ -95,7 +95,6 @@ settings:
     gamebanana_huds: { title: "GameBanana-HUD-Shop", description: "HUD-Mods von GameBanana" }
     curated_huds: { title: "Kuratierter HUD-Shop", description: "Kuratierte HUDs von hud-db" }
     addons: { title: "Add-on-Shop", description: "Leistungs- und Komfort-Add-ons von mastercomfig" }
-  save: "Einstellungen speichern"
   licences:
     title: "Lizenzen"
     description: "TF2Tools nutzt Werke und Inhalte anderer. Hier sind ihre Lizenzen und Danksagungen."
@@ -345,6 +344,7 @@ addon_store:
     most_downloaded: "Downloads"
     newest: "Neueste"
   category:
+    title: "Kategorie:"
     all: "Alle"
     all_weapons: "Alle Waffen"
   hint:

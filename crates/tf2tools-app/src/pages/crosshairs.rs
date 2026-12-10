@@ -41,6 +41,7 @@ use crate::loadout::{BoardTarget, Loadout};
 use crate::local_messages::{
     describe_crosshair_import, describe_library, describe_png_write, describe_tf2_install,
 };
+use crate::pages::profiles::{NewProfileSeed, NewProfileWith};
 use crate::picker::{PickKind, file_name_for, with_extension};
 use crate::previews::CrosshairPreviews;
 use crate::services::{OpError, Services, Tf2State, require_tf2, run_blocking, tf2_state};
@@ -53,7 +54,7 @@ use crate::widgets::file_drop::FileDrop;
 use crate::widgets::label_option::LabelOption;
 use crate::widgets::labelled;
 use crate::widgets::loadout_board::{BOARD_COLUMNS, BoardBusy, BoardEvent, LoadoutBoard, OnBoard};
-use crate::widgets::profile_menu::{Section, profile_menu};
+use crate::widgets::profile_menu::{OnNew, Section, profile_menu};
 use crate::widgets::scroll::scroll_area;
 use crate::widgets::weapon_assigner::{
     AssignRequested, AssignTarget, AssignedCell, AssignerState, ClassChanged, WeaponAssigner,
@@ -166,6 +167,7 @@ impl EventEmitter<EditPainted> for CrosshairsPage {}
 impl EventEmitter<CopyToMaker> for CrosshairsPage {}
 impl EventEmitter<AddToProfile> for CrosshairsPage {}
 impl EventEmitter<NavigateTo> for CrosshairsPage {}
+impl EventEmitter<NewProfileWith> for CrosshairsPage {}
 
 impl CrosshairsPage {
     /// The picker list's scroll handle; its offset is what the list drew.
@@ -1054,6 +1056,12 @@ impl CrosshairsPage {
         // the player chooses its weapons there.
         let add = self.selected.clone().map(|selected| {
             let page = cx.entity().downgrade();
+            let on_new: OnNew = {
+                let (page, seed) = (page.clone(), NewProfileSeed::Crosshair(selected.clone()));
+                Rc::new(move |_: &mut Window, cx: &mut App| {
+                    let _ = page.update(cx, |_, cx| cx.emit(NewProfileWith(seed.clone())));
+                })
+            };
             let on_pick = Rc::new(move |id: ProfileId, _: &mut Window, cx: &mut App| {
                 let crosshair = selected.clone();
                 let _ = page.update(cx, |_, cx| cx.emit(AddToProfile(id, crosshair)));
@@ -1069,6 +1077,7 @@ impl CrosshairsPage {
                     heading: None,
                     item_id: ids::crosshair_profile_pick,
                     on_pick,
+                    new_profile: Some((ids::profile_menu_new("crosshair"), on_new)),
                 }]))
         });
         let exporting = self.busy == Some(Busy::Export);
