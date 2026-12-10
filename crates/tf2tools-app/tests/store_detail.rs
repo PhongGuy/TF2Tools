@@ -92,7 +92,7 @@ fn a_gamebanana_item_lists_its_files_and_downloads_one(cx: &mut TestAppContext) 
     });
     assert_eq!(
         support::label_of(cx, win, ids::STORE_DETAIL_BADGE).as_deref(),
-        Some("Downloaded")
+        Some("In Library")
     );
     assert!(cx.update(|cx| d.read(cx).item().in_library));
 }
