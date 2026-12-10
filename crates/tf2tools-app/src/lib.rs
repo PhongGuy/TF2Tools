@@ -67,6 +67,12 @@ pub mod widgets;
 /// Kit init, the theme and the app's key bindings. Tests and the pilot call it.
 pub fn init(cx: &mut gpui_kit::App) {
     gpui_kit::init(cx);
+    // The kit keeps a tooltip up for a grace period after its button leaves the pointer, drawn
+    // where the button was, so a scroll, click or page change left it floating over other
+    // content. Without the grace it goes at once; moving straight onto a neighbour still swaps.
+    gpui_kit::component::tooltip::TooltipDefaults::new()
+        .with_grace_period(std::time::Duration::ZERO)
+        .install(cx);
     shell::toast::ToastLayer::register(cx);
     audio::player::PlayerLayer::register(cx);
     theme::install(cx);

@@ -275,6 +275,7 @@ mod title_bar;
 mod toast;
 mod toast_layer;
 mod tokio_bridge;
+mod tooltips;
 mod update_banner;
 mod update_notes;
 mod update_settings;
