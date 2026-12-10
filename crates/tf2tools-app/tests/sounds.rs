@@ -746,10 +746,21 @@ fn in_use(cx: &mut TestAppContext, s: &support::ShellWindow, sound: &SoundEntry)
     let folder = sound.folder_name();
     let check = |cx: &mut TestAppContext, button: ElementId, mark: ElementId, name: &str| {
         let marked = support::present(cx, s.win, mark.clone());
-        assert_ne!(marked, support::present(cx, s.win, button));
+        assert_ne!(
+            marked,
+            support::present(cx, s.win, button),
+            "the mark replaces its button"
+        );
         if marked {
-            assert!(support::disabled_of(cx, s.win, mark.clone()));
-            assert_eq!(support::label_of(cx, s.win, mark).as_deref(), Some(name));
+            assert!(
+                support::disabled_of(cx, s.win, mark.clone()),
+                "the mark is disabled"
+            );
+            assert_eq!(
+                support::label_of(cx, s.win, mark).as_deref(),
+                Some(name),
+                "the mark names its slot"
+            );
         }
         marked
     };
