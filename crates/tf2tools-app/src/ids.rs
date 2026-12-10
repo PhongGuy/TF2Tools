@@ -727,6 +727,8 @@ pub const STORE_SORT_LABEL: &str = "store-sort-label";
 pub const STORE_COUNT: &str = "store-count";
 /// A store grid's virtualized card list.
 pub const STORE_GRID: &str = "store-grid";
+/// The area holding a store grid's cards, empty states and skeletons.
+pub const STORE_GRID_AREA: &str = "store-grid-area";
 /// A store grid's inline error line; present only after a failed query.
 pub const STORE_ERROR: &str = "store-error";
 /// The inline error's "Retry" button.
