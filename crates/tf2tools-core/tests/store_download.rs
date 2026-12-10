@@ -344,3 +344,88 @@ fn the_addon_size_cap_defaults_to_300_mib_and_can_be_lowered() {
     assert_eq!(config.gb_addon_size_cap(), 300 * 1024 * 1024);
     assert_eq!(config.with_gb_addon_size_cap(10).gb_addon_size_cap(), 10);
 }
+
+/// Serves `body` once on a loopback port with no Content-Length, as GitHub's archive
+/// downloads do, closing the connection to end it; returns the URL.
+fn serve_without_length(body: Vec<u8>) -> String {
+    use std::io::{BufRead as _, BufReader, Write as _};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}/dl/unsized.zip", listener.local_addr().unwrap());
+    std::thread::spawn(move || {
+        let (stream, _) = listener.accept().unwrap();
+        let mut reader = BufReader::new(stream);
+        let mut line = String::new();
+        while reader.read_line(&mut line).unwrap() > 2 {
+            line.clear();
+        }
+        let mut stream = reader.into_inner();
+        stream
+            .write_all(b"HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n")
+            .unwrap();
+        for half in body.chunks(body.len().div_ceil(2)) {
+            stream.write_all(half).unwrap();
+            stream.flush().unwrap();
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    });
+    url
+}
+
+/// The GameBanana HUD `gb_id` listing one file at `url` with `listed` as its `_nFilesize`.
+async fn gb_file_at(
+    env: &common::StoreEnv,
+    gb_id: u64,
+    url: &str,
+    listed: Option<u64>,
+    md5: &str,
+) -> tf2tools_core::StoreFile {
+    let listing = serde_json::json!({"_idRow": gb_id, "_sName": "item", "_aFiles": [{
+        "_idRow": 1, "_sFile": "hud.zip", "_nFilesize": listed,
+        "_sDownloadUrl": url, "_sMd5Checksum": md5
+    }]});
+    Mock::given(method("GET"))
+        .and(path(format!("/apiv11/Mod/{gb_id}")))
+        .respond_with(ResponseTemplate::new(200).set_body_json(listing))
+        .mount(&env.server)
+        .await;
+    env.client
+        .item_files(HUDS, &StoreItemId::GameBanana(GbId::new(gb_id)))
+        .await
+        .unwrap()
+        .remove(0)
+}
+
+// With no Content-Length the store's listed size stands in, so the bar can still fill.
+#[tokio::test]
+async fn without_a_content_length_the_listed_size_is_the_total() {
+    let env = store_env().await;
+    let body = hud_zip("unsized");
+    let len = body.len() as u64;
+    let url = serve_without_length(body.clone());
+    let file = gb_file_at(&env, 31, &url, Some(len), &md5_hex(&body)).await;
+    let (result, seen) = download_collecting(&env, HUDS, &file).await;
+    result.unwrap();
+    let totals: Vec<_> = seen.iter().map(|p| p.total()).collect();
+    assert!(seen.len() >= 2, "{seen:?}");
+    assert!(totals.iter().all(|t| *t == Some(len)), "{seen:?}");
+}
+
+// With neither, the total stays unknown; a listed size the bytes outgrow is dropped
+// rather than shown as more than 100%.
+#[tokio::test]
+async fn an_unknown_or_outgrown_size_leaves_the_total_unknown() {
+    let env = store_env().await;
+    let body = hud_zip("unsized");
+    let url = serve_without_length(body.clone());
+    let file = gb_file_at(&env, 32, &url, None, &md5_hex(&body)).await;
+    let (result, seen) = download_collecting(&env, HUDS, &file).await;
+    result.unwrap();
+    assert!(seen.iter().all(|p| p.total().is_none()), "{seen:?}");
+
+    let env = store_env().await;
+    let url = serve_without_length(body.clone());
+    let file = gb_file_at(&env, 33, &url, Some(1), &md5_hex(&body)).await;
+    let (result, seen) = download_collecting(&env, HUDS, &file).await;
+    result.unwrap();
+    assert!(seen.iter().all(|p| p.total().is_none()), "{seen:?}");
+}
