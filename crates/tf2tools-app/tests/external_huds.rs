@@ -369,7 +369,7 @@ fn uninstall_asks_with_its_own_words(cx: &mut TestAppContext) {
     wait_dialog(cx, &s);
     support::click_id(cx, s.win, ids::EXTERNAL_HUDS_DISCARD);
     let toast = wait_toast(cx, &s);
-    assert!(toast.starts_with("HUD uninstalled."), "{toast}");
+    assert!(toast.contains("removed from TF2"), "{toast}");
     assert!(!custom(&env).join("manual").exists());
 }
 
@@ -437,7 +437,7 @@ fn removing_a_library_hud_from_a_conflict_needs_no_question(cx: &mut TestAppCont
     let _page = open_huds(cx, &s);
     support::click_id(cx, s.win, ids::hud_uninstall("rayshud"));
     let toast = wait_toast(cx, &s);
-    assert!(toast.contains("rayshud has been removed"), "{toast}");
+    assert!(toast.contains("rayshud removed from TF2"), "{toast}");
     assert!(!custom(&env).join("rayshud").exists());
     assert!(intact(&env, "manual"));
     assert!(in_library(&s, "rayshud"));
@@ -709,7 +709,7 @@ fn the_words_follow_the_count(cx: &mut TestAppContext) {
     assert_eq!(title, "Keep these HUDs?");
     assert_eq!(
         description,
-        "Uninstalling removes h00, h01 and h02 from TF2. TF2Tools has no copy of them, so \
+        "This removes h00, h01 and h02 from TF2. TF2Tools has no copy of them, so \
          they can't come back unless you keep one."
     );
     assert_eq!(label, "Remove without keeping");

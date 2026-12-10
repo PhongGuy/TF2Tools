@@ -86,6 +86,7 @@ pub enum HudStatus {
 pub struct ExternalHud {
     folder: OsString,
     folder_name: String,
+    name: String,
     changed: bool,
 }
 
@@ -93,6 +94,12 @@ impl ExternalHud {
     /// The folder's name under `tf/custom/`, for showing to the player.
     pub fn folder_name(&self) -> &str {
         &self.folder_name
+    }
+
+    /// The name to show the player: the library's name for a changed library HUD, else the
+    /// folder's name.
+    pub fn name(&self) -> &str {
+        &self.name
     }
 
     /// Whether this is a library HUD's folder whose files differ from what the library can
@@ -819,33 +826,34 @@ impl Library {
         if folders.is_empty() {
             return Ok(Vec::new());
         }
-        // Each folder in tf/custom a library HUD answers for, with that HUD's library folder,
-        // and the recorded install's folder with its fingerprint.
-        let (claims, print) = self
+        // Each folder in tf/custom a library HUD answers for, with that HUD's library folder and
+        // name, and the recorded install's folder with its fingerprint.
+        let (claims, names, print) = self
             .db
             .read(|conn| {
-                let mut stmt = conn.prepare("SELECT folder_name FROM library_huds")?;
-                let mut claims = stmt
-                    .query_map([], |r| {
-                        let folder: String = r.get(0)?;
-                        Ok((folder.clone(), folder))
-                    })?
-                    .collect::<rusqlite::Result<HashMap<_, _>>>()?;
+                let mut stmt = conn.prepare("SELECT folder_name, name FROM library_huds")?;
+                let rows = stmt
+                    .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?
+                    .collect::<rusqlite::Result<Vec<_>>>()?;
+                let mut claims: HashMap<String, String> =
+                    rows.iter().map(|(f, _)| (f.clone(), f.clone())).collect();
+                let mut names: HashMap<String, String> = rows.into_iter().collect();
                 let installed = read_setting(conn, "installed_hud_folder")?;
                 if let Some(installed) = &installed
                     && let Some(id) = read_setting(conn, "installed_hud_id")?
-                    && let Some(folder) = conn
+                    && let Some((folder, name)) = conn
                         .query_row(
-                            "SELECT folder_name FROM library_huds WHERE id = ?1",
+                            "SELECT folder_name, name FROM library_huds WHERE id = ?1",
                             [&id],
-                            |r| r.get(0),
+                            |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)),
                         )
                         .optional()?
                 {
                     claims.insert(installed.clone(), folder);
+                    names.insert(installed.clone(), name);
                 }
                 let print = read_setting(conn, PRINT_KEY)?.filter(|print| !print.is_empty());
-                Ok((claims, installed.zip(print)))
+                Ok((claims, names, installed.zip(print)))
             })
             .map_err(library_db)?;
         let mut external = Vec::new();
@@ -858,9 +866,15 @@ impl Library {
                 Standing::Changed => true,
                 Standing::Foreign => false,
             };
+            let folder_name = folder.to_string_lossy().into_owned();
+            let name = (names.get(&folder_name))
+                .filter(|_| changed)
+                .cloned()
+                .unwrap_or_else(|| folder_name.clone());
             external.push(ExternalHud {
                 folder: folder.to_os_string(),
-                folder_name: folder.to_string_lossy().into_owned(),
+                folder_name,
+                name,
                 changed,
             });
         }

@@ -279,7 +279,11 @@ fn uninstall_removes_it_and_writes_a_row(cx: &mut TestAppContext) {
     support::seed_library_addon(&s.services, &env, FOOT, "9.100.1", &vpk(), true);
     let _page = open_addons(cx, &s);
     support::click_id(cx, s.win, ids::addon_uninstall(&name(FOOT)));
-    toast_is(cx, &s, "Add-on uninstalled. No Footsteps has been removed");
+    toast_is(
+        cx,
+        &s,
+        "No Footsteps removed from TF2, still in your library",
+    );
     assert!(!env.game.join("tf/custom").join(FOOT).exists());
     support::wait_real(cx, "the reload", |cx| {
         support::present(cx, s.win, ids::addon_install(&name(FOOT)))
@@ -290,7 +294,7 @@ fn uninstall_removes_it_and_writes_a_row(cx: &mut TestAppContext) {
         (
             "addon_store",
             "uninstall",
-            "Uninstalled add-on: No Footsteps"
+            "Removed add-on from TF2: No Footsteps"
         )
     );
 }
@@ -305,11 +309,11 @@ fn delete_asks_then_removes_and_writes_a_row(cx: &mut TestAppContext) {
     let asked = support::label_of(cx, s.win, ids::CONFIRM_DESCRIPTION).unwrap();
     assert_eq!(
         asked,
-        "Are you sure you want to remove this add-on from your library? If installed, it will also be removed from TF2."
+        "Are you sure you want to delete this add-on from your library? If it's installed, it is removed from TF2 too."
     );
     support::assert_plain(&asked);
     support::click_id(cx, s.win, ids::CONFIRM_OK);
-    toast_is(cx, &s, "Add-on removed. No Footsteps removed from library");
+    toast_is(cx, &s, "No Footsteps deleted");
     assert!(s.services.library.list_addons(None).unwrap().is_empty());
     assert!(!env.game.join("tf/custom").join(FOOT).exists());
     support::wait_real(cx, "the reload", |cx| {
@@ -383,7 +387,7 @@ fn without_tf2_install_rests_but_delete_works(cx: &mut TestAppContext) {
     assert!(!env.game.join("tf/custom").join(PYRO).exists());
     support::click_id(cx, s.win, ids::addon_delete(&name(PYRO)));
     support::click_id(cx, s.win, ids::CONFIRM_OK);
-    toast_is(cx, &s, "Add-on removed. No Pyroland removed from library");
+    toast_is(cx, &s, "No Pyroland deleted");
     assert!(s.services.library.list_addons(None).unwrap().is_empty());
 }
 
@@ -758,10 +762,10 @@ fn delete_asks_then_deletes_the_files(cx: &mut TestAppContext) {
     let asked = support::label_of(cx, s.win, ids::CONFIRM_DESCRIPTION).unwrap();
     assert_eq!(
         asked,
-        "Are you sure you want to remove this add-on from your library? If installed, it will also be removed from TF2."
+        "Are you sure you want to delete this add-on from your library? If it's installed, it is removed from TF2 too."
     );
     support::click_id(cx, s.win, ids::CONFIRM_OK);
-    crate::gb_addon_installs::toast_is(cx, s.win, "Add-on removed. Gone Soon");
+    crate::gb_addon_installs::toast_is(cx, s.win, "Add-on deleted. Gone Soon");
     assert!(
         !env.game
             .join("tf/custom/tf2tools-gb-4-gone-soon.vpk")
@@ -803,7 +807,7 @@ fn uninstall_keeps_the_card_and_install_puts_it_back_without_a_download(cx: &mut
     let file = env.game.join("tf/custom/tf2tools-gb-16-unplugged.vpk");
     assert!(file.is_file());
     support::click_id(cx, s.win, ids::addons_gb_uninstall(id));
-    crate::gb_addon_installs::toast_is(cx, s.win, "Add-on uninstalled. Unplugged");
+    crate::gb_addon_installs::toast_is(cx, s.win, "Add-on removed from TF2. Unplugged");
     assert!(!support::present(cx, s.win, ids::CONFIRM_DESCRIPTION));
     support::wait_real(cx, "the not installed tag", |cx| {
         support::label_of(cx, s.win, ids::addons_gb_tag(id)).as_deref() == Some("Not installed")

@@ -68,7 +68,7 @@ impl Confirm {
     /// v5's HudCard delete prompt for the HUD called `name`.
     pub fn delete_hud(name: &str) -> Self {
         Self {
-            title: tr!("confirm.delete_hud.title"),
+            title: tr!("confirm.delete_hud.title", name = name),
             description: format!(
                 "{} {}",
                 tr!("confirm.delete_hud.body", name = name),
@@ -80,10 +80,10 @@ impl Confirm {
         }
     }
 
-    /// v5's sounds page delete prompt.
-    pub fn delete_sound() -> Self {
+    /// The sounds page's delete prompt for the sound called `name`.
+    pub fn delete_sound(name: &str) -> Self {
         Self {
-            title: tr!("confirm.delete_sound.title"),
+            title: tr!("confirm.delete_sound.title", name = name),
             description: format!(
                 "{} {}",
                 tr!("confirm.delete_sound.body"),
@@ -114,7 +114,7 @@ impl Confirm {
             String::new()
         };
         Self {
-            title: tr!("confirm.delete_crosshair.title"),
+            title: tr!("confirm.delete_crosshair.title", name = name),
             description: format!(
                 "{}{used}{game} {}",
                 tr!("confirm.delete_crosshair.body", name = name),
@@ -142,7 +142,7 @@ impl Confirm {
     /// The prompt before a HUD Maker history snapshot is deleted.
     pub fn delete_snapshot(name: &str) -> Self {
         Self {
-            title: tr!("confirm.delete_snapshot.title"),
+            title: tr!("confirm.delete_snapshot.title", name = name),
             description: tr!("confirm.delete_snapshot.body", name = name),
             confirm_label: tr!("confirm.delete"),
             cancel_label: tr!("confirm.delete_snapshot.keep"),
@@ -169,10 +169,10 @@ impl Confirm {
         }
     }
 
-    /// v5's confirm before removing an addon from the library, and from tf/custom if installed.
-    pub fn delete_addon() -> Self {
+    /// The prompt before deleting add-on `name` from the library, and from tf/custom if installed.
+    pub fn delete_addon(name: &str) -> Self {
         Self {
-            title: tr!("confirm.delete_addon.title"),
+            title: tr!("confirm.delete_addon.title", name = name),
             description: tr!("confirm.delete_addon.body"),
             confirm_label: tr!("confirm.delete"),
             cancel_label: tr!("confirm.cancel"),
@@ -182,7 +182,7 @@ impl Confirm {
     /// The prompt before removing the GameBanana map called `name` from TF2.
     pub fn remove_gb_map(name: &str) -> Self {
         Self {
-            title: tr!("confirm.remove_gb_map.title"),
+            title: tr!("confirm.remove_gb_map.title", name = name),
             description: tr!("confirm.remove_gb_map.body", name = name),
             confirm_label: tr!("confirm.remove"),
             cancel_label: tr!("confirm.cancel"),
@@ -192,7 +192,7 @@ impl Confirm {
     /// The prompt before deleting the downloaded serveme.tf map `name` from TF2.
     pub fn remove_map(name: &str) -> Self {
         Self {
-            title: tr!("confirm.remove_map.title"),
+            title: tr!("confirm.remove_map.title", name = name),
             description: tr!("confirm.remove_map.body", name = name),
             confirm_label: tr!("confirm.remove"),
             cancel_label: tr!("confirm.cancel"),
@@ -211,7 +211,7 @@ impl Confirm {
             description = format!("{description} {}", tr!("confirm.delete_profile.active"));
         }
         Self {
-            title: tr!("confirm.delete_profile.title"),
+            title: tr!("confirm.delete_profile.title", name = name),
             description: description.into(),
             confirm_label: tr!("confirm.delete"),
             cancel_label: tr!("confirm.cancel"),

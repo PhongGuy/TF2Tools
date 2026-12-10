@@ -114,6 +114,11 @@ impl Favorites {
         self.items.get(&(kind, id.clone()))
     }
 
+    /// Whether nothing of `kind` is starred yet; false until the startup read has finished.
+    pub fn none_of_kind(&self, kind: StoreKind) -> bool {
+        self.loaded && !self.items.keys().any(|(k, _)| *k == kind)
+    }
+
     /// `kind`'s favorites, newest added first.
     pub fn of_kind(&self, kind: StoreKind) -> Vec<Favorite> {
         let mut found: Vec<Favorite> = self

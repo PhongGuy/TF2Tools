@@ -142,7 +142,7 @@ fn the_default_hud_offers_every_builtin() {
     want.extend(ITEM_IDS);
     assert_eq!(ids(&m), want);
     let groups: Vec<&str> = m.options().iter().map(|o| o.group()).collect();
-    assert_eq!(&groups[..4], ["HUD", "HUD", "Main menu", "Item colours"]);
+    assert_eq!(&groups[..4], ["HUD", "HUD", "Main menu", "Item colors"]);
 }
 
 #[test]
@@ -500,7 +500,7 @@ fn reset_drops_one_group_of_options() {
         option(2, "item_elite", OptionValue::Rgba([4, 5, 6, 255])),
     ];
     assert_eq!(
-        m.reset_option_group("Item colours", &changes),
+        m.reset_option_group("Item colors", &changes),
         [changes[1].clone()]
     );
     assert_eq!(m.reset_option_group("Main menu", &changes), changes);

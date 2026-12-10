@@ -6,10 +6,10 @@ use gpui_kit::SharedString;
 use tf2tools_app::assets::AssetRoot;
 use tf2tools_app::audio::AudioError;
 use tf2tools_app::local_messages::{
-    LocalFailure, PaintStep, describe_apply_profile, describe_audio, describe_detect,
-    describe_font_install, describe_hud_load, describe_import, describe_join, describe_library,
-    describe_log, describe_logs_cache, describe_make_hud, describe_paint, describe_png_read,
-    describe_png_write, describe_profile, describe_settings, describe_startup,
+    LocalFailure, PaintStep, describe_apply_profile, describe_audio, describe_crosshair_import,
+    describe_detect, describe_font_install, describe_hud_load, describe_import, describe_join,
+    describe_library, describe_log, describe_logs_cache, describe_make_hud, describe_paint,
+    describe_png_read, describe_png_write, describe_profile, describe_settings, describe_startup,
     describe_store_status, describe_tf2_folder, describe_tf2_install, internal, left_out,
     reopen_notice,
 };
@@ -312,6 +312,27 @@ fn install_cases() -> Vec<(InstallError, &'static str)> {
             "This sound can't be installed because its file couldn't be read. Delete it and add it again.",
         ),
     ]
+}
+
+// A crosshair of the wrong kind names the kinds it can be; other failures read as any import.
+#[test]
+fn a_crosshair_of_the_wrong_kind_names_png_and_vtf() {
+    let wrong = ImportError::UnsupportedFile {
+        path: PathBuf::from("/tmp/ring.gif"),
+    };
+    assert_eq!(
+        describe_crosshair_import(&wrong),
+        LocalFailure::new(
+            "Crosshairs must be PNG or VTF files. Pick another file.",
+            wrong.to_string()
+        )
+    );
+    support::assert_plain(&describe_crosshair_import(&wrong).message);
+    for (err, _) in import_cases() {
+        if !matches!(err, ImportError::UnsupportedFile { .. }) {
+            assert_eq!(describe_crosshair_import(&err), describe_import(&err));
+        }
+    }
 }
 
 #[test]
@@ -1009,7 +1030,7 @@ fn left_out_changes_are_named_in_player_words() {
     );
     assert_eq!(
         n.text,
-        "rayshud (copy) now uses the newest version of its HUD. 2 of your changes no longer fit: the colour of \
+        "rayshud (copy) now uses the newest version of its HUD. 2 of your changes no longer fit: the color of \
          PlayerStatusHealthValue and the position of AmmoInClip. 3 of your changes replaced something the \
          update also changed."
     );

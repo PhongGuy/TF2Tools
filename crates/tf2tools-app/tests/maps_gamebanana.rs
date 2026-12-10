@@ -195,7 +195,7 @@ fn a_map_detail_installs_lists_the_maps_and_removes(cx: &mut TestAppContext) {
     });
     assert_eq!(
         support::label_of(cx, s.win, ids::CONFIRM_TITLE).as_deref(),
-        Some("Remove Map")
+        Some("Remove cp_alpha?")
     );
     support::click_id(cx, s.win, ids::CONFIRM_OK);
     support::wait_real(cx, "removed", |cx| {

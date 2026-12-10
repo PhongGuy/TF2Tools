@@ -977,12 +977,25 @@ impl AddonTab {
             );
         }
         if self.favorites_only {
+            let unstarred =
+                Favorites::global(cx).is_some_and(|f| f.read(cx).none_of_kind(StoreKind::Addons));
+            let (title, hint) = if unstarred {
+                (
+                    tr!("store_grid.favorites.empty"),
+                    tr!("store_grid.favorites.empty_hint"),
+                )
+            } else {
+                (
+                    tr!("store_grid.no_match.filters.items"),
+                    tr!("store_grid.hint.filters"),
+                )
+            };
             return Some(empty_state_card(
                 ids::ADDON_EMPTY,
                 IconName::Store,
-                tr!("store_grid.no_match.filters.items"),
+                title,
                 Some(ids::STORE_EMPTY_HINT),
-                tr!("store_grid.hint.filters"),
+                hint,
                 cx,
             ));
         }

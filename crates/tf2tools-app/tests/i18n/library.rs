@@ -270,7 +270,7 @@ fn the_huds_page_reads_in_russian(cx: &mut TestAppContext) {
     support::click_id(cx, s.win, ids::hud_delete("budhud"));
     assert_eq!(
         support::label_of(cx, s.win, ids::CONFIRM_TITLE).as_deref(),
-        Some("Удалить HUD")
+        Some("Удалить budhud?")
     );
     assert_eq!(
         support::label_of(cx, s.win, ids::CONFIRM_DESCRIPTION).as_deref(),
@@ -994,9 +994,9 @@ fn the_sounds_page_reads_in_russian(cx: &mut TestAppContext) {
         Some("Килсаунд не установлен")
     );
     assert_eq!(
-        texts(&Confirm::delete_sound()),
+        texts(&Confirm::delete_sound("Boop")),
         [
-            "Удалить звук",
+            "Удалить Boop?",
             "Удалить этот звук из библиотеки? Это действие нельзя отменить.",
             "Удалить",
             "Отмена"
@@ -1110,7 +1110,7 @@ fn the_crosshairs_page_reads_in_russian(cx: &mut TestAppContext) {
     assert_eq!(
         texts(&Confirm::delete_crosshair("Zebra Dot", 2, true))[..2],
         [
-            "Удалить прицел",
+            "Удалить Zebra Dot?",
             "Удалить Zebra Dot из библиотеки? Его используют 2 оружия. Они вернутся к прицелу по умолчанию. \
              Он также будет удалён из TF2. Это действие нельзя отменить."
         ]
@@ -1150,7 +1150,7 @@ fn the_profiles_page_reads_in_russian(cx: &mut TestAppContext) {
     support::profiles::click_delete(cx, &s);
     assert_eq!(
         support::label_of(cx, s.win, ids::CONFIRM_TITLE).as_deref(),
-        Some("Удалить профиль")
+        Some("Удалить Competitive?")
     );
     assert_eq!(
         support::label_of(cx, s.win, ids::CONFIRM_DESCRIPTION).as_deref(),
@@ -1189,7 +1189,7 @@ fn profile_texts_read_in_russian() {
     assert_eq!(
         texts(&Confirm::clear_profile_crosshairs())[..3],
         [
-            "Очистить прицелы",
+            "Очистить прицелы?",
             "Убрать все прицелы из этого профиля?",
             "Очистить все"
         ]
@@ -1273,7 +1273,10 @@ fn addon_texts_read_in_russian() {
         ["Скины", "Эффекты", "Интерфейсы", "Текстуры", "Файлы игры"]
     );
     assert_eq!(addon_section_name(AddonSection::MAPS), "Карты");
-    assert_eq!(texts(&Confirm::delete_addon())[0], "Удалить дополнение");
+    assert_eq!(
+        texts(&Confirm::delete_addon("Flat Mouse"))[0],
+        "Удалить Flat Mouse?"
+    );
 }
 
 #[gpui_kit::test]
@@ -1456,7 +1459,7 @@ fn map_texts_read_in_russian() {
     assert_eq!(
         texts(&Confirm::remove_map("cp_alpha"))[..3],
         [
-            "Удалить карту?",
+            "Удалить cp_alpha?",
             "cp_alpha будет удалена из TF2. Её можно скачать снова позже.",
             "Удалить"
         ]

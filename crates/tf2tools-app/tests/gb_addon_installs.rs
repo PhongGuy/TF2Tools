@@ -456,7 +456,7 @@ fn remove_deletes_and_drops_the_entry(cx: &mut TestAppContext) {
     assert!(start_install(cx, &w, 24));
     idle(cx);
     act(cx, &w, |i, win, cx| i.remove(GbId::new(24), win, cx));
-    toast_is(cx, w.win, "Add-on removed. Crit");
+    toast_is(cx, w.win, "Add-on deleted. Crit");
     idle(cx);
     assert!(entry(cx, 24).is_none());
     assert!(!env.game.join("tf/custom/tf2tools-gb-24-crit.vpk").exists());

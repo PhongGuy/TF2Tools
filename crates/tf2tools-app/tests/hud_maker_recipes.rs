@@ -657,7 +657,7 @@ fn a_new_hud_offers_the_starting_points_in_the_overflow_menu(cx: &mut TestAppCon
         "Competitive minimal",
         "Big numbers",
         "Streamer clean",
-        "Centre HUD",
+        "Center HUD",
     ] {
         assert!(
             support::present(cx, s.win, ids::hud_maker_start(label)),

@@ -165,7 +165,7 @@ demos_tf:
     year: "1 год"
     all: "Все"
   widen: "Искать дальше в прошлом"
-  keep_looking: "Искать дальше"
+  keep_looking: "Искать более старые демо"
   map: "Карта"
   all: "Все"
   column:
@@ -359,7 +359,7 @@ hud_store:
     gamemodes: "Режимы"
     resolutions: "Разрешения"
     repository: "Репозиторий"
-    verified: "Проверен"
+    verified: "Проверен hud-db — списком, откуда взяты эти HUD"
     social:
       support: "Поддержка"
       steam_group: "Группа Steam"
@@ -377,6 +377,12 @@ store_download:
       crosshairs: "Прицел скачан"
       addons: "Дополнение скачано"
       items: "Элемент скачан"
+    downloaded_many:
+      huds: { one: "%{count} HUD скачан", few: "%{count} HUD скачано", many: "%{count} HUD скачано" }
+      sounds: { one: "%{count} звук скачан", few: "%{count} звука скачано", many: "%{count} звуков скачано" }
+      crosshairs: { one: "%{count} прицел скачан", few: "%{count} прицела скачано", many: "%{count} прицелов скачано" }
+      addons: { one: "%{count} дополнение скачано", few: "%{count} дополнения скачано", many: "%{count} дополнений скачано" }
+      items: { one: "%{count} элемент скачан", few: "%{count} элемента скачано", many: "%{count} элементов скачано" }
     failed:
       huds: "Не удалось скачать HUD"
       sounds: "Не удалось скачать звук"
@@ -394,7 +400,7 @@ store_detail:
     loading: "Загрузка файлов..."
     none: "Нет файлов для скачивания"
   badge:
-    downloaded: "Скачано"
+    downloaded: "В библиотеке"
   check:
     checking: "Проверка..."
     available: "Больше нет в списке магазина, но ещё можно скачать. Скачайте сейчас, чтобы сохранить копию."
@@ -546,7 +552,7 @@ logs_tf:
     chip: "+ Добавить игрока"
   stop:
     title: "Перестать отслеживать %{name}?"
-    body: "Карточка %{name} исчезнет. Игрока можно снова добавить позже."
+    body: "%{name} больше не будет отслеживаться. Игрока можно снова добавить позже."
     ok: "Перестать отслеживать"
     name: "Перестать отслеживать %{name}"
   rename:
@@ -632,7 +638,7 @@ maps:
     no_match: "Нет карт по вашему запросу"
   badge:
     downloaded: "Скачана"
-    in_game: "В игре"
+    in_game: "Уже в TF2"
     gone: "Нет на GameBanana"
     not_installed: "Не установлена"
     update: "Обновление"
@@ -649,7 +655,7 @@ maps:
     removed_title: "Карта удалена"
     removed: "%{name} удалена из TF2."
   gb:
-    info: "Карты сообщества с GameBanana. Откройте карту, чтобы посмотреть её там."
+    info: "Карты сообщества с GameBanana. Нажмите на карту, чтобы посмотреть подробности и установить её."
     all_gamemodes: "Все режимы"
     loading: "Загрузка..."
     installed_empty: "Нет установленных карт"
@@ -677,6 +683,8 @@ store_grid:
     missing: "Больше нет в магазине"
     open_page: "Открыть страницу"
     clear: "Сбросить фильтры"
+    empty: "Избранного пока нет"
+    empty_hint: "Нажмите на звёздочку на карточке, чтобы сохранить её здесь."
   count:
     huds: { one: "%{shown} из %{count} HUD", few: "%{shown} из %{count} HUD", many: "%{shown} из %{count} HUD" }
     sounds: { one: "%{shown} из %{count} звука", few: "%{shown} из %{count} звуков", many: "%{shown} из %{count} звуков" }
@@ -783,7 +791,7 @@ profiles:
     missing_other_hud: "ваш текущий HUD"
   apply:
     title: "Переключиться на %{name}?"
-    intro: "Это изменится сейчас. Всё остальное останется как есть."
+    intro: "Применение профиля изменит:"
     nothing: "Это уже совпадает с тем, что у вас сейчас. Применение сделает его вашим активным профилем."
     ok: "Применить %{name}"
   empty:
@@ -917,13 +925,12 @@ crosshairs_page:
     file_exists: "Файл %{name} уже существует. Выберите другое имя."
     exported: "PNG экспортирован"
     uninstalled: "Прицелы убраны из TF2"
-    deleted: "%{name} удалён из вашей библиотеки"
-    removed: "Прицел удалён"
+    deleted: "%{name} удалён"
     pick_first: "Сначала выберите прицел"
     everything: "%{name} теперь на всём оружии"
   activity:
     imported: "Импортирован прицел: %{name}"
-    uninstalled: "Назначения прицелов убраны"
+    uninstalled: "Прицелы убраны из TF2"
     deleted: "Прицел удалён из библиотеки: %{name}"
     installed: { one: "Установлено %{count} назначение прицела", few: "Установлено %{count} назначения прицелов", many: "Установлено %{count} назначений прицелов" }
 
@@ -932,11 +939,11 @@ confirm:
   delete: "Удалить"
   cannot_undo: "Это действие нельзя отменить."
   delete_profile:
-    title: "Удалить профиль"
+    title: "Удалить %{name}?"
     body: "Удалить «%{name}»?"
     active: "Это ваш активный профиль. Игра останется как есть."
   clear_profile_crosshairs:
-    title: "Очистить прицелы"
+    title: "Очистить прицелы?"
     body: "Убрать все прицелы из этого профиля?"
     ok: "Очистить все"
   tf2_running:
@@ -944,13 +951,13 @@ confirm:
     body: "TF2 запущена; изменения вступят в силу после перезапуска."
     ok: "Продолжить"
   delete_hud:
-    title: "Удалить HUD"
+    title: "Удалить %{name}?"
     body: "Удалить %{name} из библиотеки?"
   delete_sound:
-    title: "Удалить звук"
+    title: "Удалить %{name}?"
     body: "Удалить этот звук из библиотеки?"
   delete_crosshair:
-    title: "Удалить прицел"
+    title: "Удалить %{name}?"
     body: "Удалить %{name} из библиотеки?"
     in_tf2: "Он также будет удалён из TF2."
   crosshair_used: { one: "Его использует %{count} оружие. После удаления там будет прицел по умолчанию.", few: "Его используют %{count} оружия. Они вернутся к прицелу по умолчанию.", many: "Его используют %{count} оружий. Они вернутся к прицелу по умолчанию." }
@@ -959,13 +966,13 @@ confirm:
     body: { one: "%{count} оружие вернётся к прицелу по умолчанию. Все прицелы останутся в библиотеке.", few: "%{count} оружия вернутся к прицелу по умолчанию. Все прицелы останутся в библиотеке.", many: "%{count} оружий вернутся к прицелу по умолчанию. Все прицелы останутся в библиотеке." }
   remove: "Удалить"
   delete_addon:
-    title: "Удалить дополнение"
+    title: "Удалить %{name}?"
     body: "Удалить это дополнение из библиотеки? Если оно установлено, оно также будет удалено из TF2."
   remove_gb_map:
-    title: "Удалить карту"
+    title: "Удалить %{name}?"
     body: "Удалить %{name}? Она будет удалена из TF2."
   remove_map:
-    title: "Удалить карту?"
+    title: "Удалить %{name}?"
     body: "%{name} будет удалена из TF2. Её можно скачать снова позже."
   addon_needs_mastercomfig:
     title: "Нужен mastercomfig"
@@ -984,14 +991,14 @@ confirm:
     body: "TF2Tools закроется на время удаления старой версии. Откройте его снова, когда всё закончится."
     ok: "Удалить и закрыть"
   clear_logs:
-    title: "Очистить журнал"
+    title: "Очистить журнал?"
     body: "Очистить весь журнал действий? Это действие нельзя отменить."
   shrink_canvas:
-    title: "Уменьшить холст"
+    title: "Уменьшить холст?"
     body: "При уменьшении до 32x32 края рисунка обрежутся."
     ok: "Уменьшить"
   delete_snapshot:
-    title: "Удалить этот снимок?"
+    title: "Удалить %{name}?"
     body: "Снимок «%{name}» будет удалён навсегда. Ваш HUD не изменится."
     keep: "Оставить"
   reset_all_options:
@@ -1065,8 +1072,8 @@ huds:
     edit: "Изменить"
     edit_in_maker: "Открыть в редакторе HUD"
     edit_copy: "Редактировать копию"
-    uninstall: "Убрать"
-    uninstall_named: "Убрать %{name}"
+    uninstall: "Убрать из TF2"
+    uninstall_named: "Убрать %{name} из TF2"
     update: "Обновить"
     visit: "Открыть страницу"
     delete: "Удалить из библиотеки"
@@ -1079,7 +1086,7 @@ huds:
     by: "автор: %{author}"
   conflict:
     title: "Обнаружен конфликт HUD"
-    body: "TF2 может использовать только один HUD. Уберите лишние, пока не останется один."
+    body: "TF2 может использовать только один HUD. Уберите лишние из TF2, пока не останется один."
   empty:
     title: "Ваша библиотека пуста"
     body: "Добавьте HUD из ZIP-файла или скачайте его в магазине."
@@ -1089,11 +1096,10 @@ huds:
     imported: "HUD импортирован"
     added: "%{name} добавлен в вашу библиотеку"
     added_as: "Добавлен в вашу библиотеку как %{name}"
-    uninstalled: "HUD убран"
+    uninstalled: "%{name} убран из TF2"
     removed_yours: "Ваш HUD убран из TF2"
-    removed: "%{name} убран из TF2"
-    deleted_title: "HUD удалён"
-    deleted: "%{name} удалён из вашей библиотеки"
+    removed: "%{name} убран из TF2, но остался в библиотеке"
+    deleted: "%{name} удалён"
     copy_made: "Копия создана"
     updated_title: "HUD обновлён"
     updated: "%{name} обновлён до последней версии"
@@ -1142,7 +1148,7 @@ sounds:
     play: "Воспроизвести"
     stop: "Остановить"
     cancel_preview: "Отмена"
-    uninstall: "Убрать"
+    uninstall: "Убрать из TF2"
     removing: "Удаление..."
     delete: "Удалить из библиотеки"
     hit: "Хит"
@@ -1169,11 +1175,11 @@ sounds:
   toast:
     imported: "Звук импортирован"
     added: "%{name} добавлен в вашу библиотеку"
-    deleted: "Звук удалён"
+    deleted: "%{name} удалён"
     installed_hitsound: "Хитсаунд установлен"
     installed_killsound: "Килсаунд установлен"
-    uninstalled_hitsound: "Хитсаунд убран"
-    uninstalled_killsound: "Килсаунд убран"
+    uninstalled_hitsound: "Хитсаунд убран из TF2"
+    uninstalled_killsound: "Килсаунд убран из TF2"
   activity:
     imported: "Звук импортирован: %{name}"
     format: "Формат: %{format}"
@@ -1208,7 +1214,7 @@ addons:
     browse: "В магазин дополнений"
     update: "Обновить"
     install: "Установить"
-    uninstall: "Убрать"
+    uninstall: "Убрать из TF2"
     delete: "Удалить из библиотеки"
     open_gamebanana: "Открыть на GameBanana"
     installing: "Установка..."
@@ -1222,10 +1228,8 @@ addons:
   toast:
     installed_title: "Дополнение установлено"
     installed: "%{name} включено"
-    uninstalled_title: "Дополнение убрано"
-    uninstalled: "%{name} убрано из TF2"
-    removed_title: "Дополнение удалено"
-    removed: "%{name} удалено из библиотеки"
+    uninstalled: "%{name} убрано из TF2, но осталось в библиотеке"
+    removed: "%{name} удалено"
   activity:
     installed: "Дополнение установлено: %{name}"
     uninstalled: "Дополнение убрано из TF2: %{name}"
@@ -1296,7 +1300,7 @@ widgets:
     stop: "Остановить"
   weapon_assigner:
     all: "%{class}: все"
-    none: "Нет"
+    none: "Игровой"
     clear: "Убрать прицел"
   crosshair_picker:
     search: "Поиск прицелов..."
@@ -1440,18 +1444,18 @@ hud_maker:
     close: "Закрыть"
     keys:
       arrows: "Стрелки"
-      shift_arrows: "Shift + стрелки"
-      ctrl_drag: "Ctrl + тянуть"
+      shift_arrows: "Shift+стрелки"
+      ctrl_drag: "Ctrl+тянуть"
       hide: "H или Delete"
       escape: "Esc"
-      alt_click: "Alt + щелчок"
-      shift_click: "Shift + щелчок"
+      alt_click: "Alt+щелчок"
+      shift_click: "Shift+щелчок"
       box: "Тянуть по пустому месту"
-      space_drag: "Пробел + тянуть"
+      space_drag: "Пробел+тянуть"
       middle_drag: "Тянуть средней кнопкой"
       wheel: "Колесо мыши"
-      ctrl_wheel: "Ctrl + колесо мыши"
-      ctrl_plus_minus: "Ctrl + плюс или минус"
+      ctrl_wheel: "Ctrl+колесо мыши"
+      ctrl_plus_minus: "Ctrl+плюс или Ctrl+минус"
     does:
       move: "Сдвинуть выбранные части"
       move_ten: "Сдвинуть их на 10"
@@ -1474,14 +1478,14 @@ hud_maker:
     ready: "Готовый HUD"
     ready_about: "Готовый вид, который можно изменить на свой лад."
     mine: "Один из моих HUD"
-    mine_about: "Выберите HUD в библиотеке и нажмите «Открыть в редакторе HUD»."
+    mine_about: "Выберите HUD на странице HUD и нажмите «Редактировать копию»."
     blank: "С нуля"
     blank_about: "Стандартный HUD TF2, пока без изменений."
   checks:
     overlaps: "«%{part}» перекрывает «%{other}»"
     off_screen: "«%{part}» выходит за край экрана"
   zoom:
-    tip: "Масштаб (Ctrl+колесо; сдвиг: средняя кнопка или Пробел+тянуть)"
+    tip: "Масштаб (Ctrl+колесо мыши; сдвиг: средняя кнопка или Пробел+тянуть)"
     fit: "Вписать"
     fit_tip: "Вписать экран в окно (Ctrl+0)"
   markers:
@@ -1988,22 +1992,22 @@ hud_maker:
     size: "Размер"
     layer: "Слой"
     hide: "Скрыть"
-    colour: "Цвет"
+    color: "Цвет"
     text: "Текст"
     alignment: "Выравнивание"
     font: "Шрифт"
     upper_case: "Заглавные буквы"
     wrap: "Перенос строк"
-    centre_each_line: "Каждая строка по центру"
-    background_colour: "Цвет фона"
+    center_each_line: "Каждая строка по центру"
+    background_color: "Цвет фона"
     image: "Изображение"
     stretch_image: "Растягивать изображение"
-    fill_colour: "Цвет заливки"
+    fill_color: "Цвет заливки"
     tile_image: "Повторять изображение"
     red_image: "Изображение RED"
     blu_image: "Изображение BLU"
     icon: "Значок"
-    icon_colour: "Цвет значка"
+    icon_color: "Цвет значка"
     draw_background: "Рисовать фон"
     corners: "Углы"
     square: "Прямые"
@@ -2014,10 +2018,10 @@ hud_maker:
     bottom: "Нижние"
     left: "Левые"
     right: "Правые"
-    bar_colour: "Цвет полосы"
+    bar_color: "Цвет полосы"
     bar_image: "Изображение полосы"
     background_image: "Фоновое изображение"
-    outline_colour: "Цвет обводки"
+    outline_color: "Цвет обводки"
     line_height: "Высота строки"
     line_spacing: "Межстрочный интервал"
     corner_rounding: "Скругление углов"
@@ -2037,7 +2041,7 @@ hud_maker:
     hide_the_friends_list: "Скрыть список друзей"
     hud_crosshair: "Прицел HUD"
     symbol: "Символ"
-    item_colours: "Цвета предметов"
+    item_colors: "Цвета предметов"
     normal: "Обычный"
     unique: "Уникальный"
     strange: "Странный"
@@ -2559,7 +2563,7 @@ crosshair_maker:
   drop_a_png: "Перетащите изображение PNG."
   drop_hint: "Перетащите PNG, чтобы открыть его"
   recovered: "Сохранённый рисунок был повреждён, поэтому он восстановлен из файла прицела."
-  saved: "Сохранено"
+  saved: "Сохранено в библиотеку"
   name: "Название"
   name_placeholder: "Название прицела"
   save: "Сохранить"
@@ -2757,6 +2761,7 @@ messages:
       wav_too_long: "Этот звук длиннее пяти минут. Обрежьте его и попробуйте снова."
       wav: "Не удалось прочитать этот звуковой файл. Выберите другой файл."
       vtf: "Не удалось прочитать это изображение. Выберите другой файл PNG или VTF."
+      crosshair_kind: "Прицел должен быть файлом PNG или VTF. Выберите другой файл."
     png_read:
       io: "Не удалось прочитать этот файл. Выберите другой."
       too_large: "Эта картинка слишком большая. Выберите картинку поменьше."
@@ -2920,8 +2925,8 @@ messages:
     addon_update_failed: "Не удалось обновить дополнение"
     addon_removed: "Дополнение удалено"
     addon_remove_failed: "Не удалось удалить дополнение"
-    addon_uninstalled: "Дополнение убрано"
-    addon_uninstall_failed: "Не удалось убрать дополнение"
+    addon_uninstalled: "Дополнение убрано из TF2"
+    addon_uninstall_failed: "Не удалось убрать дополнение из TF2"
     map_installed: "Карта установлена"
     map_install_failed: "Не удалось установить карту"
     map_updated: "Карта обновлена"
@@ -2931,7 +2936,7 @@ messages:
     save_crosshairs: "Не удалось сохранить ваши прицелы в TF2"
     crosshairs_fixed: "Прицелы исправлены под последнее обновление TF2"
     fix_crosshairs_failed: "Не удалось исправить прицелы под последнее обновление TF2"
-    uninstall_addon: "Не удалось удалить дополнение из игры"
+    uninstall_addon: "Не удалось убрать дополнение из TF2"
     delete_addon: "Не удалось удалить дополнение из библиотеки"
     load_addons: "Не удалось загрузить дополнения"
     load_the_store: "Не удалось загрузить магазин"
@@ -2939,7 +2944,7 @@ messages:
     save_grid_lines: "Не удалось сохранить линии сетки"
     load_crosshairs: "Не удалось загрузить прицелы"
     import_crosshair: "Не удалось импортировать прицел"
-    uninstall_crosshairs: "Не удалось удалить прицелы из игры"
+    uninstall_crosshairs: "Не удалось убрать прицелы из TF2"
     assign_crosshair: "Не удалось назначить прицел"
     assign_crosshairs: "Не удалось назначить прицелы"
     reset_crosshairs: "Не удалось сбросить прицелы"
@@ -2973,7 +2978,7 @@ messages:
     list_huds: "Не удалось получить список HUD"
     import_hud: "Не удалось импортировать HUD"
     install_hud: "Не удалось установить HUD"
-    uninstall_hud: "Не удалось удалить HUD из игры"
+    uninstall_hud: "Не удалось убрать HUD из TF2"
     update_hud: "Не удалось обновить HUD"
     delete_hud: "Не удалось удалить HUD из библиотеки"
     copy_hud: "Не удалось скопировать HUD"
@@ -3011,9 +3016,9 @@ messages:
     load_mastercomfig: "Не удалось загрузить mastercomfig"
     open_hud: "Не удалось открыть HUD"
     install_hitsound: "Не удалось установить хитсаунд"
-    uninstall_hitsound: "Не удалось удалить хитсаунд из игры"
+    uninstall_hitsound: "Не удалось убрать хитсаунд из TF2"
     install_killsound: "Не удалось установить килсаунд"
-    uninstall_killsound: "Не удалось удалить килсаунд из игры"
+    uninstall_killsound: "Не удалось убрать килсаунд из TF2"
 header:
   sidebar_toggle: "Свернуть или развернуть боковую панель"
   shortcuts:
@@ -3175,7 +3180,7 @@ graphics:
   not_set: "Пусть решает TF2"
   not_set_short: "Авто"
   row:
-    preset_value: "%{preset}: %{value}"
+    preset_value: "Пресет: %{value}"
     reset: "Сбросить"
     learn_more: "Подробнее"
   pictures:

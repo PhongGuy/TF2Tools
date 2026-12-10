@@ -199,7 +199,7 @@ fn a_failed_download_is_kept_in_the_activity_log(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn a_map_the_game_already_has_shows_in_game_without_actions(cx: &mut TestAppContext) {
+fn a_map_the_game_already_has_shows_already_in_tf2_without_actions(cx: &mut TestAppContext) {
     let env = support::env();
     let server = support::StoreServer::start();
     let game = found(&env);
@@ -209,7 +209,7 @@ fn a_map_the_game_already_has_shows_in_game_without_actions(cx: &mut TestAppCont
     assert_eq!(state(cx, &page, "1cp_afkd"), Some(MapState::InGame));
     assert_eq!(
         support::label_of(cx, s.win, ids::map_state("1cp_afkd")).as_deref(),
-        Some("In game")
+        Some("Already in TF2")
     );
     assert!(!support::present(cx, s.win, ids::map_download("1cp_afkd")));
     assert!(!support::present(cx, s.win, ids::map_remove("1cp_afkd")));

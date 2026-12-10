@@ -39,7 +39,7 @@ fn a_label_offers_layout_and_its_colour_slot_in_stage_1() {
             ("Size", PropertyKind::Size),
             ("Layer", PropertyKind::Layer),
             ("Hide", PropertyKind::Hide),
-            ("Colour", PropertyKind::Colour),
+            ("Color", PropertyKind::Colour),
         ]
     );
     assert_eq!(schema.get("FGCOLOR").map(|p| p.key()), Some("fgcolor"));
