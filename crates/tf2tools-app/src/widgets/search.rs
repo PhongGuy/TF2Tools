@@ -1,4 +1,4 @@
-//! The library pages' search box: a magnifier in front and, while it holds text, an x that
+//! The library and store search box: a magnifier in front and, while it holds text, an x that
 //! empties it. Escape empties it too, through `InputState::clean_on_escape` on the state.
 
 use gpui_kit::assets::IconName;
