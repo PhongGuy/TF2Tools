@@ -857,7 +857,7 @@ fn the_details_window_reads_in_russian(cx: &mut TestAppContext) {
 fn a_curated_detail_in_the_library_reads_in_russian(cx: &mut TestAppContext) {
     let _guard = LocaleGuard::switch("ru");
     let (env, server) = (support::env(), support::StoreServer::start());
-    let repo = server.mount_curated("rayshud", support::hud_zip_bytes("rayshud"), Duration::ZERO);
+    let repo = "https://github.com/raysfire/rayshud".to_owned();
     let json = r#"{"flags":["minmode"],"traits":{"os":["linux"]},"resources":["banner"]}"#;
     let (win, _) = support::store_window(
         cx,

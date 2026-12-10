@@ -302,12 +302,27 @@ fn read_hud_db(tmp: &Path, bytes: &[u8]) -> Result<Option<Vec<CuratedHud>>, Sync
             id: id.to_owned(),
             name: text_field("name").unwrap_or_else(|| id.to_owned()),
             author: text_field("author").unwrap_or_else(|| "Unknown".to_owned()),
-            repo: text_field("repo"),
+            repo: text_field("repo").filter(|repo| is_github_repo(repo)),
             hash: text_field("hash"),
             data_json: text,
         });
     }
     Ok(Some(huds))
+}
+
+// A hud-db repo is both the HUD's download base and a link the app opens, so only
+// `https://github.com/<owner>/<repo>` with GitHub's name characters is kept.
+fn is_github_repo(url: &str) -> bool {
+    let Some(path) = url.strip_prefix("https://github.com/") else {
+        return false;
+    };
+    let name = |part: &str| {
+        !part.is_empty()
+            && part
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
+    };
+    matches!(path.split_once('/'), Some((owner, repo)) if name(owner) && name(repo))
 }
 
 fn io(path: &Path, source: std::io::Error) -> SyncError {
