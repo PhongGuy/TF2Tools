@@ -3091,6 +3091,7 @@ activity_log:
     save_current: "Enregistrer l'état actuel"
     startup: "Démarrage"
     sync: "Synchroniser"
+    take_over: "Prise en charge"
     uninstall: "Désinstaller"
     update: "Mettre à jour"
     update_download: "Télécharger la mise à jour"
@@ -3179,6 +3180,9 @@ graphics:
     dropped_title: "Certains paramètres sont revenus au préréglage"
     dropped: "Ces paramètres n'existent pas dans cette version de mastercomfig et sont revenus au préréglage\u00A0: %{names}."
     own_kept: "Votre propre modules.cfg a été conservé, donc les paramètres ci-dessous ne sont pas utilisés. Modifiez-en un pour les utiliser à la place."
+  activity:
+    imported: { one: "%{count} paramètre importé depuis votre modules.cfg.", other: "%{count} paramètres importés depuis votre modules.cfg." }
+    changed: { one: "%{count} paramètre mastercomfig modifié", other: "%{count} paramètres mastercomfig modifiés" }
   settings_note:
     loading: "Chargement de la liste des paramètres..."
     offline: "La liste des paramètres nécessite une connexion Internet la première fois. Connectez-vous, puis rouvrez cette page."

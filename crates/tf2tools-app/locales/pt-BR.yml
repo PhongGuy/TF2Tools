@@ -3090,6 +3090,7 @@ activity_log:
     save_current: "Salvar configuração atual"
     startup: "Inicialização"
     sync: "Sincronizar"
+    take_over: "Assumir o controle"
     uninstall: "Desinstalar"
     update: "Atualizar"
     update_download: "Baixar atualização"
@@ -3178,6 +3179,9 @@ graphics:
     dropped_title: "Algumas configurações voltaram à predefinição"
     dropped: "Estas configurações não existem nesta versão do mastercomfig e voltaram à predefinição: %{names}."
     own_kept: "Seu próprio modules.cfg foi mantido, então as configurações abaixo não estão em uso. Altere uma para usá-las no lugar."
+  activity:
+    imported: { one: "%{count} configuração importada do seu modules.cfg.", other: "%{count} configurações importadas do seu modules.cfg." }
+    changed: { one: "%{count} configuração do mastercomfig alterada", other: "%{count} configurações do mastercomfig alteradas" }
   settings_note:
     loading: "Carregando a lista de configurações..."
     offline: "A lista de configurações precisa de internet na primeira vez. Conecte-se e abra esta página de novo."

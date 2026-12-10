@@ -3089,6 +3089,7 @@ activity_log:
     save_current: "Guardar configuración actual"
     startup: "Inicio"
     sync: "Sincronizar"
+    take_over: "Tomar el control"
     uninstall: "Desinstalar"
     update: "Actualizar"
     update_download: "Descargar actualización"
@@ -3177,6 +3178,9 @@ graphics:
     dropped_title: "Algunos ajustes volvieron al preajuste"
     dropped: "Estos ajustes no existen en esta versión de mastercomfig y volvieron al preajuste: %{names}."
     own_kept: "Se conservó tu propio modules.cfg, así que los ajustes de abajo no se usan. Cambia uno para usarlos en su lugar."
+  activity:
+    imported: { one: "%{count} ajuste importado de tu modules.cfg.", other: "%{count} ajustes importados de tu modules.cfg." }
+    changed: { one: "%{count} ajuste de mastercomfig cambiado", other: "%{count} ajustes de mastercomfig cambiados" }
   settings_note:
     loading: "Cargando la lista de ajustes..."
     offline: "La lista de ajustes necesita conexión a internet la primera vez. Conéctate y vuelve a abrir esta página."

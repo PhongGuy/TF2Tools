@@ -9,7 +9,7 @@ use tf2tools_app::pages::maps::model::MapSort;
 use tf2tools_app::pages::maps::{MapListSource, MapsPage};
 use tf2tools_app::services::Tf2State;
 use tf2tools_app::shell::route::Page;
-use tf2tools_core::{MapState, Tf2Install};
+use tf2tools_core::{LogLevel, MapState, Tf2Install};
 
 const LIST: &str = include_str!(concat!(
     env!("CARGO_MANIFEST_DIR"),
@@ -171,6 +171,31 @@ fn download_then_remove_a_map(cx: &mut TestAppContext) {
         cx.update(|cx| page.read(cx).state_of("1cp_cage")) == Some(MapState::Available)
     });
     assert!(!map_file(&env, "1cp_cage").exists());
+    let downloaded = support::log_row(cx, "maps", "download");
+    let removed = support::log_row(cx, "maps", "remove");
+    assert_eq!(
+        (downloaded.level(), downloaded.message()),
+        (LogLevel::Info, "Map downloaded: 1cp_cage")
+    );
+    assert_eq!(
+        (removed.level(), removed.message()),
+        (LogLevel::Info, "Map removed: 1cp_cage")
+    );
+}
+
+#[gpui_kit::test]
+fn a_failed_download_is_kept_in_the_activity_log(cx: &mut TestAppContext) {
+    let env = support::env();
+    let server = support::StoreServer::start();
+    let s = shell(cx, &env, &server, found(&env));
+    let _page = open_maps(cx, &s);
+    support::click_id(cx, s.win, ids::map_download("1cp_cage"));
+    let row = support::log_row(cx, "maps", "download");
+    assert_eq!(
+        (row.level(), row.message()),
+        (LogLevel::Error, "Download failed: 1cp_cage")
+    );
+    assert!(row.details().is_some_and(|d| !d.is_empty()));
 }
 
 #[gpui_kit::test]

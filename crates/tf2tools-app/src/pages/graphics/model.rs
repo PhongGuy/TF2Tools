@@ -13,7 +13,7 @@ use tf2tools_core::{
 };
 
 use crate::i18n::mastercomfig::{choice_label, module_label_by_name};
-use crate::i18n::tr;
+use crate::i18n::{plural, tr};
 use crate::ids::{self, IdScope};
 use crate::local_messages::{LocalFailure, game_moved, library_open, tf2_write};
 use crate::store_messages::library_update;
@@ -380,4 +380,20 @@ pub fn dropped_note(names: &[String]) -> Option<SharedString> {
         .map(|n| module_label_by_name(n).to_string())
         .collect();
     Some(tr!("graphics.toast.dropped", names = names.join(", ")))
+}
+
+/// The Activity Log message and details for saving `new` over `old`: how many settings
+/// changed, then their names.
+pub fn changed_row(old: &Choices, new: &Choices) -> (String, Option<String>) {
+    let (before, after) = (old.modules(), new.modules());
+    let mut names: Vec<&String> = before.keys().chain(after.keys()).collect();
+    names.sort();
+    names.dedup();
+    names.retain(|name| before.get(*name) != after.get(*name));
+    let message = plural("graphics.activity.changed", names.len() as u64).to_string();
+    let labels: Vec<String> = names
+        .iter()
+        .map(|name| module_label_by_name(name).to_string())
+        .collect();
+    (message, Some(labels.join(", ")))
 }

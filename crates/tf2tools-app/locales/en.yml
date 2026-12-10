@@ -3066,6 +3066,7 @@ activity_log:
     save_current: "Save current setup"
     startup: "Startup"
     sync: "Sync"
+    take_over: "Take over"
     uninstall: "Uninstall"
     update: "Update"
     update_download: "Update-download"
@@ -3154,6 +3155,9 @@ graphics:
     dropped_title: "Some settings went back to the preset"
     dropped: "These settings aren't in this mastercomfig version and went back to the preset: %{names}."
     own_kept: "Your own modules.cfg was kept, so the settings below aren't in use. Change one to use them instead."
+  activity:
+    imported: { one: "%{count} setting imported from your modules.cfg.", other: "%{count} settings imported from your modules.cfg." }
+    changed: { one: "Changed %{count} mastercomfig setting", other: "Changed %{count} mastercomfig settings" }
   settings_note:
     loading: "Loading the settings list..."
     offline: "The settings list needs an internet connection the first time. Connect, then open this page again."

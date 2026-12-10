@@ -10,7 +10,7 @@ use support::graphics::{
 use tf2tools_app::ids;
 use tf2tools_app::pages::graphics::GraphicsPage;
 use tf2tools_app::pages::profiles::probe::Tf2Probe;
-use tf2tools_core::ModuleChoice;
+use tf2tools_core::{LogLevel, ModuleChoice};
 
 fn managed_page(
     cx: &mut TestAppContext,
@@ -248,4 +248,36 @@ fn a_segmented_row_shows_and_offers_let_tf2_decide(cx: &mut TestAppContext) {
     assert_eq!(row_value(cx, &page, "decals"), Some(ModuleChoice::NotSet));
     assert_eq!(segment_checked(cx, &s, "decals", ""), Some(true));
     assert_eq!(segment_checked(cx, &s, "decals", "high"), Some(false));
+}
+
+#[gpui_kit::test]
+fn a_saved_change_and_a_refused_one_are_kept_in_the_activity_log(cx: &mut TestAppContext) {
+    let env = support::env();
+    let (s, page) = managed_page(cx, &env, "{}");
+    choose(cx, &page, "fpscap", Some(value("120")));
+    let row = support::log_row(cx, "graphics", "apply");
+    assert_eq!(
+        (row.level(), row.message(), row.details()),
+        (
+            LogLevel::Info,
+            "Changed 1 mastercomfig setting",
+            Some("Frame rate cap")
+        )
+    );
+    idle(cx, &page);
+
+    cx.update(|cx| Tf2Probe::install(cx, || true));
+    click_segment(cx, &s, "sound", "low");
+    support::wait_real(cx, "the refused row", |cx| {
+        support::log_row(cx, "graphics", "apply").level() == LogLevel::Error
+    });
+    let row = support::log_row(cx, "graphics", "apply");
+    assert_eq!(
+        (row.message(), row.details()),
+        (
+            "Couldn't save the setting",
+            Some("TF2 is running. Close the game, then try again.")
+        )
+    );
+    idle(cx, &page);
 }

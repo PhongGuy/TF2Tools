@@ -20,8 +20,9 @@ use gpui_kit::{
     SharedString, StatefulInteractiveElement as _, Styled as _, Subscription, TestSupportExt as _,
     WeakEntity, Window, div, list, px,
 };
-use tf2tools_core::{MapState, StoreClient};
+use tf2tools_core::{LogLevel, MapState, NewLogEntry, StoreClient};
 
+use crate::activity;
 use crate::i18n::{self, Phrase, tr};
 use crate::ids;
 use crate::map_messages::{
@@ -132,6 +133,17 @@ pub struct MapsPage {
     /// The language the search box and sort Select were titled in.
     language: &'static str,
     _subscriptions: Vec<Subscription>,
+}
+
+// The Activity Log row for `action` on map `name` that ended as `kind`: the toast's title
+// and the map as the message; a failure keeps the toast's reason as its details.
+fn log_row(kind: ToastKind, action: &str, title: &str, name: &str, text: &str) -> NewLogEntry {
+    let message = format!("{title}: {name}");
+    if kind == ToastKind::Error {
+        NewLogEntry::new(LogLevel::Error, "maps", action, message).with_details(text)
+    } else {
+        NewLogEntry::new(LogLevel::Info, "maps", action, message)
+    }
 }
 
 // The sort Select's rows, titled in the current language.
@@ -449,10 +461,8 @@ impl MapsPage {
             let joined = job.await;
             let _ = page.update_in(cx, |page, window, cx| {
                 page.downloading = None;
-                match joined {
-                    Ok(Ok(())) => toast(
-                        window,
-                        cx,
+                let (kind, title, text): (_, SharedString, SharedString) = match joined {
+                    Ok(Ok(())) => (
                         ToastKind::Success,
                         tr!("maps.toast.downloaded_title"),
                         tr!("maps.toast.downloaded", name = name),
@@ -460,22 +470,20 @@ impl MapsPage {
                     Ok(Err(e)) => {
                         let failure = describe_map_download(&e);
                         failure.log("map download");
-                        toast(
-                            window,
-                            cx,
-                            ToastKind::Error,
-                            tr!("maps.toast.download_failed"),
-                            failure.message,
-                        );
+                        let title = tr!("maps.toast.download_failed");
+                        (ToastKind::Error, title, failure.message.into())
                     }
-                    Err(e) => toast(
-                        window,
-                        cx,
-                        ToastKind::Error,
-                        tr!("maps.toast.download_failed"),
-                        map_stopped(e.to_string()).message,
-                    ),
-                }
+                    Err(e) => {
+                        let title = tr!("maps.toast.download_failed");
+                        (
+                            ToastKind::Error,
+                            title,
+                            map_stopped(e.to_string()).message.into(),
+                        )
+                    }
+                };
+                activity::record(cx, log_row(kind, "download", &title, &name, &text));
+                toast(window, cx, kind, title, text);
                 page.reload(cx);
             });
         })
@@ -511,14 +519,20 @@ impl MapsPage {
             let removed = removing.await;
             let _ = page.update_in(cx, |page, window, cx| {
                 match removed {
-                    Ok(()) => toast(
-                        window,
-                        cx,
-                        ToastKind::Success,
-                        tr!("maps.toast.removed_title"),
-                        tr!("maps.toast.removed", name = name),
-                    ),
-                    Err(err) => toast_error(window, cx, &err),
+                    Ok(()) => {
+                        let title = tr!("maps.toast.removed_title");
+                        let text = tr!("maps.toast.removed", name = name);
+                        let row = log_row(ToastKind::Success, "remove", &title, &name, &text);
+                        activity::record(cx, row);
+                        toast(window, cx, ToastKind::Success, title, text);
+                    }
+                    Err(err) => {
+                        let failed = tr!("messages.action.map_remove_failed");
+                        let text = err.description();
+                        let row = log_row(ToastKind::Error, "remove", &failed, &name, &text);
+                        activity::record(cx, row);
+                        toast_error(window, cx, &err);
+                    }
                 }
                 page.reload(cx);
             });

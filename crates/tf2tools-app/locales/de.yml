@@ -3089,6 +3089,7 @@ activity_log:
     save_current: "Aktuelles Setup speichern"
     startup: "Start"
     sync: "Synchronisieren"
+    take_over: "Übernehmen"
     uninstall: "Deinstallieren"
     update: "Aktualisieren"
     update_download: "Update-Download"
@@ -3177,6 +3178,9 @@ graphics:
     dropped_title: "Einige Einstellungen sind zur Voreinstellung zurückgekehrt"
     dropped: "Diese Einstellungen gibt es in dieser mastercomfig-Version nicht, daher gilt wieder die Voreinstellung: %{names}."
     own_kept: "Deine eigene modules.cfg wurde behalten, daher werden die Einstellungen unten nicht verwendet. Ändere eine davon, um sie stattdessen zu verwenden."
+  activity:
+    imported: { one: "%{count} Einstellung aus deiner modules.cfg übernommen.", other: "%{count} Einstellungen aus deiner modules.cfg übernommen." }
+    changed: { one: "%{count} mastercomfig-Einstellung geändert", other: "%{count} mastercomfig-Einstellungen geändert" }
   settings_note:
     loading: "Die Einstellungsliste wird geladen..."
     offline: "Die Einstellungsliste braucht beim ersten Mal eine Internetverbindung. Stell eine Verbindung her und öffne diese Seite dann erneut."
