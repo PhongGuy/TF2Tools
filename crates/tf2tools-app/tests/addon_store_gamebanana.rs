@@ -1624,7 +1624,7 @@ fn a_card_without_tags_shows_its_profile_s_tags(cx: &mut TestAppContext) {
         serde_json::json!({
             "_idRow": 8, "_sName": "Addon 8", "_aSubmitter": {"_sName": "vex"},
             "_sProfileUrl": "https://gamebanana.com/mods/8",
-            "_aTags": [{"_sTitle": "Texture", "_sValue": "Default"}]
+            "_aTags": [{"_sTitle": "Resolution", "_sValue": "1920x1080"}]
         }),
     );
     let w = window(cx, &env, &server);
