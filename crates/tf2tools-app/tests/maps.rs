@@ -243,3 +243,13 @@ fn the_sort_rows_carry_ids_and_pick_the_sort(cx: &mut TestAppContext) {
     support::click_id(cx, s.win, ids::select_option(ids::MAPS_SORT, "Most played"));
     assert_eq!(cx.update(|cx| page.read(cx).sort()), MapSort::MostPlayed);
 }
+
+#[gpui_kit::test]
+fn escape_and_the_clear_button_empty_the_search(cx: &mut TestAppContext) {
+    let env = support::env();
+    let server = support::StoreServer::start();
+    let s = shell(cx, &env, &server, Tf2State::Missing { saved: None });
+    let page = open_maps(cx, &s);
+    let input = cx.update(|cx| page.read(cx).search_input().clone());
+    support::assert_search_clears(cx, s.win, &input, ids::MAPS_SEARCH_CLEAR);
+}

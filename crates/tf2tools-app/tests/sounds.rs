@@ -1289,3 +1289,12 @@ fn a_library_sound_in_the_slot_is_replaced_without_asking(cx: &mut TestAppContex
     assert!(!support::present(cx, s.win, ids::SOUNDS_OUTSIDE_DIALOG));
     assert_eq!(std::fs::read(env.game.join(OUTSIDE_HIT)).unwrap(), wav(882));
 }
+
+#[gpui_kit::test]
+fn escape_and_the_clear_button_empty_the_search(cx: &mut TestAppContext) {
+    let env = support::env();
+    let s = support::shell_window(cx, &env, found(&env));
+    let page = open_sounds(cx, &s);
+    let input = cx.update(|cx| page.read(cx).search_input().clone());
+    support::assert_search_clears(cx, s.win, &input, ids::SOUNDS_SEARCH_CLEAR);
+}

@@ -1283,6 +1283,8 @@ widgets:
     unavailable: "Скриншот недоступен"
     previous: "Предыдущее изображение"
     next: "Следующее изображение"
+  search:
+    clear: "Очистить поиск"
   profile_menu:
     added: "Добавлено в профиль %{profile}: %{item}"
     added_hitsound: "Добавлено в профиль %{profile} как хитсаунд: %{item}"

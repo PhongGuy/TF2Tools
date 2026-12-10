@@ -7,7 +7,7 @@ use std::rc::Rc;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::input::{Input, InputEvent, InputState};
+use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::menu::DropdownMenu as _;
 use gpui_kit::component::spinner::Spinner;
 use gpui_kit::component::tag::Tag;
@@ -49,6 +49,7 @@ use crate::widgets::card_grid::CardGrid;
 use crate::widgets::file_drop::FileDrop;
 use crate::widgets::profile_menu::{OnPick, Section, added_title, profile_menu};
 use crate::widgets::scroll::scroll_area;
+use crate::widgets::search::search_input;
 use crate::widgets::tip::tip_box;
 use crate::widgets::{label_width, label_width_at, labelled};
 
@@ -121,7 +122,11 @@ impl SoundsPage {
         let player = sound_player(window, cx);
         // The slot play icons read the player's sound, so redraw when it starts or ends.
         let observe_player = cx.observe(&player, |_, _, cx| cx.notify());
-        let search = cx.new(|cx| InputState::new(window, cx).placeholder(tr!("sounds.search")));
+        let search = cx.new(|cx| {
+            InputState::new(window, cx)
+                .placeholder(tr!("sounds.search"))
+                .clean_on_escape()
+        });
         // The grid filters from the input's value at render, so each edit just redraws.
         let search_changed = cx.subscribe(&search, |_, _, event: &InputEvent, cx| {
             if matches!(event, InputEvent::Change) {
@@ -1135,11 +1140,10 @@ impl SoundsPage {
                     ),
             )
             .child(
-                div().id(ids::SOUNDS_SEARCH).test_support().child(
-                    Input::new(&self.search)
-                        .h_9()
-                        .prefix(Icon::new(IconName::Search).text_color(muted)),
-                ),
+                div()
+                    .id(ids::SOUNDS_SEARCH)
+                    .test_support()
+                    .child(search_input(&self.search, ids::SOUNDS_SEARCH_CLEAR, muted, cx).h_9()),
             )
             .child(
                 div()
