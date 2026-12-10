@@ -101,9 +101,10 @@ fn scrolling_the_store_takes_the_favorites_tooltip_with_it(cx: &mut TestAppConte
     support::wait_real(cx, "the curated list", |cx| {
         cx.update(|cx| tab.read(cx).is_loaded())
     });
-    // Clear goes away under the pointer and Favorites slides in under it.
+    // Favorites keeps its place when Clear goes, so the pointer is moved onto it.
     support::click_id(cx, win, ids::STORE_FILTER_CLEAR);
-    outwait_show_delay(cx, win);
+    let favorites = ids::store_favorites_filter(StoreKind::CuratedHuds);
+    hover(cx, win, favorites.clone());
     assert_eq!(
         tooltip_boxes(cx, win).len(),
         1,
@@ -113,7 +114,6 @@ fn scrolling_the_store_takes_the_favorites_tooltip_with_it(cx: &mut TestAppConte
     cx.update_window(win, |_, w, cx| w.scroll(ids::STORE_GRID, down, cx))
         .unwrap();
     assert_eq!(tooltip_boxes(cx, win), Vec::<String>::new());
-    let favorites = ids::store_favorites_filter(StoreKind::CuratedHuds);
     assert!(support::present(cx, win, favorites));
 }
 

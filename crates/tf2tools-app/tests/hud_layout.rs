@@ -113,7 +113,11 @@ fn show_gamebanana(cx: &mut TestAppContext, win: AnyWindowHandle, page: &Entity<
     support::wait_real(cx, "the GameBanana grid", |cx| {
         cx.update(|cx| tab.read(cx).grid().read(cx).is_loaded())
     });
-    assert_eq!(cx.update(|cx| page.read(cx).tab()), HudStoreTab::GameBanana);
+    assert_eq!(
+        cx.update(|cx| page.read(cx).tab()),
+        HudStoreTab::GameBanana,
+        "the GameBanana tab shows"
+    );
 }
 
 // Opens a card's detail and waits for its store row, which draws the author line.
