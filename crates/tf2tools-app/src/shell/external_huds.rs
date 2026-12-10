@@ -312,9 +312,11 @@ pub fn keep_dialog(
                                             .child(description.clone()),
                                     ),
                             )
-                            // Three long labels outgrow one row, so the row may wrap.
+                            // Three long labels outgrow one row, so the row may wrap; it spans the
+                            // dialog so each line of buttons ends at the right, as in every dialog.
                             .child(
                                 h_flex()
+                                    .w_full()
                                     .flex_wrap()
                                     .justify_end()
                                     .gap_2()
