@@ -322,6 +322,7 @@ addon_store:
     most_downloaded: "Most downloaded"
     newest: "Newest"
   category:
+    title: "Category:"
     all: "All"
     all_weapons: "All weapons"
   hint:

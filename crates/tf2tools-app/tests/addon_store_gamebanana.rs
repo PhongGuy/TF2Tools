@@ -1636,3 +1636,51 @@ fn a_card_without_tags_shows_its_profile_s_tags(cx: &mut TestAppContext) {
         Some("Texture: Default")
     );
 }
+
+// The category Select carries a "Category:" label before it, as the sort Select does.
+#[gpui_kit::test]
+fn the_category_select_is_labelled_like_the_sort(cx: &mut TestAppContext) {
+    let (env, server) = (support::env(), support::StoreServer::start());
+    server.mount_gb_index(
+        587,
+        MD,
+        1,
+        support::gb_listing(vec![support::gb_addon(1, 587, None)], true),
+    );
+    let w = window(cx, &env, &server);
+    let tab = open_tab(cx, &w, "textures");
+    settled(cx, &tab, "the first step");
+    assert_eq!(
+        support::label_of(cx, w.win, ids::ADDON_CATEGORY_LABEL).as_deref(),
+        Some("Category:")
+    );
+    let label = support::bounds_of(cx, w.win, ids::ADDON_CATEGORY_LABEL).unwrap();
+    let select = support::bounds_of(cx, w.win, ids::ADDON_CATEGORY).unwrap();
+    assert!(label.right() <= select.left(), "{label:?} not before {select:?}");
+    let off = support::mid_y(label) - support::mid_y(select);
+    assert!(off.abs() <= gpui_kit::px(1.), "{label:?} not level with {select:?}");
+}
+
+// A tag cut short on its card shows whole in a tooltip on hover.
+#[gpui_kit::test]
+fn a_long_tag_shows_whole_in_its_tooltip(cx: &mut TestAppContext) {
+    use gpui_kit::test::TestWindowExt as _;
+    let (env, server) = (support::env(), support::StoreServer::start());
+    let long = "an extraordinarily long tag that cannot fit on any card";
+    let records = vec![tagged(1, 1644, &[long])];
+    server.mount_gb_index(1644, MD, 1, support::gb_listing(records, true));
+    let w = window(cx, &env, &server);
+    let tab = open_tab(cx, &w, "guis");
+    settled(cx, &tab, "the first step");
+    let tag = ids::store_card_tag(StoreKind::Addons, &StoreItemId::GameBanana(GbId::new(1)), 0);
+    cx.update_window(w.win, |_, window, cx| window.hover(tag, cx))
+        .unwrap();
+    support::settle(cx, w.win);
+    cx.executor()
+        .advance_clock(std::time::Duration::from_millis(800));
+    support::settle(cx, w.win);
+    assert_eq!(
+        support::label_of(cx, w.win, ids::STORE_TAG_TIP).as_deref(),
+        Some(long)
+    );
+}

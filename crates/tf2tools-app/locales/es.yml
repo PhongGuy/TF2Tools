@@ -345,6 +345,7 @@ addon_store:
     most_downloaded: "Más descargados"
     newest: "Más recientes"
   category:
+    title: "Categoría:"
     all: "Todas"
     all_weapons: "Todas las armas"
   hint:

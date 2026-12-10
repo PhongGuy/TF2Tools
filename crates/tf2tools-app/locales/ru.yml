@@ -320,6 +320,7 @@ addon_store:
     most_downloaded: "Популярные"
     newest: "Новые"
   category:
+    title: "Категория:"
     all: "Все"
     all_weapons: "Всё оружие"
   hint:

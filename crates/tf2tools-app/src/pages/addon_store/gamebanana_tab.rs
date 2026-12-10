@@ -859,8 +859,9 @@ impl AddonTab {
 
     // Two rows whether or not a tag is set, so neither the tag chip nor the weapon Select moves
     // the grid: search, Favorites and the chip grouped as the other stores do, then the sort
-    // and the Selects. The weapon Select shows only once a class has weapons, so it never
-    // opens empty. Search mode and the Favorites view disable all three.
+    // and category Selects after their labels, and the weapon Select. That one shows only once
+    // a class has weapons, so it never opens empty. Search mode and the Favorites view disable
+    // all three.
     fn toolbar(&self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let enabled = self.selects_enabled();
         let muted = cx.theme().muted_foreground;
@@ -914,14 +915,27 @@ impl AddonTab {
                             .into_any_element(),
                     )),
             )
-            .child(select(
-                ids::ADDON_CATEGORY,
-                192.,
-                Select::new(&self.category_select)
-                    .h_9()
-                    .disabled(!enabled)
-                    .into_any_element(),
-            ))
+            .child(
+                h_flex()
+                    .gap_2()
+                    .items_center()
+                    .child(labelled(
+                        div()
+                            .text_sm()
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(muted),
+                        ids::ADDON_CATEGORY_LABEL,
+                        tr!("addon_store.category.title"),
+                    ))
+                    .child(select(
+                        ids::ADDON_CATEGORY,
+                        192.,
+                        Select::new(&self.category_select)
+                            .h_9()
+                            .disabled(!enabled)
+                            .into_any_element(),
+                    )),
+            )
             .when(!self.weapons.is_empty(), |row| {
                 row.child(select(
                     ids::ADDON_WEAPON,
