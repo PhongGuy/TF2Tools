@@ -400,7 +400,10 @@ pub fn assert_search_clears(
     );
     click_id(cx, win, clear.clone());
     assert_eq!(value(cx), "", "the clear button left the search");
-    assert!(!present(cx, win, clear));
+    assert!(
+        !present(cx, win, clear),
+        "an emptied box kept its clear button"
+    );
 }
 
 /// Polls `done` for up to ten seconds, for work that leaves the test executor.
