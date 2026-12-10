@@ -8,9 +8,9 @@ use std::rc::Rc;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::Button;
-use gpui_kit::component::input::{Input, InputEvent, InputState};
+use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::select::{Select, SelectEvent, SelectState};
-use gpui_kit::component::{ActiveTheme as _, Icon, IndexPath, h_flex, v_flex};
+use gpui_kit::component::{ActiveTheme as _, IndexPath, h_flex, v_flex};
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, Entity, FontWeight, InteractiveElement as _,
     IntoElement, ParentElement as _, Render, SharedString, Styled as _, Subscription, Task,
@@ -40,6 +40,7 @@ use crate::store_grid::{SEARCH_DEBOUNCE, same_search};
 use crate::store_messages::read_failed;
 use crate::widgets::card_grid::{CardGrid, SHELL_CHROME_WIDTH, columns_for_store};
 use crate::widgets::label_option::LabelOption;
+use crate::widgets::search::search_input;
 use crate::widgets::store_error::error_line;
 use crate::widgets::sync_banner::maps_sync_banner;
 
@@ -222,7 +223,11 @@ impl GbMapsTab {
         grid.on_near_end(move |cx| {
             let _ = this.update(cx, |tab, cx| tab.next_page(cx));
         });
-        let search_input = cx.new(|cx| InputState::new(window, cx).placeholder(tr!("maps.search")));
+        let search_input = cx.new(|cx| {
+            InputState::new(window, cx)
+                .placeholder(tr!("maps.search"))
+                .clean_on_escape()
+        });
         let sort_select =
             cx.new(|cx| SelectState::new(sort_rows(), Some(IndexPath::default()), window, cx));
         let rows = gamemode_rows(&[]);
@@ -349,6 +354,11 @@ impl GbMapsTab {
     /// Whether the tab lists every synced map or only the library's.
     pub fn show(&self) -> GbMapShow {
         self.show
+    }
+
+    /// The store search box.
+    pub fn search_input(&self) -> &Entity<InputState> {
+        &self.search_input
     }
 
     /// The search the tab queries, once typing has paused.
@@ -778,9 +788,8 @@ impl GbMapsTab {
             .child(select(
                 ids::MAPS_GB_SEARCH,
                 288.,
-                Input::new(&self.search_input)
+                search_input(&self.search_input, ids::MAPS_GB_SEARCH_CLEAR, muted, cx)
                     .h_9()
-                    .prefix(Icon::new(IconName::Search).text_color(muted))
                     .into_any_element(),
             ))
             .child(

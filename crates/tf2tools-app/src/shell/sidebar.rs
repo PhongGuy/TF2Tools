@@ -183,15 +183,21 @@ fn nav_item(
         .on_click(cx.listener(move |shell, _, window, cx| shell.request_navigate(page, window, cx)))
 }
 
-/// The page's sidebar icon: one lucide icon per kind of thing, shared by its library, store
-/// and maker pages.
+/// The page's sidebar icon, its own so the shut rail tells every page apart: a library keeps
+/// its kind's icon, its store a cousin of it, and each maker a drafting tool.
 pub fn icon(page: Page) -> IconName {
     match page {
-        Page::Huds | Page::HudStore | Page::HudMaker => IconName::Paintbrush,
-        Page::Sounds | Page::SoundStore => IconName::Volume2,
-        Page::Crosshairs | Page::CrosshairStore | Page::CrosshairMaker => IconName::Crosshair,
+        Page::Huds => IconName::Paintbrush,
+        Page::HudStore => IconName::PaintBucket,
+        Page::HudMaker => IconName::PencilRuler,
+        Page::Sounds => IconName::Volume2,
+        Page::SoundStore => IconName::Music,
+        Page::Crosshairs => IconName::Crosshair,
+        Page::CrosshairStore => IconName::Target,
+        Page::CrosshairMaker => IconName::DraftingCompass,
         Page::Profiles => IconName::Layers,
-        Page::Addons | Page::AddonStore => IconName::Puzzle,
+        Page::Addons => IconName::Puzzle,
+        Page::AddonStore => IconName::Package,
         Page::Settings => IconName::Settings,
         Page::Logs => IconName::ScrollText,
         Page::Maps => IconName::Map,
@@ -211,5 +217,15 @@ mod tests {
         assert_eq!(TOOLS.last(), Some(&Page::Profiles));
         let rail: Vec<Page> = [&TOOLS[..], &STORES, &MAKERS, &MAPS, &FOOTER].concat();
         assert_eq!(rail, Page::ALL);
+    }
+
+    // The shut rail shows icons alone, so no two pages may share one.
+    #[test]
+    fn every_page_has_its_own_icon() {
+        for (i, a) in Page::ALL.iter().enumerate() {
+            for b in &Page::ALL[i + 1..] {
+                assert_ne!(icon(*a), icon(*b), "{a:?} and {b:?} share an icon");
+            }
+        }
     }
 }

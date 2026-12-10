@@ -591,3 +591,13 @@ fn a_gamebanana_card_tag_filters_the_tab(cx: &mut TestAppContext) {
     });
     assert!(!support::present(cx, win, ids::STORE_DETAIL));
 }
+
+#[gpui_kit::test]
+fn escape_and_the_clear_button_empty_the_search(cx: &mut TestAppContext) {
+    let env = support::env();
+    let server = support::StoreServer::start();
+    let (win, page) = open(cx, &env, &server);
+    let tab = gamebanana(cx, &page);
+    let input = cx.update(|cx| tab.read(cx).grid().read(cx).search_input().clone());
+    support::assert_search_clears(cx, win, &input, ids::STORE_SEARCH_CLEAR);
+}

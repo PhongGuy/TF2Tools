@@ -14,7 +14,7 @@ use gpui_kit::{
 use tf2tools_core::{ClassAverage, LogsRange, TfClass};
 
 use super::LogsTfPage;
-use super::head::sortable;
+use super::head::{Align, sortable};
 use super::sort::{ClassSort, ClassStat, sort_classes};
 use super::text::{one_decimal, range_label, summary_text, time_played_text, whole};
 use crate::i18n::{names, tr};
@@ -163,7 +163,11 @@ fn class_table(
             label,
             ids::logstf_class_arrow(id),
             sorted.map(|s| s.descending),
-            stat == ClassStat::Class,
+            if stat == ClassStat::Class {
+                Align::Start
+            } else {
+                Align::End
+            },
         )
         .on_click(move |_, _, cx| {
             let _ = page.update(cx, |page, cx| page.sort_classes_by(stat, cx));

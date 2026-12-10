@@ -133,3 +133,27 @@ fn a_case_blind_glob_matches_either_case_of_each_letter() {
     assert_eq!(case_blind_glob("zip"), "*.[zZ][iI][pP]");
     assert_eq!(case_blind_glob("7z"), "*.7[zZ]");
 }
+
+// A demo is saved where TF2 keeps its own: tf/demos, else the game's tf folder, else the
+// player's Downloads, and the home folder only when none of those exist.
+#[test]
+fn the_demo_save_dialog_starts_in_the_games_demos_folder() {
+    use tf2tools_app::picker::demo_save_dir;
+    let root = tempfile::tempdir().unwrap();
+    let (tf, downloads, home) = (
+        root.path().join("tf"),
+        root.path().join("Downloads"),
+        root.path().join("home"),
+    );
+    assert_eq!(demo_save_dir(Some(&tf), Some(&downloads), &home), home);
+    std::fs::create_dir_all(&downloads).unwrap();
+    assert_eq!(demo_save_dir(Some(&tf), Some(&downloads), &home), downloads);
+    assert_eq!(demo_save_dir(None, Some(&downloads), &home), downloads);
+    std::fs::create_dir_all(&tf).unwrap();
+    assert_eq!(demo_save_dir(Some(&tf), Some(&downloads), &home), tf);
+    std::fs::create_dir_all(tf.join("demos")).unwrap();
+    assert_eq!(
+        demo_save_dir(Some(&tf), Some(&downloads), &home),
+        tf.join("demos")
+    );
+}
