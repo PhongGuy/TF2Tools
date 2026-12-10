@@ -126,6 +126,19 @@ impl Confirm {
         }
     }
 
+    /// The prompt before the Crosshairs board's Reset all, naming how many weapons change.
+    pub fn reset_crosshairs(weapons: usize) -> Self {
+        Self {
+            title: tr!("confirm.reset_crosshairs.title"),
+            description: plural(
+                "confirm.reset_crosshairs.body",
+                u64::try_from(weapons).unwrap_or(u64::MAX),
+            ),
+            confirm_label: tr!("crosshairs_page.button.reset_all"),
+            cancel_label: tr!("confirm.cancel"),
+        }
+    }
+
     /// The prompt before a HUD Maker history snapshot is deleted.
     pub fn delete_snapshot(name: &str) -> Self {
         Self {
