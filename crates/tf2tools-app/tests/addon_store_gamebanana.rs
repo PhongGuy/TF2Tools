@@ -1727,3 +1727,79 @@ fn escape_and_the_clear_button_empty_the_search_and_rerun_it(cx: &mut TestAppCon
     cx.executor().advance_clock(SEARCH_DEBOUNCE);
     support::wait_real(cx, "the listing again", |cx| first(cx) == Some(9));
 }
+
+#[gpui_kit::test]
+fn a_section_opened_before_shows_its_last_listing_at_once_after_a_restart(cx: &mut TestAppContext) {
+    let env = support::env();
+    let first = support::StoreServer::start();
+    let old = vec![
+        support::gb_addon(1, 1644, None),
+        support::gb_addon(2, 1644, None),
+    ];
+    first.mount_gb_index(1644, MD, 1, support::gb_listing(old, true));
+    let w = window(cx, &env, &first);
+    let tab = open_tab(cx, &w, "guis");
+    settled(cx, &tab, "the first listing");
+    let stored = env.data.addon_listing_dir();
+    support::wait_real(cx, "the listing to be stored", |_| {
+        std::fs::read_dir(&stored).is_ok_and(|mut d| d.next().is_some())
+    });
+
+    // A fresh start over the same data dir, with GameBanana slow this time.
+    let second = support::StoreServer::start();
+    let fresh = vec![support::gb_addon(3, 1644, None)];
+    second.mount_gb_index_after(
+        (1644, MD, 1),
+        support::gb_listing(fresh, true),
+        std::time::Duration::from_secs(3),
+    );
+    let w = window(cx, &env, &second);
+    let tab = open_tab(cx, &w, "guis");
+    support::wait_real(cx, "the stored listing", |cx| {
+        cx.update(|cx| {
+            tab.read(cx)
+                .cards()
+                .iter()
+                .map(|c| c.id.get())
+                .collect::<Vec<_>>()
+        }) == [1, 2]
+    });
+    assert!(
+        cx.update(|cx| tab.read(cx).is_loading()),
+        "it still refreshes"
+    );
+    support::settle(cx, w.win);
+    assert!(support::present(
+        cx,
+        w.win,
+        ids::addon_gb_card("guis", GbId::new(1))
+    ));
+    assert!(!support::present(cx, w.win, ids::ADDON_LOADING));
+    support::wait_real(cx, "the fresh listing", |cx| {
+        cx.update(|cx| {
+            tab.read(cx)
+                .cards()
+                .iter()
+                .map(|c| c.id.get())
+                .collect::<Vec<_>>()
+        }) == [3]
+    });
+}
+
+#[gpui_kit::test]
+fn a_first_visit_shows_skeletons_until_its_listing_arrives(cx: &mut TestAppContext) {
+    let (env, server) = (support::env(), support::StoreServer::start());
+    let records = vec![support::gb_addon(1, 1644, None)];
+    server.mount_gb_index_after(
+        (1644, MD, 1),
+        support::gb_listing(records, true),
+        std::time::Duration::from_secs(1),
+    );
+    let w = window(cx, &env, &server);
+    let tab = open_tab(cx, &w, "guis");
+    support::settle(cx, w.win);
+    assert!(cx.update(|cx| tab.read(cx).cards().is_empty()));
+    assert!(support::present(cx, w.win, ids::ADDON_LOADING));
+    settled(cx, &tab, "the listing");
+    assert_eq!(cx.update(|cx| tab.read(cx).cards().len()), 1);
+}

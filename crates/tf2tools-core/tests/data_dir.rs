@@ -115,3 +115,17 @@ fn demos_cache_beside_the_store_images() {
         Path::new("/run/cache/tf2tools/demos")
     );
 }
+
+#[test]
+fn addon_listings_sit_beside_the_store_images() {
+    assert_eq!(
+        DataDir::at("/data/com.tf2tools.app").addon_listing_dir(),
+        Path::new("/data/com.tf2tools.app/cache/addon-listings")
+    );
+    assert_eq!(
+        DataDir::at("/run/data/com.tf2tools.app")
+            .with_cache_home("/run/cache")
+            .addon_listing_dir(),
+        Path::new("/run/cache/tf2tools/addon-listings")
+    );
+}

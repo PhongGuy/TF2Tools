@@ -1519,6 +1519,31 @@ impl StoreServer {
         );
     }
 
+    /// [`Self::mount_gb_index`], answered only after `delay`.
+    pub fn mount_gb_index_after(
+        &self,
+        (category, sort, page): (u32, &str, u32),
+        body: Vec<u8>,
+        delay: Duration,
+    ) {
+        self.rt.block_on(
+            Mock::given(method("GET"))
+                .and(path("/apiv11/Mod/Index"))
+                .and(query_param(
+                    "_aFilters[Generic_Category]",
+                    category.to_string(),
+                ))
+                .and(query_param("_sSort", sort))
+                .and(query_param("_nPage", page.to_string()))
+                .respond_with(
+                    ResponseTemplate::new(200)
+                        .set_body_bytes(body)
+                        .set_delay(delay),
+                )
+                .mount(&self.server),
+        );
+    }
+
     /// Mod `gb_id`'s ProfilePage.
     pub fn mount_gb_profile(&self, gb_id: u64, body: serde_json::Value) {
         self.rt.block_on(
