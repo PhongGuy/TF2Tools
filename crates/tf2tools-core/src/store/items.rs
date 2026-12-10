@@ -7,6 +7,7 @@ use rusqlite::{Connection, OptionalExtension, Row, params_from_iter};
 use super::favorites::{Download, snapshot_download};
 use super::http::under_prefix;
 use super::pacer::Priority;
+use super::tags::clean_tags_json;
 use super::{StoreClient, StoreKind, gamebanana};
 use crate::error::{FilesError, PreviewError, QueryError};
 use crate::library::{AddonName, GbId};
@@ -466,7 +467,7 @@ fn read_sounds(conn: &Connection, gb: Option<i64>) -> rusqlite::Result<Vec<Store
         item.thumbnail_url = r.get(5)?;
         item.like_count = r.get(6)?;
         item.view_count = r.get(7)?;
-        item.tags = string_list(&r.get::<_, String>(8)?);
+        item.tags = clean_tags_json(&r.get::<_, String>(8)?);
         item.profile_url = r.get(9)?;
         item.date_added = r.get(10)?;
         item.fetched_at = r.get(11)?;
@@ -497,7 +498,7 @@ fn read_mods(
         item.images = string_list(&r.get::<_, String>(4)?);
         item.like_count = r.get(5)?;
         item.view_count = r.get(6)?;
-        item.tags = string_list(&r.get::<_, String>(7)?);
+        item.tags = clean_tags_json(&r.get::<_, String>(7)?);
         item.profile_url = r.get(8)?;
         item.date_added = r.get(9)?;
         item.fetched_at = r.get(10)?;

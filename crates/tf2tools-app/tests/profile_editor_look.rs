@@ -194,6 +194,30 @@ fn copy_heads_the_graphics_settings_card(cx: &mut TestAppContext) {
     );
 }
 
+// The Graphics card's Custom stays in the preset bar beside the ranked four while they fit.
+#[gpui_kit::test]
+fn custom_stays_in_the_preset_bar(cx: &mut TestAppContext) {
+    let env = support::env();
+    let s = support::shell_window(cx, &env, found(&env));
+    support::seed_managed_mastercomfig(&env, "9.100.1", "medium");
+    support::seed_mastercomfig_catalog(&env, "9.100.1");
+    let p = gfx_profile(&s, &env);
+    let page = page(cx, &s);
+    edit(cx, &s, &page, p.id());
+    let gfx = ids::IdScope::PROFILE_GRAPHICS;
+    for width in [1200., 1280., 1600.] {
+        cx.simulate_window_resize(s.win, size(px(width), px(900.)));
+        support::settle(cx, s.win);
+        let ultra = support::bounds_of(cx, s.win, gfx.id(ids::graphics_preset(Preset::Ultra)));
+        let custom = support::bounds_of(cx, s.win, gfx.id(ids::graphics_preset(Preset::Custom)));
+        let (ultra, custom) = (ultra.unwrap(), custom.unwrap());
+        assert!(
+            custom.left() >= ultra.right() && custom.top() < ultra.bottom(),
+            "{width}: Custom {custom:?} beside Ultra {ultra:?}"
+        );
+    }
+}
+
 // The editor's open picture panel keeps the Graphics page's seams, at each page width.
 #[gpui_kit::test]
 fn an_open_picture_panel_leaves_no_gap_before_the_next_row(cx: &mut TestAppContext) {
@@ -454,12 +478,12 @@ fn gfx_editor_at(cx: &mut TestAppContext, width: f32, collapse: bool) -> support
     s
 }
 
-// Whether the rows are narrow, read off fpscap's controls: under its name at the name's left
+// Whether the rows are narrow, read off fpscap's Select: under its name at the name's left
 // edge when narrow, right-aligned past the name when wide; anything else fails.
 fn rows_narrow(cx: &mut TestAppContext, s: &support::ShellWindow, what: &str) -> bool {
     let gfx = ids::IdScope::PROFILE_GRAPHICS;
     let name = support::bounds_of(cx, s.win, gfx.id(ids::graphics_module("fpscap"))).unwrap();
-    let lead = support::bounds_of(cx, s.win, gfx.id(ids::graphics_module_preset("fpscap")));
+    let lead = support::bounds_of(cx, s.win, gfx.id(ids::graphics_module_select("fpscap")));
     let lead = lead.unwrap();
     let row = support::bounds_of(cx, s.win, gfx.id(ids::graphics_row("fpscap"))).unwrap();
     if (lead.left() - name.left()).abs() <= px(1.) && lead.top() >= name.bottom() {

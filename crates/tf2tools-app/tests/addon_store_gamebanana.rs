@@ -1560,7 +1560,10 @@ fn the_detail_lists_the_card_s_tags_and_a_click_closes_it_and_filters(cx: &mut T
         587,
         MD,
         1,
-        support::gb_listing(vec![tagged(8, 587, &["Texture: Default", "cartoon"])], true),
+        support::gb_listing(
+            vec![tagged(8, 587, &["Resolution: 1920x1080", "cartoon"])],
+            true,
+        ),
     );
     server.mount_gb_profile(
         8,
@@ -1588,7 +1591,7 @@ fn the_detail_lists_the_card_s_tags_and_a_click_closes_it_and_filters(cx: &mut T
     );
     assert_eq!(
         support::label_of(cx, w.win, ids::store_detail_tag("tags", 1)).as_deref(),
-        Some("Texture: Default")
+        Some("Resolution: 1920x1080")
     );
     assert!(!support::present(
         cx,
@@ -1603,7 +1606,7 @@ fn the_detail_lists_the_card_s_tags_and_a_click_closes_it_and_filters(cx: &mut T
     assert!(!open, "the tag closed the detail");
     assert_eq!(
         cx.update(|cx| tab.read(cx).tag().map(str::to_owned)),
-        Some("Texture: Default".into())
+        Some("Resolution: 1920x1080".into())
     );
 }
 
@@ -1621,7 +1624,7 @@ fn a_card_without_tags_shows_its_profile_s_tags(cx: &mut TestAppContext) {
         serde_json::json!({
             "_idRow": 8, "_sName": "Addon 8", "_aSubmitter": {"_sName": "vex"},
             "_sProfileUrl": "https://gamebanana.com/mods/8",
-            "_aTags": [{"_sTitle": "Texture", "_sValue": "Default"}]
+            "_aTags": [{"_sTitle": "Resolution", "_sValue": "1920x1080"}]
         }),
     );
     let w = window(cx, &env, &server);
@@ -1633,7 +1636,7 @@ fn a_card_without_tags_shows_its_profile_s_tags(cx: &mut TestAppContext) {
     });
     assert_eq!(
         support::label_of(cx, w.win, ids::store_detail_tag("tags", 0)).as_deref(),
-        Some("Texture: Default")
+        Some("Resolution: 1920x1080")
     );
 }
 

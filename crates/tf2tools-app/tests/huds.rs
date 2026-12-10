@@ -897,3 +897,21 @@ fn at_800x600_the_grid_has_room_and_add_hud_keeps_the_margin(cx: &mut TestAppCon
         "{library:?} still runs past {page:?}"
     );
 }
+
+#[gpui_kit::test]
+fn escape_and_the_clear_button_empty_the_search(cx: &mut TestAppContext) {
+    let env = support::env();
+    let s = support::shell_window(cx, &env, found(&env));
+    seed(&s.services, &env, "budhud", Provenance::Local);
+    seed(&s.services, &env, "flawhud", Provenance::Local);
+    let page = revisit(cx, &s);
+    let input = cx.update(|cx| page.read(cx).search_input().clone());
+    support::assert_search_clears(cx, s.win, &input, ids::HUDS_SEARCH_CLEAR);
+    search(cx, &s, &page, "FLAW");
+    assert!(!support::present(cx, s.win, ids::hud_card("budhud")));
+    support::click_id(cx, s.win, ids::HUDS_SEARCH_CLEAR);
+    assert!(
+        support::present(cx, s.win, ids::hud_card("budhud")),
+        "clearing shows every HUD again"
+    );
+}

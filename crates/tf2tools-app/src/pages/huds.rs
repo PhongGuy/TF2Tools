@@ -9,7 +9,7 @@ use std::sync::{Arc, Mutex};
 use gpui_kit::assets::IconName;
 use gpui_kit::base::ObservedElement;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::input::{Input, InputEvent, InputState};
+use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::menu::DropdownMenu as _;
 use gpui_kit::component::tag::Tag;
 use gpui_kit::component::{
@@ -51,6 +51,7 @@ use crate::pages::hud_store::HudStoreTab;
 use crate::pages::hud_store::bodies::{curated_body, gamebanana_body};
 use crate::pages::profiles::model::not_applied;
 use crate::pages::profiles::probe::Tf2Probe;
+use crate::pages::profiles::{NewProfileSeed, NewProfileWith};
 use crate::picker::PickKind;
 use crate::remote_images::{ImageKey, RemoteImage, RemoteImages, local_image_url};
 use crate::services::{OpError, Services, Tf2State, require_tf2, run_blocking, tf2_state};
@@ -68,8 +69,9 @@ use crate::widgets::Named as _;
 use crate::widgets::card_grid::CardGrid;
 use crate::widgets::carousel::open_lightbox;
 use crate::widgets::file_drop::FileDrop;
-use crate::widgets::profile_menu::{Section, added_title, profile_menu};
+use crate::widgets::profile_menu::{OnNew, Section, added_title, profile_menu};
 use crate::widgets::scroll::scroll_area;
+use crate::widgets::search::search_input;
 use crate::widgets::{label_or_named, labelled};
 
 /// The card's text and buttons below a store HUD's 16:9 screenshot, and a local card's height.
@@ -201,6 +203,7 @@ pub struct HudsPage {
 
 impl EventEmitter<EditInHudMaker> for HudsPage {}
 impl EventEmitter<NavigateTo> for HudsPage {}
+impl EventEmitter<NewProfileWith> for HudsPage {}
 impl EventEmitter<OpenHudStoreTab> for HudsPage {}
 
 impl HudsPage {
@@ -234,7 +237,11 @@ impl HudsPage {
         let tf2 = cx.observe(&tf2_state(cx), |page, _, cx| page.reload(cx));
         let events = LibraryEvents::global(cx);
         let library = cx.subscribe(&events, |page, _, _: &LibraryChanged, cx| page.reload(cx));
-        let search = cx.new(|cx| InputState::new(window, cx).placeholder(tr!("huds.search")));
+        let search = cx.new(|cx| {
+            InputState::new(window, cx)
+                .placeholder(tr!("huds.search"))
+                .clean_on_escape()
+        });
         // The grid filters from the input's value at render, so each edit just redraws.
         // A new filter can keep the count and range while changing the cards, so re-arm the
         // grid's visible hook to ask for the new cards' screenshots.
@@ -2154,6 +2161,12 @@ fn add_to_profile_button(
     page: &WeakEntity<HudsPage>,
 ) -> impl IntoElement {
     let (page, entry) = (page.clone(), hud.clone());
+    let on_new: OnNew = {
+        let (page, seed) = (page.clone(), NewProfileSeed::Hud(hud.clone()));
+        Rc::new(move |_: &mut Window, cx: &mut App| {
+            let _ = page.update(cx, |_, cx| cx.emit(NewProfileWith(seed.clone())));
+        })
+    };
     let on_pick = Rc::new(move |id: ProfileId, _: &mut Window, cx: &mut App| {
         let _ = page.update(cx, |page, cx| page.add_to_profile(&entry, id, cx));
     });
@@ -2167,6 +2180,7 @@ fn add_to_profile_button(
             heading: None,
             item_id: ids::hud_profile_pick,
             on_pick,
+            new_profile: Some((ids::profile_menu_new("hud"), on_new)),
         }]))
 }
 
@@ -2348,9 +2362,13 @@ impl HudsPage {
                                     .min_w_0()
                                     .max_w(px(256.))
                                     .child(
-                                        Input::new(&self.search)
-                                            .h_9()
-                                            .prefix(Icon::new(IconName::Search).text_color(muted)),
+                                        search_input(
+                                            &self.search,
+                                            ids::HUDS_SEARCH_CLEAR,
+                                            muted,
+                                            cx,
+                                        )
+                                        .h_9(),
                                     ),
                             )
                             .child(

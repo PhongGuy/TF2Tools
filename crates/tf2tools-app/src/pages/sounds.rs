@@ -7,7 +7,7 @@ use std::rc::Rc;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::input::{Input, InputEvent, InputState};
+use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::menu::DropdownMenu as _;
 use gpui_kit::component::spinner::Spinner;
 use gpui_kit::component::tag::Tag;
@@ -37,6 +37,7 @@ use crate::local_messages::{
     describe_import, describe_library, describe_profile, describe_tf2_install,
 };
 use crate::pages::profiles::model::{not_applied, sound as profile_sound, sounds_with};
+use crate::pages::profiles::{NewProfileSeed, NewProfileWith};
 use crate::picker::PickKind;
 use crate::services::{OpError, Services, Tf2State, require_tf2, run_blocking, tf2_state};
 use crate::shell::CONTENT_PADDING;
@@ -47,8 +48,9 @@ use crate::shell::toast::{ToastKind, toast, toast_error};
 use crate::widgets::Named as _;
 use crate::widgets::card_grid::CardGrid;
 use crate::widgets::file_drop::FileDrop;
-use crate::widgets::profile_menu::{OnPick, Section, added_title, profile_menu};
+use crate::widgets::profile_menu::{OnNew, OnPick, Section, added_title, profile_menu};
 use crate::widgets::scroll::scroll_area;
+use crate::widgets::search::search_input;
 use crate::widgets::tip::tip_box;
 use crate::widgets::{label_width, label_width_at, labelled};
 
@@ -83,6 +85,7 @@ enum Busy {
 
 // Its TF2 notice asks the shell for the Settings page.
 impl EventEmitter<NavigateTo> for SoundsPage {}
+impl EventEmitter<NewProfileWith> for SoundsPage {}
 
 /// The Sounds page. Built fresh on each visit and plays through the app's one player; it
 /// reloads whenever the TF2 state changes.
@@ -121,7 +124,11 @@ impl SoundsPage {
         let player = sound_player(window, cx);
         // The slot play icons read the player's sound, so redraw when it starts or ends.
         let observe_player = cx.observe(&player, |_, _, cx| cx.notify());
-        let search = cx.new(|cx| InputState::new(window, cx).placeholder(tr!("sounds.search")));
+        let search = cx.new(|cx| {
+            InputState::new(window, cx)
+                .placeholder(tr!("sounds.search"))
+                .clean_on_escape()
+        });
         // The grid filters from the input's value at render, so each edit just redraws.
         let search_changed = cx.subscribe(&search, |_, _, event: &InputEvent, cx| {
             if matches!(event, InputEvent::Change) {
@@ -850,9 +857,13 @@ pub(crate) fn with_play_state(
 }
 
 // v5's library sound card: the name with its VPK badge, then play and delete at the bottom
-// left and the outline Hit and Kill installs at the right.
+// left and the outline Hit and Kill installs at the right. `in_use` holds the kinds this sound
+// is TF2's managed sound for; each such install becomes a disabled checked mark, as the HUDs
+// page marks the active HUD, since installing it again would only redo the install.
+#[allow(clippy::too_many_arguments)]
 fn sound_card(
     sound: &SoundEntry,
+    in_use: &[SoundKind],
     playing: Option<PlayState>,
     busy: Option<&Busy>,
     page: &WeakEntity<SoundsPage>,
@@ -872,13 +883,30 @@ fn sound_card(
         let installing = busy == Some(&Busy::Install(folder.to_owned(), kind));
         // The label's padding stays off the icon-only square, whose 32 px less the outline
         // border would leave the 16 px icon only 10 px and clip it.
-        let button = Button::new(id).outline().icon(icon);
-        let button = if labels {
-            button.px(SM_ICON_PX).label(label)
-        } else {
-            button.named(label)
+        let face = |button: Button| {
+            if labels {
+                button.px(SM_ICON_PX).label(label.clone())
+            } else {
+                button.named(label.clone())
+            }
         };
-        let button = button
+        if in_use.contains(&kind) {
+            // The mark keeps the short label so the row's width holds; its name says why.
+            let (id, name) = match kind {
+                SoundKind::Hitsound => (
+                    ids::sound_hit_active(folder),
+                    tr!("sounds.button.hit_in_use"),
+                ),
+                SoundKind::Killsound | _ => (
+                    ids::sound_kill_active(folder),
+                    tr!("sounds.button.kill_in_use"),
+                ),
+            };
+            return face(Button::new(id).outline().icon(IconName::CircleCheck))
+                .named(name)
+                .disabled(true);
+        }
+        let button = face(Button::new(id).outline().icon(icon))
             .loading(installing)
             .disabled(busy.is_some() && !installing)
             .on_click(on_card(page, sound, move |page, entry, window, cx| {
@@ -974,6 +1002,13 @@ fn add_to_profile_button(
             let _ = page.update(cx, |page, cx| page.add_to_profile(&entry, kind, id, cx));
         })
     };
+    let new = |kind: SoundKind, role: &str| -> Option<(ElementId, OnNew)> {
+        let (page, seed) = (page.clone(), NewProfileSeed::Sound(kind, sound.clone()));
+        let on_new: OnNew = Rc::new(move |_: &mut Window, cx: &mut App| {
+            let _ = page.update(cx, |_, cx| cx.emit(NewProfileWith(seed.clone())));
+        });
+        Some((ids::profile_menu_new(role), on_new))
+    };
     let adding = busy == Some(&Busy::AddToProfile(sound.folder_name().to_owned()));
     Button::new(ids::sound_add_to_profile(sound.folder_name()))
         .ghost()
@@ -987,11 +1022,13 @@ fn add_to_profile_button(
                 heading: Some(tr!("sounds.menu.hitsound_in")),
                 item_id: ids::sound_hit_pick,
                 on_pick: pick(SoundKind::Hitsound),
+                new_profile: new(SoundKind::Hitsound, "hitsound"),
             },
             Section {
                 heading: Some(tr!("sounds.menu.killsound_in")),
                 item_id: ids::sound_kill_pick,
                 on_pick: pick(SoundKind::Killsound),
+                new_profile: new(SoundKind::Killsound, "killsound"),
             },
         ]))
 }
@@ -1047,6 +1084,13 @@ impl SoundsPage {
             let page = cx.entity().downgrade();
             let busy = self.busy.clone();
             let sounds = Rc::clone(&self.sounds);
+            // The library sound TF2 plays in each slot, so its card can say it is in use.
+            let managed = |kind: SoundKind| {
+                let slot = self.installed.as_ref()?.slot(kind);
+                slot.active()?;
+                slot.managed().cloned()
+            };
+            let managed = [SoundKind::Hitsound, SoundKind::Killsound].map(|k| (k, managed(k)));
             Some(self.grid.render_cells(
                 shown.len(),
                 |_| CARD_HEIGHT,
@@ -1057,7 +1101,21 @@ impl SoundsPage {
                         .as_ref()
                         .filter(|(now, _)| *now == key)
                         .map(|(_, s)| *s);
-                    sound_card(sound, state, busy.as_ref(), &page, width, window, cx)
+                    let in_use: Vec<SoundKind> = managed
+                        .iter()
+                        .filter(|(_, id)| id.as_ref() == Some(sound.id()))
+                        .map(|(kind, _)| *kind)
+                        .collect();
+                    sound_card(
+                        sound,
+                        &in_use,
+                        state,
+                        busy.as_ref(),
+                        &page,
+                        width,
+                        window,
+                        cx,
+                    )
                 },
             ))
         };
@@ -1093,11 +1151,10 @@ impl SoundsPage {
                     ),
             )
             .child(
-                div().id(ids::SOUNDS_SEARCH).test_support().child(
-                    Input::new(&self.search)
-                        .h_9()
-                        .prefix(Icon::new(IconName::Search).text_color(muted)),
-                ),
+                div()
+                    .id(ids::SOUNDS_SEARCH)
+                    .test_support()
+                    .child(search_input(&self.search, ids::SOUNDS_SEARCH_CLEAR, muted, cx).h_9()),
             )
             .child(
                 div()

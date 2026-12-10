@@ -943,7 +943,7 @@ fn a_long_tag_chip_stays_narrow(cx: &mut TestAppContext) {
     let env = support::env();
     let (win, grid) = tagged_sound_grid(cx, &env);
     loaded(cx, win, &grid);
-    set_tag(cx, &grid, Some(&"Software Used: Paint.NET ".repeat(8)));
+    set_tag(cx, &grid, Some(&"Resolution: 1920x1080 ".repeat(8)));
     wait_shown(cx, &grid, 0);
     let chip = support::bounds_of(cx, win, ids::store_tag_filter(StoreKind::Sounds)).unwrap();
     assert!(chip.size.width <= gpui_kit::px(240.), "{chip:?}");

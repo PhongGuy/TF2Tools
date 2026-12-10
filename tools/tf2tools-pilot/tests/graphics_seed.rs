@@ -208,6 +208,7 @@ fn the_graphics_seed_leaves_a_foreign_modules_cfg_alone() {
     std::fs::write(&cfg, b"// hand-written\n").unwrap();
     assert!(seed_graphics(&data, &game).is_err());
     assert_eq!(std::fs::read(&cfg).unwrap(), b"// hand-written\n");
+    assert!(!cfg.with_file_name("modules.cfg.bak").exists());
     assert!(!data.join(GRAPHICS_DONE).exists());
 
     std::fs::remove_file(&cfg).unwrap();

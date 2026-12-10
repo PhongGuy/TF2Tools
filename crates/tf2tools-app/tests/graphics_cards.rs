@@ -178,7 +178,7 @@ fn a_row_s_segments_sit_inside_one_track(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn learn_more_stays_small_and_a_picture_row_tight(cx: &mut TestAppContext) {
     let env = support::env();
-    let s = picture_page_at(cx, &env, 1280.);
+    let s = picture_page_at(cx, &env, 1400.);
     reveal(cx, &s, ids::graphics_learn_more("lod"));
     let desc = at(cx, &s, ids::graphics_module_description("lod"));
     let more = at(cx, &s, ids::graphics_learn_more("lod"));

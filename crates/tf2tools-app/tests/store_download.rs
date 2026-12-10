@@ -87,7 +87,7 @@ fn toast_titles_and_what_stayed() {
     );
     assert_eq!(
         download_failed_title(StoreKind::Addons),
-        "Failed to download addon"
+        "Failed to download add-on"
     );
     assert_eq!(stayed_description("Try again.", &[]), "Try again.");
     assert_eq!(

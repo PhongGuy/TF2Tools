@@ -3,7 +3,8 @@
 
 use rusqlite::types::Value;
 
-use super::items::{gb_id, string_list};
+use super::items::gb_id;
+use super::tags::clean_tags_json;
 use super::{StoreClient, StoreItemId, StoreKind};
 use crate::GbId;
 use crate::error::QueryError;
@@ -197,7 +198,7 @@ impl StoreClient {
                         name: r.get(1)?,
                         author: r.get(2)?,
                         thumbnail_url: r.get(3)?,
-                        tags: string_list(&r.get::<_, String>(4)?),
+                        tags: clean_tags_json(&r.get::<_, String>(4)?),
                         like_count,
                         view_count,
                         date_added,
@@ -290,14 +291,10 @@ pub(super) fn cards_sql(
         params.push(Value::Text(pattern.clone()));
         params.push(Value::Text(pattern));
     }
-    // A malformed cached list reads as empty inside json_each itself, so it drops its row
-    // instead of failing the page whatever order SQLite evaluates the filters in.
+    // The tag matches the cleaned list the card shows; a malformed cached list reads as empty,
+    // so it drops its row instead of failing the page.
     if let Some(tag) = tag {
-        filters.push(
-            "EXISTS (SELECT 1 FROM json_each(CASE WHEN json_valid(s.tags_json) \
-             THEN s.tags_json ELSE '[]' END) WHERE value = ?)"
-                .to_owned(),
-        );
+        filters.push("gb_has_tag(s.tags_json, ?)".to_owned());
         params.push(Value::Text(tag.to_owned()));
     }
     // Favorites keep GameBanana ids as text, so the list is cast back to compare with gb_id.

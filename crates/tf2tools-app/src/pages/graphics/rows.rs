@@ -51,8 +51,8 @@ impl GraphicsChoicesEditor {
                 text,
             )
         });
-        // The preset's value leads the controls on one fixed 16 px line, so a pick widens the
-        // controls without adding a line to the text.
+        // The preset's value and Reset follow Learn more in the text column, so a pick never
+        // widens the controls and pushes them off the row's line.
         let preset = row.changed.then(|| {
             labelled(
                 div()
@@ -76,7 +76,8 @@ impl GraphicsChoicesEditor {
                 let module = name.to_owned();
                 Button::new(scope.id(ids::graphics_module_reset(name)))
                     .ghost()
-                    .small()
+                    .xsmall()
+                    .h(px(16.))
                     .label(tr!("graphics.row.reset"))
                     .disabled(self.disabled)
                     .on_click(cx.listener(move |editor, _, _, cx| {
@@ -121,16 +122,22 @@ impl GraphicsChoicesEditor {
                 row.label.clone(),
             ))
             .children(description)
-            // Wrapped, so the link hugs its words and blank space beside it opens nothing.
-            .child(h_flex().child(learn_more))
+            // Wrapped, so the link hugs its words and blank space beside it opens nothing. The
+            // line is 16 px with or without the note and Reset, so a pick never moves the rows.
+            .child(
+                h_flex()
+                    .min_h(px(16.))
+                    .flex_wrap()
+                    .items_center()
+                    .gap_x_3()
+                    .child(learn_more)
+                    .children(preset)
+                    .children(reset),
+            )
             .children(no_picture);
         // On a narrow page the controls take the row's width and wrap, so five segments in a
         // long locale shrink to the row instead of running past it.
-        let controls = h_flex()
-            .gap_2()
-            .children(preset)
-            .children(reset)
-            .child(control);
+        let controls = h_flex().gap_2().child(control);
         let controls = if narrow {
             controls.w_full().flex_wrap()
         } else {

@@ -4,7 +4,7 @@
 #   Case: sentence case for titles and buttons ("Loja de sons", not "Loja de Sons").
 #   Kept as is: HUD(s), hitsound(s), killsound(s), mod(s), cache, log(s), mastercomfig, logs.tf,
 #     GameBanana, hud-db, Steam, TF2Tools; class names stay English as the TF2 client shows them.
-#   add-on = "add-on" (plural "add-ons", hyphenated, masculine); Addon Store = "Loja de add-ons".
+#   add-on = "add-on" (plural "add-ons", hyphenated, masculine); Add-on Store = "Loja de add-ons".
 #   crosshair = "mira"; Crosshair Maker = "Criador de miras"; HUD Maker = "Criador de HUD".
 #   library = "biblioteca"; store = "loja"; curated = "selecionados"; reset = "redefinir".
 #   install = "instalar", installed = "instalado"; uninstall = "desinstalar".
@@ -1173,6 +1173,8 @@ sounds:
     delete: "Excluir da biblioteca"
     hit: "Hit"
     kill: "Kill"
+    hit_in_use: "Hitsound em uso"
+    kill_in_use: "Killsound em uso"
     add_to_profile: "Adicionar ao perfil"
     add: "Adicionar som"
     importing: "Importando..."
@@ -1307,6 +1309,8 @@ widgets:
     unavailable: "Captura de tela indisponível"
     previous: "Imagem anterior"
     next: "Próxima imagem"
+  search:
+    clear: "Limpar pesquisa"
   profile_menu:
     added: "%{item} adicionado a %{profile}"
     added_hitsound: "%{item} adicionado a %{profile} como hitsound"

@@ -1,4 +1,4 @@
-//! The Addons page's GameBanana section: the recorded add-ons by Addon Store section, each card
+//! The Addons page's GameBanana section: the recorded add-ons by Add-on Store section, each card
 //! acting through `GbAddonInstalls`, which owns every operation on them.
 
 use gpui_kit::assets::IconName;
@@ -48,7 +48,7 @@ fn footer(entry: &GbAddonEntry) -> &'static [AddonAction] {
     actions(entry.is_installed(), update)
 }
 
-/// The entries the page draws: only Addon Store sections have a group, so a map or a section
+/// The entries the page draws: only Add-on Store sections have a group, so a map or a section
 /// this build does not know is left out of the count as well.
 pub(super) fn shown(entries: &[GbAddonEntry]) -> impl Iterator<Item = &GbAddonEntry> {
     entries

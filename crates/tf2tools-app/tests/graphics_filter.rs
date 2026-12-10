@@ -40,7 +40,7 @@ fn at(
 fn a_wide_page_starts_the_rail_beside_the_list_below_the_strip(cx: &mut TestAppContext) {
     let env = support::env();
     let (s, _page) = full_page(cx, &env, r#"{"fpscap":"120"}"#);
-    cx.simulate_window_resize(s.win, size(px(1280.), px(900.)));
+    cx.simulate_window_resize(s.win, size(px(1400.), px(900.)));
     support::settle(cx, s.win);
     let status = at(cx, &s, ids::GRAPHICS_STATUS);
     let strip = at(cx, &s, ids::GRAPHICS_CHANGES);
@@ -66,19 +66,12 @@ fn a_wide_page_starts_the_rail_beside_the_list_below_the_strip(cx: &mut TestAppC
 }
 
 #[gpui_kit::test]
-fn the_list_column_is_as_wide_as_the_mock_at_1280(cx: &mut TestAppContext) {
+fn the_list_column_keeps_the_mock_s_width_beside_the_rail(cx: &mut TestAppContext) {
     let env = support::env();
     let (s, _page) = full_page(cx, &env, "{}");
-    cx.simulate_window_resize(s.win, size(px(1280.), px(900.)));
+    cx.simulate_window_resize(s.win, size(px(1400.), px(900.)));
     support::settle(cx, s.win);
-    let view = at(cx, &s, ids::page(Page::Graphics));
-    let status = at(cx, &s, ids::GRAPHICS_STATUS);
     let section = at(cx, &s, ids::graphics_section("graphics"));
-    let inset = status.left() - view.left();
-    assert!(
-        (inset - px(24.)).abs() <= px(2.),
-        "the mock's 24 px side padding: {status:?} {view:?}"
-    );
     assert!(
         section.size.width >= px(760.),
         "the list is as wide as the mock's: {section:?}"
@@ -89,7 +82,7 @@ fn the_list_column_is_as_wide_as_the_mock_at_1280(cx: &mut TestAppContext) {
 fn the_rail_stays_in_view_while_the_list_scrolls(cx: &mut TestAppContext) {
     let env = support::env();
     let (s, _page) = full_page(cx, &env, "{}");
-    cx.simulate_window_resize(s.win, size(px(1280.), px(900.)));
+    cx.simulate_window_resize(s.win, size(px(1400.), px(900.)));
     support::settle(cx, s.win);
     reveal(cx, &s, ids::graphics_section("networking"));
     let view = at(cx, &s, ids::page(Page::Graphics));
@@ -300,12 +293,12 @@ fn rail_beside_list(cx: &mut TestAppContext, s: &support::ShellWindow) -> bool {
 fn the_rail_stays_beside_a_list_at_its_minimum_width(cx: &mut TestAppContext) {
     let env = support::env();
     let (s, _page) = full_page(cx, &env, "{}");
-    cx.simulate_window_resize(s.win, size(px(1252.), px(900.)));
+    cx.simulate_window_resize(s.win, size(px(1300.), px(900.)));
     support::settle(cx, s.win);
-    assert!(rail_beside_list(cx, &s), "1252 px keeps the side rail");
+    assert!(rail_beside_list(cx, &s), "1300 px keeps the side rail");
     // The page's unit tests take this column width as the full-sidebar switch point.
     let column = at(cx, &s, ids::page(Page::Graphics));
-    assert_eq!(column.size.width, px(996.), "{column:?}");
+    assert_eq!(column.size.width, px(1044.), "{column:?}");
     let section = at(cx, &s, ids::graphics_section("graphics"));
     assert!(section.size.width >= px(740.), "{section:?}");
 }
@@ -314,7 +307,7 @@ fn the_rail_stays_beside_a_list_at_its_minimum_width(cx: &mut TestAppContext) {
 fn the_rail_becomes_chips_one_pixel_below_the_list_minimum(cx: &mut TestAppContext) {
     let env = support::env();
     let (s, _page) = full_page(cx, &env, "{}");
-    cx.simulate_window_resize(s.win, size(px(1251.), px(900.)));
+    cx.simulate_window_resize(s.win, size(px(1299.), px(900.)));
     support::settle(cx, s.win);
     let rail = at(cx, &s, ids::graphics_rail("graphics"));
     let section = at(cx, &s, ids::graphics_section("graphics"));
@@ -378,4 +371,27 @@ fn a_page_shorter_than_the_window_does_not_scroll(cx: &mut TestAppContext) {
     .unwrap();
     support::settle(cx, s.win);
     assert_eq!(at(cx, &s, ids::GRAPHICS_STATUS), before);
+}
+
+// The page keeps the 48 px gutter every other page has, at both layouts.
+#[gpui_kit::test]
+fn the_page_uses_the_shared_gutter(cx: &mut TestAppContext) {
+    let env = support::env();
+    let (s, _page) = full_page(cx, &env, "{}");
+    for width in [1200., 1400.] {
+        cx.simulate_window_resize(s.win, size(px(width), px(900.)));
+        support::settle(cx, s.win);
+        let column = at(cx, &s, ids::page(Page::Graphics));
+        let presets = at(cx, &s, ids::GRAPHICS_PRESETS);
+        assert_eq!(
+            presets.left() - column.left(),
+            px(48.),
+            "{width}: {presets:?}"
+        );
+        assert_eq!(
+            column.right() - presets.right(),
+            px(48.),
+            "{width}: {presets:?}"
+        );
+    }
 }

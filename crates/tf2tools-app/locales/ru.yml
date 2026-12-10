@@ -1147,6 +1147,8 @@ sounds:
     delete: "Удалить из библиотеки"
     hit: "Хит"
     kill: "Кил"
+    hit_in_use: "Используется как хитсаунд"
+    kill_in_use: "Используется как килсаунд"
     add_to_profile: "Добавить в профиль"
     add: "Добавить звук"
     importing: "Импорт..."
@@ -1281,6 +1283,8 @@ widgets:
     unavailable: "Скриншот недоступен"
     previous: "Предыдущее изображение"
     next: "Следующее изображение"
+  search:
+    clear: "Очистить поиск"
   profile_menu:
     added: "Добавлено в профиль %{profile}: %{item}"
     added_hitsound: "Добавлено в профиль %{profile} как хитсаунд: %{item}"

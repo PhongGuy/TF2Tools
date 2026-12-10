@@ -30,6 +30,7 @@ use crate::previews::{CrosshairPreviews, Preview};
 use crate::services::Services;
 use crate::widgets::labelled;
 use crate::widgets::scroll::{BAR_WIDTH, scroll_area};
+use crate::widgets::search::search_input;
 
 /// Every picker row, header or option, is this tall; `uniform_list` sizes all rows by the first.
 const ROW_HEIGHT: Pixels = px(28.);
@@ -135,7 +136,9 @@ impl CrosshairPicker {
         let previews = CrosshairPreviews::global(cx);
         let observe_previews = cx.observe(&previews, |_, _, cx| cx.notify());
         let search = cx.new(|cx| {
-            InputState::new(window, cx).placeholder(tr!("widgets.crosshair_picker.search"))
+            InputState::new(window, cx)
+                .placeholder(tr!("widgets.crosshair_picker.search"))
+                .clean_on_escape()
         });
         let search_changed = cx.subscribe(&search, |_, _, event: &InputEvent, cx| {
             if matches!(event, InputEvent::Change) {
@@ -470,7 +473,7 @@ impl CrosshairPicker {
                     .py_1()
                     .border_b_1()
                     .border_color(border)
-                    .child(self.search_box(muted)),
+                    .child(self.search_box(muted, cx)),
             )
             .child(h_flex().flex_wrap().gap_1().px_2().pt_2().children(chips))
             .child(body)
@@ -573,7 +576,7 @@ impl CrosshairPicker {
                     .py_1()
                     .border_b_1()
                     .border_color(border)
-                    .child(self.search_box(muted))
+                    .child(self.search_box(muted, cx))
                     .child(h_flex().flex_none().gap_1().children(chips))
                     .child(import),
             )
@@ -700,20 +703,20 @@ impl CrosshairPicker {
             .into_any_element()
     }
 
-    // The search input, inert while disabled.
-    fn search_box(&self, muted: gpui_kit::Hsla) -> impl IntoElement {
+    // The search input, inert and without its clear button while disabled.
+    fn search_box(&self, muted: gpui_kit::Hsla, cx: &App) -> impl IntoElement {
+        let input = if self.disabled {
+            Input::new(&self.search).prefix(Icon::new(IconName::Search).text_color(muted))
+        } else {
+            let clear = self.scope.id(ids::CROSSHAIRS_SEARCH_CLEAR);
+            search_input(&self.search, clear, muted, cx)
+        };
         div()
             .id(self.scope.id(ids::CROSSHAIRS_SEARCH))
             .test_support()
             .flex_1()
             .min_w_0()
-            .child(
-                Input::new(&self.search)
-                    .appearance(false)
-                    .h_7()
-                    .disabled(self.disabled)
-                    .prefix(Icon::new(IconName::Search).text_color(muted)),
-            )
+            .child(input.appearance(false).h_7().disabled(self.disabled))
     }
 
     // The selection's swatch: its preview on black, labelled with its name.
@@ -782,7 +785,7 @@ impl Render for CrosshairPicker {
                     .py_1()
                     .border_b_1()
                     .border_color(border)
-                    .child(self.search_box(muted))
+                    .child(self.search_box(muted, cx))
                     .children(swatch),
             )
             .child(list)

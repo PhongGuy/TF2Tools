@@ -218,7 +218,8 @@ pub fn offline_config() -> tf2tools_core::StoreConfig {
 /// while it names the same game, a rerun keeps whatever the player changed since.
 pub const GRAPHICS_DONE: &str = ".pilot-graphics-seeded";
 
-/// The first line of a modules.cfg the app wrote; it must match core's own header.
+/// The first line of a modules.cfg the app wrote; it must match `MODULES_HEADER` in core's
+/// library/mastercomfig.rs, which core keeps private.
 pub const MODULES_HEADER: &str = "// Written by TF2Tools; changes here are replaced";
 
 /// The mastercomfig release the Graphics seed installs; its full catalogue and preset data
@@ -255,6 +256,19 @@ pub fn seed_graphics(data: &Path, game: &Path) -> anyhow::Result<()> {
     let lib = Library::new(db.clone(), dir.clone());
     let tf2 = Tf2Install::from_path(game)?;
 
+    // Take over backs up and rewrites a modules.cfg TF2Tools did not write, so the seed refuses
+    // one first and touches nothing. A file a failed run cut off inside the header is dropped.
+    let modules_cfg = tf2.tf_dir().join("cfg/overrides/modules.cfg");
+    if let Ok(bytes) = fs::read(&modules_cfg) {
+        let first = bytes.split(|&b| b == b'\n').next().unwrap_or_default();
+        if MODULES_HEADER.as_bytes().starts_with(&bytes) {
+            fs::remove_file(&modules_cfg)
+                .with_context(|| format!("cannot remove {}", modules_cfg.display()))?;
+        } else if first.strip_suffix(b"\r").unwrap_or(first) != MODULES_HEADER.as_bytes() {
+            anyhow::bail!("{} was not written by TF2Tools", modules_cfg.display());
+        }
+    }
+
     // A hand-placed base taken over and set to High is what an install leaves, without the download.
     let custom = tf2.custom_dir();
     fs::create_dir_all(&custom).with_context(|| format!("cannot create {}", custom.display()))?;
@@ -278,8 +292,7 @@ pub fn seed_graphics(data: &Path, game: &Path) -> anyhow::Result<()> {
     fs::write(cached.join("preset_modules.json"), MC_PRESETS)?;
     let catalog = ModuleCatalog::parse(MC_TAG, MC_MODULES, MC_PRESETS)?;
 
-    // None of these needs an override VPK, so the apply stays offline. A modules.cfg a failed
-    // run cut off inside the header is dropped; any other foreign one still refuses the apply.
+    // None of these needs an override VPK, so the apply stays offline.
     let mut choices = Choices::new(Preset::High);
     for (module, value) in [
         ("vsync", Some("on")),
@@ -289,13 +302,6 @@ pub fn seed_graphics(data: &Path, game: &Path) -> anyhow::Result<()> {
     ] {
         let choice = value.map_or(ModuleChoice::NotSet, |v| ModuleChoice::Value(v.to_owned()));
         choices.set(&catalog, module, choice);
-    }
-    let modules_cfg = tf2.tf_dir().join("cfg/overrides/modules.cfg");
-    if let Ok(bytes) = fs::read(&modules_cfg)
-        && MODULES_HEADER.as_bytes().starts_with(&bytes)
-    {
-        fs::remove_file(&modules_cfg)
-            .with_context(|| format!("cannot remove {}", modules_cfg.display()))?;
     }
     let store = StoreClient::new(db, dir, offline_endpoints()).with_config(offline_config());
     tokio::runtime::Builder::new_current_thread()

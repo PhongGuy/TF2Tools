@@ -85,13 +85,13 @@ fn labels_and_titles_match_v5() {
             ("HUDs", "HUDs"),
             ("Sounds", "Sounds"),
             ("Crosshairs", "Crosshairs"),
-            ("Addons", "Addons"),
+            ("Add-ons", "Add-ons"),
             ("Graphics", "Graphics"),
             ("Profiles", "Profiles"),
             ("HUD Store", "HUD Store"),
             ("Sound Store", "Sound Store"),
             ("Crosshair Store", "Crosshair Store"),
-            ("Addon Store", "Addon Store"),
+            ("Add-on Store", "Add-on Store"),
             ("Crosshair Maker", "Crosshair Maker"),
             ("HUD Maker", "HUD Maker"),
             ("Maps", "Maps"),
@@ -231,6 +231,10 @@ fn profile_ids_are_keyed_by_profile_id() {
     for (el, want) in [
         (ids::profile_card_picture(&id), "profile-card-picture:"),
         (ids::profile_card_image(&id), "profile-card-image:"),
+        (
+            ids::profile_card_placeholder(&id),
+            "profile-card-placeholder:",
+        ),
         (ids::profile_card_active(&id), "profile-card-active:"),
         (ids::profile_card_name(&id), "profile-card-name:"),
         (ids::profile_card_apply(&id), "profile-card-apply:"),
@@ -681,6 +685,7 @@ fn profile_editor_ids_are_stable() {
         (ids::PROFILE_EDITOR_SAVE, "profile-editor-save"),
         (ids::PROFILE_EDITOR_NAME, "profile-editor-name"),
         (ids::PROFILE_EDITOR_NAME_ERROR, "profile-editor-name-error"),
+        (ids::PROFILE_EDITOR_HUD_HINT, "profile-editor-hud-hint"),
         (ids::PROFILE_EDITOR_NOTE, "profile-editor-note"),
         (ids::PROFILE_EDITOR_BODY, "profile-editor-body"),
         (ids::PROFILE_EDITOR_SCROLLBAR, "profile-editor-scrollbar"),
@@ -894,4 +899,14 @@ fn pack_dialog_ids_are_keyed_by_row_index() {
     assert_eq!(name(ids::store_pack_check(3)), "store-pack-check:3");
     assert_eq!(name(ids::store_pack_status(3)), "store-pack-status:3");
     assert_eq!(name(ids::store_pack_skip(0)), "store-pack-skip:0");
+}
+
+#[test]
+fn the_profile_menu_new_item_is_keyed_by_role() {
+    for role in ["hud", "hitsound", "killsound", "crosshair"] {
+        assert_eq!(
+            name(ids::profile_menu_new(role)),
+            format!("profile-menu-new:{role}")
+        );
+    }
 }
