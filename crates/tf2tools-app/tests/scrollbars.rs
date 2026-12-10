@@ -476,10 +476,10 @@ fn the_profile_editor_scrolls_at_800x600(cx: &mut TestAppContext) {
     let page = page(cx, &s);
     edit(cx, &s, &page, p.id());
     let body = support::bounds_of(cx, s.win, ids::PROFILE_EDITOR_BODY).unwrap();
-    let foot = support::bounds_of(cx, s.win, ids::PROFILE_EDITOR_DELETE);
+    let foot = support::bounds_of(cx, s.win, ids::profile_slot("addons"));
     assert!(
         foot.is_none_or(|f| f.top() > body.bottom()),
-        "the foot starts below the fold at 800x600"
+        "the last card starts below the fold at 800x600"
     );
     assert!(support::present(cx, s.win, ids::PROFILE_EDITOR_SCROLLBAR));
 }

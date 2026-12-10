@@ -681,6 +681,7 @@ fn profile_editor_ids_are_stable() {
         (ids::PROFILE_EDITOR_SAVE, "profile-editor-save"),
         (ids::PROFILE_EDITOR_NAME, "profile-editor-name"),
         (ids::PROFILE_EDITOR_NAME_ERROR, "profile-editor-name-error"),
+        (ids::PROFILE_EDITOR_HUD_HINT, "profile-editor-hud-hint"),
         (ids::PROFILE_EDITOR_NOTE, "profile-editor-note"),
         (ids::PROFILE_EDITOR_BODY, "profile-editor-body"),
         (ids::PROFILE_EDITOR_SCROLLBAR, "profile-editor-scrollbar"),
@@ -895,3 +896,4 @@ fn pack_dialog_ids_are_keyed_by_row_index() {
     assert_eq!(name(ids::store_pack_status(3)), "store-pack-status:3");
     assert_eq!(name(ids::store_pack_skip(0)), "store-pack-skip:0");
 }
+

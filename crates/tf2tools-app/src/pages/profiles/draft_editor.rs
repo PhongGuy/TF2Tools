@@ -1,5 +1,5 @@
-//! The profile draft editor: a header crumb with Cancel and Save, the Name field, a rail and
-//! one Set / None / Leave card per slot, and the Delete foot. Every change stays in the draft
+//! The profile draft editor: a header crumb with Delete, Cancel and Save, the Name field, a rail
+//! and one Set / None / Leave card per slot. Every change stays in the draft
 //! until Save writes it to the library.
 
 use gpui_kit::assets::IconName;
@@ -375,11 +375,12 @@ impl ProfileDraftEditor {
         }
     }
 
-    // The line under the name: why Save is off, except for an unchanged profile, and a blank
-    // name only once the player has touched the field or tried Save.
+    // The line under the name: why Save is off, except for an unchanged profile or a missing
+    // HUD, which the HUD card says, and a blank name only once the player has touched the field
+    // or tried Save.
     fn name_error(&self, cx: &App) -> Option<SharedString> {
         let block = self.save_block(cx)?;
-        if block == SaveBlock::BlankName && !self.name_touched {
+        if block == SaveBlock::NoHud || (block == SaveBlock::BlankName && !self.name_touched) {
             return None;
         }
         block.message()
@@ -671,6 +672,15 @@ impl ProfileDraftEditor {
                     )),
             )
             .child(self.mode_control(slot, cx));
+        // Under the HUD header: that Save waits for a pick.
+        let hud_hint = (slot == SlotKind::Hud && self.save_block(cx) == Some(SaveBlock::NoHud))
+            .then(|| {
+                labelled(
+                    div().text_sm().text_color(cx.theme().danger),
+                    ids::PROFILE_EDITOR_HUD_HINT,
+                    tr!("profiles.editor.pick_hud"),
+                )
+            });
         // Under the Add-ons header: why its Set segment is off.
         let need_graphics =
             (slot == SlotKind::Addons && self.draft.addons_need_graphics()).then(|| {
@@ -695,7 +705,14 @@ impl ProfileDraftEditor {
             .flex()
             .flex_col()
             .child(header)
-            .child(v_flex().gap_4().p_4().children(need_graphics).child(body))
+            .child(
+                v_flex()
+                    .gap_4()
+                    .p_4()
+                    .children(hud_hint)
+                    .children(need_graphics)
+                    .child(body),
+            )
             .into_any_element()
     }
 }
@@ -811,16 +828,6 @@ impl Render for ProfileDraftEditor {
                 .children(side);
             children.push(lane.into_any_element());
         }
-        // Only a saved profile can be deleted; a new draft is dropped with Cancel.
-        let delete = self.saved.is_some().then(|| {
-            Button::new(ids::PROFILE_EDITOR_DELETE)
-                .ghost()
-                .label(tr!("profiles.editor.delete"))
-                .text_color(cx.theme().danger)
-                .disabled(self.busy)
-                .on_click(cx.listener(|editor, _, window, cx| editor.delete(window, cx)))
-        });
-        children.extend(delete.map(|b| lane().flex().child(b).into_any_element()));
         let body = v_flex()
             .id(ids::PROFILE_EDITOR_BODY)
             .test_support()
@@ -932,7 +939,7 @@ impl Render for EditorCrumb {
             "" => tr!("profiles.editor.crumb_new"),
             name => SharedString::from(name.to_owned()),
         };
-        let (busy, blocked) = (e.busy, e.save_block(cx).is_some());
+        let (busy, blocked, saved) = (e.busy, e.save_block(cx).is_some(), e.saved.is_some());
         let muted = cx.theme().muted_foreground;
         let foreground = cx.theme().foreground;
         let nav = Page::Profiles.label();
@@ -946,6 +953,27 @@ impl Render for EditorCrumb {
         fit.keep_for(crate::i18n::current());
         let (compact, icon_cancel) = (fit.compact(), fit.icon_cancel());
         let cancel = tr!("confirm.cancel");
+        // Only a saved profile can be deleted; a new draft is dropped with Cancel. It leads the
+        // actions in the danger colour and keeps only its icon once the header is compact.
+        let delete = saved.then(|| {
+            let editor = editor.clone();
+            let label = tr!("profiles.editor.delete");
+            Button::new(ids::PROFILE_EDITOR_DELETE)
+                .ghost()
+                .flex_none()
+                .text_color(cx.theme().danger)
+                .when(compact, |b| {
+                    b.small()
+                        .icon(IconName::Trash)
+                        .accessibility_label(label.clone())
+                        .tooltip(label.clone())
+                })
+                .when(!compact, |b| b.label(label.clone()))
+                .disabled(busy)
+                .on_click(move |_, window, cx| {
+                    editor.update(cx, |e, cx| e.delete(window, cx));
+                })
+        });
         let nav = fit.shows_nav().then(|| {
             h_flex()
                 .relative()
@@ -1001,6 +1029,7 @@ impl Render for EditorCrumb {
                     .when(compact && !icon_cancel, |actions| {
                         actions.child(width_watch(|f| &f.small, fit))
                     })
+                    .children(delete)
                     .child(
                         Button::new(ids::PROFILE_EDITOR_CANCEL)
                             .ghost()

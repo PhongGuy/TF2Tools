@@ -202,7 +202,7 @@ fn set_with_no_hud_picked_says_pick_one(cx: &mut TestAppContext) {
     cx.update(|cx| e.update(cx, |e, cx| e.set_mode(SlotKind::Hud, Mode::Set, cx)));
     support::settle(cx, s.win);
     assert_eq!(
-        label(cx, &s, ids::PROFILE_EDITOR_NAME_ERROR).as_deref(),
+        label(cx, &s, ids::PROFILE_EDITOR_HUD_HINT).as_deref(),
         Some("Pick a HUD, or choose None")
     );
     assert!(support::disabled_of(cx, s.win, ids::PROFILE_EDITOR_SAVE));
@@ -230,7 +230,7 @@ fn saving_a_profile_deleted_meanwhile_returns_to_the_list(cx: &mut TestAppContex
 }
 
 #[gpui_kit::test]
-fn delete_at_the_foot_confirms_then_returns(cx: &mut TestAppContext) {
+fn delete_in_the_header_confirms_then_returns(cx: &mut TestAppContext) {
     let env = support::env();
     let s = support::shell_window(cx, &env, found(&env));
     let seeded = seed(&s, &env);
@@ -240,6 +240,18 @@ fn delete_at_the_foot_confirms_then_returns(cx: &mut TestAppContext) {
     assert_eq!(
         label(cx, &s, ids::PROFILE_EDITOR_DELETE).as_deref(),
         Some("Delete profile")
+    );
+    // Delete leads the header's actions, beside Cancel and Save, so it never needs a scroll.
+    let header = support::bounds_of(cx, s.win, ids::PROFILE_EDITOR_HEADER).unwrap();
+    let delete = support::bounds_of(cx, s.win, ids::PROFILE_EDITOR_DELETE).unwrap();
+    let cancel = support::bounds_of(cx, s.win, ids::PROFILE_EDITOR_CANCEL).unwrap();
+    assert!(
+        header.contains(&delete.center()),
+        "{delete:?} in {header:?}"
+    );
+    assert!(
+        delete.right() <= cancel.left(),
+        "{delete:?} before {cancel:?}"
     );
     support::profiles::click_delete(cx, &s);
     support::wait_real(cx, "the confirm", |cx| {

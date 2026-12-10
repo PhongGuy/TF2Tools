@@ -1021,8 +1021,10 @@ pub const PROFILE_EDITOR_CANCEL: &str = "profile-editor-cancel";
 pub const PROFILE_EDITOR_SAVE: &str = "profile-editor-save";
 /// The editor's name field.
 pub const PROFILE_EDITOR_NAME: &str = "profile-editor-name";
-/// The line under the name field saying why Save is off.
+/// The line under the name field saying why Save is off: a blank or taken name.
 pub const PROFILE_EDITOR_NAME_ERROR: &str = "profile-editor-name-error";
+/// The HUD card's "Pick a HUD, or choose None" line, shown while that keeps Save off.
+pub const PROFILE_EDITOR_HUD_HINT: &str = "profile-editor-hud-hint";
 /// The new draft's note on what it copied.
 pub const PROFILE_EDITOR_NOTE: &str = "profile-editor-note";
 /// The editor's scrolling body.
