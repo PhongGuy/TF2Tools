@@ -13,7 +13,7 @@ use gpui_kit::{
     AnyElement, App, InteractiveElement as _, IntoElement, ParentElement as _, Styled as _,
     TestSupportExt as _, WeakEntity, Window, div, transparent_black,
 };
-use tf2tools_core::{StoreFile, StoreItem, StoreItemId};
+use tf2tools_core::{StoreFile, StoreItem, StoreItemId, StoreKind};
 
 use super::model::category_label;
 use crate::audio::player::{PlayState, Player};
@@ -24,7 +24,7 @@ use crate::pages::common::{badge_of, tag_button};
 use crate::pages::hud_store::bodies::{added_text, gamebanana_link};
 use crate::store_detail::{DetailBody, DetailItem, OnTag, closing_detail};
 use crate::store_download::StoreDownloads;
-use crate::store_pack::{PackTarget, open_pack_dialog, text as pack_text};
+use crate::store_pack::{PackFlavour, PackTarget, open_pack_dialog, text as pack_text};
 use crate::store_preview::{play_preview, preview_key};
 use crate::widgets::labelled;
 
@@ -120,7 +120,7 @@ fn choose_button(
         return None;
     };
     let busy = StoreDownloads::global(cx).is_some_and(|d| d.read(cx).is_busy());
-    let label = pack_text::choose();
+    let label = pack_text::choose(StoreKind::Sounds);
     let target = PackTarget {
         gb,
         name: item.name.clone(),
@@ -134,7 +134,12 @@ fn choose_button(
         .accessibility_label(label)
         .disabled(busy)
         .on_click(move |_, window, cx| {
-            open_pack_dialog(target.clone(), player.clone(), window, cx);
+            open_pack_dialog(
+                target.clone(),
+                PackFlavour::Sounds(player.clone()),
+                window,
+                cx,
+            );
         });
     Some(button.into_any_element())
 }

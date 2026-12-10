@@ -484,6 +484,16 @@ sound_store:
       too_large: "Dieser Sound ist zu groß für eine Vorschau."
       unreadable: "TF2Tools konnte diesen Sound nicht lesen."
 
+crosshair_store:
+  pack:
+    choose: "Fadenkreuze auswählen"
+    description: "Sieh dir die Fadenkreuze in %{file} an und wähle dann die aus, die du hinzufügen willst."
+    converted: "Aus PNG umgewandelt"
+    skipped: "Einige VPKs in diesem Paket ließen sich nicht öffnen, ihre Fadenkreuze fehlen daher:"
+    refused:
+      bad_image: "Kein lesbares PNG."
+      too_large: "Größer als %{side} px pro Seite."
+
 logs_tf:
   progress:
     finding: "Logs werden gesucht: %{listed} von %{total}"

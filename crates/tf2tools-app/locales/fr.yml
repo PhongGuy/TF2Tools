@@ -486,6 +486,16 @@ sound_store:
       too_large: "Ce son est trop gros pour un aperçu."
       unreadable: "TF2Tools n'a pas pu lire ce son."
 
+crosshair_store:
+  pack:
+    choose: "Choisir des réticules"
+    description: "Parcourez les réticules de %{file}, puis choisissez ceux à ajouter."
+    converted: "Converti depuis un PNG"
+    skipped: "Certains VPK de ce pack ne se sont pas ouverts, leurs réticules manquent donc\u00A0:"
+    refused:
+      bad_image: "Ce n'est pas un PNG lisible."
+      too_large: "Plus de %{side}\u00A0px de côté."
+
 logs_tf:
   progress:
     finding: "Recherche des logs\u00A0: %{listed} sur %{total}"

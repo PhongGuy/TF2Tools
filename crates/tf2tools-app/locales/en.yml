@@ -461,6 +461,16 @@ sound_store:
       too_large: "This sound is too big to preview."
       unreadable: "TF2Tools couldn't read this sound."
 
+crosshair_store:
+  pack:
+    choose: "Choose crosshairs"
+    description: "Look through the crosshairs in %{file}, then pick the ones to add."
+    converted: "Converted from PNG"
+    skipped: "Some VPKs in this pack didn't open, so their crosshairs are missing:"
+    refused:
+      bad_image: "Not a readable PNG."
+      too_large: "Bigger than %{side} px a side."
+
 logs_tf:
   progress:
     finding: "Finding logs: %{listed} of %{total}"

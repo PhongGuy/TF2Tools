@@ -1,8 +1,8 @@
-//! Every string the sound pack dialog shows, in the current language. Pack labels, keys and
+//! Every string the store pack dialog shows, in the current language. Pack labels, keys and
 //! skip reasons are untrusted plain text, cut to a bounded length before they are shown.
 
 use gpui_kit::SharedString;
-use tf2tools_core::{MemberRefusal, MemberVerdict, PackAudioError, WavInfo};
+use tf2tools_core::{MemberRefusal, MemberVerdict, PackAudioError, StoreKind, WavInfo};
 
 use super::selection::{PackRow, cut};
 use crate::i18n::{format, labelled, tr};
@@ -12,14 +12,25 @@ use crate::store_messages::StoreFailure;
 const SKIP_KEY_CHARS: usize = 60;
 const SKIP_REASON_CHARS: usize = 120;
 
-/// The detail file row's button and the dialog's title.
-pub fn choose() -> SharedString {
-    tr!("sound_store.pack.choose")
+/// The detail file row's button and the dialog's title for a pack of `kind`.
+pub fn choose(kind: StoreKind) -> SharedString {
+    match crosshairs(kind) {
+        true => tr!("crosshair_store.pack.choose"),
+        false => tr!("sound_store.pack.choose"),
+    }
 }
 
 /// The line under the title, naming the store file.
-pub fn description(file: &str) -> SharedString {
-    tr!("sound_store.pack.description", file = file)
+pub fn description(kind: StoreKind, file: &str) -> SharedString {
+    match crosshairs(kind) {
+        true => tr!("crosshair_store.pack.description", file = file),
+        false => tr!("sound_store.pack.description", file = file),
+    }
+}
+
+// Crosshair packs read their own strings; every other kind reads the sound pack's.
+fn crosshairs(kind: StoreKind) -> bool {
+    kind == StoreKind::Crosshairs
 }
 
 /// The import button with the grouped count of ticked sounds.
@@ -47,14 +58,20 @@ pub fn select_none() -> SharedString {
     tr!("sound_store.pack.select_none")
 }
 
-/// The status of a member whose import converts it into a WAV TF2 plays.
-pub fn converted() -> SharedString {
-    tr!("sound_store.pack.converted")
+/// The status of a member whose import converts it: a sound into WAV, a crosshair from PNG.
+pub fn converted(kind: StoreKind) -> SharedString {
+    match crosshairs(kind) {
+        true => tr!("crosshair_store.pack.converted"),
+        false => tr!("sound_store.pack.converted"),
+    }
 }
 
 /// The heading over the archives inside the pack that did not open.
-pub fn skipped_header() -> SharedString {
-    tr!("sound_store.pack.skipped")
+pub fn skipped_header(kind: StoreKind) -> SharedString {
+    match crosshairs(kind) {
+        true => tr!("crosshair_store.pack.skipped"),
+        false => tr!("sound_store.pack.skipped"),
+    }
 }
 
 /// One skipped archive as "key: reason", each cut to its bound first.
@@ -71,9 +88,11 @@ pub fn refusal(refusal: &MemberRefusal) -> SharedString {
         MemberRefusal::TooLong { max_seconds } => {
             tr!("sound_store.pack.refused.too_long", seconds = max_seconds)
         }
-        MemberRefusal::BadImage { .. } | MemberRefusal::TooLarge { .. } | _ => {
-            tr!("sound_store.pack.refused.unplayable")
+        MemberRefusal::BadImage { .. } => tr!("crosshair_store.pack.refused.bad_image"),
+        MemberRefusal::TooLarge { max_side } => {
+            tr!("crosshair_store.pack.refused.too_large", side = max_side)
         }
+        _ => tr!("sound_store.pack.refused.unplayable"),
     }
 }
 
@@ -96,13 +115,13 @@ fn unsupported(found: &WavInfo) -> SharedString {
 }
 
 /// A row's status beside its label: in the library first, then a refusal, then a conversion.
-pub fn row_status(row: &PackRow) -> Option<SharedString> {
+pub fn row_status(kind: StoreKind, row: &PackRow) -> Option<SharedString> {
     if row.in_library {
         return Some(tr!("store_download.button.in_library"));
     }
     match &row.verdict {
         MemberVerdict::Refused(why) => Some(refusal(why)),
-        MemberVerdict::Converted => Some(converted()),
+        MemberVerdict::Converted => Some(converted(kind)),
         MemberVerdict::Ready | _ => None,
     }
 }

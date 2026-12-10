@@ -459,6 +459,16 @@ sound_store:
       too_large: "Этот звук слишком большой для прослушивания."
       unreadable: "TF2Tools не удалось прочитать этот звук."
 
+crosshair_store:
+  pack:
+    choose: "Выбрать прицелы"
+    description: "Просмотрите прицелы из %{file}, затем выберите те, что хотите добавить."
+    converted: "Преобразован из PNG"
+    skipped: "Некоторые VPK в этом наборе не открылись, поэтому их прицелов нет:"
+    refused:
+      bad_image: "Это не читаемый PNG."
+      too_large: "Больше %{side} пикс. по стороне."
+
 logs_tf:
   progress:
     finding: "Поиск логов: %{listed} из %{total}"

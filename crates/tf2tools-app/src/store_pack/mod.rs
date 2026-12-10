@@ -1,13 +1,16 @@
-//! The Sound Store pack dialog: choose, play and import the sounds inside one store file.
-//! The dialog opens the file as core's one open pack and closes that pack when it goes away.
+//! The store pack dialog: choose and import the sounds or crosshairs inside one store file.
+//! Sounds play from the list, crosshairs show thumbnails. The dialog opens the file as core's
+//! one open pack and closes that pack when it goes away.
 
 pub mod selection;
 pub mod text;
 
 use std::borrow::Cow;
 use std::ops::Range;
+use std::sync::Arc;
 
 use gpui_kit::assets::IconName;
+use gpui_kit::component::Icon;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::{
@@ -15,15 +18,19 @@ use gpui_kit::component::{
 };
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, Entity, FontWeight, InteractiveElement as _,
-    IntoElement, ParentElement as _, Render, SharedString, Styled as _, Subscription, Task,
-    TestSupportExt as _, UniformListScrollHandle, WeakEntity, Window, div, px, uniform_list,
+    IntoElement, ObjectFit, ParentElement as _, Render, RenderImage, SharedString, Styled as _,
+    StyledImage as _, Subscription, Task, TestSupportExt as _, UniformListScrollHandle, WeakEntity,
+    Window, div, img, px, uniform_list,
 };
-use tf2tools_core::{DownloadProgress, GbId, StoreFile, StoreItemId, StoreKind, to_tf2_wav};
+use tf2tools_core::{
+    DownloadProgress, GbId, PackListing, StoreFile, StoreItemId, StoreKind, to_tf2_wav,
+};
 
 use self::selection::{PackRow, PackSelection};
 use crate::audio::player::{NowPlaying, Player};
 use crate::i18n::tr;
 use crate::ids;
+use crate::previews::to_render_image;
 use crate::services::{OpError, Services, run_blocking};
 use crate::store_download::{
     DownloadEvent, DownloadJob, DownloadTarget, Progress, StoreDownloads, format_bytes,
@@ -39,6 +46,18 @@ use crate::widgets::{Named as _, labelled};
 const ROW_HEIGHT: f32 = 32.;
 /// The member list stops growing here and scrolls, so the dialog fits an 800x600 window.
 const ROWS_HEIGHT: f32 = 320.;
+/// A crosshair row's thumbnail square, placeholder included.
+const THUMB_SIZE: f32 = 28.;
+
+/// What the dialog lists: sounds it plays through the page's player, or crosshairs it shows.
+#[derive(Clone)]
+pub enum PackFlavour {
+    Sounds(WeakEntity<Player>),
+    Crosshairs,
+}
+
+/// Member thumbnails by row, made ready to draw off the UI thread.
+type Thumbs = Vec<Option<Arc<RenderImage>>>;
 
 /// The store file a pack dialog opens, with the item it belongs to.
 #[derive(Debug, Clone)]
@@ -59,10 +78,11 @@ pub enum PackState {
 /// The pack dialog's state: the target, the open progress, and the listing once open.
 pub struct PackDialog {
     target: PackTarget,
-    player: WeakEntity<Player>,
+    flavour: PackFlavour,
     state: PackState,
     progress: Option<Progress>,
     selection: Option<PackSelection>,
+    thumbs: Thumbs,
     skipped: Vec<(String, String)>,
     opening: Option<Task<()>>,
     relisting: Option<Task<()>>,
@@ -71,11 +91,11 @@ pub struct PackDialog {
 }
 
 impl PackDialog {
-    fn new(target: PackTarget, player: WeakEntity<Player>, cx: &mut Context<Self>) -> Self {
+    fn new(target: PackTarget, flavour: PackFlavour, cx: &mut Context<Self>) -> Self {
         // Closing touches the disk, so it runs off the UI thread; the hook holds no dialog handle.
         // A member still in the player stops with it, since its pack is going away.
         cx.on_release(|dialog: &mut Self, cx| {
-            if let Some(player) = dialog.player.upgrade() {
+            if let Some(player) = dialog.player() {
                 let prefix = dialog.key_prefix();
                 player.update(cx, |player, cx| {
                     if player
@@ -97,14 +117,17 @@ impl PackDialog {
         // Redraw on the player's state and the shared download's busy state, and re-list when
         // this item's import lands.
         let mut downloads = Vec::new();
-        if let Some(p) = player.upgrade() {
+        let kind = target.file.kind();
+        if let PackFlavour::Sounds(player) = &flavour
+            && let Some(p) = player.upgrade()
+        {
             downloads.push(cx.observe(&p, |_, _, cx| cx.notify()));
         }
         if let Some(d) = StoreDownloads::global(cx) {
             downloads.push(cx.observe(&d, |_, _, cx| cx.notify()));
-            downloads.push(cx.subscribe(&d, |this: &mut Self, _, event, cx| {
+            downloads.push(cx.subscribe(&d, move |this: &mut Self, _, event, cx| {
                 if let DownloadEvent::Finished { target } = event
-                    && target.kind == StoreKind::Sounds
+                    && target.kind == kind
                     && target.item == StoreItemId::GameBanana(this.target.gb)
                 {
                     this.relist(cx);
@@ -113,10 +136,11 @@ impl PackDialog {
         }
         let mut dialog = Self {
             target,
-            player,
+            flavour,
             state: PackState::Opening,
             progress: None,
             selection: None,
+            thumbs: Vec::new(),
             skipped: Vec::new(),
             opening: None,
             relisting: None,
@@ -135,6 +159,18 @@ impl PackDialog {
     /// The pack's members and ticks, once it has opened.
     pub fn selection(&self) -> Option<&PackSelection> {
         self.selection.as_ref()
+    }
+
+    // The page's player, for a sound pack whose page still exists.
+    fn player(&self) -> Option<Entity<Player>> {
+        match &self.flavour {
+            PackFlavour::Sounds(player) => player.upgrade(),
+            PackFlavour::Crosshairs => None,
+        }
+    }
+
+    fn kind(&self) -> StoreKind {
+        self.target.file.kind()
     }
 
     /// Opens the pack again, leaving any failure at once.
@@ -159,8 +195,9 @@ impl PackDialog {
             let report = move |p: DownloadProgress| {
                 let _ = tx.try_send(p.into());
             };
-            store.open_pack(&file, &report).await
+            store.open_pack(&file, &report).await.map(with_thumbs)
         });
+        let kind = self.kind();
         self.opening = Some(cx.spawn(async move |this, cx| {
             while let Ok(p) = rx.recv().await {
                 let _ = this.update(cx, |d, cx| {
@@ -172,9 +209,10 @@ impl PackDialog {
             let _ = this.update(cx, |d, cx| {
                 d.opening = None;
                 d.state = match result {
-                    Ok(Ok(listing)) => {
+                    Ok(Ok((listing, thumbs))) => {
                         let rows = listing.members().iter().map(PackRow::from).collect();
                         d.selection = Some(PackSelection::new(rows));
+                        d.thumbs = thumbs;
                         d.skipped = listing
                             .skipped()
                             .iter()
@@ -183,13 +221,13 @@ impl PackDialog {
                         PackState::Ready
                     }
                     Ok(Err(err)) => {
-                        let failure = describe_download(StoreKind::Sounds, &err);
-                        failure.log("sound pack open");
+                        let failure = describe_download(kind, &err);
+                        failure.log("store pack open");
                         PackState::Failed(failure.message.into())
                     }
                     Err(_) => {
                         let failure = download_stopped("the pack open task stopped unexpectedly");
-                        failure.log("sound pack open");
+                        failure.log("store pack open");
                         PackState::Failed(failure.message.into())
                     }
                 };
@@ -208,28 +246,33 @@ impl PackDialog {
         let store = cx.global::<Services>().store.clone();
         let file = self.target.file.clone();
         let run = tokio_bridge::spawn(cx, async move {
-            store.open_pack(&file, &|_: DownloadProgress| {}).await
+            store
+                .open_pack(&file, &|_: DownloadProgress| {})
+                .await
+                .map(with_thumbs)
         });
+        let kind = self.kind();
         self.relisting = Some(cx.spawn(async move |this, cx| {
             let result = run.await;
             let _ = this.update(cx, |d, cx| {
                 d.relisting = None;
                 match result {
-                    Ok(Ok(listing)) => {
+                    Ok(Ok((listing, thumbs))) => {
                         let rows = listing.members().iter().map(PackRow::from).collect();
                         if let Some(selection) = &mut d.selection {
                             selection.refresh(rows);
                         }
+                        d.thumbs = thumbs;
                     }
                     Ok(Err(err)) => {
-                        let failure = describe_download(StoreKind::Sounds, &err);
-                        failure.log("sound pack re-listing");
+                        let failure = describe_download(kind, &err);
+                        failure.log("store pack re-listing");
                         d.state = PackState::Failed(failure.message.into());
                     }
                     Err(_) => {
                         let failure =
                             download_stopped("the pack listing task stopped unexpectedly");
-                        failure.log("sound pack re-listing");
+                        failure.log("store pack re-listing");
                         d.state = PackState::Failed(failure.message.into());
                     }
                 }
@@ -249,7 +292,7 @@ impl PackDialog {
             return;
         }
         let target = DownloadTarget {
-            kind: StoreKind::Sounds,
+            kind: self.kind(),
             item: StoreItemId::GameBanana(self.target.gb),
             name: self.target.name.clone(),
         };
@@ -270,7 +313,7 @@ impl PackDialog {
     fn play(&mut self, index: usize, cx: &mut Context<Self>) {
         let (Some(row), Some(player)) = (
             self.selection.as_ref().and_then(|s| s.rows().get(index)),
-            self.player.upgrade(),
+            self.player(),
         ) else {
             return;
         };
@@ -331,14 +374,16 @@ impl PackDialog {
         }
     }
 
-    // The member rows in `range`: a play button for a member that can be previewed, a checkbox
-    // with the cut label, any status, and the size.
+    // The member rows in `range`: a play button for a sound that can be previewed or a crosshair's
+    // thumbnail, a checkbox with the cut label, any status, and the size.
     fn member_rows(&mut self, range: Range<usize>, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let Some(selection) = &self.selection else {
             return Vec::new();
         };
         let muted = cx.theme().muted_foreground;
-        let player = self.player.upgrade();
+        let player = self.player();
+        let crosshairs = matches!(self.flavour, PackFlavour::Crosshairs);
+        let kind = self.kind();
         let (gb, file_index) = (self.target.gb, self.target.file_index);
         range
             .filter_map(|i| selection.rows().get(i).map(|row| (i, row)))
@@ -348,14 +393,16 @@ impl PackDialog {
                     .checked(selection.is_ticked(i))
                     .disabled(!row.selectable())
                     .on_click(cx.listener(move |d, _: &bool, _, cx| d.toggle(i, cx)));
-                let status = text::row_status(row).map(|status| {
+                let status = text::row_status(kind, row).map(|status| {
                     labelled(
                         div().text_xs().text_color(muted).truncate(),
                         ids::store_pack_status(i),
                         status,
                     )
                 });
-                let play = row.previewable.then(|| {
+                let thumb =
+                    crosshairs.then(|| thumbnail(i, self.thumbs.get(i).cloned().flatten(), muted));
+                let play = (!crosshairs && row.previewable).then(|| {
                     let key = pack_key(gb, file_index, i);
                     let playing = player
                         .as_ref()
@@ -375,6 +422,7 @@ impl PackDialog {
                     .gap_3()
                     .min_w_0()
                     .children(play)
+                    .children(thumb)
                     .child(div().flex_1().min_w_0().overflow_hidden().child(check))
                     .children(status)
                     .child(
@@ -417,7 +465,7 @@ impl PackDialog {
                 .child(labelled(
                     div().text_sm().text_color(warning),
                     ids::STORE_PACK_SKIPPED,
-                    text::skipped_header(),
+                    text::skipped_header(self.kind()),
                 ))
                 .children(lines)
         });
@@ -461,13 +509,13 @@ impl Render for PackDialog {
             .child(labelled(
                 div().text_lg().font_weight(FontWeight::SEMIBOLD),
                 ids::STORE_PACK_TITLE,
-                text::choose(),
+                text::choose(self.kind()),
             ))
             .child(
                 div()
                     .text_sm()
                     .text_color(muted)
-                    .child(text::description(self.target.file.file_name())),
+                    .child(text::description(self.kind(), self.target.file.file_name())),
             );
         let body = match &self.state {
             PackState::Opening => Some(
@@ -509,15 +557,15 @@ impl Render for PackDialog {
     }
 }
 
-/// Opens "Choose sounds" as a dialog for `target`, playing through `player`. The pack starts
-/// opening at once and is closed when the dialog entity is released.
+/// Opens "Choose sounds" or "Choose crosshairs" as a dialog for `target`, as `flavour` says.
+/// The pack starts opening at once and is closed when the dialog entity is released.
 pub fn open_pack_dialog(
     target: PackTarget,
-    player: WeakEntity<Player>,
+    flavour: PackFlavour,
     window: &mut Window,
     cx: &mut App,
 ) -> Entity<PackDialog> {
-    let dialog = cx.new(|cx| PackDialog::new(target, player, cx));
+    let dialog = cx.new(|cx| PackDialog::new(target, flavour, cx));
     let body = dialog.clone();
     // Deferred so the click that opened it cannot pull focus back out.
     window.defer(cx, move |window, cx| {
@@ -529,6 +577,39 @@ pub fn open_pack_dialog(
         });
     });
     dialog
+}
+
+// Runs on the tokio worker beside the open, so no thumbnail is converted during render.
+fn with_thumbs(listing: PackListing) -> (PackListing, Thumbs) {
+    let thumbs = listing
+        .members()
+        .iter()
+        .map(|m| {
+            m.thumbnail()
+                .and_then(|t| to_render_image(t.width(), t.height(), t.pixels().to_vec()))
+        })
+        .collect();
+    (listing, thumbs)
+}
+
+// A crosshair row's square: its thumbnail, or a crosshair icon so every row keeps its shape.
+fn thumbnail(index: usize, image: Option<Arc<RenderImage>>, muted: gpui_kit::Hsla) -> AnyElement {
+    let frame = div()
+        .id(ids::store_pack_thumb(index))
+        .test_support()
+        .size(px(THUMB_SIZE))
+        .flex_none()
+        .flex()
+        .items_center()
+        .justify_center();
+    match image {
+        Some(image) => frame
+            .child(img(image).size_full().object_fit(ObjectFit::Contain))
+            .into_any_element(),
+        None => frame
+            .child(Icon::new(IconName::Crosshair).text_color(muted))
+            .into_any_element(),
+    }
 }
 
 // The player reads only the plain message; the raw error goes to the developer log.

@@ -8,7 +8,9 @@ use tf2tools_app::audio::AudioCall;
 use tf2tools_app::ids;
 use tf2tools_app::services::Services;
 use tf2tools_app::store_download::{DownloadJob, DownloadTarget, StoreDownloads};
-use tf2tools_app::store_pack::{PackDialog, PackState, PackTarget, open_pack_dialog, pack_key};
+use tf2tools_app::store_pack::{
+    PackDialog, PackFlavour, PackState, PackTarget, open_pack_dialog, pack_key,
+};
 use tf2tools_app::tokio_bridge;
 use tf2tools_core::to_tf2_wav;
 use tf2tools_core::{GbId, StoreFile, StoreItemId, StoreKind};
@@ -91,7 +93,7 @@ fn opened(
     let player = cx.update(|cx| w.page.read(cx).player().downgrade());
     let dialog = cx
         .update_window(w.win, |_, window, cx| {
-            open_pack_dialog(target, player, window, cx)
+            open_pack_dialog(target, PackFlavour::Sounds(player), window, cx)
         })
         .unwrap();
     (w, dialog)
