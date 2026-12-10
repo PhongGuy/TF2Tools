@@ -55,15 +55,29 @@ fn set_slider(
     support::settle(cx, s.win);
 }
 
-/// Save sits below the fold in the 900 px test window, as in v5, so wheel the page down first.
-fn click_save(cx: &mut TestAppContext, s: &ShellWindow) {
-    support::settle(cx, s.win);
-    cx.update_window(s.win, |_, w, cx| {
-        let down = ScrollDelta::Pixels(point(px(0.), px(-4000.)));
-        w.scroll(ids::page(Page::Settings), down, cx)
+/// Puts the caret in the TF2 path field and presses Enter, which saves the typed path.
+fn commit_path(cx: &mut TestAppContext, s: &ShellWindow) {
+    support::click_id(cx, s.win, ids::SETTINGS_PATH);
+    support::press(cx, s.win, "enter");
+}
+
+/// Lets go of the cache slider at `hours`, as a drag ending there would.
+fn release_hours(
+    cx: &mut TestAppContext,
+    s: &ShellWindow,
+    page: &Entity<SettingsPage>,
+    hours: f32,
+) {
+    use gpui_kit::component::slider::{SliderEvent, SliderValue};
+    let slider = cx.update(|cx| page.read(cx).cache_hours().clone());
+    cx.update_window(s.win, |_, window, cx| {
+        slider.update(cx, |state, cx| {
+            state.set_value(hours, window, cx);
+            cx.emit(SliderEvent::Release(SliderValue::Single(hours)));
+        })
     })
     .unwrap();
-    support::click_id(cx, s.win, ids::SETTINGS_SAVE);
+    support::settle(cx, s.win);
 }
 
 #[test]
@@ -102,7 +116,6 @@ fn settings_draws_every_id_and_loads_the_saved_values(cx: &mut TestAppContext) {
         ids::SETTINGS_STORAGE,
         ids::SETTINGS_RESYNC_ALL,
         ids::SETTINGS_MATURE_ADDONS,
-        ids::SETTINGS_SAVE,
     ] {
         assert!(support::present(cx, s.win, id), "missing {id}");
     }
@@ -157,7 +170,7 @@ fn moving_a_slider_updates_its_label(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn browse_fills_the_path_without_saving(cx: &mut TestAppContext) {
+fn browse_saves_the_picked_path_at_once(cx: &mut TestAppContext) {
     let env = support::env();
     let picker = Arc::new(ScriptedPicker::new([env.game.clone()]));
     let s = support::shell_window_with(
@@ -173,7 +186,12 @@ fn browse_fills_the_path_without_saving(cx: &mut TestAppContext) {
         path_value(cx, &page) == env.game.display().to_string()
     });
     assert_eq!(picker.asked(), vec![PickKind::Tf2Folder]);
-    assert_eq!(s.services.db.settings().unwrap().tf2_path(), None);
+    support::wait_real(cx, "the saved path", |_| {
+        s.services.db.settings().unwrap().tf2_path() == Some(env.game.as_path())
+    });
+    support::wait_real(cx, "the badge to connect", |cx| {
+        support::label_of(cx, s.win, ids::TF2_BADGE).as_deref() == Some("TF2 Connected")
+    });
 }
 
 #[gpui_kit::test]
@@ -188,23 +206,18 @@ fn a_cancelled_browse_keeps_the_path(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn save_persists_everything_and_connects_tf2(cx: &mut TestAppContext) {
+fn a_typed_path_saves_on_enter_and_connects_tf2(cx: &mut TestAppContext) {
     let env = support::env();
     let s = support::shell_window(cx, &env, Tf2State::Missing { saved: None });
     let page = open_settings(cx, &s);
     set_path(cx, &s, &page, &env.game.display().to_string());
-    set_slider(cx, &s, |p| p.volume().clone(), &page, 30.);
-    set_slider(cx, &s, |p| p.cache_hours().clone(), &page, 48.);
-    click_save(cx, &s);
+    commit_path(cx, &s);
     support::wait_real(cx, "the saved path", |_| {
         s.services.db.settings().unwrap().tf2_path() == Some(env.game.as_path())
     });
     support::wait_real(cx, "the success toast", |cx| {
         support::present(cx, s.win, ids::TOAST)
     });
-    let settings = s.services.db.settings().unwrap();
-    assert_eq!(settings.volume().get(), 30);
-    assert_eq!(settings.sync_cache_hours(), 48);
     assert_eq!(
         support::label_of(cx, s.win, ids::TOAST).as_deref(),
         Some("Settings saved")
@@ -217,8 +230,43 @@ fn save_persists_everything_and_connects_tf2(cx: &mut TestAppContext) {
     assert_eq!(install.game_dir(), env.game);
 }
 
+// Leaving the field saves what was typed, as Enter does.
 #[gpui_kit::test]
-fn save_with_an_invalid_path_writes_nothing(cx: &mut TestAppContext) {
+fn leaving_the_path_field_saves_it(cx: &mut TestAppContext) {
+    let env = support::env();
+    let s = support::shell_window(cx, &env, Tf2State::Missing { saved: None });
+    let page = open_settings(cx, &s);
+    // Focus only moves, and so blurs, in the active window.
+    cx.update_window(s.win, |_, w, _| w.activate_window())
+        .unwrap();
+    let input = cx.update(|cx| page.read(cx).path_input().clone());
+    cx.update_window(s.win, |_, window, cx| {
+        input.update(cx, |state, cx| state.focus(window, cx))
+    })
+    .unwrap();
+    support::settle(cx, s.win);
+    set_path(cx, &s, &page, &env.game.display().to_string());
+    cx.update_window(s.win, |_, w, cx| w.blur(cx)).unwrap();
+    support::settle(cx, s.win);
+    support::wait_real(cx, "the saved path", |_| {
+        s.services.db.settings().unwrap().tf2_path() == Some(env.game.as_path())
+    });
+}
+
+// The cache duration saves when the slider is let go, with no Save button to press.
+#[gpui_kit::test]
+fn releasing_the_cache_slider_saves_the_duration(cx: &mut TestAppContext) {
+    let env = support::env();
+    let s = support::shell_window(cx, &env, Tf2State::Missing { saved: None });
+    let page = open_settings(cx, &s);
+    release_hours(cx, &s, &page, 48.);
+    support::wait_real(cx, "the saved hours", |_| {
+        s.services.db.settings().unwrap().sync_cache_hours() == 48
+    });
+}
+
+#[gpui_kit::test]
+fn an_invalid_path_writes_nothing(cx: &mut TestAppContext) {
     let env = support::env();
     let found = Tf2State::Found(Tf2Install::from_path(&env.game).unwrap());
     let s = support::shell_window(cx, &env, found.clone());
@@ -226,8 +274,7 @@ fn save_with_an_invalid_path_writes_nothing(cx: &mut TestAppContext) {
     let page = open_settings(cx, &s);
     let nowhere = env.tmp.path().join("nowhere");
     set_path(cx, &s, &page, &nowhere.display().to_string());
-    set_slider(cx, &s, |p| p.volume().clone(), &page, 10.);
-    click_save(cx, &s);
+    commit_path(cx, &s);
     support::wait_real(cx, "the error toast", |cx| {
         support::present(cx, s.win, ids::TOAST)
     });
@@ -238,23 +285,20 @@ fn save_with_an_invalid_path_writes_nothing(cx: &mut TestAppContext) {
     );
     let settings = s.services.db.settings().unwrap();
     assert_eq!(settings.tf2_path(), Some(env.game.as_path()));
-    assert_eq!(settings.volume().get(), 50);
     assert_eq!(cx.update(|cx| s.tf2.read(cx).clone()), found);
 }
 
 #[gpui_kit::test]
-fn save_with_an_empty_path_keeps_the_saved_path(cx: &mut TestAppContext) {
+fn an_emptied_path_keeps_the_saved_path(cx: &mut TestAppContext) {
     let env = support::env();
     let found = Tf2State::Found(Tf2Install::from_path(&env.game).unwrap());
     let s = support::shell_window(cx, &env, found.clone());
     s.services.db.set_tf2_path(Some(&env.game)).unwrap();
     let page = open_settings(cx, &s);
     set_path(cx, &s, &page, "");
-    set_slider(cx, &s, |p| p.volume().clone(), &page, 80.);
-    click_save(cx, &s);
-    support::wait_real(cx, "the saved volume", |_| {
-        s.services.db.settings().unwrap().volume().get() == 80
-    });
+    commit_path(cx, &s);
+    support::settle(cx, s.win);
+    assert!(!support::present(cx, s.win, ids::TOAST), "nothing to say");
     assert_eq!(
         s.services.db.settings().unwrap().tf2_path(),
         Some(env.game.as_path())
@@ -280,7 +324,7 @@ fn detect_with_no_install_warns_and_keeps_the_path(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn detect_with_one_install_fills_the_path_without_saving(cx: &mut TestAppContext) {
+fn detect_with_one_install_saves_it_at_once(cx: &mut TestAppContext) {
     let env = support::env();
     let s = support::shell_window_with(
         cx,
@@ -300,7 +344,9 @@ fn detect_with_one_install_fills_the_path_without_saving(cx: &mut TestAppContext
     );
     assert_eq!(path_value(cx, &page), env.game.display().to_string());
     assert!(!support::present(cx, s.win, ids::SETTINGS_CANDIDATES));
-    assert_eq!(s.services.db.settings().unwrap().tf2_path(), None);
+    support::wait_real(cx, "the saved path", |_| {
+        s.services.db.settings().unwrap().tf2_path() == Some(env.game.as_path())
+    });
 }
 
 #[gpui_kit::test]
@@ -329,7 +375,6 @@ fn detect_with_several_installs_offers_a_choice(cx: &mut TestAppContext) {
     support::click_id(cx, s.win, ids::SETTINGS_CANDIDATES);
     support::click_id(cx, s.win, ids::settings_candidate(1));
     assert_eq!(path_value(cx, &page), env.game.display().to_string());
-    click_save(cx, &s);
     support::wait_real(cx, "the chosen path saved", |_| {
         s.services.db.settings().unwrap().tf2_path() == Some(env.game.as_path())
     });
@@ -366,7 +411,7 @@ fn save_survives_leaving_the_page(cx: &mut TestAppContext) {
     // Save and leave in one update, and drop the test's handle, so the page is released
     // before the save's task resumes.
     cx.update_window(s.win, |_, window, cx| {
-        page.update(cx, |page, cx| page.save(window, cx));
+        page.update(cx, |page, cx| page.save_path(window, cx));
         s.shell
             .update(cx, |shell, cx| shell.navigate(Page::Huds, cx));
     })
@@ -395,11 +440,11 @@ fn settings_scrolls_to_the_window_edge(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn save_writes_the_settings_row(cx: &mut TestAppContext) {
+fn a_save_writes_the_settings_row(cx: &mut TestAppContext) {
     let env = support::env();
     let s = support::shell_window(cx, &env, Tf2State::Missing { saved: None });
-    let _page = open_settings(cx, &s);
-    click_save(cx, &s);
+    let page = open_settings(cx, &s);
+    release_hours(cx, &s, &page, 48.);
     support::wait_real(cx, "the row", |_| support::log_rows(&s.services).len() == 1);
     let row = &support::log_rows(&s.services)[0];
     assert_eq!(
@@ -1092,13 +1137,12 @@ fn storage_logs_tf_and_stores_follow_audio_in_that_order(cx: &mut TestAppContext
     });
     jobs_idle(cx);
     support::settle(cx, s.win);
-    let order: [ElementId; 7] = [
+    let order: [ElementId; 6] = [
         ids::SETTINGS_VOLUME.into(),
         ids::SETTINGS_STORAGE.into(),
         ids::SETTINGS_LOG_NICKNAMES.into(),
         ids::SETTINGS_RESYNC_ALL.into(),
         ids::SETTINGS_MATURE_ADDONS.into(),
-        ids::SETTINGS_SAVE.into(),
         ids::SETTINGS_NOTICES.into(),
     ];
     let tops: Vec<_> = order
@@ -1112,5 +1156,42 @@ fn storage_logs_tf_and_stores_follow_audio_in_that_order(cx: &mut TestAppContext
     assert!(
         tops.windows(2).all(|w| w[0] < w[1]),
         "{order:?} at {tops:?}"
+    );
+}
+
+// The cards take the page's width rather than v5's narrow column, so a long TF2 path shows.
+#[gpui_kit::test]
+fn the_cards_span_the_page(cx: &mut TestAppContext) {
+    let env = support::env();
+    let s = support::shell_window(cx, &env, Tf2State::Missing { saved: None });
+    let _page = open_settings(cx, &s);
+    let root = support::bounds_of(cx, s.win, ids::page(Page::Settings)).unwrap();
+    let path = support::bounds_of(cx, s.win, ids::SETTINGS_PATH).unwrap();
+    assert!(
+        path.size.width >= root.size.width * 0.6,
+        "{path:?} in {root:?}"
+    );
+}
+
+// The TF2 path shows whole in a tooltip, however long it is.
+#[gpui_kit::test]
+fn the_tf2_path_shows_whole_in_its_tooltip(cx: &mut TestAppContext) {
+    let env = support::env();
+    let s = support::shell_window(
+        cx,
+        &env,
+        Tf2State::Found(Tf2Install::from_path(&env.game).unwrap()),
+    );
+    s.services.db.set_tf2_path(Some(&env.game)).unwrap();
+    let _page = open_settings(cx, &s);
+    cx.update_window(s.win, |_, w, cx| w.hover(ids::SETTINGS_PATH, cx))
+        .unwrap();
+    support::settle(cx, s.win);
+    cx.executor()
+        .advance_clock(std::time::Duration::from_millis(800));
+    support::settle(cx, s.win);
+    assert_eq!(
+        support::label_of(cx, s.win, ids::SETTINGS_PATH_TIP),
+        Some(env.game.display().to_string())
     );
 }

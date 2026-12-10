@@ -124,7 +124,6 @@ pub const SETTINGS_VOLUME_LABEL: &str = "settings-volume-label";
 pub const SETTINGS_CACHE: &str = "settings-cache";
 /// Labelled "Cache duration: {format_hours}".
 pub const SETTINGS_CACHE_LABEL: &str = "settings-cache-label";
-pub const SETTINGS_SAVE: &str = "settings-save";
 /// A store's status line: "{n} items cached. Last synced: {when}", plus ". Sync failed: {error}" while failed.
 pub const SETTINGS_SYNC: &str = "settings-sync";
 /// A store's "Resync" button, "Syncing..." and disabled while that store syncs.

@@ -1,8 +1,8 @@
 use std::sync::Arc;
 
-use gpui_kit::test::TestWindowExt as _;
+use gpui_kit::component::slider::{SliderEvent, SliderValue};
 use gpui_kit::{AnyWindowHandle, Entity, TestAppContext};
-use gpui_kit::{AppContext as _, ScrollDelta, point, px};
+use gpui_kit::{AppContext as _, px};
 use tf2tools_app::app::{Boot, start};
 use tf2tools_app::audio::RecordingAudio;
 use tf2tools_app::i18n;
@@ -436,13 +436,15 @@ fn the_settings_saved_entry_is_written_in_russian(cx: &mut TestAppContext) {
     let _guard = LocaleGuard::switch("ru");
     let env = support::env();
     let s = support::shell_window(cx, &env, Tf2State::Missing { saved: None });
-    open_settings(cx, &s);
-    cx.update_window(s.win, |_, w, cx| {
-        let down = ScrollDelta::Pixels(point(px(0.), px(-4000.)));
-        w.scroll(ids::page(Page::Settings), down, cx)
+    let page = open_settings(cx, &s);
+    let slider = cx.update(|cx| page.read(cx).cache_hours().clone());
+    cx.update_window(s.win, |_, window, cx| {
+        slider.update(cx, |state, cx| {
+            state.set_value(48., window, cx);
+            cx.emit(SliderEvent::Release(SliderValue::Single(48.)));
+        })
     })
     .unwrap();
-    support::click_id(cx, s.win, ids::SETTINGS_SAVE);
     support::wait_real(cx, "the row", |_| support::log_rows(&s.services).len() == 1);
     let row = &support::log_rows(&s.services)[0];
     assert_eq!((row.category(), row.action()), ("settings", "update"));
@@ -484,7 +486,6 @@ fn assert_settings_fit(cx: &mut TestAppContext, win: AnyWindowHandle, lang: &str
         ids::SETTINGS_MATURE_ADDONS.into(),
         ids::SETTINGS_LOG_KEEP.into(),
         ids::SETTINGS_LOG_SPACE.into(),
-        ids::SETTINGS_SAVE.into(),
     ];
     inside.extend(StorageKind::ALL.iter().map(|k| ids::settings_storage(*k)));
     for id in inside {

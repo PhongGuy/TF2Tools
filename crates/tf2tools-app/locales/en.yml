@@ -72,7 +72,6 @@ settings:
     gamebanana_huds: { title: "GameBanana HUD Store", description: "GameBanana HUD mods" }
     curated_huds: { title: "Curated HUD Store", description: "Curated HUDs from hud-db" }
     addons: { title: "Addon Store", description: "Mastercomfig performance and QoL addons" }
-  save: "Save Settings"
   licences:
     title: "Licences"
     description: "TF2Tools uses work and content made by others. These are their licences and credits."

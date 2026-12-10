@@ -97,7 +97,6 @@ settings:
     gamebanana_huds: { title: "Magasin de HUD GameBanana", description: "Mods de HUD de GameBanana" }
     curated_huds: { title: "Magasin de HUD sélectionnés", description: "HUD sélectionnés par hud-db" }
     addons: { title: "Magasin d'add-ons", description: "Add-ons de performance et de confort de mastercomfig" }
-  save: "Enregistrer les paramètres"
   licences:
     title: "Licences"
     description: "TF2Tools utilise des œuvres et des contenus créés par d'autres. Voici leurs licences et crédits."
