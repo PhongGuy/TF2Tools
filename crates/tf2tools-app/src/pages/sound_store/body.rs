@@ -21,7 +21,7 @@ use crate::counts::count_stat;
 use crate::i18n::tr;
 use crate::ids;
 use crate::pages::common::{badge_of, tag_button};
-use crate::pages::hud_store::bodies::added_text;
+use crate::pages::hud_store::bodies::{added_text, gamebanana_link};
 use crate::store_detail::{DetailBody, DetailItem, OnTag, closing_detail};
 use crate::store_download::StoreDownloads;
 use crate::store_pack::{PackTarget, open_pack_dialog, text as pack_text};
@@ -31,8 +31,8 @@ use crate::widgets::labelled;
 /// v5's sound detail: the added date, category badge, likes and views, a "Play Preview" /
 /// "Cancel" / "Stop Preview" button (`ids::STORE_PREVIEW`, only with a preview URL) toggling
 /// `player`, and the tags. With `on_tag` each tag is a button that closes the dialog and hands its
-/// text there. Every file row also gets "Choose sounds", which opens that file's pack dialog over
-/// the detail.
+/// text there. The header links to the item's GameBanana page. Every file row also gets "Choose
+/// sounds", which opens that file's pack dialog over the detail.
 pub fn sound_body(player: WeakEntity<Player>, on_tag: Option<OnTag>) -> DetailBody {
     let on_tag = on_tag.map(closing_detail);
     let pack_player = player.clone();
@@ -102,6 +102,7 @@ pub fn sound_body(player: WeakEntity<Player>, on_tag: Option<OnTag>) -> DetailBo
             .child(h_flex().gap_1p5().flex_wrap().children(tags))
             .into_any_element()
     })
+    .with_action(|item, _, _| gamebanana_link(item))
     .with_file_action(move |item, index, file, _, cx| {
         choose_button(&pack_player, item, index, file, cx)
     })

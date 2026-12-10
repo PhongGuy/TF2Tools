@@ -1767,6 +1767,14 @@ pub fn sound_play_spinner(folder: &str) -> ElementId {
     keyed("sound-play-spinner", folder)
 }
 
+/// A library sound card's name, labelled with the whole name however it is cut.
+pub fn sound_name(folder: &str) -> ElementId {
+    keyed("sound-name", folder)
+}
+
+/// The tooltip naming a library sound in full, over its card's name.
+pub const SOUND_NAME_TIP: &str = "sound-name-tip";
+
 /// A library sound card's "VPK" badge; present only for VPK sounds.
 pub fn sound_vpk(folder: &str) -> ElementId {
     keyed("sound-vpk", folder)
@@ -1851,6 +1859,9 @@ pub fn sound_slot_uninstall(kind: SoundKind) -> ElementId {
 pub fn crosshair_builtin(name: &str) -> ElementId {
     keyed("crosshair-option", &format!("builtin:{name}"))
 }
+
+/// The tooltip naming a crosshair picker tile or row in full.
+pub const CROSSHAIR_TILE_TIP: &str = "crosshair-tile-tip";
 
 /// A library crosshair option, keyed by its folder.
 pub fn crosshair_library(folder: &str) -> ElementId {

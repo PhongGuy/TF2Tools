@@ -29,7 +29,7 @@ use tf2tools_core::{
 
 use super::common::{SM_ICON_PX, YELLOW_500, badge_of, card_frame, needs_tf2, no_tf2_notice};
 use crate::activity;
-use crate::audio::player::{NowPlaying, PlayState, Player, sound_player};
+use crate::audio::player::{NowPlaying, PLAYER_CLEARANCE, PlayState, Player, sound_player};
 use crate::i18n::{names, tr};
 use crate::ids;
 use crate::library_events::{LibraryChanged, LibraryEvents};
@@ -51,14 +51,11 @@ use crate::widgets::file_drop::FileDrop;
 use crate::widgets::profile_menu::{OnNew, OnPick, Section, added_title, profile_menu};
 use crate::widgets::scroll::scroll_area;
 use crate::widgets::search::search_input;
-use crate::widgets::tip::tip_box;
+use crate::widgets::tip::{tip, tip_box};
 use crate::widgets::{label_width, label_width_at, labelled};
 
 /// A library card's height; a short window scrolls the page rather than cut the grid below a row.
 const CARD_HEIGHT: Pixels = px(136.);
-// Room after the grid's last row, so it scrolls clear of the floating player and one toast lifted
-// over it; the grid's floor keeps that room under one row on a short page.
-const PLAYER_CLEARANCE: Pixels = px(152.);
 /// A card's action row with Hit and Kill labelled, less the two labels: the card's border and
 /// padding (50), play and delete (68), an 8 px gap, and two labelled outline buttons (96).
 const LABELLED_ROW: Pixels = px(222.);
@@ -818,7 +815,9 @@ fn slot_status(
         .tooltip(move |window, cx| tip_box(tip.clone()).build(window, cx))
 }
 
-/// The sound's name, truncated, semibold, with the VPK badge (`ids::sound_vpk`) for a VPK sound.
+/// The sound's name (`ids::sound_name`), semibold over at most two lines so a pack name after
+/// the member's own shows too, the whole name in its tooltip, with the VPK badge
+/// (`ids::sound_vpk`) for a VPK sound.
 pub(crate) fn sound_title(sound: &SoundEntry) -> Div {
     let vpk = (sound.format() == SoundFormat::Vpk).then(|| {
         badge_of(
@@ -832,9 +831,15 @@ pub(crate) fn sound_title(sound: &SoundEntry) -> Div {
         .gap_2()
         .child(
             div()
+                .id(ids::sound_name(sound.folder_name()))
+                .aria_label(sound.name().to_owned())
+                .test_support()
                 .min_w_0()
-                .truncate()
+                .overflow_hidden()
+                .line_clamp(2)
+                .text_ellipsis()
                 .font_weight(FontWeight::SEMIBOLD)
+                .tooltip(tip(ids::SOUND_NAME_TIP, sound.name().to_owned()))
                 .child(sound.name().to_owned()),
         )
         .children(vpk)

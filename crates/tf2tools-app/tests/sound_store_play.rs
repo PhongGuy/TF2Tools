@@ -6,6 +6,7 @@ use std::rc::Rc;
 use gpui_kit::AppContext as _;
 
 use gpui_kit::TestAppContext;
+use gpui_kit::test::TestWindowExt as _;
 use tf2tools_app::audio::AudioCall;
 use tf2tools_app::ids;
 use tf2tools_core::{GbId, StoreItemId, StoreKind};
@@ -224,8 +225,51 @@ fn the_player_s_stop_over_a_card_only_stops(cx: &mut TestAppContext) {
     );
 }
 
+// With a preview playing, the grid's full last row scrolls clear of the player pinned over the
+// grid's bottom-right corner, so its Download stays reachable.
 #[gpui_kit::test]
-fn the_player_stays_usable_over_an_open_detail(cx: &mut TestAppContext) {
+fn the_last_row_scrolls_clear_of_the_playing_player(cx: &mut TestAppContext) {
+    let env = support::env();
+    let server = support::StoreServer::start();
+    let url = server.mount_preview(1, vec![4, 5, 6]);
+    let w = support::sound_store_window(cx, &env, &server, |env| {
+        let names: Vec<String> = (1..=24).map(|n| format!("Sound {n}")).collect();
+        let rows: Vec<(i64, &str, &str, Option<&str>)> = names
+            .iter()
+            .zip(1..)
+            .map(|(name, id)| (id, name.as_str(), "hitsound", Some(url.as_str())))
+            .collect();
+        support::seed_sounds(env, &rows);
+    });
+    let n = shown(cx, &w);
+    support::click_id(cx, w.win, ids::store_play(S, &gb(n)));
+    support::wait_real(cx, "the preview", |_| w.audio.plays().len() == 1);
+    for _ in 0..80 {
+        let notch = gpui_kit::ScrollDelta::Lines(gpui_kit::point(0., -3.));
+        cx.update_window(w.win, |_, win, cx| win.scroll(ids::STORE_GRID, notch, cx))
+            .unwrap();
+        cx.run_until_parked();
+    }
+    let player = support::bounds_of(cx, w.win, ids::SOUND_PLAYER).expect("the player");
+    let drawn: Vec<_> = (1..=24)
+        .filter_map(|n| support::bounds_of(cx, w.win, ids::store_card(S, &gb(n))))
+        .collect();
+    let bottom = drawn
+        .iter()
+        .map(|b| b.bottom())
+        .fold(gpui_kit::px(0.), gpui_kit::Pixels::max);
+    let row: Vec<_> = drawn.iter().filter(|b| b.bottom() == bottom).collect();
+    assert!(row.len() >= 2, "a full last row is drawn: {row:?}");
+    assert!(
+        row.iter().all(|b| !b.intersects(&player)),
+        "the player {player:?} covers a card of the last row {row:?}"
+    );
+}
+
+// A modal dims everything behind it, the player included: its backdrop takes the press meant
+// for the player's stop, and the detail's own preview button stops the sound instead.
+#[gpui_kit::test]
+fn an_open_detail_dims_the_player_under_its_backdrop(cx: &mut TestAppContext) {
     let env = support::env();
     let server = support::StoreServer::start();
     let url = server.mount_preview(1, vec![4, 5, 6]);
@@ -235,16 +279,17 @@ fn the_player_stays_usable_over_an_open_detail(cx: &mut TestAppContext) {
     assert!(support::present(cx, w.win, ids::STORE_DETAIL));
     support::click_id(cx, w.win, ids::STORE_PREVIEW);
     support::wait_real(cx, "the preview", |_| w.audio.plays().len() == 1);
+    assert!(support::present(cx, w.win, ids::SOUND_PLAYER));
     support::click_id(cx, w.win, ids::SOUND_PLAYER_STOP);
     assert_eq!(
         cx.update(|cx| w.page.read(cx).playing(cx)),
-        None,
-        "the player draws above the dialog's backdrop, so its stop is reachable"
+        Some(GbId::new(n)),
+        "the dialog's backdrop sits over the player, so its stop takes no press"
     );
-    assert!(
-        support::present(cx, w.win, ids::STORE_DETAIL),
-        "using the player leaves the dialog open"
-    );
+    if support::present(cx, w.win, ids::STORE_DETAIL) {
+        support::click_id(cx, w.win, ids::STORE_PREVIEW);
+        assert_eq!(cx.update(|cx| w.page.read(cx).playing(cx)), None);
+    }
 }
 
 // A preview the loopback server answers only after this long, so the loading phase is visible.
