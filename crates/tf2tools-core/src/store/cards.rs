@@ -124,11 +124,12 @@ impl PackShare {
     }
 }
 
-/// The two columns `PackShare::of` reads for the Sounds item whose gb_id is `gb`: the distinct
-/// members the library holds, and the pack size, NULL when any sound of it records no member.
+/// The two columns `PackShare::of` reads for the Sounds item whose gb_id is `gb`: the members
+/// the library holds (import never repeats one), and the pack size, NULL when any sound of it
+/// records no member.
 fn share_columns(gb: &str) -> String {
     format!(
-        "(SELECT COUNT(DISTINCT l.store_member) FROM library_sounds l WHERE l.store_gb_id = {gb}),
+        "(SELECT COUNT(l.store_member) FROM library_sounds l WHERE l.store_gb_id = {gb}),
          (SELECT CASE WHEN SUM(l.store_member IS NULL) > 0 THEN NULL
                  ELSE MAX(l.store_pack_size) END
           FROM library_sounds l WHERE l.store_gb_id = {gb})"

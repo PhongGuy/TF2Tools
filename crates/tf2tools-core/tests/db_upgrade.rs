@@ -77,7 +77,8 @@ fn v5_database_upgrades_to_v27_without_loss() {
     after
         .execute_batch(
             "ALTER TABLE library_huds DROP COLUMN gb_file_date;
-             ALTER TABLE library_sounds DROP COLUMN store_member;",
+             ALTER TABLE library_sounds DROP COLUMN store_member;
+             ALTER TABLE library_sounds DROP COLUMN store_pack_size;",
         )
         .unwrap();
     let mut rows = common::dump_tables(&after);
