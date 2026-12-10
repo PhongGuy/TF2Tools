@@ -520,7 +520,7 @@ static BUILT_INS: LazyLock<Vec<OptionSpec>> = LazyLock::new(|| {
         OptionSpec::built_in(
             &id,
             label,
-            "Item colours",
+            "Item colors",
             OptionKind::Colour {
                 derived: vec![Derived::Dimm, Derived::GreyedOut],
             },
@@ -580,7 +580,7 @@ fn hud_crosshair() -> Vec<OptionSpec> {
     );
     let colour = OptionSpec::built_in(
         "hud_crosshair_colour",
-        "Colour",
+        "Color",
         group,
         OptionKind::Colour {
             derived: Vec::new(),
