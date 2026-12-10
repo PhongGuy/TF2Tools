@@ -42,8 +42,8 @@ use crate::pages::huds::{EditInHudMaker, HudsPage, OpenHudStoreTab};
 use crate::pages::logs::LogsPage;
 use crate::pages::logs_tf::LogsTfPage;
 use crate::pages::maps::MapsPage;
-use crate::pages::profiles::ProfilesPage;
 use crate::pages::profiles::probe::Tf2Probe;
+use crate::pages::profiles::{NewProfileSeed, NewProfileWith, ProfilesPage};
 use crate::pages::settings::SettingsPage;
 use crate::pages::sound_store::SoundStorePage;
 use crate::pages::sounds::SoundsPage;
@@ -90,9 +90,8 @@ pub struct Shell {
     pending_hud: Option<HudId>,
     /// The crosshair the next maker copies in as a new drawing, set by `copy_to_maker`.
     pending_copy: Option<CrosshairRef>,
-    /// The profile the next Profiles page opens, with this crosshair picked, set by
-    /// `crosshair_to_profile`.
-    pending_profile: Option<(ProfileId, CrosshairRef)>,
+    /// What the next Profiles page opens, set by `crosshair_to_profile` and `new_profile_with`.
+    pending_profile: Option<PendingProfile>,
     hud_maker: Option<Entity<HudMakerPage>>,
     settings: Option<Entity<SettingsPage>>,
     hud_store: Option<Entity<HudStorePage>>,
@@ -110,6 +109,12 @@ pub struct Shell {
     profiles: Option<Entity<ProfilesPage>>,
     /// Whether TF2 ran at the last check, for the header's Play TF2 button.
     tf2_running: bool,
+}
+
+/// What a Profiles page opens as it is built: a profile with a crosshair picked, or a new draft.
+enum PendingProfile {
+    Edit(ProfileId, CrosshairRef),
+    New(NewProfileSeed),
 }
 
 impl Shell {
@@ -379,7 +384,15 @@ impl Shell {
         cx: &mut Context<Self>,
     ) {
         self.navigate(Page::Profiles, cx);
-        self.pending_profile = Some((id, crosshair));
+        self.pending_profile = Some(PendingProfile::Edit(id, crosshair));
+        cx.notify();
+    }
+
+    /// Shows Profiles with a new draft holding `seed`, as "New profile" in an empty "Add to
+    /// profile" menu asks.
+    pub fn new_profile_with(&mut self, seed: NewProfileSeed, cx: &mut Context<Self>) {
+        self.navigate(Page::Profiles, cx);
+        self.pending_profile = Some(PendingProfile::New(seed));
         cx.notify();
     }
 
@@ -428,7 +441,7 @@ impl Shell {
         self.shown(Page::SoundStore, self.sound_store.as_ref())
     }
 
-    /// The Addon Store page while it shows.
+    /// The Add-on Store page while it shows.
     pub fn addon_store_page(&self) -> Option<Entity<AddonStorePage>> {
         self.shown(Page::AddonStore, self.addon_store.as_ref())
     }
@@ -527,6 +540,10 @@ impl Render for Shell {
                             shell.open_hud_store(open.0, cx)
                         })
                         .detach();
+                        cx.subscribe(&page, |shell, _, new: &NewProfileWith, cx| {
+                            shell.new_profile_with(new.0.clone(), cx)
+                        })
+                        .detach();
                         page
                     })
                     .clone()
@@ -539,6 +556,10 @@ impl Render for Shell {
                     let page = cx.new(|cx| SoundsPage::new(window, cx));
                     cx.subscribe(&page, |shell, _, nav: &NavigateTo, cx| {
                         shell.navigate(nav.0, cx)
+                    })
+                    .detach();
+                    cx.subscribe(&page, |shell, _, new: &NewProfileWith, cx| {
+                        shell.new_profile_with(new.0.clone(), cx)
                     })
                     .detach();
                     page
@@ -560,6 +581,10 @@ impl Render for Shell {
                     .detach();
                     cx.subscribe(&page, |shell, _, add: &AddToProfile, cx| {
                         shell.crosshair_to_profile(add.0.clone(), add.1.clone(), cx)
+                    })
+                    .detach();
+                    cx.subscribe(&page, |shell, _, new: &NewProfileWith, cx| {
+                        shell.new_profile_with(new.0.clone(), cx)
                     })
                     .detach();
                     cx.subscribe(&page, |shell, _, nav: &NavigateTo, cx| {
@@ -705,8 +730,12 @@ impl Render for Shell {
                     .get_or_insert_with(|| {
                         let page = cx.new(|cx| {
                             let mut page = ProfilesPage::new(window, cx);
-                            if let Some((id, crosshair)) = pending {
-                                page.open_with_crosshair(id, crosshair, window, cx);
+                            match pending {
+                                Some(PendingProfile::Edit(id, crosshair)) => {
+                                    page.open_with_crosshair(id, crosshair, window, cx);
+                                }
+                                Some(PendingProfile::New(seed)) => page.new_profile_with(seed, cx),
+                                None => {}
                             }
                             page
                         });

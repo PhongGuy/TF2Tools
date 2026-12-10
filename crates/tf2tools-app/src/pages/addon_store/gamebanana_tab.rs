@@ -1,4 +1,4 @@
-//! One GameBanana section of the Addon Store: a grid that streams cards from
+//! One GameBanana section of the Add-on Store: a grid that streams cards from
 //! `AddonCatalog::step`, one step at a time, as the player scrolls.
 
 use std::collections::HashSet;
@@ -807,7 +807,7 @@ impl AddonTab {
         images.update(cx, |images, cx| images.want(&self.viewer, keys, cx));
     }
 
-    // The tab is kept with the Addon Store, so a language switched meanwhile retitles the search
+    // The tab is kept with the Add-on Store, so a language switched meanwhile retitles the search
     // box and the Selects here; each Select keeps its chosen value.
     fn follow_language(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.language == i18n::current() {

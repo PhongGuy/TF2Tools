@@ -1,4 +1,4 @@
-//! The Addon Store's pure model: each addon's button state, its labels and the card order.
+//! The Add-on Store's pure model: each addon's button state, its labels and the card order.
 
 use gpui_kit::SharedString;
 use tf2tools_core::{AddonEntry, StoreItem};

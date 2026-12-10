@@ -35,7 +35,7 @@ pub fn needs_tf2(action: AddonAction, installed: bool) -> bool {
     }
 }
 
-/// v5's count line: "No addons in library" or "{library} in library, {installed} installed".
+/// v5's count line: "No add-ons in library" or "{library} in library, {installed} installed".
 pub fn count_line(library: usize, installed: usize) -> String {
     if library == 0 {
         tr!("addons.count.none").to_string()

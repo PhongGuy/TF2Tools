@@ -4,7 +4,7 @@ use tf2tools_app::pages::addons::model::{
 
 #[test]
 fn the_count_line_reads_like_v5() {
-    assert_eq!(count_line(0, 0), "No addons in library");
+    assert_eq!(count_line(0, 0), "No add-ons in library");
     assert_eq!(count_line(3, 3), "3 in library, 3 installed");
     assert_eq!(count_line(5, 2), "5 in library, 2 installed");
 }

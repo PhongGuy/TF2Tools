@@ -79,7 +79,7 @@ fn unknown_addons_get_a_derived_display_name() {
     let env = library_env();
     let entry = import(&env, "mastercomfig-addon-big-hud-fix.vpk", "1.0");
     assert_eq!(entry.display_name(), "Big Hud Fix");
-    assert_eq!(entry.description(), "Mastercomfig addon");
+    assert_eq!(entry.description(), "Mastercomfig add-on");
     assert_eq!(entry.store_tag(), None);
     assert!(!entry.update_available());
 }

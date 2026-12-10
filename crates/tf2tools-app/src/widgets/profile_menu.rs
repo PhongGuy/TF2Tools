@@ -46,21 +46,47 @@ pub fn added_title(
 /// Called with the picked profile's id.
 pub type OnPick = Rc<dyn Fn(ProfileId, &mut Window, &mut App)>;
 
+/// Called when the player asks for a new profile holding the item.
+pub type OnNew = Rc<dyn Fn(&mut Window, &mut App)>;
+
 /// The player's profiles as saved right now.
 pub fn read_profiles(cx: &App) -> Result<Vec<Profile>, ProfileError> {
     cx.global::<Services>().library.profiles()
 }
 
 /// One run of profiles in the menu: an optional heading over them, each item's id, and what a
-/// pick does.
+/// pick does; `new_profile` is the id and action of the "New profile" item offered in its place
+/// while there are no profiles.
 pub struct Section {
     pub heading: Option<SharedString>,
     pub item_id: fn(&ProfileId) -> ElementId,
     pub on_pick: OnPick,
+    pub new_profile: Option<(ElementId, OnNew)>,
 }
 
-/// Adds every section to `menu`, each listing all `profiles`. No profiles, or a failed read,
-/// gives a single disabled line in place of all the sections.
+// The "No profiles yet" line, then each section's "New profile" under its heading, so the
+// menu leads somewhere instead of ending there.
+fn no_profiles(menu: PopupMenu, sections: &[Section], note: PopupMenuItem) -> PopupMenu {
+    let menu = menu.item(note);
+    sections.iter().fold(menu, |menu, section| {
+        let Some((id, on_new)) = section.new_profile.clone() else {
+            return menu;
+        };
+        let menu = match section.heading.clone() {
+            Some(heading) => menu.label(heading),
+            None => menu,
+        };
+        menu.item(
+            PopupMenuItem::element(move |_, _| {
+                labelled(div(), id.clone(), tr!("profiles.button.new"))
+            })
+            .on_click(move |_, window, cx| on_new(window, cx)),
+        )
+    })
+}
+
+/// Adds every section to `menu`, each listing all `profiles`. No profiles gives a disabled line
+/// and the sections' "New profile" items; a failed read gives a single disabled line.
 fn profile_items(
     menu: PopupMenu,
     profiles: &Result<Vec<Profile>, ProfileError>,
@@ -71,10 +97,8 @@ fn profile_items(
     };
     let profiles = match profiles {
         Ok(profiles) if profiles.is_empty() => {
-            return menu.item(note(
-                ids::PROFILE_MENU_EMPTY,
-                tr!("widgets.profile_menu.empty"),
-            ));
+            let empty = note(ids::PROFILE_MENU_EMPTY, tr!("widgets.profile_menu.empty"));
+            return no_profiles(menu, sections, empty);
         }
         Ok(profiles) => profiles,
         Err(e) => {

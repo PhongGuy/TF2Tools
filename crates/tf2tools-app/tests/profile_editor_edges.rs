@@ -192,7 +192,7 @@ fn the_addon_store_link_opens_the_store(cx: &mut TestAppContext) {
         support::present(cx, s.win, ids::PROFILE_ADDONS_STORE)
     });
     support::click_id(cx, s.win, ids::PROFILE_ADDONS_STORE);
-    support::wait_real(cx, "the Addon Store", |cx| {
+    support::wait_real(cx, "the Add-on Store", |cx| {
         support::present(cx, s.win, ids::page(Page::AddonStore))
     });
 }

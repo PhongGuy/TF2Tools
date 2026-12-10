@@ -634,6 +634,7 @@ mod tests {
 
     // Values Brazilian Portuguese legitimately writes as English does: names and bare formats.
     const PT_BR_SAME_AS_ENGLISH: &[&str] = &[
+        "activity_log.category.addon",
         "activity_log.category.hud",
         "activity_log.level.info",
         "activity_log.level_name.info",
@@ -730,6 +731,7 @@ mod tests {
         "logs_tf.detail.medics",
         "logs_tf.detail.midfights",
         "logs_tf.stat.logs",
+        "nav.addons",
         "nav.demos_tf",
         "nav.huds",
         "nav.logs",
@@ -770,6 +772,7 @@ mod tests {
 
     // Values Spanish legitimately writes as English does: names, cognates and bare formats.
     const ES_SAME_AS_ENGLISH: &[&str] = &[
+        "activity_log.category.addon",
         "activity_log.category.hud",
         "activity_log.level.error",
         "activity_log.level.info",
@@ -859,6 +862,7 @@ mod tests {
         "logs_tf.detail.medics",
         "logs_tf.detail.midfights",
         "logs_tf.stat.logs",
+        "nav.addons",
         "nav.demos_tf",
         "nav.huds",
         "nav.logs",
@@ -896,6 +900,7 @@ mod tests {
 
     // Values German legitimately writes as English does: names, cognates and bare formats.
     const DE_SAME_AS_ENGLISH: &[&str] = &[
+        "activity_log.category.addon",
         "activity_log.category.hud",
         "activity_log.category.sound",
         "activity_log.category.system",
@@ -1025,6 +1030,7 @@ mod tests {
         "logs_tf.weapons.kills",
         "maps.badge.update",
         "maps.sort.name",
+        "nav.addons",
         "nav.demos_tf",
         "nav.huds",
         "nav.logs",
@@ -1071,6 +1077,7 @@ mod tests {
 
     // Values French legitimately writes as English does: names, cognates and bare formats.
     const FR_SAME_AS_ENGLISH: &[&str] = &[
+        "activity_log.category.addon",
         "activity_log.category.hud",
         "activity_log.level.info",
         "activity_log.level_name.info",
@@ -1184,6 +1191,7 @@ mod tests {
         "logs_tf.detail.type",
         "logs_tf.list.date",
         "logs_tf.stat.logs",
+        "nav.addons",
         "nav.crosshair_maker",
         "nav.demos_tf",
         "nav.hud_maker",
