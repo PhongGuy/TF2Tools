@@ -70,7 +70,7 @@ fn an_empty_library_shows_v5_s_empty_state(cx: &mut TestAppContext) {
     let _page = open_addons(cx, &s);
     assert_eq!(
         support::label_of(cx, s.win, ids::ADDONS_COUNT).as_deref(),
-        Some("No addons in library")
+        Some("No add-ons in library")
     );
     assert!(support::present(cx, s.win, ids::ADDONS_EMPTY));
     assert!(support::present(cx, s.win, ids::ADDONS_EMPTY_BROWSE));
@@ -258,7 +258,7 @@ fn install_copies_the_addon_writes_a_row_and_emits(cx: &mut TestAppContext) {
         })
     });
     support::click_id(cx, s.win, ids::addon_install(&name(PYRO)));
-    toast_is(cx, &s, "Addon installed. No Pyroland is now active");
+    toast_is(cx, &s, "Add-on installed. No Pyroland is now active");
     assert!(env.game.join("tf/custom").join(PYRO).is_file());
     assert_eq!(count.get(), 1);
     support::wait_real(cx, "the reload", |cx| {
@@ -268,7 +268,7 @@ fn install_copies_the_addon_writes_a_row_and_emits(cx: &mut TestAppContext) {
     assert_eq!(rows.len(), 1);
     assert_eq!(
         row(&rows[0]),
-        ("addon_store", "install", "Installed addon: No Pyroland")
+        ("addon_store", "install", "Installed add-on: No Pyroland")
     );
 }
 
@@ -279,7 +279,7 @@ fn uninstall_removes_it_and_writes_a_row(cx: &mut TestAppContext) {
     support::seed_library_addon(&s.services, &env, FOOT, "9.100.1", &vpk(), true);
     let _page = open_addons(cx, &s);
     support::click_id(cx, s.win, ids::addon_uninstall(&name(FOOT)));
-    toast_is(cx, &s, "Addon uninstalled. No Footsteps has been removed");
+    toast_is(cx, &s, "Add-on uninstalled. No Footsteps has been removed");
     assert!(!env.game.join("tf/custom").join(FOOT).exists());
     support::wait_real(cx, "the reload", |cx| {
         support::present(cx, s.win, ids::addon_install(&name(FOOT)))
@@ -290,7 +290,7 @@ fn uninstall_removes_it_and_writes_a_row(cx: &mut TestAppContext) {
         (
             "addon_store",
             "uninstall",
-            "Uninstalled addon: No Footsteps"
+            "Uninstalled add-on: No Footsteps"
         )
     );
 }
@@ -305,11 +305,11 @@ fn delete_asks_then_removes_and_writes_a_row(cx: &mut TestAppContext) {
     let asked = support::label_of(cx, s.win, ids::CONFIRM_DESCRIPTION).unwrap();
     assert_eq!(
         asked,
-        "Are you sure you want to remove this addon from your library? If installed, it will also be removed from TF2."
+        "Are you sure you want to remove this add-on from your library? If installed, it will also be removed from TF2."
     );
     support::assert_plain(&asked);
     support::click_id(cx, s.win, ids::CONFIRM_OK);
-    toast_is(cx, &s, "Addon removed. No Footsteps removed from library");
+    toast_is(cx, &s, "Add-on removed. No Footsteps removed from library");
     assert!(s.services.library.list_addons(None).unwrap().is_empty());
     assert!(!env.game.join("tf/custom").join(FOOT).exists());
     support::wait_real(cx, "the reload", |cx| {
@@ -321,7 +321,7 @@ fn delete_asks_then_removes_and_writes_a_row(cx: &mut TestAppContext) {
         (
             "addon",
             "delete",
-            "Deleted addon from library: No Footsteps"
+            "Deleted add-on from library: No Footsteps"
         )
     );
 }
@@ -359,7 +359,7 @@ fn a_failed_install_toasts_and_writes_no_row(cx: &mut TestAppContext) {
     support::click_id(cx, s.win, ids::addon_install(&name(PYRO)));
     support::wait_real(cx, "the failure toast", |cx| {
         support::label_of(cx, s.win, ids::TOAST)
-            .is_some_and(|t| t.starts_with("Failed to install addon"))
+            .is_some_and(|t| t.starts_with("Failed to install add-on"))
     });
     let toast = support::label_of(cx, s.win, ids::TOAST).unwrap();
     support::assert_plain(&toast);
@@ -383,7 +383,7 @@ fn without_tf2_install_rests_but_delete_works(cx: &mut TestAppContext) {
     assert!(!env.game.join("tf/custom").join(PYRO).exists());
     support::click_id(cx, s.win, ids::addon_delete(&name(PYRO)));
     support::click_id(cx, s.win, ids::CONFIRM_OK);
-    toast_is(cx, &s, "Addon removed. No Pyroland removed from library");
+    toast_is(cx, &s, "Add-on removed. No Pyroland removed from library");
     assert!(s.services.library.list_addons(None).unwrap().is_empty());
 }
 
@@ -542,12 +542,12 @@ fn an_install_without_mastercomfig_asks_then_installs_both(cx: &mut TestAppConte
     });
     assert_eq!(
         support::label_of(cx, s.win, ids::CONFIRM_DESCRIPTION).as_deref(),
-        Some("This addon needs mastercomfig. Install both?")
+        Some("This add-on needs mastercomfig. Install both?")
     );
     assert!(!env.game.join(BASE).exists(), "nothing before the answer");
     assert!(!env.game.join("tf/custom").join(PYRO).exists());
     support::click_id(cx, s.win, ids::CONFIRM_OK);
-    toast_is(cx, &s, "Addon installed. No Pyroland is now active");
+    toast_is(cx, &s, "Add-on installed. No Pyroland is now active");
     assert_eq!(
         std::fs::read(env.game.join(BASE)).unwrap(),
         support::mastercomfig_base("9.100.1")
@@ -666,7 +666,7 @@ fn install_both_left_during_the_base_download_still_copies_the_addon(cx: &mut Te
     })
     .unwrap();
     drop(page);
-    toast_is(cx, &s, "Addon installed. No Pyroland is now active");
+    toast_is(cx, &s, "Add-on installed. No Pyroland is now active");
     assert!(cx.update(|cx| s.shell.read(cx).addons_page()).is_none());
     assert!(env.game.join(BASE).is_file());
     assert!(env.game.join("tf/custom").join(PYRO).is_file());
@@ -758,7 +758,7 @@ fn delete_asks_then_deletes_the_files(cx: &mut TestAppContext) {
     let asked = support::label_of(cx, s.win, ids::CONFIRM_DESCRIPTION).unwrap();
     assert_eq!(
         asked,
-        "Are you sure you want to remove this addon from your library? If installed, it will also be removed from TF2."
+        "Are you sure you want to remove this add-on from your library? If installed, it will also be removed from TF2."
     );
     support::click_id(cx, s.win, ids::CONFIRM_OK);
     crate::gb_addon_installs::toast_is(cx, s.win, "Add-on removed. Gone Soon");
@@ -1132,7 +1132,7 @@ fn a_recorded_gamebanana_map_is_neither_counted_nor_listed(cx: &mut TestAppConte
     let _page = open_addons(cx, &s);
     assert_eq!(
         support::label_of(cx, s.win, ids::ADDONS_COUNT).as_deref(),
-        Some("No addons in library")
+        Some("No add-ons in library")
     );
     assert!(support::present(cx, s.win, ids::ADDONS_EMPTY));
     assert!(!support::present(cx, s.win, ids::ADDONS_GB));

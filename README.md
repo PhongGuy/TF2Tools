@@ -30,11 +30,11 @@ Go class by class and give each weapon its own crosshair: one of TF2's own, an i
 
 ![The Crosshairs page: a crosshair picked in the list and previewed over a map, above Scout's weapons](.github/readme/crosshairs.webp)
 
-### mastercomfig addons
+### mastercomfig add-ons
 
-Install mastercomfig's addons from the Addon Store. The Addons page shows what you have and offers updates when mastercomfig releases new ones. Turning on Null-Canceling Movement sets up your movement keys for you, and turning it off puts them back.
+Install mastercomfig's add-ons from the Add-on Store. The Add-ons page shows what you have and offers updates when mastercomfig releases new ones. Turning on Null-Canceling Movement sets up your movement keys for you, and turning it off puts them back.
 
-![The Addon Store](.github/readme/addon-store.webp)
+![The Add-on Store](.github/readme/addon-store.webp)
 
 ### Graphics
 
@@ -44,7 +44,7 @@ The Graphics page sets TF2's graphics with mastercomfig. Install mastercomfig in
 
 ### The stores
 
-Browse sounds and crosshairs from GameBanana, preview sounds before you download them, open a sound pack with **Choose sounds** to hear every sound inside and download only the ones you want, search and sort the GameBanana stores, click a tag on a card or in its details to see everything with that tag, and filter the hand-picked HUDs. Star anything you like in any store and switch on **Favorites** to see only your starred items; if a store drops one, it waits under **No longer in the store** with a check of whether you can still download it. Next to its mastercomfig tab, the Addon Store has GameBanana tabs for skins, effects, GUIs, textures and game files, where a tag on an add-on's card or in its details shows everything in that tab with that tag. Install one from its details; if a download holds several versions, you pick which to install. TF2Tools checks your add-ons for updates once a day, and the Addons page lists them with Update. Uninstall takes an add-on out of TF2 and keeps it in your library, so Install puts it back without a download; Delete removes it for good. Files that failed GameBanana's virus scan, or are only a program, are refused, and add-ons are never changed while TF2 is running.
+Browse sounds and crosshairs from GameBanana, preview sounds before you download them, open a sound pack with **Choose sounds** to hear every sound inside and download only the ones you want, search and sort the GameBanana stores, click a tag on a card or in its details to see everything with that tag, and filter the hand-picked HUDs. Star anything you like in any store and switch on **Favorites** to see only your starred items; if a store drops one, it waits under **No longer in the store** with a check of whether you can still download it. Next to its mastercomfig tab, the Add-on Store has GameBanana tabs for skins, effects, GUIs, textures and game files, where a tag on an add-on's card or in its details shows everything in that tab with that tag. Install one from its details; if a download holds several versions, you pick which to install. TF2Tools checks your add-ons for updates once a day, and the Add-ons page lists them with Update. Uninstall takes an add-on out of TF2 and keeps it in your library, so Install puts it back without a download; Delete removes it for good. Files that failed GameBanana's virus scan, or are only a program, are refused, and add-ons are never changed while TF2 is running.
 
 ![The Sound Store](.github/readme/sound-store.webp)
 
@@ -146,7 +146,7 @@ MIT, see [LICENSE](LICENSE). The bundled Inter font is under the SIL Open Font L
 
 ### Where the content comes from
 
-- **mastercomfig:** the addons in the Addon Store come from [mastercomfig](https://mastercomfig.com), Copyright (c) 2016-2026 mastercoms, under the MIT License, in `licenses/mastercomfig-MIT.txt`. TF2Tools is not made, sponsored, endorsed or licensed by, or affiliated with mastercomfig.
+- **mastercomfig:** the add-ons in the Add-on Store come from [mastercomfig](https://mastercomfig.com), Copyright (c) 2016-2026 mastercoms, under the MIT License, in `licenses/mastercomfig-MIT.txt`. TF2Tools is not made, sponsored, endorsed or licensed by, or affiliated with mastercomfig.
 - **hud-db:** the hand-picked HUD list in the HUD Store comes from [hud-db](https://github.com/mastercomfig/hud-db), Copyright (c) 2024-2026 mastercomfig, under the MIT License, in `licenses/hud-db-MIT.txt`. Each HUD belongs to its authors.
 - **GameBanana:** the HUDs, sounds, crosshairs and other items in the GameBanana stores come from [GameBanana](https://gamebanana.com), owned and run by GameBanana Co LLC. Each item belongs to the creators credited on its GameBanana page, and TF2Tools claims no rights to it. TF2Tools is not made, sponsored, endorsed or licensed by, or affiliated with GameBanana or GameBanana Co LLC.
 - **serveme.tf:** the community map list on the Maps page, and its map files, come from [serveme.tf](https://serveme.tf). Each map belongs to its makers. TF2Tools is not made, sponsored, endorsed or licensed by, or affiliated with serveme.tf.

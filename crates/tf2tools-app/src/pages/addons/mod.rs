@@ -331,7 +331,7 @@ impl AddonsPage {
         .detach();
     }
 
-    // The count line on the left; v5's outline "Browse Addon Store" on the right.
+    // The count line on the left; v5's outline "Browse Add-on Store" on the right.
     fn header(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let gb = self.gb.read(cx).entries();
         let library = self.addons.len() + gamebanana::shown(gb).count();
@@ -356,7 +356,7 @@ impl AddonsPage {
             )
     }
 
-    // The mastercomfig addons when there are any: "Installed Addons" (or its empty card), then
+    // The mastercomfig addons when there are any: "Installed Add-ons" (or its empty card), then
     // "Your Library" when anything is left over. Then the GameBanana add-ons, when any.
     fn sections(&self, columns: usize, cx: &mut Context<Self>) -> AnyElement {
         let rest = self.is_any_busy(cx);
@@ -414,7 +414,7 @@ impl AddonsPage {
             .into_any_element()
     }
 
-    // v5's empty library: the Puzzle state with a primary "Browse Addon Store".
+    // v5's empty library: the Puzzle state with a primary "Browse Add-on Store".
     fn empty_library(&self, cx: &mut Context<Self>) -> AnyElement {
         empty_card(
             ids::ADDONS_EMPTY,

@@ -241,7 +241,7 @@ fn an_empty_store_says_it_could_not_load(cx: &mut TestAppContext) {
     let w = support::addon_store_window(cx, &env, &server, found(&env), |_, _| {});
     assert_eq!(
         support::label_of(cx, w.win, ids::STORE_EMPTY).as_deref(),
-        Some("Could not load addons")
+        Some("Could not load add-ons")
     );
     assert!(!support::present(cx, w.win, ids::ADDON_STORE_TAG));
 }
@@ -368,7 +368,7 @@ fn a_sync_into_an_empty_store_shows_six_skeleton_cards(cx: &mut TestAppContext) 
     support::next_repaint(cx);
     assert_eq!(
         support::label_of(cx, w.win, ids::STORE_SYNCING).as_deref(),
-        Some("Syncing addons...")
+        Some("Syncing add-ons...")
     );
     for ix in 0..6 {
         assert!(support::present(cx, w.win, ids::skeleton_card(ix)), "{ix}");

@@ -169,7 +169,7 @@ fn sort_rows() -> Vec<LabelOption> {
 }
 
 // Each store's texts are whole sentences per kind, so a language can inflect the noun; the
-// Addon Store and any later kind read the generic "items" wording.
+// Add-on Store and any later kind read the generic "items" wording.
 fn search_placeholder(kind: StoreKind) -> SharedString {
     match kind {
         StoreKind::CuratedHuds | StoreKind::GameBananaHuds => tr!("store_grid.search.huds"),

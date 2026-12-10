@@ -1633,7 +1633,7 @@ pub fn gb_listing(records: Vec<serde_json::Value>, complete: bool) -> Vec<u8> {
         .into_bytes()
 }
 
-/// An Addon Store window over `env` pointed at `server`.
+/// An Add-on Store window over `env` pointed at `server`.
 pub struct AddonStoreWindow {
     pub win: AnyWindowHandle,
     pub page: Entity<AddonStorePage>,
@@ -1661,7 +1661,7 @@ pub fn addon_store_window(
             })
         })
         .unwrap();
-    wait_real(cx, "the Addon Store", |cx| {
+    wait_real(cx, "the Add-on Store", |cx| {
         cx.update(|cx| page.read(cx).is_loaded())
     });
     settle(cx, win);

@@ -74,7 +74,7 @@ fn a_download_lands_in_the_library_only(cx: &mut TestAppContext) {
     });
     assert_eq!(
         support::label_of(cx, w.win, ids::TOAST).as_deref(),
-        Some("Addon downloaded. Flat Mouse added to your library")
+        Some("Add-on downloaded. Flat Mouse added to your library")
     );
     support::wait_real(cx, "the badge", |cx| {
         support::label_of(cx, w.win, ids::store_state(A, &addon(FLAT))).as_deref()
@@ -143,7 +143,7 @@ fn a_failed_update_toasts_and_keeps_the_installed_copy(cx: &mut TestAppContext) 
         support::present(cx, w.win, ids::TOAST)
     });
     let toast = support::label_of(cx, w.win, ids::TOAST).unwrap();
-    assert!(toast.starts_with("Failed to download addon"), "{toast}");
+    assert!(toast.starts_with("Failed to download add-on"), "{toast}");
     support::assert_plain(&toast);
     assert!(toast.contains("GitHub"), "{toast}");
     let dl = cx.update(|cx| StoreDownloads::global(cx)).unwrap();

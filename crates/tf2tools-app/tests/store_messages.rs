@@ -470,13 +470,13 @@ fn install_cases() -> Vec<(InstallError, &'static str)> {
                 ),
                 source: io("Permission denied (os error 13)"),
             },
-            "Couldn't copy the addon into TF2. Make sure TF2Tools can write to your TF2 folder, then try again.",
+            "Couldn't copy the add-on into TF2. Make sure TF2Tools can write to your TF2 folder, then try again.",
         ),
         (
             InstallError::NotInLibrary {
                 what: "addon x.vpk".into(),
             },
-            "This addon is no longer in your library. Download it again.",
+            "This add-on is no longer in your library. Download it again.",
         ),
         (
             InstallError::Database {

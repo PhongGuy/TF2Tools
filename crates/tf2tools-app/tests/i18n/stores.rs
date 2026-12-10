@@ -247,7 +247,7 @@ fn a_kept_store_grid_error_follows_a_language_switch(cx: &mut TestAppContext) {
     );
 }
 
-// The same for the Addon Store's GameBanana tab, whose listing finds nothing on the server.
+// The same for the Add-on Store's GameBanana tab, whose listing finds nothing on the server.
 #[gpui_kit::test]
 fn a_kept_addon_gamebanana_error_follows_a_language_switch(cx: &mut TestAppContext) {
     let _guard = LocaleGuard::hold();
@@ -263,7 +263,7 @@ fn a_kept_addon_gamebanana_error_follows_a_language_switch(cx: &mut TestAppConte
     let section = AddonSection::by_key("textures").unwrap();
     let page = cx
         .update(|cx| s.shell.read(cx).addon_store_page())
-        .expect("the Addon Store");
+        .expect("the Add-on Store");
     let tab = cx
         .update(|cx| page.read(cx).gamebanana(section))
         .expect("the textures tab");
@@ -713,7 +713,7 @@ fn the_english_and_french_info_links_keep_their_ranges() {
     );
 }
 
-// The add-on tab is kept with the Addon Store, so its search box and Selects retitle after a
+// The add-on tab is kept with the Add-on Store, so its search box and Selects retitle after a
 // switch and the chosen sort stays.
 #[gpui_kit::test]
 fn the_addon_tab_follows_a_language_switch(cx: &mut TestAppContext) {

@@ -316,7 +316,7 @@ impl MapsPage {
         }
     }
 
-    // As on the Addon Store, a joined group of h-9 buttons.
+    // As on the Add-on Store, a joined group of h-9 buttons.
     fn source_strip(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let buttons = MapsSource::ALL.map(|source| {
             Button::new(ids::maps_source(source.key()))
