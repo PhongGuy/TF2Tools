@@ -910,6 +910,8 @@ crosshairs_page:
     exporting: "Wird exportiert..."
     reset: "Auf Standard zurücksetzen"
     close: "Schließen"
+    reset_all: "Alle zurücksetzen"
+    undo: "Rückgängig"
   selection:
     none: "Kein Fadenkreuz gewählt"
     hint: "Wähle eines aus der Galerie, um es in seiner Größe im Spiel zu sehen"
@@ -920,6 +922,7 @@ crosshairs_page:
     dark: "Dunkel"
   board:
     everything: "Alles"
+    everything_tip: "Gibt jeder Waffe auf einmal das gewählte Fadenkreuz"
     default: "Standard"
     mixed: "Gemischt"
     not_in_tf2: "Nicht in TF2"
@@ -942,6 +945,7 @@ crosshairs_page:
     deleted: "%{name} wurde aus deiner Bibliothek gelöscht"
     removed: "Fadenkreuz entfernt"
     pick_first: "Wähle zuerst ein Fadenkreuz"
+    everything: "%{name} ist jetzt auf jeder Waffe"
   activity:
     imported: "Fadenkreuz importiert: %{name}"
     uninstalled: "Fadenkreuz-Zuweisungen deinstalliert"
@@ -975,6 +979,9 @@ confirm:
     body: "Möchtest du %{name} wirklich aus deiner Bibliothek löschen?"
     in_tf2: "Es wird auch aus TF2 entfernt."
   crosshair_used: { one: "Es wird von %{count} Waffe verwendet. Sie bekommt wieder das Standard-Fadenkreuz.", other: "Es wird von %{count} Waffen verwendet. Sie bekommen wieder das Standard-Fadenkreuz." }
+  reset_crosshairs:
+    title: "Alle Fadenkreuze zurücksetzen?"
+    body: { one: "%{count} Waffe bekommt wieder das Standard-Fadenkreuz. Deine Bibliothek behält jedes Fadenkreuz.", other: "%{count} Waffen bekommen wieder das Standard-Fadenkreuz. Deine Bibliothek behält jedes Fadenkreuz." }
   remove: "Entfernen"
   delete_addon:
     title: "Add-on löschen"
@@ -1299,6 +1306,8 @@ widgets:
     unavailable: "Screenshot nicht verfügbar"
     previous: "Vorheriges Bild"
     next: "Nächstes Bild"
+  search:
+    clear: "Suche leeren"
   profile_menu:
     added: "%{item} zu %{profile} hinzugefügt"
     added_hitsound: "%{item} als Hitsound zu %{profile} hinzugefügt"

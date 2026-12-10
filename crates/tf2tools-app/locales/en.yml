@@ -887,6 +887,8 @@ crosshairs_page:
     exporting: "Exporting..."
     reset: "Reset to default"
     close: "Close"
+    reset_all: "Reset all"
+    undo: "Undo"
   selection:
     none: "No crosshair picked"
     hint: "Pick one from the gallery to see it at its in-game size"
@@ -897,6 +899,7 @@ crosshairs_page:
     dark: "Dark"
   board:
     everything: "Everything"
+    everything_tip: "Give the picked crosshair to every weapon at once"
     default: "Default"
     mixed: "Mixed"
     not_in_tf2: "Not in TF2"
@@ -919,6 +922,7 @@ crosshairs_page:
     deleted: "%{name} has been deleted from your library"
     removed: "Crosshair removed"
     pick_first: "Pick a crosshair first"
+    everything: "%{name} is now on every weapon"
   activity:
     imported: "Imported crosshair: %{name}"
     uninstalled: "Uninstalled crosshair assignments"
@@ -952,6 +956,9 @@ confirm:
     body: "Are you sure you want to delete %{name} from your library?"
     in_tf2: "It is also removed from TF2."
   crosshair_used: { one: "It is used by %{count} weapon. It goes back to the default crosshair.", other: "It is used by %{count} weapons. They go back to the default crosshair." }
+  reset_crosshairs:
+    title: "Reset all crosshairs?"
+    body: { one: "%{count} weapon goes back to the default crosshair. Your library keeps every crosshair.", other: "%{count} weapons go back to the default crosshair. Your library keeps every crosshair." }
   remove: "Remove"
   delete_addon:
     title: "Delete Addon"
@@ -1276,6 +1283,8 @@ widgets:
     unavailable: "Screenshot unavailable"
     previous: "Previous image"
     next: "Next image"
+  search:
+    clear: "Clear search"
   profile_menu:
     added: "Added %{item} to %{profile}"
     added_hitsound: "Added %{item} to %{profile} as its hitsound"

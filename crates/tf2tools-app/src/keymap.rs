@@ -81,6 +81,16 @@ gpui_kit::actions!(
 );
 
 gpui_kit::actions!(
+    gallery,
+    [
+        /// Shows the screenshot before the one shown, as the carousel's Previous button does.
+        PreviousImage,
+        /// Shows the screenshot after the one shown, as the carousel's Next button does.
+        NextImage
+    ]
+);
+
+gpui_kit::actions!(
     profiles,
     [
         /// Asks to close the profile editor, as its Cancel button does.
@@ -100,6 +110,9 @@ pub const MAKER_CONTEXT: &str = "CrosshairMaker";
 /// The key context on the profile editor's root.
 pub const PROFILE_EDITOR_CONTEXT: &str = "ProfileEditor";
 
+/// The key context on a screenshot viewer: the lightbox and the store details with a carousel.
+pub const GALLERY_CONTEXT: &str = "Gallery";
+
 /// The keys for `ToggleSidebar`, v5's Ctrl+B (Cmd+B on macOS).
 pub const TOGGLE_SIDEBAR_KEYS: &str = "secondary-b";
 
@@ -111,6 +124,8 @@ pub fn bind(cx: &mut App) {
     let maker = Some(maker_keys.as_str());
     let hud_keys = format!("{HUD_MAKER_CONTEXT} && !Input");
     let hud = Some(hud_keys.as_str());
+    let gallery_keys = format!("{GALLERY_CONTEXT} && !Input");
+    let gallery = Some(gallery_keys.as_str());
     let keys = [
         secondary(TOGGLE_SIDEBAR_KEYS, ToggleSidebar, Some("Shell"), cx),
         KeyBinding::new(Tool::Pencil.key(), UsePencil, maker),
@@ -151,6 +166,8 @@ pub fn bind(cx: &mut App) {
         KeyBinding::new("shift-/", ShowHudShortcuts, hud),
         KeyBinding::new("?", ShowHudShortcuts, hud),
         KeyBinding::new("escape", ProfileEditorCancel, Some(PROFILE_EDITOR_CONTEXT)),
+        KeyBinding::new("left", PreviousImage, gallery),
+        KeyBinding::new("right", NextImage, gallery),
     ];
     cx.bind_keys(keys);
 }

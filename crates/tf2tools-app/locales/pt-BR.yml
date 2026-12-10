@@ -911,6 +911,8 @@ crosshairs_page:
     exporting: "Exportando..."
     reset: "Redefinir padrão"
     close: "Fechar"
+    reset_all: "Redefinir tudo"
+    undo: "Desfazer"
   selection:
     none: "Nenhuma mira escolhida"
     hint: "Escolha uma na galeria para vê-la no tamanho do jogo"
@@ -921,6 +923,7 @@ crosshairs_page:
     dark: "Escuro"
   board:
     everything: "Tudo"
+    everything_tip: "Dá a mira escolhida a todas as armas de uma vez"
     default: "Padrão"
     mixed: "Misto"
     not_in_tf2: "Não está no TF2"
@@ -943,6 +946,7 @@ crosshairs_page:
     deleted: "%{name} foi excluída da sua biblioteca"
     removed: "Mira removida"
     pick_first: "Escolha uma mira primeiro"
+    everything: "%{name} agora está em todas as armas"
   activity:
     imported: "Mira importada: %{name}"
     uninstalled: "Atribuições de mira desinstaladas"
@@ -976,6 +980,9 @@ confirm:
     body: "Tem certeza de que deseja excluir %{name} da sua biblioteca?"
     in_tf2: "Ela também é removida do TF2."
   crosshair_used: { one: "Ela é usada por %{count} arma, que volta para a mira padrão.", other: "Ela é usada por %{count} armas, que voltam para a mira padrão." }
+  reset_crosshairs:
+    title: "Redefinir todas as miras?"
+    body: { one: "%{count} arma volta para a mira padrão. Sua biblioteca mantém todas as miras.", other: "%{count} armas voltam para a mira padrão. Sua biblioteca mantém todas as miras." }
   remove: "Remover"
   delete_addon:
     title: "Excluir add-on"
@@ -1300,6 +1307,8 @@ widgets:
     unavailable: "Captura de tela indisponível"
     previous: "Imagem anterior"
     next: "Próxima imagem"
+  search:
+    clear: "Limpar pesquisa"
   profile_menu:
     added: "%{item} adicionado a %{profile}"
     added_hitsound: "%{item} adicionado a %{profile} como hitsound"

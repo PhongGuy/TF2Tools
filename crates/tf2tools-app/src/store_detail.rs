@@ -8,10 +8,10 @@ use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::tag::Tag;
 use gpui_kit::component::{ActiveTheme as _, Disableable as _, WindowExt as _, h_flex, v_flex};
 use gpui_kit::{
-    AnyElement, AnyWindowHandle, App, AppContext as _, Context, Entity, InteractiveElement as _,
-    IntoElement, ParentElement as _, Pixels, Render, ScrollHandle, SharedString,
-    StatefulInteractiveElement as _, Styled as _, Subscription, Task, TestSupportExt as _, Window,
-    div, px, transparent_black,
+    AnyElement, AnyWindowHandle, App, AppContext as _, Context, Entity, FocusHandle,
+    InteractiveElement as _, IntoElement, ParentElement as _, Pixels, Render, ScrollHandle,
+    SharedString, StatefulInteractiveElement as _, Styled as _, Subscription, Task,
+    TestSupportExt as _, Window, div, px, transparent_black,
 };
 use tf2tools_core::{
     Availability, Favorite, PackShare, StoreFile, StoreItem, StoreItemId, StoreKind,
@@ -33,7 +33,7 @@ use crate::store_messages::{
     read_failed,
 };
 use crate::tokio_bridge;
-use crate::widgets::carousel::Carousel;
+use crate::widgets::carousel::{Carousel, gallery_keys};
 use crate::widgets::detail_header::detail_header;
 use crate::widgets::dialog_frame::{DETAIL_WIDTH, DIALOG_WIDTH, DialogFrame, content_max_height};
 use crate::widgets::labelled;
@@ -193,6 +193,8 @@ pub struct StoreDetail {
     store_item: Option<StoreItem>,
     files: FilesState,
     carousel: Entity<Carousel>,
+    // Held by the content of a kind with screenshots, so the arrow keys step them.
+    focus: FocusHandle,
     // The scroll of everything under the header.
     scroll: ScrollHandle,
     win: AnyWindowHandle,
@@ -284,6 +286,7 @@ impl StoreDetail {
             store_item: None,
             files: FilesState::Loading,
             carousel,
+            focus: cx.focus_handle(),
             scroll: ScrollHandle::new(),
             win,
             _item_task: item_task,
@@ -740,8 +743,13 @@ impl Render for StoreDetail {
                     .then(|| div().flex_shrink_0().child(self.carousel.clone())),
             )
             .children(body);
-        v_flex()
-            .id(ids::STORE_DETAIL)
+        let root = v_flex();
+        let root = if has_screenshots(self.item.kind) {
+            gallery_keys(root, &self.focus, &self.carousel)
+        } else {
+            root
+        };
+        root.id(ids::STORE_DETAIL)
             .test_support()
             .w_full()
             .max_h(content_max_height(window, cx))
@@ -793,13 +801,18 @@ pub fn open_detail(
     let detail = cx.new(|cx| StoreDetail::new(item, body, win, cx));
     let view = detail.clone();
     let frame = DialogFrame::new(detail_width(item_kind));
-    // Deferred, as confirm does, so the click that opened it cannot pull focus back out.
+    // Deferred, as confirm does, so the click that opened it cannot pull focus back out. A
+    // gallery takes focus from the dialog so the arrow keys reach it with no click first.
     window.defer(cx, move |window, cx| {
+        let focus = has_screenshots(item_kind).then(|| view.read(cx).focus.clone());
         window.open_dialog(cx, move |dialog, window, cx| {
             frame
                 .apply(dialog, &*window, &*cx)
                 .child(frame.measure(view.clone()))
         });
+        if let Some(focus) = focus {
+            focus.focus(window, cx);
+        }
     });
     detail
 }

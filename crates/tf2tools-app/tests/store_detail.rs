@@ -1358,3 +1358,34 @@ fn a_blocked_vanished_item_refuses_a_download(cx: &mut TestAppContext) {
     let downloads = downloads(cx);
     assert!(!cx.update(|cx| downloads.read(cx).is_busy()));
 }
+
+// The detail's screenshots step on Left and Right as soon as it opens, wrapping like its buttons.
+#[gpui_kit::test]
+fn the_detail_carousel_steps_with_the_arrow_keys(cx: &mut TestAppContext) {
+    let env = support::env();
+    let server = support::StoreServer::start();
+    let (win, _) = support::store_window(
+        cx,
+        &env,
+        &server,
+        |env| support::seed_gb_huds(env, &[(7, "FlawHUD")]),
+        |_, _| support::Blank,
+    );
+    let d = detail(cx, win, item(GB, gb(7), "FlawHUD", false), false);
+    let carousel = cx.update(|cx| d.read(cx).carousel().clone());
+    support::wait_real(cx, "the gallery", |cx| {
+        cx.update(|cx| carousel.read(cx).len()) == 2
+    });
+    let index = |cx: &mut TestAppContext| cx.update(|cx| carousel.read(cx).index());
+    support::press(cx, win, "right");
+    assert_eq!(index(cx), 1);
+    support::press(cx, win, "right");
+    assert_eq!(index(cx), 0, "right from the last wraps to the first");
+    support::press(cx, win, "left");
+    assert_eq!(index(cx), 1);
+    support::press(cx, win, "escape");
+    assert!(
+        !support::present(cx, win, ids::STORE_DETAIL),
+        "Escape still closes it"
+    );
+}

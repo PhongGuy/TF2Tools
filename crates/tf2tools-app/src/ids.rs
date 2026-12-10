@@ -143,6 +143,8 @@ pub const SETTINGS_HELP: &str = "settings-help";
 pub const SOUNDS_CONFLICTS: &str = "sounds-conflicts";
 /// Wraps the library search input.
 pub const SOUNDS_SEARCH: &str = "sounds-search";
+/// The x inside the library search box that empties it; present only while it holds text.
+pub const SOUNDS_SEARCH_CLEAR: &str = "sounds-search-clear";
 /// Labelled "No sounds in your library yet".
 pub const SOUNDS_EMPTY: &str = "sounds-empty";
 /// Labelled "No sounds match your search".
@@ -173,6 +175,8 @@ pub const SOUNDS_OUTSIDE_DISCARD: &str = "sounds-outside-discard";
 pub const SOUNDS_OUTSIDE_CANCEL: &str = "sounds-outside-cancel";
 /// Wraps the picker's search input.
 pub const CROSSHAIRS_SEARCH: &str = "crosshairs-search";
+/// The x inside the picker's search box that empties it; present only while it holds text.
+pub const CROSSHAIRS_SEARCH_CLEAR: &str = "crosshairs-search-clear";
 /// The picker's virtualized list.
 pub const CROSSHAIRS_LIST: &str = "crosshairs-list";
 /// The crosshair list's scrollbar, over its right edge.
@@ -227,6 +231,12 @@ pub const CROSSHAIRS_WAITING: &str = "crosshairs-waiting";
 pub const CROSSHAIRS_BOARD: &str = "crosshairs-board";
 /// The board's "Everything" corner button, assigning every weapon.
 pub const CROSSHAIRS_BOARD_EVERYTHING: &str = "crosshairs-board-everything";
+/// The Everything button's tooltip content.
+pub const CROSSHAIRS_BOARD_EVERYTHING_TIP: &str = "crosshairs-board-everything-tip";
+/// The status bar's "Reset all" button, taking every weapon back to TF2's crosshair.
+pub const CROSSHAIRS_BOARD_RESET_ALL: &str = "crosshairs-board-reset-all";
+/// The Undo button on the toast after an Everything assign.
+pub const CROSSHAIRS_UNDO: &str = "crosshairs-undo";
 /// The per-weapon panel of one board cell, labelled "{Class} {slot} weapons".
 pub const CROSSHAIRS_DETAILS: &str = "crosshairs-details";
 /// The per-weapon panel's "Reset to default" button.
@@ -668,6 +678,8 @@ pub const HUDS_INSTALLED_EDIT: &str = "huds-installed-edit";
 pub const HUDS_CONFLICTS: &str = "huds-conflicts";
 /// Wraps the library search input.
 pub const HUDS_SEARCH: &str = "huds-search";
+/// The x inside the library search box that empties it; present only while it holds text.
+pub const HUDS_SEARCH_CLEAR: &str = "huds-search-clear";
 /// The "Add HUD" button; opens the archive picker.
 pub const HUDS_ADD: &str = "huds-add";
 /// The overlay shown while files are dragged over the HUDs page, labelled with what to drop.
@@ -2922,6 +2934,8 @@ pub fn hud_maker_anim_colour(event: &str, row: usize) -> ElementId {
 
 /// The Maps page's search box.
 pub const MAPS_SEARCH: &str = "maps-search";
+/// The x inside the Maps page's search box that empties it; present only while it holds text.
+pub const MAPS_SEARCH_CLEAR: &str = "maps-search-clear";
 /// Wraps the Maps page's sort select.
 pub const MAPS_SORT: &str = "maps-sort";
 /// Labelled with the map count, such as "4368 maps" or "2 of 4368 maps".

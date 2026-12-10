@@ -5,13 +5,14 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::button::Button;
 use gpui_kit::component::{ActiveTheme as _, WindowExt as _, v_flex};
 use gpui_kit::{
-    App, AppContext as _, Context, FontWeight, InteractiveElement as _, IntoElement, ObjectFit,
-    ParentElement as _, Render, SharedString, Styled as _, StyledImage as _, Subscription,
-    TestSupportExt as _, Window, div, img, px,
+    App, AppContext as _, Context, Entity, FocusHandle, FontWeight, InteractiveElement,
+    IntoElement, ObjectFit, ParentElement as _, Render, SharedString, Styled as _,
+    StyledImage as _, Subscription, TestSupportExt as _, Window, div, img, px,
 };
 
 use crate::i18n::tr;
 use crate::ids;
+use crate::keymap::{GALLERY_CONTEXT, NextImage, PreviousImage};
 use crate::remote_images::{ImageKey, RemoteImage, RemoteImages};
 use crate::widgets::Named as _;
 use crate::widgets::dialog_frame::DialogFrame;
@@ -205,15 +206,18 @@ pub fn open_lightbox(
     window: &mut Window,
     cx: &mut App,
 ) {
-    // Deferred, as confirm does, so the click that opened it cannot pull focus back out.
+    // Deferred, as confirm does, so the click that opened it cannot pull focus back out. The
+    // content takes focus from the dialog so the arrow keys reach it with no click first.
     window.defer(cx, move |window, cx| {
         let carousel = cx.new(|cx| Carousel::new(urls, start, cx));
+        let focus = cx.focus_handle();
+        let content_focus = focus.clone();
         let frame = DialogFrame::new(px(960.));
         // The title lives in the measured content, so the centring counts its height.
         window.open_dialog(cx, move |dialog, window, cx| {
             frame.apply(dialog, &*window, &*cx).child(
                 frame.measure(
-                    v_flex()
+                    gallery_keys(v_flex(), &content_focus, &carousel)
                         .id(ids::LIGHTBOX)
                         .test_support()
                         .w_full()
@@ -228,5 +232,20 @@ pub fn open_lightbox(
                 ),
             )
         });
+        focus.focus(window, cx);
     });
+}
+
+/// Gives `el` the gallery key scope: while focus is on `focus` or anything inside `el`, except
+/// a text field, Left and Right step `carousel`.
+pub fn gallery_keys<E: InteractiveElement>(
+    el: E,
+    focus: &FocusHandle,
+    carousel: &Entity<Carousel>,
+) -> E {
+    let (back, ahead) = (carousel.clone(), carousel.clone());
+    el.track_focus(focus)
+        .key_context(GALLERY_CONTEXT)
+        .on_action(move |_: &PreviousImage, _, cx| back.update(cx, |c, cx| c.prev(cx)))
+        .on_action(move |_: &NextImage, _, cx| ahead.update(cx, |c, cx| c.next(cx)))
 }

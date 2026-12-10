@@ -392,3 +392,73 @@ fn the_weapons_panel_offers_no_clear_button(cx: &mut TestAppContext) {
         ids::weapon_clear("tf_weapon_scattergun")
     ));
 }
+
+// Every assignment as (weapon script, crosshair), in the library's order.
+fn pairs(s: &support::ShellWindow) -> Vec<(String, CrosshairRef)> {
+    s.services
+        .library
+        .assignments()
+        .unwrap()
+        .iter()
+        .map(|a| (a.weapon_script().to_owned(), a.crosshair().clone()))
+        .collect()
+}
+
+#[gpui_kit::test]
+fn undo_after_everything_restores_the_board(cx: &mut TestAppContext) {
+    let env = support::env();
+    let s = support::shell_window(cx, &env, found(&env));
+    let second = CrosshairRef::Builtin(s.services.builtins.all()[1].name().to_owned());
+    assign(&s, BoardTarget::Class(TfClass::Medic), &second);
+    let before = pairs(&s);
+    let _page = open(cx, &s);
+    select_first(cx, &s);
+    support::click_id(cx, s.win, ids::CROSSHAIRS_BOARD_EVERYTHING);
+    wait_saved(cx, &s);
+    assert_eq!(sorted_scripts(&s), sorted(BoardTarget::Everything));
+    support::wait_real(cx, "the undo toast", |cx| {
+        support::present(cx, s.win, ids::CROSSHAIRS_UNDO)
+    });
+    support::click_id(cx, s.win, ids::CROSSHAIRS_UNDO);
+    support::wait_real(cx, "the undo", |_| pairs(&s) == before);
+    support::wait_real(cx, "the reload", |cx| {
+        cell_label(cx, &s, TfClass::Scout, WeaponSlot::Primary).as_deref() == Some("Default")
+    });
+}
+
+#[gpui_kit::test]
+fn reset_all_asks_then_takes_every_cell_back_to_default(cx: &mut TestAppContext) {
+    let env = support::env();
+    let s = support::shell_window(cx, &env, found(&env));
+    let (first, _) = first_builtin(&s);
+    assign(&s, BoardTarget::Everything, &first);
+    let _page = open(cx, &s);
+    support::click_id(cx, s.win, ids::CROSSHAIRS_BOARD_RESET_ALL);
+    assert!(support::present(cx, s.win, ids::CONFIRM_DIALOG));
+    assert_eq!(sorted_scripts(&s), sorted(BoardTarget::Everything));
+    support::click_id(cx, s.win, ids::CONFIRM_OK);
+    support::wait_real(cx, "the reset", |_| sorted_scripts(&s).is_empty());
+    support::wait_real(cx, "the reload", |cx| {
+        TfClass::ALL.iter().all(|&class| {
+            SLOTS
+                .iter()
+                .all(|&slot| cell_label(cx, &s, class, slot).as_deref() == Some("Default"))
+        })
+    });
+}
+
+#[gpui_kit::test]
+fn cancelling_reset_all_keeps_the_board(cx: &mut TestAppContext) {
+    let env = support::env();
+    let s = support::shell_window(cx, &env, found(&env));
+    let (first, _) = first_builtin(&s);
+    assign(&s, BoardTarget::Class(TfClass::Pyro), &first);
+    let _page = open(cx, &s);
+    support::click_id(cx, s.win, ids::CROSSHAIRS_BOARD_RESET_ALL);
+    support::click_id(cx, s.win, ids::CONFIRM_CANCEL);
+    support::settle(cx, s.win);
+    assert_eq!(
+        sorted_scripts(&s),
+        sorted(BoardTarget::Class(TfClass::Pyro))
+    );
+}
