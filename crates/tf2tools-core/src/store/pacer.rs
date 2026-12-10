@@ -89,6 +89,9 @@ struct State {
     /// Every start with the gap it reserved after itself, so tests check spacing exactly.
     #[cfg(test)]
     starts: Vec<(Instant, Duration)>,
+    /// When each interactive ticket began and ended, stamped under the lock like `starts`.
+    #[cfg(test)]
+    tickets: Vec<(Instant, Instant)>,
 }
 
 impl State {
@@ -124,6 +127,8 @@ impl Pacer {
             stats: PacerStats::default(),
             #[cfg(test)]
             starts: Vec::new(),
+            #[cfg(test)]
+            tickets: Vec::new(),
         };
         Self {
             shared: Arc::new(Shared {
@@ -156,6 +161,12 @@ impl Pacer {
     #[cfg(test)]
     pub(crate) fn starts(&self) -> Vec<(Instant, Duration)> {
         self.lock().starts.clone()
+    }
+
+    /// Every interactive ticket that has ended, as the span it held background calls back.
+    #[cfg(test)]
+    pub(crate) fn tickets(&self) -> Vec<(Instant, Instant)> {
+        self.lock().tickets.clone()
     }
 
     pub(crate) async fn call<T, E, F, Fut>(
@@ -342,15 +353,27 @@ fn widen(s: &mut State, priority: Priority) -> Duration {
 pub(crate) struct Ticket<'a> {
     pacer: &'a Pacer,
     interactive: bool,
+    #[cfg(test)]
+    since: Instant,
 }
 
 impl<'a> Ticket<'a> {
     fn new(pacer: &'a Pacer, priority: Priority) -> Self {
         let interactive = priority == Priority::Interactive;
+        let mut s = pacer.lock();
         if interactive {
-            pacer.lock().interactive_waiting += 1;
+            s.interactive_waiting += 1;
         }
-        Self { pacer, interactive }
+        // Stamped under the lock, so no start can fall between it and the count.
+        #[cfg(test)]
+        let since = Instant::now();
+        drop(s);
+        Self {
+            pacer,
+            interactive,
+            #[cfg(test)]
+            since,
+        }
     }
 }
 
@@ -359,6 +382,8 @@ impl Drop for Ticket<'_> {
         if self.interactive {
             let mut s = self.pacer.lock();
             s.interactive_waiting = s.interactive_waiting.saturating_sub(1);
+            #[cfg(test)]
+            s.tickets.push((self.since, Instant::now()));
             drop(s);
             self.pacer.shared.interactive_left.notify_waiters();
         }

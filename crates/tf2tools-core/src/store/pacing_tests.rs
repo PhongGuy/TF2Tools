@@ -162,16 +162,22 @@ async fn a_sync_starts_no_page_while_a_player_download_runs() {
     while client.pacer.stats().background < 3 {
         tokio::time::sleep(Duration::from_millis(5)).await;
     }
-    let asked = tokio::time::Instant::now();
+    let earlier = client.pacer.tickets().len();
     // The fake file is no sound, so the import refuses it; only the fetch matters here.
     let _ = client.download(StoreKind::Sounds, &file, &|_| {}).await;
-    let fetched = tokio::time::Instant::now();
+    // The download's outermost hold ends last, so it is the last ticket recorded.
+    let tickets = client.pacer.tickets();
+    assert!(tickets.len() > earlier, "the download held no ticket");
+    let (held, freed) = tickets[tickets.len() - 1];
+    assert!(
+        freed - held >= Duration::from_millis(400),
+        "the hold spans the fetch"
+    );
     let during = client
         .pacer
         .starts()
         .iter()
-        // A slot the sync was granted in the instant before the click is not the download's to stop.
-        .filter(|(at, _)| *at > asked + Duration::from_millis(20) && *at < fetched)
+        .filter(|(at, _)| *at > held && *at < freed)
         .count();
     assert_eq!(during, 0, "sync pages started during the download");
 
