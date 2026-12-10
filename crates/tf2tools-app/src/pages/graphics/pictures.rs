@@ -23,6 +23,9 @@ pub struct ValuePicture {
 pub struct PictureIndex {
     version: String,
     modules: HashMap<String, HashMap<String, ValuePicture>>,
+    /// Each module's stand-in value for a thumbnail with no picture of its own: the value the
+    /// other shots held it at, else its first pictured value.
+    stand_in: HashMap<String, String>,
     /// Each pictureless setting's reason key, by module.
     no_picture: HashMap<String, String>,
 }
@@ -41,6 +44,7 @@ impl PictureIndex {
         let manifest = pictures.manifest();
         let mut modules: HashMap<String, HashMap<String, ValuePicture>> = HashMap::new();
         let mut no_picture = HashMap::new();
+        let mut stand_in = HashMap::new();
         // A no-picture setting keeps only its reason; otherwise only real files count.
         for setting in &manifest.settings {
             if let Some(reason) = &setting.no_picture {
@@ -59,11 +63,20 @@ impl PictureIndex {
                     .entry(setting.module.clone())
                     .or_default()
                     .insert(shot.value.clone(), ValuePicture { full, zoom });
+                stand_in
+                    .entry(setting.module.clone())
+                    .or_insert_with(|| shot.value.clone());
+            }
+        }
+        for (module, value) in &manifest.base {
+            if modules.get(module).is_some_and(|m| m.contains_key(value)) {
+                stand_in.insert(module.clone(), value.clone());
             }
         }
         Self {
             version: manifest.version.to_string(),
             modules,
+            stand_in,
             no_picture,
         }
     }
@@ -71,6 +84,12 @@ impl PictureIndex {
     /// Picture or SameAs only; NoPicture, Placeholder and unknown ids are None.
     pub fn get(&self, module: &str, value: &str) -> Option<&ValuePicture> {
         self.modules.get(module)?.get(value)
+    }
+
+    /// The picture a thumbnail falls back on when its value has none: the manifest's base
+    /// value for `module`, else its first pictured value; None for a module without pictures.
+    pub fn stand_in(&self, module: &str) -> Option<&ValuePicture> {
+        self.get(module, self.stand_in.get(module)?)
     }
 
     /// Why `module` has no pictures, as a core reason key; None for a module with pictures
@@ -194,8 +213,11 @@ pub fn compared_pair(
     (preset.map(pick), yours.map(pick))
 }
 
-/// None when no value of the row's module has a picture. Thumb and strip use full pictures;
-/// `zoom` swaps the compare pictures for crops when every compared side has one (see `compared_pair`).
+/// None when no value of the row's module has a picture. The thumbnail shows the crop where the
+/// setting has one, since whole shots of one map look alike that small, and falls back on the
+/// preset's value then the module's stand-in, so a row left to TF2 keeps a picture. The strip
+/// uses full pictures; `zoom` swaps the compare pictures for crops when every compared side has
+/// one (see `compared_pair`).
 pub fn row_pictures(
     index: &PictureIndex,
     row: &RowView,
@@ -266,8 +288,12 @@ pub fn row_pictures(
             })
         })
         .collect();
+    let thumb = picture(&row.shown)
+        .or(preset)
+        .or_else(|| index.stand_in(&row.module))
+        .map(|p| p.zoom.clone().unwrap_or_else(|| p.full.clone()));
     Some(RowPictures {
-        thumb: picture(&row.shown).map(|p| p.full.clone()),
+        thumb,
         compare,
         strip,
         has_zoom: pair_has_zoom(preset, yours),

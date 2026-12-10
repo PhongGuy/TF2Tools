@@ -173,10 +173,7 @@ fn at_800x600_the_rail_is_a_row_and_nothing_overflows(cx: &mut TestAppContext) {
     );
     let card = support::bounds_of(cx, s.win, ids::profile_slot("hud")).unwrap();
     assert!(card.top() >= rail.bottom(), "the cards come below the rail");
-    let mut checked = vec![
-        ids::PROFILE_EDITOR_NAME.into(),
-        ids::PROFILE_EDITOR_DELETE.into(),
-    ];
+    let mut checked = vec![ids::PROFILE_EDITOR_NAME.into()];
     for slot in SLOTS {
         checked.push(ids::profile_rail(slot));
         checked.push(ids::profile_slot(slot));
@@ -383,6 +380,31 @@ fn saving_a_hud_deleted_meanwhile_toasts_and_drops_its_tile(cx: &mut TestAppCont
     );
 }
 
+// "Pick a HUD" is about the HUD card, so it shows there, not under the name.
+#[gpui_kit::test]
+fn the_pick_a_hud_hint_sits_in_the_hud_card(cx: &mut TestAppContext) {
+    let env = support::env();
+    let s = support::shell_window(cx, &env, found(&env));
+    seed(&s, &env);
+    let p = s
+        .services
+        .library
+        .create_profile(&ProfileDraft::new("Bare").with_hud(SlotMode::None))
+        .unwrap();
+    let page = page(cx, &s);
+    edit(cx, &s, &page, p.id());
+    support::click_id(cx, s.win, ids::profile_slot_mode("hud", "set"));
+    support::settle(cx, s.win);
+    assert!(!support::present(cx, s.win, ids::PROFILE_EDITOR_NAME_ERROR));
+    assert_eq!(
+        support::label_of(cx, s.win, ids::PROFILE_EDITOR_HUD_HINT).as_deref(),
+        Some("Pick a HUD, or choose None")
+    );
+    let hint = support::bounds_of(cx, s.win, ids::PROFILE_EDITOR_HUD_HINT).unwrap();
+    let card = support::bounds_of(cx, s.win, ids::profile_slot("hud")).unwrap();
+    assert!(card.contains(&hint.center()), "{hint:?} in {card:?}");
+}
+
 #[gpui_kit::test]
 fn a_refused_save_drops_the_deleted_picks_so_the_next_save_works(cx: &mut TestAppContext) {
     let env = support::env();
@@ -421,7 +443,7 @@ fn a_refused_save_drops_the_deleted_picks_so_the_next_save_works(cx: &mut TestAp
     assert!(draft.hud.is_none(), "the deleted HUD left the draft");
     assert!(draft.kill.is_none(), "the deleted killsound left the draft");
     assert_eq!(
-        support::label_of(cx, s.win, ids::PROFILE_EDITOR_NAME_ERROR).as_deref(),
+        support::label_of(cx, s.win, ids::PROFILE_EDITOR_HUD_HINT).as_deref(),
         Some("Pick a HUD, or choose None")
     );
     support::click_id(

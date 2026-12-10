@@ -28,13 +28,14 @@ use gpui_kit::{
 
 use tf2tools_core::{
     AddonName, ApplyProfileError, ApplyProfileReport, ApplyStep, Choices, CrosshairRef,
-    ExternalHud, LogLevel, MastercomfigStatus, MissingItem, MissingKind, NewLogEntry, Profile,
-    ProfileError, ProfileId, StoreItemId, StoreKind, Tf2Install,
+    ExternalHud, HudEntry, LogLevel, MastercomfigStatus, MissingItem, MissingKind, NewLogEntry,
+    Profile, ProfileError, ProfileId, SoundEntry, SoundKind, StoreItemId, StoreKind, Tf2Install,
 };
 
 use self::draft_editor::{EditorEvent, ProfileDraftEditor};
 use self::editor_model::{
-    Draft, Mode, SlotKind, Summary, SummaryRow, card_lines, left_line, mark_missing, summary,
+    Draft, Mode, Picked, SlotKind, Summary, SummaryRow, card_lines, left_line, mark_missing,
+    summary,
 };
 use self::model::ApplyOutcome;
 use self::probe::Tf2Probe;
@@ -51,7 +52,7 @@ use crate::ids;
 use crate::library_events::{LibraryChanged, LibraryEvents};
 use crate::local_messages::{describe_apply_profile, describe_profile};
 use crate::pages::huds::{card_images, top_rounded_picture};
-use crate::remote_images::{ImageKey, RemoteImages};
+use crate::remote_images::{ImageKey, RemoteImage, RemoteImages};
 use crate::services::{OpError, Services, Tf2State, run_blocking, tf2_state};
 use crate::shell::CONTENT_PADDING;
 use crate::shell::confirm::{Confirm, confirm};
@@ -146,6 +147,19 @@ pub struct ProfilesPage {
     library_at: Rc<Cell<(Pixels, Pixels)>>,
     _subscriptions: Vec<Subscription>,
 }
+
+/// What a new draft opened from a library card's "Add to profile" menu starts with: a HUD, a
+/// sound in one role, or a crosshair picked on the board.
+#[derive(Debug, Clone)]
+pub enum NewProfileSeed {
+    Hud(HudEntry),
+    Sound(SoundKind, SoundEntry),
+    Crosshair(CrosshairRef),
+}
+
+/// Asks the shell for the Profiles page with a new draft holding the seed.
+#[derive(Debug, Clone)]
+pub struct NewProfileWith(pub NewProfileSeed);
 
 impl ProfilesPage {
     /// Needs the `Services` and `Tf2Global` globals; starts the first load off the UI thread.
@@ -628,6 +642,15 @@ impl ProfilesPage {
     /// Draft::from_current; a failure toasts and opens nothing. Does nothing while busy or
     /// without TF2.
     pub fn new_profile(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
+        self.open_new(None, cx);
+    }
+
+    /// `new_profile`, with `seed` put in the new draft once it opens. Saves nothing.
+    pub fn new_profile_with(&mut self, seed: NewProfileSeed, cx: &mut Context<Self>) {
+        self.open_new(Some(seed), cx);
+    }
+
+    fn open_new(&mut self, seed: Option<NewProfileSeed>, cx: &mut Context<Self>) {
         if self.is_busy() {
             return;
         }
@@ -671,6 +694,9 @@ impl ProfilesPage {
                         match done {
                             Ok(draft) => {
                                 page.show_draft(None, draft, window, cx);
+                                if let (Some(editor), Some(seed)) = (page.editor(), seed) {
+                                    seed_draft(&editor, seed, window, cx);
+                                }
                                 // Deferred so the click on New profile cannot take focus back.
                                 if let Some(editor) = page.editor() {
                                     window.defer(cx, move |window, cx| {
@@ -753,6 +779,31 @@ impl ProfilesPage {
             .collect();
         images.update(cx, |images, cx| images.want(&self.image_viewer, keys, cx));
     }
+}
+
+// Puts `seed` in a freshly opened draft after its baseline, so the draft reads as changed and
+// its note still describes what is installed.
+fn seed_draft(
+    editor: &Entity<ProfileDraftEditor>,
+    seed: NewProfileSeed,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    editor.update(cx, |e, cx| match seed {
+        NewProfileSeed::Hud(hud) => {
+            e.set_mode(SlotKind::Hud, Mode::Set, cx);
+            e.edit(|d| d.hud = Some(Picked::hud(&hud)), cx);
+        }
+        NewProfileSeed::Sound(kind, sound) => {
+            e.set_mode(SlotKind::Sounds, Mode::Set, cx);
+            e.edit(|d| d.set_sound(kind, Some(Picked::sound(&sound))), cx);
+            e.sync_sound_selects(window, cx);
+        }
+        NewProfileSeed::Crosshair(crosshair) => {
+            e.set_mode(SlotKind::Crosshairs, Mode::Set, cx);
+            (e.picker.clone()).update(cx, |picker, cx| picker.select(Some(crosshair), cx));
+        }
+    });
 }
 
 // The activate job's result: `OpError` cannot carry the unnamed HUDs, so `External` is a value.
@@ -1333,8 +1384,8 @@ struct CardContext {
 }
 
 // The card's picture, `height` tall and cropped to it: the HUD's own for a Set HUD, "TF2's own
-// HUD" for None, and the bare fill for Leave or a HUD without a picture. The active card wears
-// its pill on top.
+// HUD" for None, and the HUD icon other empty cards use for Leave or a HUD whose picture is
+// missing or still loading. The active card wears its pill on top.
 fn card_picture(
     profile: &Profile,
     active: bool,
@@ -1344,45 +1395,58 @@ fn card_picture(
 ) -> AnyElement {
     let theme = cx.theme();
     let id = profile.id();
-    let picture = match profile.hud().as_set() {
-        Some(hud) => {
-            let key = ctx
-                .hud_images
-                .get(hud.folder_name())
-                .map(|url| ImageKey::card(url));
-            let mut area = top_rounded_picture(
-                ids::profile_card_picture(id),
-                ids::profile_card_image(id),
-                key.as_ref(),
-                CARD_RADIUS,
-                cx,
-            );
-            // The shared area's 16:9 ratio outranks a height in layout, so it gives way here.
-            area.style().aspect_ratio = None;
-            area.h(height).into_any_element()
-        }
-        None => {
-            let area = div()
-                .id(ids::profile_card_picture(id))
-                .test_support()
-                .flex()
-                .items_center()
-                .justify_center()
-                .w_full()
-                .h(height)
-                .rounded_t(CARD_RADIUS)
-                .bg(theme.muted);
-            match Mode::of(profile.hud()) {
-                Mode::None => {
-                    let text = tr!("profiles.card.hud_none");
-                    area.aria_label(text.clone())
-                        .text_sm()
-                        .text_color(theme.muted_foreground)
-                        .child(text)
-                        .into_any_element()
-                }
-                Mode::Set | Mode::Leave => area.into_any_element(),
+    let key = profile
+        .hud()
+        .as_set()
+        .and_then(|hud| ctx.hud_images.get(hud.folder_name()))
+        .map(|url| ImageKey::card(url));
+    let ready = key
+        .as_ref()
+        .zip(RemoteImages::global(cx))
+        .is_some_and(|(key, images)| matches!(images.read(cx).image(key), RemoteImage::Ready(_)));
+    let picture = if ready {
+        let mut area = top_rounded_picture(
+            ids::profile_card_picture(id),
+            ids::profile_card_image(id),
+            key.as_ref(),
+            CARD_RADIUS,
+            cx,
+        );
+        // The shared area's 16:9 ratio outranks a height in layout, so it gives way here.
+        area.style().aspect_ratio = None;
+        area.h(height).into_any_element()
+    } else {
+        let area = div()
+            .id(ids::profile_card_picture(id))
+            .test_support()
+            .flex()
+            .items_center()
+            .justify_center()
+            .w_full()
+            .h(height)
+            .rounded_t(CARD_RADIUS)
+            .bg(theme.muted);
+        match Mode::of(profile.hud()) {
+            Mode::None => {
+                let text = tr!("profiles.card.hud_none");
+                area.aria_label(text.clone())
+                    .text_sm()
+                    .text_color(theme.muted_foreground)
+                    .child(text)
+                    .into_any_element()
             }
+            Mode::Set | Mode::Leave => area
+                .child(
+                    div()
+                        .id(ids::profile_card_placeholder(id))
+                        .test_support()
+                        .child(
+                            Icon::new(IconName::Paintbrush)
+                                .large()
+                                .text_color(theme.muted_foreground),
+                        ),
+                )
+                .into_any_element(),
         }
     };
     // The pill is drawn light on dark, the theme's foreground under its background.

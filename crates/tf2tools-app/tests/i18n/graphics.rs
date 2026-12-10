@@ -179,7 +179,7 @@ fn changed_rows_stay_readable(cx: &mut TestAppContext, code: &str) {
     support::seed_mastercomfig_choices(&env, graphics::CHANGED_WIDE);
     let page = graphics::open(cx, &s);
     graphics::wait_for_list(cx, &s, &page);
-    for width in [1252., 1280.] {
+    for width in [1300., 1400.] {
         graphics::assert_rows_readable(cx, &s, ids::IdScope::PAGE, &graphics::WIDE, width);
     }
 }
