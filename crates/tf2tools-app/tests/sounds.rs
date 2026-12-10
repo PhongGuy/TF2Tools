@@ -3,7 +3,7 @@ use crate::support;
 use std::sync::Arc;
 
 use gpui_kit::test::TestWindowExt as _;
-use gpui_kit::{AppContext as _, Entity, TestAppContext, px};
+use gpui_kit::{AppContext as _, ElementId, Entity, TestAppContext, px};
 use tf2tools_app::audio::AudioCall;
 use tf2tools_app::audio::player::NowPlaying;
 use tf2tools_app::ids;
@@ -725,6 +725,102 @@ fn kill_installs_a_vpk_as_the_killsound_wav(cx: &mut TestAppContext) {
         s.win,
         ids::sound_slot_vpk(SoundKind::Killsound)
     ));
+}
+
+// Clicks a card's Hit or Kill and waits for that card to mark the sound as in use.
+fn use_as(cx: &mut TestAppContext, s: &support::ShellWindow, sound: &SoundEntry, kind: SoundKind) {
+    let folder = sound.folder_name();
+    let (button, mark) = match kind {
+        SoundKind::Hitsound => (ids::sound_hit(folder), ids::sound_hit_active(folder)),
+        _ => (ids::sound_kill(folder), ids::sound_kill_active(folder)),
+    };
+    support::click_id(cx, s.win, button);
+    support::wait_real(cx, "the in-use mark", |cx| {
+        support::present(cx, s.win, mark.clone())
+    });
+}
+
+// Which of a card's two slots show the in-use mark, checking each mark replaces its
+// button, is disabled and names what it marks.
+fn in_use(cx: &mut TestAppContext, s: &support::ShellWindow, sound: &SoundEntry) -> (bool, bool) {
+    let folder = sound.folder_name();
+    let check = |cx: &mut TestAppContext, button: ElementId, mark: ElementId, name: &str| {
+        let marked = support::present(cx, s.win, mark.clone());
+        assert_ne!(
+            marked,
+            support::present(cx, s.win, button),
+            "the mark replaces its button"
+        );
+        if marked {
+            assert!(
+                support::disabled_of(cx, s.win, mark.clone()),
+                "the mark is disabled"
+            );
+            assert_eq!(
+                support::label_of(cx, s.win, mark).as_deref(),
+                Some(name),
+                "the mark names its slot"
+            );
+        }
+        marked
+    };
+    (
+        check(
+            cx,
+            ids::sound_hit(folder),
+            ids::sound_hit_active(folder),
+            "Hitsound in use",
+        ),
+        check(
+            cx,
+            ids::sound_kill(folder),
+            ids::sound_kill_active(folder),
+            "Killsound in use",
+        ),
+    )
+}
+
+#[gpui_kit::test]
+fn the_hitsound_card_shows_it_is_in_use(cx: &mut TestAppContext) {
+    let env = support::env();
+    let s = support::shell_window(cx, &env, found(&env));
+    let ding = seed(&s, &env, "Ding", "wav", &wav(441));
+    let boom = seed(&s, &env, "Boom", "wav", &wav(441));
+    let _page = open_sounds(cx, &s);
+    assert_eq!(in_use(cx, &s, &ding), (false, false));
+    use_as(cx, &s, &ding, SoundKind::Hitsound);
+    assert_eq!(in_use(cx, &s, &ding), (true, false));
+    assert_eq!(in_use(cx, &s, &boom), (false, false));
+}
+
+#[gpui_kit::test]
+fn each_card_shows_its_own_slot(cx: &mut TestAppContext) {
+    let env = support::env();
+    let s = support::shell_window(cx, &env, found(&env));
+    let ding = seed(&s, &env, "Ding", "wav", &wav(441));
+    let boom = seed(&s, &env, "Boom", "wav", &wav(441));
+    let _page = open_sounds(cx, &s);
+    use_as(cx, &s, &ding, SoundKind::Hitsound);
+    use_as(cx, &s, &boom, SoundKind::Killsound);
+    assert_eq!(in_use(cx, &s, &ding), (true, false));
+    assert_eq!(in_use(cx, &s, &boom), (false, true));
+    // One sound can fill both slots.
+    use_as(cx, &s, &ding, SoundKind::Killsound);
+    assert_eq!(in_use(cx, &s, &ding), (true, true));
+    assert_eq!(in_use(cx, &s, &boom), (false, false));
+}
+
+#[gpui_kit::test]
+fn replacing_the_hitsound_moves_the_mark(cx: &mut TestAppContext) {
+    let env = support::env();
+    let s = support::shell_window(cx, &env, found(&env));
+    let ding = seed(&s, &env, "Ding", "wav", &wav(441));
+    let boom = seed(&s, &env, "Boom", "wav", &wav(441));
+    let _page = open_sounds(cx, &s);
+    use_as(cx, &s, &ding, SoundKind::Hitsound);
+    use_as(cx, &s, &boom, SoundKind::Hitsound);
+    assert_eq!(in_use(cx, &s, &ding), (false, false));
+    assert_eq!(in_use(cx, &s, &boom), (true, false));
 }
 
 // Sets the shared TF2 state, as Settings or a recheck would.

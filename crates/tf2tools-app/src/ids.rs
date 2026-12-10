@@ -1762,6 +1762,16 @@ pub fn sound_kill(folder: &str) -> ElementId {
     keyed("sound-kill", folder)
 }
 
+/// The disabled mark that takes Hit's place on the card of the sound in use as the hitsound.
+pub fn sound_hit_active(folder: &str) -> ElementId {
+    keyed("sound-hit-active", folder)
+}
+
+/// The disabled mark that takes Kill's place on the card of the sound in use as the killsound.
+pub fn sound_kill_active(folder: &str) -> ElementId {
+    keyed("sound-kill-active", folder)
+}
+
 /// A library sound card's "Add to profile" button, opening the hitsound and killsound menu.
 pub fn sound_add_to_profile(folder: &str) -> ElementId {
     keyed("sound-add-to-profile", folder)

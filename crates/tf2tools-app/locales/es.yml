@@ -1172,6 +1172,8 @@ sounds:
     delete: "Eliminar de la biblioteca"
     hit: "Hit"
     kill: "Kill"
+    hit_in_use: "Hitsound en uso"
+    kill_in_use: "Killsound en uso"
     add_to_profile: "Añadir a un perfil"
     add: "Añadir sonido"
     importing: "Importando..."
