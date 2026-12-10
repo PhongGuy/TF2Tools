@@ -125,15 +125,15 @@ impl PackShare {
     }
 }
 
-/// The two columns `PackShare::of` reads for the Sounds item whose gb_id is `gb`: the members
-/// the library holds (import never repeats one), and the pack size, NULL when any sound of it
-/// records no member.
-fn share_columns(gb: &str) -> String {
+/// The two columns `PackShare::of` reads for the item whose gb_id is `gb`, from the library
+/// `table` (a crate constant): the members the library holds (import never repeats one), and
+/// the pack size, NULL when any entry of it records no member.
+fn share_columns(table: &str, gb: &str) -> String {
     format!(
-        "(SELECT COUNT(l.store_member) FROM library_sounds l WHERE l.store_gb_id = {gb}),
+        "(SELECT COUNT(l.store_member) FROM {table} l WHERE l.store_gb_id = {gb}),
          (SELECT CASE WHEN SUM(l.store_member IS NULL) > 0 THEN NULL
                  ELSE MAX(l.store_pack_size) END
-          FROM library_sounds l WHERE l.store_gb_id = {gb})"
+          FROM {table} l WHERE l.store_gb_id = {gb})"
     )
 }
 
@@ -163,7 +163,7 @@ pub struct StoreCard {
     pub category: Option<String>,
     /// Sounds only: true when the row has a non-empty preview URL.
     pub has_preview: bool,
-    /// Sounds only: set when the library holds some but not all of the item's pack.
+    /// Sounds and Crosshairs: set when the library holds some but not all of the item's pack.
     pub partly_in_library: Option<PackShare>,
     /// Pass to `StoreQuery::with_after` to read the page after this card.
     pub cursor: StoreCursor,
@@ -228,16 +228,23 @@ impl StoreClient {
         Ok(u64::try_from(count).unwrap_or(0))
     }
 
-    /// The share of Sounds item `gb` the library holds, when it holds some but not all of it.
-    pub fn sound_share(&self, gb: GbId) -> Result<Option<PackShare>, QueryError> {
+    /// The share of `kind` item `gb` the library holds, when it holds some but not all of it.
+    /// Only Sounds and Crosshairs come as packs; every other kind gives `Ok(None)`.
+    pub fn pack_share(&self, kind: StoreKind, gb: GbId) -> Result<Option<PackShare>, QueryError> {
+        let table = match kind {
+            StoreKind::Sounds => "library_sounds",
+            StoreKind::Crosshairs => "library_crosshairs",
+            StoreKind::CuratedHuds | StoreKind::GameBananaHuds | StoreKind::Addons => {
+                return Ok(None);
+            }
+        };
         let Ok(column) = i64::try_from(gb.get()) else {
             return Ok(None);
         };
         self.db
             .read(|conn| {
-                conn.query_row(&format!("SELECT {}", share_columns("?1")), [column], |r| {
-                    Ok(PackShare::of(r.get(0)?, r.get(1)?))
-                })
+                let sql = format!("SELECT {}", share_columns(table, "?1"));
+                conn.query_row(&sql, [column], |r| Ok(PackShare::of(r.get(0)?, r.get(1)?)))
             })
             .map_err(database)
     }
@@ -264,16 +271,17 @@ pub(super) fn cards_sql(
         StoreKind::CuratedHuds | StoreKind::Addons => return None,
     };
     let table = kind.table();
-    // Only store_sounds has the category and preview columns; the others select constants.
+    // Only store_sounds has the category and preview columns; Sounds and Crosshairs come as
+    // packs and select their share, and the others select constants.
     let sound_columns = match kind {
         StoreKind::Sounds => format!(
             "s.category, COALESCE(s.preview_url, '') <> '', {}",
-            share_columns("s.gb_id")
+            share_columns(library, "s.gb_id")
         ),
-        StoreKind::CuratedHuds
-        | StoreKind::GameBananaHuds
-        | StoreKind::Crosshairs
-        | StoreKind::Addons => "NULL, 0, 0, NULL".to_owned(),
+        StoreKind::Crosshairs => format!("NULL, 0, {}", share_columns(library, "s.gb_id")),
+        StoreKind::CuratedHuds | StoreKind::GameBananaHuds | StoreKind::Addons => {
+            "NULL, 0, 0, NULL".to_owned()
+        }
     };
     let key = q.sort.column();
     let mut filters = Vec::new();

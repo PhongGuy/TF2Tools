@@ -332,9 +332,10 @@ impl StoreDetail {
         let StoreItemId::GameBanana(gb) = self.item.id else {
             return;
         };
+        let kind = self.item.kind;
         let read = run_blocking(cx, move |s| {
             s.store
-                .sound_share(gb)
+                .pack_share(kind, gb)
                 .map_err(|e| describe_store_status(&e).into_op(tr!("messages.action.read_store")))
         });
         self.share_task = Some(cx.spawn(async move |this, cx| {

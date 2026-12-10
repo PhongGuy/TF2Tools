@@ -173,8 +173,8 @@ impl StoreClient {
     }
 
     /// AlreadyInLibrary when the kind's library table already holds this GameBanana id,
-    /// unless `replaces` names a library HUD of that same item. Sounds refuse only on a row
-    /// with no recorded member, since a recorded one leaves the import to skip it.
+    /// unless `replaces` names a library HUD of that same item. Sounds and Crosshairs refuse only
+    /// on a row with no recorded member, since a recorded one leaves the import to skip it.
     fn refuse_duplicate(
         &self,
         kind: StoreKind,
@@ -206,7 +206,7 @@ impl StoreClient {
                 return Ok(());
             }
         }
-        let unrecorded = if kind == StoreKind::Sounds {
+        let unrecorded = if matches!(kind, StoreKind::Sounds | StoreKind::Crosshairs) {
             " AND store_member IS NULL"
         } else {
             ""
@@ -499,8 +499,8 @@ pub(super) fn import_members(
     // Naming counts every usable member of the pack, so any selection names a member as a
     // whole download does.
     let several = usable_count > 1;
-    let present = recorded_members(db, gb_id)?;
-    let fresh: Vec<&ListedMember> = if has_unrecorded_sound(db, gb_id)? {
+    let present = recorded_members(db, StoreKind::Sounds, gb_id)?;
+    let fresh: Vec<&ListedMember> = if has_unrecorded_member(db, StoreKind::Sounds, gb_id)? {
         Vec::new()
     } else {
         members
@@ -546,35 +546,55 @@ pub(super) fn import_members(
     Ok(imported)
 }
 
-/// The member keys library sounds of `gb_id` already record.
+/// The library table whose entries of a `kind` item record pack members; None for the kinds
+/// that do not come as packs.
+fn member_table(kind: StoreKind) -> Option<&'static str> {
+    match kind {
+        StoreKind::Sounds => Some("library_sounds"),
+        StoreKind::Crosshairs => Some("library_crosshairs"),
+        StoreKind::CuratedHuds | StoreKind::GameBananaHuds | StoreKind::Addons => None,
+    }
+}
+
+/// The member keys library entries of `kind` item `gb_id` already record; empty for the
+/// kinds that do not come as packs.
 pub(super) fn recorded_members(
     db: &Database,
+    kind: StoreKind,
     gb_id: GbId,
 ) -> Result<HashSet<String>, DownloadError> {
-    let Ok(column) = i64::try_from(gb_id.get()) else {
+    let (Some(table), Ok(column)) = (member_table(kind), i64::try_from(gb_id.get())) else {
         return Ok(HashSet::new());
     };
+    // The table name comes from `member_table`, never caller text.
     db.read(|conn| {
-        conn.prepare(
-            "SELECT store_member FROM library_sounds
-             WHERE store_gb_id = ?1 AND store_member IS NOT NULL",
-        )?
+        conn.prepare(&format!(
+            "SELECT store_member FROM {table}
+             WHERE store_gb_id = ?1 AND store_member IS NOT NULL"
+        ))?
         .query_map([column], |r| r.get(0))?
         .collect()
     })
     .map_err(database)
 }
 
-/// Whether a library sound of `gb_id` records no member, as one imported before members
-/// were recorded does; such a sound stands for every member of its item.
-pub(super) fn has_unrecorded_sound(db: &Database, gb_id: GbId) -> Result<bool, DownloadError> {
-    let Ok(column) = i64::try_from(gb_id.get()) else {
+/// Whether a library entry of `kind` item `gb_id` records no member, as one imported before
+/// members were recorded does; such an entry stands for every member of its item. False for
+/// the kinds that do not come as packs.
+pub(super) fn has_unrecorded_member(
+    db: &Database,
+    kind: StoreKind,
+    gb_id: GbId,
+) -> Result<bool, DownloadError> {
+    let (Some(table), Ok(column)) = (member_table(kind), i64::try_from(gb_id.get())) else {
         return Ok(false);
     };
     db.read(|conn| {
         conn.query_row(
-            "SELECT COUNT(*) > 0 FROM library_sounds
-             WHERE store_gb_id = ?1 AND store_member IS NULL",
+            &format!(
+                "SELECT COUNT(*) > 0 FROM {table}
+                 WHERE store_gb_id = ?1 AND store_member IS NULL"
+            ),
             [column],
             |r| r.get(0),
         )

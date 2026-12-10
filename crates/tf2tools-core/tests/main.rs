@@ -273,6 +273,7 @@ mod setting_pictures_shoot;
 mod settings;
 mod sound_install;
 mod store_cards;
+mod store_crosshair_share;
 mod store_download;
 mod store_download_media;
 mod store_favorites;

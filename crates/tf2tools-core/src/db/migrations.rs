@@ -3,7 +3,7 @@
 use rusqlite::Connection;
 
 /// The newest schema this build understands. v5 stopped at 9; v6 steps start at 10.
-pub(crate) const SCHEMA_VERSION: u32 = 27;
+pub(crate) const SCHEMA_VERSION: u32 = 28;
 
 /// One migration step: SQL to run, then columns to add when missing.
 struct Step {
@@ -193,6 +193,15 @@ const STEPS: &[Step] = &[
         version: 27,
         sql: "",
         add_columns: &[("library_sounds", "store_pack_size", "INTEGER")],
+    },
+    // v6 step 28: the pack member a store crosshair came from and its pack's usable count.
+    Step {
+        version: 28,
+        sql: "",
+        add_columns: &[
+            ("library_crosshairs", "store_member", "TEXT"),
+            ("library_crosshairs", "store_pack_size", "INTEGER"),
+        ],
     },
 ];
 

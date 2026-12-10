@@ -871,7 +871,10 @@ async fn a_partly_downloaded_pack_says_how_many_of_its_sounds_are_in() {
         .unwrap();
     // One of the pack's two usable members is in.
     assert_eq!(share(card(&env).partly_in_library), Some((1, 2)));
-    assert_eq!(share(env.client.sound_share(gb).unwrap()), Some((1, 2)));
+    assert_eq!(
+        share(env.client.pack_share(StoreKind::Sounds, gb).unwrap()),
+        Some((1, 2))
+    );
     env.client
         .download_members(&file, &keys(&["a.zip/hitsound.wav"]), &|_| {})
         .await
@@ -879,7 +882,10 @@ async fn a_partly_downloaded_pack_says_how_many_of_its_sounds_are_in() {
     let whole = card(&env);
     assert!(whole.in_library);
     assert_eq!(share(whole.partly_in_library), None);
-    assert_eq!(share(env.client.sound_share(gb).unwrap()), None);
+    assert_eq!(
+        share(env.client.pack_share(StoreKind::Sounds, gb).unwrap()),
+        None
+    );
 }
 
 #[tokio::test]
@@ -896,5 +902,12 @@ async fn a_sound_without_a_recorded_pack_size_counts_as_the_whole_item() {
     let shown = card(&env);
     assert!(shown.in_library);
     assert_eq!(share(shown.partly_in_library), None);
-    assert_eq!(share(env.client.sound_share(GbId::new(GB)).unwrap()), None);
+    assert_eq!(
+        share(
+            env.client
+                .pack_share(StoreKind::Sounds, GbId::new(GB))
+                .unwrap()
+        ),
+        None
+    );
 }

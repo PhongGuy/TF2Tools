@@ -5,7 +5,7 @@ use std::path::Path;
 use std::sync::{Arc, PoisonError};
 
 use super::download::{
-    Target, extract_dir, has_unrecorded_sound, import_members, io_at, recorded_members, save_name,
+    Target, extract_dir, has_unrecorded_member, import_members, io_at, recorded_members, save_name,
     target,
 };
 use super::unpack::{ListedMember, no_usable_reason, sound_members};
@@ -271,8 +271,8 @@ impl StoreClient {
 
     /// The listing of `pack`, with `in_library` read fresh from the database.
     fn pack_listing(&self, pack: &OpenPack, gb_id: GbId) -> Result<PackListing, DownloadError> {
-        let recorded = recorded_members(&self.db, gb_id)?;
-        let unrecorded = has_unrecorded_sound(&self.db, gb_id)?;
+        let recorded = recorded_members(&self.db, StoreKind::Sounds, gb_id)?;
+        let unrecorded = has_unrecorded_member(&self.db, StoreKind::Sounds, gb_id)?;
         let members = pack
             .members
             .iter()
