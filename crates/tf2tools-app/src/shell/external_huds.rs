@@ -212,17 +212,53 @@ pub async fn ask_external(
     ExternalPlan::from_answer(answer.recv().await.ok()?, huds)
 }
 
-// Opens the dialog over the window. Enter takes the default, the choice that loses nothing;
-// Escape cancels. The first answer wins through the one-slot channel.
 fn external_huds_dialog(
     action: HudAction,
     huds: &[ExternalHud],
     window: &mut Window,
     cx: &mut App,
 ) -> async_channel::Receiver<ExternalAnswer> {
-    let (tx, rx) = async_channel::bounded(1);
     let (title, description, discard_label) = dialog_text(action, huds);
-    let (title, description): (SharedString, SharedString) = (title.into(), description.into());
+    keep_dialog(
+        HUD_KEEP_IDS,
+        (title.into(), description.into(), discard_label),
+        window,
+        cx,
+    )
+}
+
+/// The element ids of one keep, replace or cancel question.
+#[derive(Debug, Clone, Copy)]
+pub struct KeepIds {
+    pub dialog: &'static str,
+    pub title: &'static str,
+    pub description: &'static str,
+    pub keep: &'static str,
+    pub discard: &'static str,
+    pub cancel: &'static str,
+}
+
+/// The ids the question about HUDs uses.
+pub const HUD_KEEP_IDS: KeepIds = KeepIds {
+    dialog: ids::EXTERNAL_HUDS_DIALOG,
+    title: ids::EXTERNAL_HUDS_TITLE,
+    description: ids::EXTERNAL_HUDS_DESCRIPTION,
+    keep: ids::EXTERNAL_HUDS_KEEP,
+    discard: ids::EXTERNAL_HUDS_DISCARD,
+    cancel: ids::EXTERNAL_HUDS_CANCEL,
+};
+
+/// Opens the keep, replace or cancel question over the window with `text`'s title,
+/// description and destructive button's label. Enter takes the default, the choice that
+/// loses nothing; Escape cancels. The first answer wins through the one-slot channel.
+pub fn keep_dialog(
+    ids: KeepIds,
+    text: (SharedString, SharedString, SharedString),
+    window: &mut Window,
+    cx: &mut App,
+) -> async_channel::Receiver<ExternalAnswer> {
+    let (tx, rx) = async_channel::bounded(1);
+    let (title, description, discard_label) = text;
     // Deferred so a menu restoring focus after its click handler cannot pull focus out.
     window.defer(cx, move |window, cx| {
         let frame = DialogFrame::new(DIALOG_WIDTH);
@@ -251,7 +287,7 @@ fn external_huds_dialog(
                 .child(
                     frame.measure(
                         v_flex()
-                            .id(ids::EXTERNAL_HUDS_DIALOG)
+                            .id(ids.dialog)
                             .test_support()
                             .gap_4()
                             .child(
@@ -259,7 +295,7 @@ fn external_huds_dialog(
                                     .gap_2()
                                     .child(
                                         div()
-                                            .id(ids::EXTERNAL_HUDS_TITLE)
+                                            .id(ids.title)
                                             .aria_label(title.clone())
                                             .test_support()
                                             .text_lg()
@@ -268,7 +304,7 @@ fn external_huds_dialog(
                                     )
                                     .child(
                                         div()
-                                            .id(ids::EXTERNAL_HUDS_DESCRIPTION)
+                                            .id(ids.description)
                                             .aria_label(description.clone())
                                             .test_support()
                                             .text_sm()
@@ -283,17 +319,17 @@ fn external_huds_dialog(
                                     .justify_end()
                                     .gap_2()
                                     .child(
-                                        button(ids::EXTERNAL_HUDS_CANCEL, ExternalAnswer::Cancel)
+                                        button(ids.cancel, ExternalAnswer::Cancel)
                                             .outline()
                                             .label(tr!("confirm.cancel")),
                                     )
                                     .child(
-                                        button(ids::EXTERNAL_HUDS_DISCARD, ExternalAnswer::Discard)
+                                        button(ids.discard, ExternalAnswer::Discard)
                                             .danger()
                                             .label(discard_label.clone()),
                                     )
                                     .child(
-                                        button(ids::EXTERNAL_HUDS_KEEP, ExternalAnswer::Keep)
+                                        button(ids.keep, ExternalAnswer::Keep)
                                             .primary()
                                             .label(tr!("external_huds.dialog.keep")),
                                     ),
