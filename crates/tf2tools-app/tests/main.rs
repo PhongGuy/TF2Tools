@@ -100,6 +100,7 @@ mod hud_copy_update;
 mod hud_download_update;
 mod hud_gb_update;
 mod hud_installed_edit;
+mod hud_layout;
 mod hud_maker;
 mod hud_maker_align;
 mod hud_maker_align_editor;

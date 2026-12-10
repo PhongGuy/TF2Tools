@@ -1,6 +1,7 @@
 //! The HUD Store's Curated tab: every hud-db HUD read once, filtered in memory with v5's
 //! toolbar, on a virtualized card grid.
 
+use std::cell::Cell;
 use std::collections::{BTreeSet, HashSet};
 use std::ops::Range;
 use std::rc::Rc;
@@ -11,13 +12,13 @@ use gpui_kit::component::button::{
 };
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::input::{InputEvent, InputState};
-use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, h_flex, v_flex};
+use gpui_kit::component::{ActiveTheme as _, Disableable as _, Icon, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, Entity, FontWeight, InteractiveElement as _,
     IntoElement, ObjectFit, ParentElement as _, Pixels, Render, ScrollHandle, SharedString,
     StatefulInteractiveElement as _, Styled as _, StyledImage as _, Subscription, Task,
-    TestSupportExt as _, Window, div, img, px,
+    TestSupportExt as _, Window, canvas, div, img, px,
 };
 use tf2tools_core::{Favorite, Provenance, StoreItemId, StoreKind};
 
@@ -33,6 +34,7 @@ use crate::pages::common::{
 };
 use crate::remote_images::{ImageKey, RemoteImage, RemoteImages};
 use crate::services::{OpError, run_blocking};
+use crate::shell::CONTENT_PADDING;
 use crate::store_detail::{DetailItem, OnTag, open_detail};
 use crate::store_download::{DownloadEvent, StoreDownloads, download_button};
 use crate::store_messages::read_failed;
@@ -98,6 +100,10 @@ pub struct CuratedTab {
     /// Set while the HUD Store is away; the tab then holds its reloads and image wants.
     hidden: bool,
     on_facet: OnFacet,
+    /// The HUD Store page's scroll, which the grid's floor is measured against.
+    page_scroll: Option<ScrollHandle>,
+    /// Last frame's grid top within the scrolled page and the page's height.
+    grid_at: Rc<Cell<(Pixels, Pixels)>>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -187,10 +193,55 @@ impl CuratedTab {
             load: None,
             hidden: false,
             on_facet,
+            page_scroll: None,
+            grid_at: Rc::default(),
             _subscriptions: subscriptions,
         };
         tab.reload(cx);
         tab
+    }
+
+    /// Measures the grid against `scroll`, the page's scroll, so a page too short for the
+    /// toolbar and a card row gives the grid the page's whole height.
+    pub fn in_page(self, scroll: ScrollHandle) -> Self {
+        Self {
+            page_scroll: Some(scroll),
+            ..self
+        }
+    }
+
+    // One card row at least. When the open filters leave less than that under them, the grid
+    // takes the page's height, so scrolling the page to its end shows the whole grid.
+    fn grid_floor(&self) -> Pixels {
+        let floor = self.grid.row_height_for(card_height);
+        let (top, height) = self.grid_at.get();
+        if height > px(0.) && height - top - CONTENT_PADDING < floor {
+            floor.max(height - CONTENT_PADDING)
+        } else {
+            floor
+        }
+    }
+
+    // A canvas over the grid box recording its top in the scrolled page and the page's height;
+    // a change asks for another frame, since the floor reads them.
+    fn grid_watch(&self) -> Option<impl IntoElement> {
+        let (measured, page) = (Rc::clone(&self.grid_at), self.page_scroll.clone()?);
+        Some(
+            canvas(
+                move |bounds, window, _| {
+                    let page_bounds = page.bounds();
+                    let top = bounds.origin.y - page_bounds.origin.y - page.offset().y;
+                    let at = (top, page_bounds.size.height);
+                    if measured.get() != at {
+                        measured.set(at);
+                        window.request_animation_frame();
+                    }
+                },
+                |_, _, _, _| {},
+            )
+            .absolute()
+            .size_full(),
+        )
     }
 
     /// True once a load has ended, read or failed.
@@ -371,7 +422,7 @@ impl CuratedTab {
     // A chip's click: selects `value` on `facet`, never deselecting it, and opens the facet rows
     // so the selection shows.
     fn select_facet(&mut self, facet: Facet, value: &str, cx: &mut Context<Self>) {
-        if !self.filter.selected(facet).contains(value) {
+        if !self.filter.is_selected(facet, value) {
             self.edit_filter(|f| f.toggle(facet, value), cx);
         }
         if !self.more {
@@ -515,19 +566,29 @@ impl CuratedTab {
                                         ),
                                     )
                                     // v5 offers Clear only under hasActiveFilters; Favorites counts.
-                                    .children(
-                                        (self.filter.is_active() || self.favorites_only).then(
-                                            || {
-                                                Button::new(ids::STORE_FILTER_CLEAR)
+                                    // Without a filter an unseen stand-in keeps its room, so
+                                    // Favorites never moves.
+                                    .child(if self.filter.is_active() || self.favorites_only {
+                                        Button::new(ids::STORE_FILTER_CLEAR)
+                                            .ghost()
+                                            .icon(IconName::X)
+                                            .label(tr!("hud_store.filter.clear"))
+                                            .on_click(cx.listener(|tab, _, window, cx| {
+                                                tab.clear(window, cx)
+                                            }))
+                                            .into_any_element()
+                                    } else {
+                                        div()
+                                            .invisible()
+                                            .child(
+                                                Button::new(ids::STORE_FILTER_CLEAR_SPACE)
                                                     .ghost()
                                                     .icon(IconName::X)
                                                     .label(tr!("hud_store.filter.clear"))
-                                                    .on_click(cx.listener(|tab, _, window, cx| {
-                                                        tab.clear(window, cx)
-                                                    }))
-                                            },
-                                        ),
-                                    )
+                                                    .disabled(true),
+                                            )
+                                            .into_any_element()
+                                    })
                                     .child(
                                         Button::new(ids::STORE_FILTER_MORE)
                                             .ghost()
@@ -560,7 +621,6 @@ impl CuratedTab {
             .zip(&self.facet_values)
             .filter(|(_, values)| !values.is_empty())
             .map(|(&facet, values)| {
-                let selected = self.filter.selected(facet);
                 h_flex()
                     .gap_2()
                     .flex_wrap()
@@ -576,7 +636,7 @@ impl CuratedTab {
                         chip(
                             ids::store_filter(facet.key(), value),
                             value.clone(),
-                            selected.contains(value),
+                            self.filter.is_selected(facet, value),
                         )
                         .on_click(cx.listener(move |tab, _, _, cx| {
                             tab.edit_filter(|f| f.toggle(facet, &owned), cx)
@@ -900,7 +960,8 @@ impl Render for CuratedTab {
         self.follow_language(window, cx);
         // v5's `flex flex-col gap-6`: the first card row sits 24 px under the toolbar.
         let viewport_width = window.viewport_size().width;
-        // The grid never gets shorter than one card row; open filters scroll the page instead.
+        // The grid never gets shorter than one card row; open filters scroll the page instead,
+        // and the grid's floor then fills the page so its last row can scroll into view.
         v_flex()
             .flex_1()
             .gap_6()
@@ -913,8 +974,10 @@ impl Render for CuratedTab {
             .children(self.error_line(cx))
             .child(
                 div()
+                    .relative()
                     .flex_1()
-                    .min_h(self.grid.row_height_for(card_height))
+                    .min_h(self.grid_floor())
+                    .children(self.grid_watch())
                     .children(self.body(viewport_width, cx)),
             )
             .when(!self.missing.is_empty(), |this| {

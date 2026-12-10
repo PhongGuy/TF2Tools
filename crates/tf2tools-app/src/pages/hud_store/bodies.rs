@@ -54,8 +54,8 @@ pub fn curated_body(on_facet: Option<OnFacet>) -> DetailBody {
             .gap_3()
             .children(
                 hud.release_date
-                    .as_ref()
-                    .map(|d| text_row(cx, tr!("hud_store.detail.released", date = d))),
+                    .as_deref()
+                    .map(|d| date_row(cx, released_text(d))),
             )
             .children(tag_row(
                 "flags",
@@ -144,7 +144,7 @@ pub fn gamebanana_body(on_tag: Option<OnTag>) -> DetailBody {
     DetailBody::new(move |item: &StoreItem, window: &mut Window, cx: &mut App| {
         v_flex()
             .gap_3()
-            .children(added_text(item.date_added()).map(|a| text_row(cx, a.to_string())))
+            .children(added_text(item.date_added()).map(|a| date_row(cx, a)))
             // v5's Stats row: the like and view counts as icon stats.
             .child(
                 h_flex()
@@ -193,6 +193,25 @@ pub fn added_text(unix: i64) -> Option<SharedString> {
             date = format::month_day_year(d.date_naive())
         )
     })
+}
+
+/// "Released Apr 1, 2015" for hud-db's ISO release date, worded as GameBanana's added date;
+/// a date that does not parse reads as hud-db wrote it.
+pub fn released_text(date: &str) -> SharedString {
+    let date = chrono::NaiveDate::parse_from_str(date, "%Y-%m-%d").map_or_else(
+        |_| SharedString::from(date.to_owned()),
+        format::month_day_year,
+    );
+    tr!("hud_store.detail.released", date = date)
+}
+
+// Both HUD stores' date line, under one id so the two details read alike.
+fn date_row(cx: &App, text: SharedString) -> impl IntoElement {
+    crate::widgets::labelled(
+        div().text_sm().text_color(cx.theme().muted_foreground),
+        ids::STORE_DETAIL_DATE,
+        text,
+    )
 }
 
 fn text_row(cx: &App, text: impl Into<SharedString>) -> Div {

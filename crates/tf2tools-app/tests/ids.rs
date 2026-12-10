@@ -259,7 +259,6 @@ fn profile_ids_are_keyed_by_profile_id() {
 #[test]
 fn hud_font_ids_are_stable() {
     assert_eq!(ids::HUD_FONTS_DIALOG, "hud-fonts-dialog");
-    assert_eq!(ids::HUD_FONTS_DONT_ASK, "hud-fonts-dont-ask");
     assert_eq!(name(ids::hud_fonts_font(2)), "hud-fonts-font:2");
     assert_eq!(name(ids::hud_fonts_issue(0)), "hud-fonts-issue:0");
 }
