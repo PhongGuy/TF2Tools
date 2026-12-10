@@ -981,7 +981,7 @@ confirm:
     in_tf2: "Il est aussi retiré de TF2."
   crosshair_used: { one: "%{count} arme l'utilise et reprendra le viseur par défaut.", other: "%{count} armes l'utilisent et reprendront le viseur par défaut." }
   reset_crosshairs:
-    title: "Réinitialiser tous les viseurs ?"
+    title: "Réinitialiser tous les viseurs\u00A0?"
     body: { one: "%{count} arme reprend le viseur par défaut. Votre bibliothèque garde tous les viseurs.", other: "%{count} armes reprennent le viseur par défaut. Votre bibliothèque garde tous les viseurs." }
   remove: "Retirer"
   delete_addon:

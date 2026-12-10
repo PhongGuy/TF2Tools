@@ -105,11 +105,14 @@ pub fn toast(
     );
 }
 
+/// What a toast's button does when clicked.
+pub type OnToastAction = Rc<dyn Fn(&mut Window, &mut App)>;
+
 /// A toast's one button: its id, its label and what a click does before the toast closes.
 pub struct ToastAction {
     pub id: &'static str,
     pub label: SharedString,
-    pub on_click: Rc<dyn Fn(&mut Window, &mut App)>,
+    pub on_click: OnToastAction,
 }
 
 /// As `toast`, with `action`'s button beside the text. It still hides after the usual time,
