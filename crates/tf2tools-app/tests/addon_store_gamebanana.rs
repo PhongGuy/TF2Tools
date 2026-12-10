@@ -1639,3 +1639,37 @@ fn a_card_without_tags_shows_its_profile_s_tags(cx: &mut TestAppContext) {
         Some("Resolution: 1920x1080")
     );
 }
+
+#[gpui_kit::test]
+fn escape_and_the_clear_button_empty_the_search_and_rerun_it(cx: &mut TestAppContext) {
+    let (env, server) = (support::env(), support::StoreServer::start());
+    server.mount_gb_categories(7951, &[(7962, "The Scout")]);
+    server.mount_gb_index(
+        7951,
+        MD,
+        1,
+        support::gb_listing(vec![support::gb_addon(9, 7951, None)], true),
+    );
+    server.mount_gb_search(
+        1,
+        support::gb_listing(vec![support::gb_addon(1, 7951, None)], true),
+    );
+    let w = window(cx, &env, &server);
+    let tab = open_tab(cx, &w, "skins");
+    settled(cx, &tab, "the first step");
+    let input = cx.update(|cx| tab.read(cx).search_input().clone());
+    support::assert_search_clears(cx, w.win, &input, ids::ADDON_SEARCH_CLEAR);
+    // `set_value` fills the box without an edit event, so the query runs through `search_typed`.
+    cx.update_window(w.win, |_, window, cx| {
+        input.update(cx, |st, cx| st.set_value("pink", window, cx))
+    })
+    .unwrap();
+    cx.update(|cx| tab.update(cx, |t, cx| t.search_typed("pink".into(), cx)));
+    cx.executor().advance_clock(SEARCH_DEBOUNCE);
+    let first =
+        |cx: &mut TestAppContext| cx.update(|cx| tab.read(cx).cards().first().map(|c| c.id.get()));
+    support::wait_real(cx, "the search", |cx| first(cx) == Some(1));
+    support::click_id(cx, w.win, ids::ADDON_SEARCH_CLEAR);
+    cx.executor().advance_clock(SEARCH_DEBOUNCE);
+    support::wait_real(cx, "the listing again", |cx| first(cx) == Some(9));
+}

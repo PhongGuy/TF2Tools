@@ -719,6 +719,8 @@ pub const SOUND_PLAYER_VOLUME: &str = "sound-player-volume";
 pub const SOUND_PLAYER_VOLUME_VALUE: &str = "sound-player-volume-value";
 /// Wraps a store grid's search input.
 pub const STORE_SEARCH: &str = "store-search";
+/// The x inside a store grid's search box that empties it; present only while it holds text.
+pub const STORE_SEARCH_CLEAR: &str = "store-search-clear";
 /// Wraps a store grid's sort select: "Most Liked", "Most Viewed" or "Newest".
 pub const STORE_SORT: &str = "store-sort";
 /// The "Sort:" label before a store's sort select.
@@ -836,6 +838,8 @@ pub const ADDON_STORE_TAB_GROUP: &str = "addon-store-tab-group";
 pub const ADDON_STORE_SECTION_TABS: &str = "addon-store-section-tabs";
 /// Wraps a GameBanana add-on tab's search input.
 pub const ADDON_SEARCH: &str = "addon-search";
+/// The x inside a GameBanana add-on tab's search box that empties it; present only while it holds text.
+pub const ADDON_SEARCH_CLEAR: &str = "addon-search-clear";
 /// Wraps a GameBanana add-on tab's sort select.
 pub const ADDON_SORT: &str = "addon-sort";
 /// The "Sort:" label before a GameBanana add-on tab's sort select.
@@ -2988,6 +2992,8 @@ pub const MAPS_SOURCE_GROUP: &str = "maps-source-group";
 pub const MAPS_GB_INFO: &str = "maps-gb-info";
 /// Wraps the GameBanana maps search box.
 pub const MAPS_GB_SEARCH: &str = "maps-gb-search";
+/// The x inside the GameBanana maps search box that empties it; present only while it holds text.
+pub const MAPS_GB_SEARCH_CLEAR: &str = "maps-gb-search-clear";
 /// Wraps the GameBanana maps sort select.
 pub const MAPS_GB_SORT: &str = "maps-gb-sort";
 /// Wraps the GameBanana maps gamemode select.

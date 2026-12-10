@@ -7,9 +7,9 @@ use std::rc::Rc;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::input::{Input, InputEvent, InputState};
+use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::select::{Select, SelectEvent, SelectItem, SelectState};
-use gpui_kit::component::{ActiveTheme as _, Icon, IndexPath, h_flex, v_flex};
+use gpui_kit::component::{ActiveTheme as _, IndexPath, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, ElementId, Entity, FontWeight,
@@ -42,6 +42,7 @@ use crate::tokio_bridge;
 use crate::widgets::card_grid::{CardGrid, SHELL_CHROME_WIDTH, columns_for_store};
 use crate::widgets::label_option::LabelOption;
 use crate::widgets::labelled;
+use crate::widgets::search::search_input;
 use crate::widgets::store_error::store_error_line;
 
 /// The most columns an add-on grid lays out.
@@ -266,7 +267,11 @@ impl AddonTab {
             let _ = this.update(cx, |tab, cx| tab.next_step(cx));
         });
         let placeholder = search_placeholder(section);
-        let search_input = cx.new(|cx| InputState::new(window, cx).placeholder(placeholder));
+        let search_input = cx.new(|cx| {
+            InputState::new(window, cx)
+                .placeholder(placeholder)
+                .clean_on_escape()
+        });
         let sort_select =
             cx.new(|cx| SelectState::new(sort_rows(), Some(IndexPath::default()), window, cx));
         let rows = category_rows(&[]);
@@ -351,6 +356,11 @@ impl AddonTab {
         tab.categories_task = Some(tab.load_categories(section.root_category(), window, cx));
         tab.restart(cx);
         tab
+    }
+
+    /// The store search box.
+    pub fn search_input(&self) -> &Entity<InputState> {
+        &self.search_input
     }
 
     /// The order the tab lists the section in.
@@ -874,9 +884,8 @@ impl AddonTab {
             .child(select(
                 ids::ADDON_SEARCH,
                 288.,
-                Input::new(&self.search_input)
+                search_input(&self.search_input, ids::ADDON_SEARCH_CLEAR, muted, cx)
                     .h_9()
-                    .prefix(Icon::new(IconName::Search).text_color(muted))
                     .into_any_element(),
             ))
             .child(

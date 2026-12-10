@@ -10,7 +10,7 @@ use gpui_kit::component::button::{
     Button, ButtonVariants as _, Toggle, ToggleGroup, ToggleVariants as _,
 };
 use gpui_kit::component::checkbox::Checkbox;
-use gpui_kit::component::input::{Input, InputEvent, InputState};
+use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -40,6 +40,7 @@ use crate::sync::{SyncEvent, sync_hub};
 use crate::widgets::Named as _;
 use crate::widgets::card_grid::{CardGrid, SHELL_CHROME_WIDTH, columns_for_store};
 use crate::widgets::labelled;
+use crate::widgets::search::search_input;
 use crate::widgets::store_error::store_error_line;
 
 const KIND: StoreKind = StoreKind::CuratedHuds;
@@ -103,8 +104,11 @@ pub struct CuratedTab {
 impl CuratedTab {
     /// Needs the `Services` global. Presets the OS filter to the running OS, then loads.
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let search =
-            cx.new(|cx| InputState::new(window, cx).placeholder(tr!("store_grid.search.huds")));
+        let search = cx.new(|cx| {
+            InputState::new(window, cx)
+                .placeholder(tr!("store_grid.search.huds"))
+                .clean_on_escape()
+        });
         let mut subscriptions = vec![cx.subscribe(&search, |tab, input, event, cx| {
             if matches!(event, InputEvent::Change) {
                 let text = input.read(cx).value().to_string();
@@ -232,6 +236,11 @@ impl CuratedTab {
     /// The starred HUDs the store no longer lists, read while the Favorites filter is on.
     pub fn missing(&self) -> &[Favorite] {
         &self.missing
+    }
+
+    /// The store search box.
+    pub fn search_input(&self) -> &Entity<InputState> {
+        &self.search
     }
 
     /// Filters on `text` at once; the list is in memory, so there is no debounce.
@@ -441,9 +450,8 @@ impl CuratedTab {
                             .test_support()
                             .w(px(288.))
                             .child(
-                                Input::new(&self.search)
-                                    .h_9()
-                                    .prefix(Icon::new(IconName::Search).text_color(muted)),
+                                search_input(&self.search, ids::STORE_SEARCH_CLEAR, muted, cx)
+                                    .h_9(),
                             ),
                     )
                     .child(labelled(
