@@ -23,6 +23,9 @@ pub struct CurrentSetup {
     pub crosshairs: Vec<ProfileCrosshair>,
     /// Whether `tf2tools-crosshairs` holds weapon scripts while the library assigns none.
     pub unmanaged_crosshairs: bool,
+    /// Whether the library assigns crosshairs while `tf2tools-crosshairs` holds no weapon
+    /// scripts, as after Remove from TF2.
+    pub crosshairs_out_of_game: bool,
     /// Set: the managed choices; None: mastercomfig not installed; Leave: not managed.
     pub graphics: SlotMode<ProfileGraphics>,
     /// The installed library mastercomfig add-ons, sorted.
@@ -70,9 +73,11 @@ impl Library {
                 });
         let assignments = self.assignments()?;
         // An apply would rebuild or remove the folder from the assignments, so scripts
-        // there with nothing assigned are someone else's.
-        let unmanaged_crosshairs =
-            assignments.is_empty() && self.installed_crosshairs(tf2)?.script_count() > 0;
+        // there with nothing assigned are someone else's, and assignments with no scripts
+        // there are saved choices the game does not have.
+        let in_game = self.installed_crosshairs(tf2)?.script_count() > 0;
+        let unmanaged_crosshairs = assignments.is_empty() && in_game;
+        let crosshairs_out_of_game = !assignments.is_empty() && !in_game;
         let crosshairs = self
             .db
             .read(|conn| Ok(assigned_crosshairs(conn, &assignments)))
@@ -99,6 +104,7 @@ impl Library {
             unmanaged_sounds,
             crosshairs,
             unmanaged_crosshairs,
+            crosshairs_out_of_game,
             graphics,
             addons,
         })
