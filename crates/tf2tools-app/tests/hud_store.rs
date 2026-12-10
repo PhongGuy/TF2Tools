@@ -1054,3 +1054,22 @@ fn a_curated_detail_flag_closes_the_detail_and_selects_the_flag(cx: &mut TestApp
             .contains(first.as_str())
     }));
 }
+
+#[gpui_kit::test]
+fn escape_and_the_clear_button_empty_the_search(cx: &mut TestAppContext) {
+    let env = support::env();
+    let server = support::StoreServer::start();
+    let (win, _, tab) = open(cx, &env, &server);
+    let input = cx.update(|cx| tab.read(cx).search_input().clone());
+    support::assert_search_clears(cx, win, &input, ids::STORE_SEARCH_CLEAR);
+    let all = shown(cx, &tab);
+    // `set_value` fills the box without an edit event, so the filter runs through `set_search`.
+    cx.update_window(win, |_, window, cx| {
+        input.update(cx, |st, cx| st.set_value("zzzq", window, cx))
+    })
+    .unwrap();
+    cx.update(|cx| tab.update(cx, |t, cx| t.set_search("zzzq".into(), cx)));
+    assert!(shown(cx, &tab).is_empty());
+    support::click_id(cx, win, ids::STORE_SEARCH_CLEAR);
+    assert_eq!(shown(cx, &tab), all, "clearing shows every HUD again");
+}

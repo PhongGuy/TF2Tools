@@ -643,3 +643,57 @@ fn a_detail_tag_closes_the_detail_and_filters(cx: &mut TestAppContext) {
         .unwrap();
     assert!(!open, "the detail stayed open");
 }
+
+#[gpui_kit::test]
+fn escape_and_the_clear_button_empty_the_search_and_rerun_it(cx: &mut TestAppContext) {
+    let env = support::env();
+    let server = support::StoreServer::start();
+    let (win, page) = support::store_window(cx, &env, &server, seed, CrosshairStorePage::new);
+    support::wait_real(cx, "the grid", |cx| {
+        cx.update(|cx| page.read(cx).grid().read(cx).is_loaded())
+    });
+    let grid = cx.update(|cx| page.read(cx).grid().clone());
+    let input = cx.update(|cx| grid.read(cx).search_input().clone());
+    support::assert_search_clears(cx, win, &input, ids::STORE_SEARCH_CLEAR);
+    // `set_value` fills the box without an edit event, so the query runs through `search`.
+    cx.update_window(win, |_, window, cx| {
+        input.update(cx, |st, cx| st.set_value("Cross 2", window, cx))
+    })
+    .unwrap();
+    search(cx, win, &page, "Cross 2", 1);
+    support::click_id(cx, win, ids::STORE_SEARCH_CLEAR);
+    cx.executor().advance_clock(SEARCH_DEBOUNCE);
+    support::wait_real(cx, "the cleared search", |cx| {
+        cx.update(|cx| grid.read(cx).shown() == Some(3) && !grid.read(cx).is_loading())
+    });
+    assert_eq!(shown_ids(cx, &page), [gb(3), gb(2), gb(1)]);
+}
+
+#[gpui_kit::test]
+fn escape_closes_an_open_detail_and_keeps_the_search(cx: &mut TestAppContext) {
+    let env = support::env();
+    let server = support::StoreServer::start();
+    let (win, page) = support::store_window(cx, &env, &server, seed, CrosshairStorePage::new);
+    support::wait_real(cx, "the grid", |cx| {
+        cx.update(|cx| page.read(cx).grid().read(cx).is_loaded())
+    });
+    let input = cx.update(|cx| page.read(cx).grid().read(cx).search_input().clone());
+    cx.update_window(win, |_, window, cx| {
+        input.update(cx, |st, cx| {
+            st.set_value("Cross", window, cx);
+            st.focus(window, cx);
+        })
+    })
+    .unwrap();
+    support::click_id(cx, win, ids::store_card(C, &gb(3)));
+    support::wait_real(cx, "the detail", |cx| {
+        support::present(cx, win, ids::STORE_DETAIL)
+    });
+    support::press(cx, win, "escape");
+    assert!(!support::present(cx, win, ids::STORE_DETAIL));
+    assert_eq!(
+        cx.update(|cx| input.read(cx).value().to_string()),
+        "Cross",
+        "Escape over the detail emptied the search"
+    );
+}
