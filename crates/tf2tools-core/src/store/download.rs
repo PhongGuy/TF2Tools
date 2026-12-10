@@ -131,6 +131,8 @@ impl StoreClient {
         let target = target(kind, file).ok_or_else(|| DownloadError::WrongKind {
             file_name: file.file_name().to_owned(),
         })?;
+        // Sync pages wait from the click to the import's end, so the player's file goes first.
+        let _player_first = self.pacer.hold();
         let _turn = self.download_lock.lock().await;
         if let StoreItemId::GameBanana(id) = file.item() {
             self.refuse_duplicate(kind, *id, replaces)?;
@@ -268,6 +270,8 @@ impl StoreClient {
             path: dest.to_path_buf(),
             source,
         };
+        // Pack opens and add-on installs stream here too; sync pages wait for their file as well.
+        let _player_first = self.pacer.hold();
         let mut body = self.http.open(url).await.map_err(StreamFailure::Net)?;
         let total = body.total();
         let mut out = tokio::fs::File::create(dest).await.map_err(io)?;

@@ -210,6 +210,12 @@ impl Pacer {
         s.answers = 0;
     }
 
+    /// Holds every background call back, as a waiting interactive caller does, until the
+    /// returned guard drops; it takes no slot, so it never waits itself.
+    pub(crate) fn hold(&self) -> Ticket<'_> {
+        Ticket::new(self, Priority::Interactive)
+    }
+
     /// Waits for this caller's start; a background caller also waits while any interactive one does.
     pub(crate) async fn slot(&self, priority: Priority) {
         let _ticket = Ticket::new(self, priority);
@@ -333,7 +339,7 @@ fn widen(s: &mut State, priority: Priority) -> Duration {
 }
 
 /// Counts an interactive caller as waiting until its slot starts or its future is dropped.
-struct Ticket<'a> {
+pub(crate) struct Ticket<'a> {
     pacer: &'a Pacer,
     interactive: bool,
 }
