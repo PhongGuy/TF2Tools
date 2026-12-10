@@ -154,6 +154,7 @@ fn take_over_names_the_lines_it_cannot_carry_and_keeps_them_in_the_backup() {
     let modules = write_file(&env.tf2.tf_dir().join(MODULES), original.as_bytes());
     let taken = env.lib.take_over_mastercomfig(&env.tf2).unwrap();
     assert_eq!(taken.unrecognised_lines(), ["exec mine", "lod = high"]);
+    assert_eq!(taken.imported(), 3, "lod, water and bandwidth");
     let choices = env.lib.mastercomfig_choices().unwrap().unwrap();
     assert_eq!(choices.get("lod"), Some(&value("low")));
     assert_eq!(choices.get("water"), Some(&value("low")));

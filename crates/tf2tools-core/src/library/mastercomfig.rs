@@ -99,6 +99,7 @@ pub enum MastercomfigStatus {
 #[non_exhaustive]
 pub struct TakenOver {
     status: MastercomfigStatus,
+    imported: usize,
     unrecognised: Vec<String>,
 }
 
@@ -106,6 +107,11 @@ impl TakenOver {
     /// The new Managed status.
     pub fn status(&self) -> &MastercomfigStatus {
         &self.status
+    }
+
+    /// How many module choices were read from the player's modules.cfg.
+    pub fn imported(&self) -> usize {
+        self.imported
     }
 
     /// The player's modules.cfg lines that were not module choices, trimmed and in file order;
@@ -256,6 +262,7 @@ impl Library {
             .map_err(db)?;
         Ok(TakenOver {
             status: MastercomfigStatus::Managed { version, preset },
+            imported: choices.modules().len(),
             unrecognised: imported.unrecognised,
         })
     }

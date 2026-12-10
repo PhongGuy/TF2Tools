@@ -1750,6 +1750,18 @@ pub fn log_rows(services: &Services) -> Vec<LogEntry> {
     services.activity.query(&LogQuery::new(100_000)).unwrap()
 }
 
+/// Waits for the newest log row filed under `category` and `action`, and returns it.
+pub fn log_row(cx: &mut TestAppContext, category: &str, action: &str) -> LogEntry {
+    let services = cx.update(|cx| cx.global::<Services>().clone());
+    let find = || {
+        log_rows(&services)
+            .into_iter()
+            .find(|row| row.category() == category && row.action() == action)
+    };
+    wait_real(cx, "the activity row", |_| find().is_some());
+    find().unwrap()
+}
+
 /// Inserts `n` info rows (`hud`/`install`, message "row <i>", i from 1) with timestamp `T0`.
 /// Opens the database first, so it also seeds an env no window has opened yet.
 pub fn seed_log_rows(env: &Env, n: u32) {

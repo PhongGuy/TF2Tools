@@ -25,9 +25,12 @@ use gpui_kit::{
     IntoElement, ParentElement as _, Pixels, Render, ScrollHandle, SharedString,
     StatefulInteractiveElement as _, Styled as _, Subscription, TestSupportExt as _, Window, px,
 };
-use tf2tools_core::{Choices, MastercomfigRelease, MastercomfigStatus, ModuleCatalog, Preset};
+use tf2tools_core::{
+    Choices, LogLevel, MastercomfigRelease, MastercomfigStatus, ModuleCatalog, NewLogEntry, Preset,
+};
 
-use crate::i18n::{self, tr};
+use crate::activity;
+use crate::i18n::{self, plural, tr};
 use crate::ids::{self, IdScope};
 use crate::local_messages::describe_store_status;
 use crate::pages::common::no_tf2_warning;
@@ -43,8 +46,9 @@ use crate::widgets::width_watch::width_watch;
 use editor::ValueSelect;
 use jobs::{ModulesFailure, save_failed};
 use model::{
-    SettingsNote, StatusCard, describe_apply, describe_remove, describe_take_over, dropped_note,
-    foreign_modules_cfg, own_modules_cfg_kept, preset_label, status_card, unrecognised_note,
+    SettingsNote, StatusCard, changed_row, describe_apply, describe_remove, describe_take_over,
+    dropped_note, foreign_modules_cfg, own_modules_cfg_kept, preset_label, status_card,
+    unrecognised_note,
 };
 use pictures::PictureIndex;
 use settings::{RAIL_GUTTER, RAIL_WIDTH};
@@ -58,6 +62,27 @@ type Done = (SharedString, SharedString);
 
 /// A finished action's toast, if it has one: (kind, title, description).
 type Outcome = Option<(ToastKind, SharedString, SharedString)>;
+
+/// A finished change's Activity Log message and details.
+type Row = (String, Option<String>);
+
+/// What a change that went through leaves: its toast, if any, and its Activity Log row.
+struct Ending {
+    toast: Outcome,
+    row: Row,
+}
+
+/// The Activity Log row a change keeps: its action, and the title naming its failure.
+struct Logged {
+    action: &'static str,
+    failed: SharedString,
+}
+
+impl Logged {
+    fn new(action: &'static str, failed: SharedString) -> Option<Self> {
+        Some(Self { action, failed })
+    }
+}
 
 /// What one load read off the UI thread.
 struct Loaded {
@@ -419,6 +444,7 @@ impl GraphicsPage {
         } else {
             tr!("messages.action.install_mastercomfig")
         };
+        let log = Logged::new(if update { "update" } else { "install" }, action.clone());
         let job = jobs::install_base(tf2, action, cx);
         self.running = Some(Job::Install);
         self.finish(
@@ -435,14 +461,16 @@ impl GraphicsPage {
                     let ready = tr!("graphics.toast.installed", version = version);
                     (tr!("graphics.toast.installed_title"), ready)
                 };
+                let message = format!("{title}: {version}");
                 if let Some(note) = dropped_note(&dropped) {
                     text = format!("{text} {note}").into();
                 }
                 if own_file_kept {
                     text = format!("{text} {}", own_modules_cfg_kept()).into();
                 }
-                Ok((title, text))
+                Ok(((title, text), (message, None)))
             },
+            log,
             cx,
         );
     }
@@ -455,8 +483,10 @@ impl GraphicsPage {
         self.finish(
             async move {
                 job.await?;
-                Ok((tr!("graphics.toast.checked_title"), SharedString::default()))
+                let done = (tr!("graphics.toast.checked_title"), SharedString::default());
+                Ok((done, (String::new(), None)))
             },
+            None,
             cx,
         );
     }
@@ -466,17 +496,25 @@ impl GraphicsPage {
             Ok(tf2) => tf2,
             Err(err) => return toast_error(window, cx, &err),
         };
+        let failed = tr!("messages.action.take_over_mastercomfig");
+        let log = Logged::new("take_over", failed.clone());
         self.run(
             move |s| {
-                let taken = s.library.take_over_mastercomfig(&tf2).map_err(|e| {
-                    describe_take_over(&e).into_op(tr!("messages.action.take_over_mastercomfig"))
-                })?;
+                let taken = s
+                    .library
+                    .take_over_mastercomfig(&tf2)
+                    .map_err(|e| describe_take_over(&e).into_op(failed))?;
                 let mut text = tr!("graphics.toast.taken_over");
+                let mut details = plural("graphics.activity.imported", taken.imported() as u64);
                 if let Some(note) = unrecognised_note(taken.unrecognised_lines()) {
                     text = format!("{text} {note}").into();
+                    details = format!("{details} {note}").into();
                 }
-                Ok((tr!("graphics.toast.taken_over_title"), text))
+                let title = tr!("graphics.toast.taken_over_title");
+                let row = (title.to_string(), Some(details.to_string()));
+                Ok(((title, text), row))
             },
+            log,
             cx,
         );
     }
@@ -498,19 +536,25 @@ impl GraphicsPage {
                     }
                 };
                 let probe = Tf2Probe::get(cx);
+                let failed = tr!("messages.action.remove_mastercomfig");
+                let log = Logged::new("remove", failed.clone());
                 page.run(
                     move |s| {
                         jobs::refuse_while_running(&*probe)?;
-                        let restored = s.library.remove_mastercomfig(&tf2).map_err(|e| {
-                            describe_remove(&e).into_op(tr!("messages.action.remove_mastercomfig"))
-                        })?;
+                        let restored = s
+                            .library
+                            .remove_mastercomfig(&tf2)
+                            .map_err(|e| describe_remove(&e).into_op(failed))?;
                         let mut text = tr!("graphics.toast.removed").to_string();
                         if restored {
                             text.push(' ');
                             text.push_str(&crate::pages::addons::model::movement_off());
                         }
-                        Ok((tr!("graphics.toast.removed_title"), text.into()))
+                        let title = tr!("graphics.toast.removed_title");
+                        let row = (title.to_string(), None);
+                        Ok(((title, text.into()), row))
                     },
+                    log,
                     cx,
                 );
             });
@@ -527,14 +571,20 @@ impl GraphicsPage {
             Ok(tf2) => tf2,
             Err(err) => return toast_error(window, cx, &err),
         };
+        let failed = tr!("messages.action.apply_preset");
+        let log = Logged::new("apply", failed.clone());
         self.run(
             move |s| {
                 s.library
                     .apply_preset(&tf2, preset)
-                    .map_err(|e| describe_apply(&e).into_op(tr!("messages.action.apply_preset")))?;
-                let text = tr!("graphics.toast.preset", preset = preset_label(preset));
-                Ok((tr!("graphics.toast.preset_title"), text))
+                    .map_err(|e| describe_apply(&e).into_op(failed))?;
+                let label = preset_label(preset);
+                let text = tr!("graphics.toast.preset", preset = label);
+                let title = tr!("graphics.toast.preset_title");
+                let row = (format!("{title}: {label}"), None);
+                Ok(((title, text), row))
             },
+            log,
             cx,
         );
     }
@@ -553,10 +603,12 @@ impl GraphicsPage {
         if new == old {
             return;
         }
+        let log = Logged::new("apply", save_failed());
         let tf2 = match require_tf2(cx) {
             Ok(tf2) => tf2,
-            Err(err) => return self.settle(async move { Err(err) }, cx),
+            Err(err) => return self.settle(async move { Err(err) }, log, cx),
         };
+        let row = changed_row(&old, &new);
         let guard_tf2 = old.override_mask() != new.override_mask();
         let job = jobs::apply_modules(
             tf2.clone(),
@@ -588,9 +640,12 @@ impl GraphicsPage {
                     first => first,
                 };
                 match dropped {
-                    Ok(dropped) => Ok(dropped_note(&dropped).map(|text| {
-                        let title = tr!("graphics.toast.dropped_title");
-                        (ToastKind::Warning, title, text)
+                    Ok(dropped) => Ok(Some(Ending {
+                        toast: dropped_note(&dropped).map(|text| {
+                            let title = tr!("graphics.toast.dropped_title");
+                            (ToastKind::Warning, title, text)
+                        }),
+                        row,
                     })),
                     Err(ModulesFailure::Foreign) => {
                         Err(OpError::core(save_failed(), foreign_modules_cfg()))
@@ -598,6 +653,7 @@ impl GraphicsPage {
                     Err(ModulesFailure::Op(err)) => Err(err),
                 }
             },
+            log,
             cx,
         );
     }
@@ -605,32 +661,39 @@ impl GraphicsPage {
     // Runs a blocking library change off the UI thread through `finish`.
     fn run(
         &mut self,
-        op: impl FnOnce(&Services) -> Result<Done, OpError> + Send + 'static,
+        op: impl FnOnce(&Services) -> Result<(Done, Row), OpError> + Send + 'static,
+        log: Option<Logged>,
         cx: &mut Context<Self>,
     ) {
         let running = run_blocking(cx, op);
-        self.finish(running, cx);
+        self.finish(running, log, cx);
     }
 
     // `settle` with a success toast.
     fn finish(
         &mut self,
-        job: impl std::future::Future<Output = Result<Done, OpError>> + 'static,
+        job: impl std::future::Future<Output = Result<(Done, Row), OpError>> + 'static,
+        log: Option<Logged>,
         cx: &mut Context<Self>,
     ) {
         self.settle(
             async move {
-                job.await
-                    .map(|(title, text)| Some((ToastKind::Success, title, text)))
+                job.await.map(|((title, text), row)| {
+                    let toast = Some((ToastKind::Success, title, text));
+                    Some(Ending { toast, row })
+                })
             },
+            log,
             cx,
         );
     }
 
-    // Marks the page busy until `job` ends, toasts its outcome, then reloads the status.
+    // Marks the page busy until `job` ends, toasts its outcome and keeps it in the Activity
+    // Log under `log`, then reloads the status. A cancel (None) shows and keeps nothing.
     fn settle(
         &mut self,
-        job: impl std::future::Future<Output = Result<Outcome, OpError>> + 'static,
+        job: impl std::future::Future<Output = Result<Option<Ending>, OpError>> + 'static,
+        log: Option<Logged>,
         cx: &mut Context<Self>,
     ) {
         self.set_busy(true, cx);
@@ -639,9 +702,15 @@ impl GraphicsPage {
         cx.spawn(async move |page, cx| {
             let done = job.await;
             let _ = cx.update(|cx| {
+                if let Some(entry) = log.and_then(|log| log_entry(&log, &done)) {
+                    activity::record(cx, entry);
+                }
                 win.update(cx, |_, window, cx| match done {
-                    Ok(Some((kind, title, text))) => toast(window, cx, kind, title, text),
-                    Ok(None) => {}
+                    Ok(Some(Ending {
+                        toast: Some((kind, title, text)),
+                        ..
+                    })) => toast(window, cx, kind, title, text),
+                    Ok(_) => {}
                     Err(err) => toast_error(window, cx, &err),
                 })
             });
@@ -931,6 +1000,27 @@ impl Render for GraphicsPage {
 /// Whether the rail sits above the list as chips, from the scroll column's measured width. Before
 /// the first measurement it estimates the column from the window with the full sidebar, so the
 /// first frame matches only then; with a collapsed sidebar it corrects itself one frame later.
+/// The Graphics row a change that ended as `done` keeps under `log`: Info with its own row,
+/// Error titled `log.failed` with the failure's text, and None for a cancel.
+fn log_entry(log: &Logged, done: &Result<Option<Ending>, OpError>) -> Option<NewLogEntry> {
+    let entry = match done {
+        Ok(None) => return None,
+        Ok(Some(Ending {
+            row: (message, details),
+            ..
+        })) => {
+            let entry = NewLogEntry::new(LogLevel::Info, "graphics", log.action, message.clone());
+            match details {
+                Some(details) => entry.with_details(details.clone()),
+                None => entry,
+            }
+        }
+        Err(err) => NewLogEntry::new(LogLevel::Error, "graphics", log.action, &*log.failed)
+            .with_details(err.description().to_string()),
+    };
+    Some(entry)
+}
+
 fn list_is_narrow(column: Option<Pixels>, viewport: Pixels) -> bool {
     let column = column.unwrap_or(viewport - SIDEBAR_WIDTH);
     column - px(2. * SIDE_PADDING) - px(RAIL_WIDTH + RAIL_GUTTER) < px(LIST_MIN_WIDTH)

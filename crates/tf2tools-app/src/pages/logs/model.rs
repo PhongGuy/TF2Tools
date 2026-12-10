@@ -86,6 +86,7 @@ pub fn category_label(category: &str) -> SharedString {
         "crosshair_store" => tr!("nav.crosshair_store"),
         "addon_store" => tr!("nav.addon_store"),
         "maps" => tr!("nav.maps"),
+        "graphics" => tr!("nav.graphics"),
         _ => spaced(category).into(),
     }
 }
@@ -110,6 +111,7 @@ pub fn action_label(action: &str) -> SharedString {
         "save_current" => tr!("activity_log.action.save_current"),
         "startup" => tr!("activity_log.action.startup"),
         "sync" => tr!("activity_log.action.sync"),
+        "take_over" => tr!("activity_log.action.take_over"),
         "uninstall" => tr!("activity_log.action.uninstall"),
         "update" => tr!("activity_log.action.update"),
         "update-download" => tr!("activity_log.action.update_download"),
