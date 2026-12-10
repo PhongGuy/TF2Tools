@@ -652,9 +652,7 @@ impl Render for StoreDetail {
         };
         let badge_text = match self.share {
             Some(share) => crate::store_pack::text::in_library_part(share.held, share.total),
-            None if self.item.kind == StoreKind::CuratedHuds => {
-                tr!("store_detail.badge.downloaded")
-            }
+            // Every store names an owned item alike, so the HUD tabs' details match.
             None => tr!("store_download.button.in_library"),
         };
         // Update mode is about replacing the library copy, so it shows no ownership badge.
@@ -685,12 +683,18 @@ impl Render for StoreDetail {
                     tr!("addon_store.card.by", author = a),
                 )
             });
+        // The progress covers the file rows in place, so nothing under them moves.
+        let cover = cx.theme().popover;
         let progress_el = mine.then(|| {
             let label = SharedString::from(progress_label(progress));
             v_flex()
                 .id(ids::STORE_DETAIL_PROGRESS)
                 .aria_label(label.clone())
                 .test_support()
+                .absolute()
+                .inset_0()
+                .justify_center()
+                .bg(cover)
                 .gap_1()
                 .child(div().text_sm().child(label))
                 .child(download_bar(ids::STORE_DETAIL_BAR, progress))
@@ -735,8 +739,12 @@ impl Render for StoreDetail {
             .track_scroll(&self.scroll)
             .overflow_y_scroll()
             .gap_4()
-            .children(progress_el)
-            .child(self.files_section(busy, window, cx))
+            .child(
+                div()
+                    .relative()
+                    .child(self.files_section(busy, window, cx))
+                    .children(progress_el),
+            )
             // A 16:9 box has no content height to defend, so a short window would squash it.
             .children(
                 has_screenshots(self.item.kind)

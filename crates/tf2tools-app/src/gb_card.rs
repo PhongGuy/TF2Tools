@@ -100,8 +100,17 @@ pub fn gamebanana_card(
                 .text_color(theme.muted_foreground),
         ),
     };
-    // The star rides the image's top right corner, so it never moves the card's text.
-    let shot = shot.child(div().absolute().top_2().right_2().child(star));
+    // The star rides the image's top right corner, so it never moves the card's text, on the
+    // curated cards' backdrop so it reads over any image.
+    let shot = shot.child(
+        div()
+            .absolute()
+            .top_2()
+            .right_2()
+            .rounded_md()
+            .bg(theme.background.opacity(0.8))
+            .child(star),
+    );
     let label = if in_library {
         tr!("store_download.button.in_library")
     } else {

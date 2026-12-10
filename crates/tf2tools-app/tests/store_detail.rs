@@ -291,7 +291,7 @@ fn a_curated_item_shows_its_data_and_one_archive(cx: &mut TestAppContext) {
     assert!(!support::present(cx, win, ids::store_file(1)));
     assert_eq!(
         support::label_of(cx, win, ids::STORE_DETAIL_BADGE).as_deref(),
-        Some("Downloaded")
+        Some("In Library")
     );
     assert_eq!(
         cx.update(|cx| d.read(cx).carousel().read(cx).len()),

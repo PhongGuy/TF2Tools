@@ -4,7 +4,7 @@
 use std::rc::Rc;
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::v_flex;
+use gpui_kit::component::{ActiveTheme as _, v_flex};
 use gpui_kit::{
     App, AppContext as _, Context, Entity, IntoElement, ParentElement as _, Render, Styled as _,
     Subscription, Window, div, px,
@@ -13,10 +13,13 @@ use tf2tools_core::{StoreCard, StoreKind};
 
 use super::bodies::gamebanana_body;
 use crate::gb_card::gamebanana_card;
+use crate::i18n::tr;
+use crate::ids;
 use crate::store_detail::{DetailItem, open_detail};
 use crate::store_download::SessionDownloads;
 use crate::store_grid::{CardRenderer, StoreGrid, StoreGridConfig, tag_handler};
 use crate::sync::sync_hub;
+use crate::widgets::labelled;
 use crate::widgets::sync_banner::sync_banner;
 
 const KIND: StoreKind = StoreKind::GameBananaHuds;
@@ -96,12 +99,18 @@ impl GameBananaTab {
 }
 
 impl Render for GameBananaTab {
-    // v5 puts the banner inside the GameBanana tab, above the grid's header row.
+    // The source line leads, as on Curated; v5 puts the banner inside the GameBanana tab,
+    // above the grid's header row.
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let has_rows = self.grid.read(cx).total() > Some(0);
         v_flex()
             .size_full()
             .gap_6()
+            .child(labelled(
+                div().text_sm().text_color(cx.theme().muted_foreground),
+                ids::HUD_STORE_GAMEBANANA_SOURCE,
+                tr!("hud_store.gamebanana.source"),
+            ))
             .children(sync_banner(KIND, has_rows, cx))
             .child(div().flex_1().min_h_0().child(self.grid.clone()))
     }

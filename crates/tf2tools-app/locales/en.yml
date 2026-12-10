@@ -342,6 +342,8 @@ hud_store:
   curated:
     source: "Curated HUDs from hud-db."
     unloaded: "Could not load store"
+  gamebanana:
+    source: "HUDs from GameBanana."
   filter:
     os: "OS:"
     os_tooltip: "HUDs that work on %{os}"
