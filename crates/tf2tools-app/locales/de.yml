@@ -5,7 +5,7 @@
 #     takes "one" ("0 HUDs"); shorter correct wording wins; hyphenated compounds ("HUD-Maker", "TF2-Ordner").
 #   Kept as is: HUD(s), Sound(s) (never "Geräusch"/"Klang"), Hitsound(s), Killsound(s), Add-on(s), Mod(s),
 #     Log(s), mastercomfig, logs.tf, GameBanana, hud-db, Steam, TF2Tools, Cache; class names stay English.
-#   library = "Bibliothek"; store = "Shop" (Addon Store = "Add-on-Shop"); curated = "kuratiert";
+#   library = "Bibliothek"; store = "Shop" (Add-on Store = "Add-on-Shop"); curated = "kuratiert";
 #     settings = "Einstellungen"; cosmetics = "Kosmetika"; OK = "OK"; item = "Gegenstand" for TF2 game
 #     items only, an entry of a store, cache or library (HUD, sound, add-on) = "Eintrag"/"Einträge".
 #   crosshair = "Fadenkreuz"; install = "installieren"; uninstall = "deinstallieren";

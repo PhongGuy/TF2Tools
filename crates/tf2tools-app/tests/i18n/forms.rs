@@ -146,3 +146,25 @@ fn every_language_words_an_empty_logs_cache_as_nothing_cached() {
         assert_ne!(line, usage_text(40_960, 1, 4_096), "{lang}");
     }
 }
+
+// English spells it "add-on" everywhere a player reads it; keys and placeholders keep "addon".
+#[test]
+fn english_spells_add_on_one_way() {
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/locales/en.yml");
+    let text = std::fs::read_to_string(path).unwrap();
+    for (n, line) in text.lines().enumerate() {
+        // Every value in en.yml is quoted, so the odd-numbered pieces between quotes are the text.
+        for value in line.split('"').skip(1).step_by(2) {
+            let words = value
+                .split(|c: char| !c.is_alphanumeric() && c != '{' && c != '_')
+                .filter(|w| !w.starts_with('{'));
+            assert!(
+                !words
+                    .into_iter()
+                    .any(|w| w.eq_ignore_ascii_case("addon") || w.eq_ignore_ascii_case("addons")),
+                "en.yml:{}: {value:?}",
+                n + 1
+            );
+        }
+    }
+}

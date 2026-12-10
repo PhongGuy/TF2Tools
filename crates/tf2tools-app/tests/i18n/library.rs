@@ -1393,7 +1393,7 @@ fn a_kept_maps_error_follows_a_language_switch(cx: &mut TestAppContext) {
     );
 }
 
-// A GameBanana map card's outdated badge and the Addon Store's install badges read in Russian.
+// A GameBanana map card's outdated badge and the Add-on Store's install badges read in Russian.
 #[gpui_kit::test]
 fn the_card_badges_read_in_russian(cx: &mut TestAppContext) {
     let _guard = LocaleGuard::switch("ru");

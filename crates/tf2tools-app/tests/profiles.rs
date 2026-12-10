@@ -1220,7 +1220,7 @@ fn a_store_addon_offers_re_download_and_a_local_one_does_not(cx: &mut TestAppCon
 }
 
 // While the add-on's download runs, its Re-download shows it can't start another, as the
-// Addon Store's buttons do.
+// Add-on Store's buttons do.
 #[gpui_kit::test]
 fn an_addon_s_re_download_is_disabled_while_a_download_runs(cx: &mut TestAppContext) {
     let env = support::env();

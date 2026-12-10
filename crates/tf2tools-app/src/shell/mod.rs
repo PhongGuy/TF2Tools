@@ -428,7 +428,7 @@ impl Shell {
         self.shown(Page::SoundStore, self.sound_store.as_ref())
     }
 
-    /// The Addon Store page while it shows.
+    /// The Add-on Store page while it shows.
     pub fn addon_store_page(&self) -> Option<Entity<AddonStorePage>> {
         self.shown(Page::AddonStore, self.addon_store.as_ref())
     }

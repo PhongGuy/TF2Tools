@@ -1135,7 +1135,7 @@ fn addon_install_failures_read_as_plain_words() {
             GbAddonInstallError::NotInLibrary {
                 gb_id: GbId::new(3),
             },
-            "This add-on's files are no longer in your library. Install it again from the Addon Store.",
+            "This add-on's files are no longer in your library. Install it again from the Add-on Store.",
         ),
         (
             GbAddonInstallError::Database {

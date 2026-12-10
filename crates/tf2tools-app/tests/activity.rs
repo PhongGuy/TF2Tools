@@ -132,7 +132,7 @@ fn sync_rows_read_like_v5() {
         Some(info(
             "addon_store",
             "sync",
-            "Synced 14 addons from mastercomfig"
+            "Synced 14 add-ons from mastercomfig"
         ))
     );
 }
@@ -218,7 +218,7 @@ fn download_rows_read_like_v5() {
         info(
             "addon_store",
             "download",
-            "Downloaded addon to library: No Footsteps"
+            "Downloaded add-on to library: No Footsteps"
         )
     );
     assert_eq!(
@@ -231,7 +231,7 @@ fn download_rows_read_like_v5() {
             LogLevel::Error,
             "addon_store",
             "download",
-            "Addon download failed: No Footsteps"
+            "Add-on download failed: No Footsteps"
         )
         .with_details("boom")
     );

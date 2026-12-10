@@ -819,15 +819,15 @@ pub const STORE_PREVIEW_SPINNER: &str = "store-preview-spinner";
 pub const STORE_PREVIEW_LABEL: &str = "store-preview-label";
 /// A store's sync button, labelled "Refresh", or "Syncing..." while that store syncs.
 pub const STORE_REFRESH: &str = "store-refresh";
-/// The Addon Store header badge, labelled with the store's release tag.
+/// The Add-on Store header badge, labelled with the store's release tag.
 pub const ADDON_STORE_TAG: &str = "addon-store-tag";
-/// The Addon Store's info box about how addons install.
+/// The Add-on Store's info box about how addons install.
 pub const ADDON_STORE_INFO: &str = "addon-store-info";
-/// The Addon Store info line's clickable text, whose underlined ranges open their links.
+/// The Add-on Store info line's clickable text, whose underlined ranges open their links.
 pub const ADDON_STORE_INFO_TEXT: &str = "addon-store-info-text";
-/// The Addon Store's "TF2 not found" warning, present only without a TF2 install.
+/// The Add-on Store's "TF2 not found" warning, present only without a TF2 install.
 pub const ADDON_STORE_NO_TF2: &str = "addon-store-no-tf2";
-/// The Addon Store's tab strip: mastercomfig, then one tab per GameBanana section. The
+/// The Add-on Store's tab strip: mastercomfig, then one tab per GameBanana section. The
 /// sections wrap to a second line when the page is narrower than the strip.
 pub const ADDON_STORE_TABS: &str = "addon-store-tabs";
 /// The mastercomfig tab's group inside `ADDON_STORE_TABS`.
@@ -920,15 +920,15 @@ pub const LOGS_MORE: &str = "logs-more";
 pub const ADDONS_NO_TF2: &str = "addons-no-tf2";
 /// The Addons page's count line under the title.
 pub const ADDONS_COUNT: &str = "addons-count";
-/// The Addons header's "Browse Addon Store" button.
+/// The Addons header's "Browse Add-on Store" button.
 pub const ADDONS_BROWSE: &str = "addons-browse";
 /// The Addons page's empty state, present only with an empty library.
 pub const ADDONS_EMPTY: &str = "addons-empty";
-/// The empty state's "Browse Addon Store" button.
+/// The empty state's "Browse Add-on Store" button.
 pub const ADDONS_EMPTY_BROWSE: &str = "addons-empty-browse";
-/// The "Installed Addons" section title.
+/// The "Installed Add-ons" section title.
 pub const ADDONS_INSTALLED: &str = "addons-installed";
-/// Labelled "No addons installed" when nothing in the library is installed.
+/// Labelled "No add-ons installed" when nothing in the library is installed.
 pub const ADDONS_INSTALLED_EMPTY: &str = "addons-installed-empty";
 /// The "Your Library" section title.
 pub const ADDONS_LIBRARY: &str = "addons-library";
@@ -1107,7 +1107,7 @@ pub const PROFILE_ADDONS_ONLY_NAME: &str = "profile-addons-only-name";
 pub const PROFILE_ADDONS_NEED_GRAPHICS: &str = "profile-addons-need-graphics";
 /// The Add-ons Set body's line when the library has no add-ons.
 pub const PROFILE_ADDONS_EMPTY: &str = "profile-addons-empty";
-/// The empty Add-ons body's link to the Addon Store.
+/// The empty Add-ons body's link to the Add-on Store.
 pub const PROFILE_ADDONS_STORE: &str = "profile-addons-store";
 
 /// The sidebar item for `page`: "nav-<slug>".
@@ -3584,7 +3584,7 @@ pub fn map_state(name: &str) -> ElementId {
     keyed("map-state", name)
 }
 
-/// An Addon Store tab: "addon-store-tab:<key>", the key being "mastercomfig" or a section key.
+/// An Add-on Store tab: "addon-store-tab:<key>", the key being "mastercomfig" or a section key.
 pub fn addon_store_tab(key: &str) -> ElementId {
     keyed("addon-store-tab", key)
 }

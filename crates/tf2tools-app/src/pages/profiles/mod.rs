@@ -1050,7 +1050,7 @@ fn missing_action(
         .icon(IconName::Download)
         .label(tr!("profiles.missing.redownload"));
     if let StoreItemId::Addon(name) = id {
-        // A library download only, gated as the Addon Store gates it; the library change
+        // A library download only, gated as the Add-on Store gates it; the library change
         // refreshes the summary and Apply then installs it.
         let display = item.name().to_owned();
         return button
