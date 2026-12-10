@@ -9,7 +9,7 @@ use rusqlite::OptionalExtension;
 use tokio::io::AsyncWriteExt;
 
 use super::http::NetFailure;
-use super::unpack::{ListedMember, crosshair_files, entry_name, sound_files};
+use super::unpack::{ListedMember, crosshair_files, sound_files};
 use super::{StoreClient, StoreFile, StoreItemId, StoreKind};
 use crate::db::Database;
 use crate::error::{DownloadError, GbAddonFetchError, LibraryError};
@@ -138,7 +138,7 @@ impl StoreClient {
             self.refuse_duplicate(kind, *id, replaces)?;
         }
         // Read under the lock, so no open_pack can swap the pack between this check and the import.
-        if let Target::Sound(gb_id) = &target
+        if let Target::Sound(gb_id) | Target::Crosshair(gb_id) = &target
             && let Some(pack) = self.open_pack_of(file)
         {
             return self.download_open_pack(pack, *gb_id, progress).await;
@@ -443,29 +443,15 @@ fn import(
         Target::Addon(name, tag) => LibraryEntry::Addon(library.import_addon(saved, &name, &tag)?),
         Target::Sound(gb_id) => return import_sounds(library, db, gb_id, saved, scratch),
         Target::Crosshair(gb_id) => {
-            let files: Vec<PathBuf> = crosshair_files(saved, &extract_dir(scratch)?)?
-                .into_iter()
-                .map(|m| m.path)
-                .collect();
-            let (name, author) = media_row(db, StoreKind::Crosshairs, gb_id)?;
-            return import_each(
-                &files,
-                name.as_deref(),
-                |file, name| {
-                    let provenance = Provenance::GameBanana {
-                        gb_id,
-                        author: author.clone(),
-                    };
-                    Ok(LibraryEntry::Crosshair(
-                        library.import_crosshair(file, name, provenance)?,
-                    ))
-                },
-                |entry| match entry {
-                    LibraryEntry::Crosshair(crosshair) => library.delete_crosshair(crosshair.id()),
-                    LibraryEntry::Hud(_) | LibraryEntry::Sound(_) | LibraryEntry::Addon(_) => {
-                        Ok(())
-                    }
-                },
+            let usable = crosshair_files(saved, &extract_dir(scratch)?)?;
+            let members: Vec<&ListedMember> = usable.iter().collect();
+            return import_members(
+                library,
+                db,
+                StoreKind::Crosshairs,
+                gb_id,
+                &members,
+                usable.len(),
             );
         }
     };
@@ -498,7 +484,7 @@ fn import_sounds(
 /// `"<label> - <store name>"` and a crosshair `"<store name> - <label>"`; else each takes the
 /// store name, or the label without a store row.
 /// AlreadyInLibrary when every member is in, which an entry recording no member makes so;
-/// a failed member undoes the ones imported before it, as `import_each` does.
+/// a failed member undoes the ones imported before it.
 pub(super) fn import_members(
     library: &Library,
     db: &Database,
@@ -610,25 +596,6 @@ pub(super) fn has_unrecorded_member(
         )
     })
     .map_err(database)
-}
-
-/// Imports `files` in order under v5's names. When one fails, every entry imported before
-/// it is undone newest first and the failure returned; RollbackFailed when any undo fails.
-fn import_each(
-    files: &[PathBuf],
-    store_name: Option<&str>,
-    import_one: impl Fn(&Path, &str) -> Result<LibraryEntry, DownloadError>,
-    undo: impl Fn(&LibraryEntry) -> Result<(), LibraryError>,
-) -> Result<Vec<LibraryEntry>, DownloadError> {
-    let several = files.len() > 1;
-    let mut imported = Vec::with_capacity(files.len());
-    for file in files {
-        match import_one(file, &entry_name(file, store_name, several)) {
-            Ok(entry) => imported.push(entry),
-            Err(cause) => return Err(roll_back(imported, cause, undo)),
-        }
-    }
-    Ok(imported)
 }
 
 /// Undoes `imported` newest first so a retry starts from a clean library. Entries whose

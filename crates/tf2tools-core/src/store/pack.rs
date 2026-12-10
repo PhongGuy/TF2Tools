@@ -204,9 +204,12 @@ impl StoreClient {
             .filter(|&at| pack.members[at].verdict.usable())
             .collect();
         if chosen.is_empty() {
-            return Err(DownloadError::NoUsableFiles {
-                reason: no_usable_reason(&pack.members),
-            });
+            let reason = if pack.file.kind() == StoreKind::Crosshairs {
+                crosshair_no_usable_reason(&pack.members)
+            } else {
+                no_usable_reason(&pack.members)
+            };
+            return Err(DownloadError::NoUsableFiles { reason });
         }
         self.import_from(pack, chosen, gb_id, progress).await
     }

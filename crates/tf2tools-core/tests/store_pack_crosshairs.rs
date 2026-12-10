@@ -225,3 +225,24 @@ async fn a_refused_png_cannot_be_picked() {
     );
     env.server.verify().await;
 }
+
+#[tokio::test]
+async fn a_plain_download_after_a_pick_imports_only_the_rest_from_the_open_pack() {
+    let env = store_env().await;
+    seed_row(&env);
+    let file = pack_file(&env, pack(), 1).await;
+    env.client
+        .download_members(&file, &keys(&["x/a.vtf"]), &|_| {})
+        .await
+        .unwrap();
+    let rest = env.client.download(C, &file, &|_| {}).await.unwrap();
+    assert_eq!(names(&rest), ["Kunai - b", "Kunai - c"]);
+    assert_eq!(count(&env), 3);
+    let again = env.client.download(C, &file, &|_| {}).await;
+    assert!(
+        matches!(again, Err(DownloadError::AlreadyInLibrary { .. })),
+        "{again:?}"
+    );
+    assert_eq!(count(&env), 3);
+    env.server.verify().await;
+}

@@ -429,20 +429,6 @@ fn fit_thumbnail(image: RgbaImage) -> RgbaImage {
     RgbaImage::from_pixels(sw, sh, small.into_raw()).unwrap_or(image)
 }
 
-/// v5's names: one file takes the store item's name, several are "<store name> - <stem>",
-/// and without a store row each is named after its file stem.
-pub(super) fn entry_name(file: &Path, store_name: Option<&str>, several: bool) -> String {
-    let stem = file
-        .file_stem()
-        .map(|s| s.to_string_lossy().into_owned())
-        .unwrap_or_default();
-    match (store_name, several) {
-        (Some(name), false) => name.to_owned(),
-        (Some(name), true) => format!("{name} - {stem}"),
-        (None, _) => stem,
-    }
-}
-
 /// Extracts every VPK under `root` into a sibling `<stem>-vpk/` directory, charging `budget`.
 /// A VPK past the budget fails the download; one that does not open is returned as skipped,
 /// keyed relative to `root`. Either way its partial output is removed.
