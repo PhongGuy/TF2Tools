@@ -7,14 +7,14 @@ use std::path::PathBuf;
 
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{AppContext as _, Entity, TestAppContext};
-use tf2tools_app::crosshair_sync::CrosshairSync;
+use tf2tools_app::crosshair_sync::{CrosshairSync, SyncStatus};
 use tf2tools_app::ids;
 use tf2tools_app::loadout::BoardTarget;
 use tf2tools_app::pages::crosshairs::CrosshairsPage;
 use tf2tools_app::pages::profiles::probe::Tf2Probe;
 use tf2tools_app::services::Tf2State;
 use tf2tools_app::shell::route::Page;
-use tf2tools_core::{Tf2Install, TfClass, WeaponSlot};
+use tf2tools_core::{CrosshairRef, Tf2Install, TfClass, WeaponSlot};
 
 fn found(env: &support::Env) -> Tf2State {
     Tf2State::Found(Tf2Install::from_path(&env.game).unwrap())
@@ -340,6 +340,16 @@ fn remove_from_tf2_keeps_the_board_and_the_next_change_reapplies(cx: &mut TestAp
         line(cx, &s).as_deref() == Some("Removed from TF2. Your next change puts them back")
     });
     assert!(!s.services.library.assignments().unwrap().is_empty());
+    // The board keeps the choice, marked as not in TF2, and nothing is left to remove.
+    let scout = ids::loadout_cell_not_in_tf2(TfClass::Scout, WeaponSlot::Primary);
+    support::wait_real(cx, "the board to mark it", |cx| {
+        support::present(cx, s.win, scout.clone())
+    });
+    assert_eq!(
+        support::label_of(cx, s.win, scout).as_deref(),
+        Some("Not in TF2")
+    );
+    assert!(support::disabled_of(cx, s.win, ids::CROSSHAIRS_UNINSTALL));
     support::click_id(
         cx,
         s.win,
@@ -347,4 +357,71 @@ fn remove_from_tf2_keeps_the_board_and_the_next_change_reapplies(cx: &mut TestAp
     );
     wait_applied(cx, 2);
     assert!(managed(&env).exists());
+    support::wait_real(cx, "the marks to go", |cx| {
+        !support::present(
+            cx,
+            s.win,
+            ids::loadout_cell_not_in_tf2(TfClass::Scout, WeaponSlot::Primary),
+        )
+    });
+    assert!(!support::disabled_of(cx, s.win, ids::CROSSHAIRS_UNINSTALL));
+}
+
+#[gpui_kit::test]
+fn with_nothing_in_tf2_remove_is_disabled(cx: &mut TestAppContext) {
+    let env = support::env();
+    let s = window(cx, &env, found(&env));
+    let _page = open(cx, &s);
+    assert_eq!(
+        line(cx, &s).as_deref(),
+        Some("TF2 is using its own crosshairs")
+    );
+    assert!(support::disabled_of(cx, s.win, ids::CROSSHAIRS_UNINSTALL));
+}
+
+#[gpui_kit::test]
+fn saved_choices_not_in_tf2_say_so_on_the_line_and_the_board(cx: &mut TestAppContext) {
+    let env = support::env();
+    let s = window(cx, &env, found(&env));
+    let first = s.services.builtins.all()[0].name().to_owned();
+    for weapon in BoardTarget::Cell(TfClass::Soldier, WeaponSlot::Primary).scripts() {
+        s.services
+            .library
+            .assign(weapon, &CrosshairRef::Builtin(first.clone()))
+            .unwrap();
+    }
+    let _page = open(cx, &s);
+    assert_eq!(
+        line(cx, &s).as_deref(),
+        Some("Not in TF2 yet. Your next change puts them in")
+    );
+    assert!(support::present(
+        cx,
+        s.win,
+        ids::loadout_cell_not_in_tf2(TfClass::Soldier, WeaponSlot::Primary)
+    ));
+    assert!(!support::present(
+        cx,
+        s.win,
+        ids::loadout_cell_not_in_tf2(TfClass::Scout, WeaponSlot::Primary)
+    ));
+    assert!(support::disabled_of(cx, s.win, ids::CROSSHAIRS_UNINSTALL));
+}
+
+#[test]
+fn only_a_status_with_the_board_in_tf2_shows_a_check() {
+    use gpui_kit::assets::IconName;
+    assert_eq!(SyncStatus::InGame.icon(0), IconName::Check);
+    assert_eq!(SyncStatus::InGameWhileRunning.icon(0), IconName::Check);
+    assert_eq!(SyncStatus::Idle.icon(0), IconName::Check);
+    for (status, waiting) in [
+        (SyncStatus::Idle, 3),
+        (SyncStatus::Removed, 0),
+        (SyncStatus::Removed, 3),
+        (SyncStatus::WaitingForTf2, 0),
+    ] {
+        assert_eq!(status.icon(waiting), IconName::CircleDashed, "{status:?}");
+    }
+    assert_eq!(SyncStatus::Saving.icon(0), IconName::Loader);
+    assert_eq!(SyncStatus::Failed.icon(0), IconName::TriangleAlert);
 }

@@ -896,6 +896,7 @@ crosshairs_page:
     everything: "Всё оружие"
     default: "Игровой"
     mixed: "Разные"
+    not_in_tf2: "Не в TF2"
   details:
     title:
       primary: "%{class}: основное"

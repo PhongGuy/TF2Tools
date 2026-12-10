@@ -920,6 +920,7 @@ crosshairs_page:
     everything: "全部"
     default: "默认"
     mixed: "混合"
+    not_in_tf2: "未写入 TF2"
   details:
     title:
       primary: "%{class} 主武器"

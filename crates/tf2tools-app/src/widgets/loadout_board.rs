@@ -284,6 +284,20 @@ impl LoadoutBoard<'_> {
                 open(BoardEvent::Open(class, slot), window, cx);
             })
             .child(Icon::new(IconName::EllipsisVertical).with_size(Size::Size(px(12.))));
+        // A saved choice the game does not have dims and wears a dashed mark, so the board
+        // never claims more than TF2 shows.
+        let not_in_game = self.loadout.cell_not_in_game(class, slot);
+        let mark = not_in_game.then(|| {
+            div()
+                .id(self.scope.id(ids::loadout_cell_not_in_tf2(class, slot)))
+                .aria_label(tr!("crosshairs_page.board.not_in_tf2"))
+                .test_support()
+                .absolute()
+                .top(px(4.))
+                .left(px(4.))
+                .text_color(muted)
+                .child(Icon::new(IconName::CircleDashed).with_size(Size::Size(px(12.))))
+        });
         v_flex()
             .id(self.scope.id(ids::loadout_cell(class, slot)))
             .aria_label(SharedString::from(label.clone()))
@@ -333,6 +347,7 @@ impl LoadoutBoard<'_> {
                     .flex()
                     .items_center()
                     .justify_center()
+                    .when(not_in_game, |tile| tile.opacity(0.4))
                     .children(drawing),
             )
             .child(
@@ -348,6 +363,7 @@ impl LoadoutBoard<'_> {
                     })
                     .child(label),
             )
+            .children(mark)
             .child(menu)
             .into_any_element()
     }

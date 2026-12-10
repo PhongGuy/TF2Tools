@@ -33,7 +33,7 @@ use tf2tools_core::{
 use super::common::{SM_ICON_PX, YELLOW_500, needs_tf2, no_tf2_notice};
 use crate::activity;
 use crate::assets::BACKGROUNDS;
-use crate::crosshair_sync::{CrosshairSync, SyncStatus};
+use crate::crosshair_sync::CrosshairSync;
 use crate::i18n::{plural, tr};
 use crate::ids::{self, IdScope};
 use crate::library_events::{LibraryChanged, LibraryEvents};
@@ -478,9 +478,10 @@ impl CrosshairsPage {
                     Busy::Import | Busy::Export | Busy::Delete => {}
                 });
             }
+            // A removal changes no assignment, so no library event reloads the scan for it.
             let _ = page.update(cx, |page, cx| {
                 page.set_busy(None, cx);
-                if !ok {
+                if !ok || busy == Busy::Uninstall {
                     page.reload(cx)
                 }
             });
@@ -825,23 +826,17 @@ impl CrosshairsPage {
     }
 
     // The quiet line over the page: where the last change stands in TF2, and a ghost button
-    // that takes every crosshair out of the game while keeping the board.
+    // that takes every crosshair out of the game while keeping the board; it rests disabled
+    // while the managed folder is already gone.
     fn status_bar(&self, cx: &mut Context<Self>) -> AnyElement {
         let has_tf2 = tf2_state(cx).read(cx).install().is_some();
+        let in_tf2 = self.installed.as_ref().is_some_and(|i| i.folder_exists());
         let sync = self.sync.read(cx);
         let (status, saving) = (sync.status().clone(), sync.is_saving());
         let line = status.line(!self.assignments.is_empty(), self.loadout.waiting_count());
         let theme = cx.theme();
         let muted = theme.muted_foreground;
-        let icon = match status {
-            SyncStatus::Saving => IconName::Loader,
-            SyncStatus::Skipped(_) | SyncStatus::Failed => IconName::TriangleAlert,
-            SyncStatus::Idle
-            | SyncStatus::InGame
-            | SyncStatus::InGameWhileRunning
-            | SyncStatus::WaitingForTf2
-            | SyncStatus::Removed => IconName::Check,
-        };
+        let icon = status.icon(self.loadout.waiting_count());
         let removing = self.busy == Some(Busy::Uninstall);
         h_flex()
             .id(ids::CROSSHAIRS_STATUS)
@@ -869,7 +864,7 @@ impl CrosshairsPage {
                         tr!("crosshairs_page.button.remove")
                     })
                     .loading(removing)
-                    .disabled((self.busy.is_some() || saving) && !removing)
+                    .disabled((self.busy.is_some() || saving || !in_tf2) && !removing)
                     .on_click(cx.listener(|page, _, window, cx| page.uninstall(window, cx))),
                 has_tf2,
             ))
