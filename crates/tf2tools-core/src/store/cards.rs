@@ -231,12 +231,8 @@ impl StoreClient {
     /// The share of `kind` item `gb` the library holds, when it holds some but not all of it.
     /// Only Sounds and Crosshairs come as packs; every other kind gives `Ok(None)`.
     pub fn pack_share(&self, kind: StoreKind, gb: GbId) -> Result<Option<PackShare>, QueryError> {
-        let table = match kind {
-            StoreKind::Sounds => "library_sounds",
-            StoreKind::Crosshairs => "library_crosshairs",
-            StoreKind::CuratedHuds | StoreKind::GameBananaHuds | StoreKind::Addons => {
-                return Ok(None);
-            }
+        let Some(table) = kind.pack_table() else {
+            return Ok(None);
         };
         let Ok(column) = i64::try_from(gb.get()) else {
             return Ok(None);
@@ -265,10 +261,10 @@ pub(super) fn cards_sql(
     count: bool,
 ) -> Option<(String, Vec<Value>)> {
     let library = match kind {
-        StoreKind::Sounds => "library_sounds",
-        StoreKind::Crosshairs => "library_crosshairs",
         StoreKind::GameBananaHuds => "library_huds",
-        StoreKind::CuratedHuds | StoreKind::Addons => return None,
+        StoreKind::Sounds | StoreKind::Crosshairs | StoreKind::CuratedHuds | StoreKind::Addons => {
+            kind.pack_table()?
+        }
     };
     let table = kind.table();
     // Only store_sounds has the category and preview columns; Sounds and Crosshairs come as

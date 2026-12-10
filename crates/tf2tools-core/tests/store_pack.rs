@@ -199,7 +199,7 @@ async fn a_bare_wav_tf2_cannot_play_is_listed_refused() {
 #[tokio::test]
 async fn a_file_from_another_store_is_not_opened_or_fetched() {
     let env = store_env().await;
-    let file = gb_file(&env, StoreKind::Crosshairs, 9, "x.zip", pack(), "").await;
+    let file = gb_file(&env, StoreKind::GameBananaHuds, 9, "x.zip", pack(), "").await;
     let result = env.client.open_pack(&file, &|_| {}).await;
     assert!(
         matches!(result, Err(DownloadError::WrongKind { .. })),
@@ -674,7 +674,7 @@ async fn download_members_of_another_file_fetches_it_and_replaces_the_pack() {
 #[tokio::test]
 async fn download_members_of_a_file_from_another_store_is_refused_unfetched() {
     let env = store_env().await;
-    let file = gb_file(&env, StoreKind::Crosshairs, 9, "x.zip", pack(), "").await;
+    let file = gb_file(&env, StoreKind::GameBananaHuds, 9, "x.zip", pack(), "").await;
     let result = env
         .client
         .download_members(&file, &keys(&["a.zip/hitsound.wav"]), &|_| {})
