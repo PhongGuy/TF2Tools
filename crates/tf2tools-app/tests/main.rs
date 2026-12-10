@@ -201,6 +201,7 @@ mod maps_gamebanana_sync;
 mod maps_model;
 mod maps_sync;
 mod mastercomfig_restore;
+mod name_tips;
 mod notices;
 mod old_v4_notice;
 mod packaging;
