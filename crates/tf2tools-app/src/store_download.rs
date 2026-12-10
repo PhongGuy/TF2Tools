@@ -100,10 +100,11 @@ pub fn download_bar(id: &'static str, p: Option<Progress>) -> ProgressBar {
 /// The success toast's title for a download from `kind`'s store that added `count` entries:
 /// the item alone for one, the count for more.
 pub fn downloaded_title(kind: StoreKind, count: usize) -> SharedString {
-    let huds = matches!(kind, StoreKind::CuratedHuds | StoreKind::GameBananaHuds);
     if count <= 1 {
         return match kind {
-            _ if huds => tr!("store_download.toast.downloaded.huds"),
+            StoreKind::CuratedHuds | StoreKind::GameBananaHuds => {
+                tr!("store_download.toast.downloaded.huds")
+            }
             StoreKind::Sounds => tr!("store_download.toast.downloaded.sounds"),
             StoreKind::Crosshairs => tr!("store_download.toast.downloaded.crosshairs"),
             StoreKind::Addons => tr!("store_download.toast.downloaded.addons"),
@@ -112,7 +113,9 @@ pub fn downloaded_title(kind: StoreKind, count: usize) -> SharedString {
     }
     let n = u64::try_from(count).unwrap_or(u64::MAX);
     match kind {
-        _ if huds => plural("store_download.toast.downloaded_many.huds", n),
+        StoreKind::CuratedHuds | StoreKind::GameBananaHuds => {
+            plural("store_download.toast.downloaded_many.huds", n)
+        }
         StoreKind::Sounds => plural("store_download.toast.downloaded_many.sounds", n),
         StoreKind::Crosshairs => plural("store_download.toast.downloaded_many.crosshairs", n),
         StoreKind::Addons => plural("store_download.toast.downloaded_many.addons", n),

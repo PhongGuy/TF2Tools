@@ -544,11 +544,10 @@ pub fn describe_import(err: &ImportError) -> LocalFailure {
 /// A failed crosshair import: a file of the wrong kind names the kinds a crosshair can be,
 /// anything else reads as `describe_import` says.
 pub fn describe_crosshair_import(err: &ImportError) -> LocalFailure {
-    match err {
-        ImportError::UnsupportedFile { .. } => {
-            LocalFailure::new(tr!("messages.local.import.crosshair_kind"), err.to_string())
-        }
-        _ => describe_import(err),
+    if matches!(err, ImportError::UnsupportedFile { .. }) {
+        LocalFailure::new(tr!("messages.local.import.crosshair_kind"), err.to_string())
+    } else {
+        describe_import(err)
     }
 }
 
