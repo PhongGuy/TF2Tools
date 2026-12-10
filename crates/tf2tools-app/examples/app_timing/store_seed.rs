@@ -73,7 +73,7 @@ pub fn sound_row(base: &str, gb_id: i64) -> SoundRow {
         thumbnail_url: image_url(base, "sounds", &gb_id.to_string()),
         like_count: gb_id * 7919 % 5000,
         view_count: gb_id * 104_729 % 1_000_000,
-        tags_json: r#"["Purity: Fun"]"#.into(),
+        tags_json: r#"["Mood: Fun"]"#.into(),
         profile_url: format!("{base}/sounds/{gb_id}"),
         date_added: 1_700_000_000 - gb_id,
     }

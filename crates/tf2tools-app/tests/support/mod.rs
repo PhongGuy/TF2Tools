@@ -365,6 +365,47 @@ pub fn press(cx: &mut TestAppContext, win: AnyWindowHandle, keys: &str) {
     settle(cx, win);
 }
 
+/// Checks the search box `input` in `win`: its clear button `clear` shows only while the box
+/// holds text and empties it, and Escape in the focused box empties it too.
+pub fn assert_search_clears(
+    cx: &mut TestAppContext,
+    win: AnyWindowHandle,
+    input: &Entity<gpui_kit::component::input::InputState>,
+    clear: impl Into<ElementId>,
+) {
+    let clear = clear.into();
+    let fill = |cx: &mut TestAppContext, focus: bool| {
+        cx.update_window(win, |_, window, cx| {
+            input.update(cx, |st, cx| {
+                st.set_value("zzz", window, cx);
+                if focus {
+                    st.focus(window, cx);
+                }
+            })
+        })
+        .unwrap();
+    };
+    let value = |cx: &mut TestAppContext| cx.update(|cx| input.read(cx).value().to_string());
+    assert!(
+        !present(cx, win, clear.clone()),
+        "an empty box offers a clear button"
+    );
+    fill(cx, true);
+    press(cx, win, "escape");
+    assert_eq!(value(cx), "", "Escape left the search");
+    fill(cx, false);
+    assert!(
+        present(cx, win, clear.clone()),
+        "a filled box has no clear button"
+    );
+    click_id(cx, win, clear.clone());
+    assert_eq!(value(cx), "", "the clear button left the search");
+    assert!(
+        !present(cx, win, clear),
+        "an emptied box kept its clear button"
+    );
+}
+
 /// Polls `done` for up to ten seconds, for work that leaves the test executor.
 pub fn wait_real(
     cx: &mut TestAppContext,
@@ -1146,14 +1187,14 @@ impl StoreServer {
 }
 
 /// Store sounds (id, name, category, preview URL): author "vex", likes = id, views = id * 1000,
-/// tag "Purity: Fun", date_added = 1700000000 - id.
+/// tag "Mood: Fun", date_added = 1700000000 - id.
 pub fn seed_sounds(env: &Env, rows: &[(i64, &str, &str, Option<&str>)]) {
     let conn = rusqlite::Connection::open(env.data.db_path()).unwrap();
     for (id, name, category, preview) in rows {
         conn.execute(
             "INSERT INTO store_sounds (gb_id, name, author, category, preview_url, like_count, view_count,
                 tags_json, date_added, fetched_at)
-             VALUES (?1, ?2, 'vex', ?3, ?4, ?1, ?1 * 1000, '[\"Purity: Fun\"]', 1700000000 - ?1, 'x')",
+             VALUES (?1, ?2, 'vex', ?3, ?4, ?1, ?1 * 1000, '[\"Mood: Fun\"]', 1700000000 - ?1, 'x')",
             (id, name, category, preview),
         )
         .unwrap();
@@ -1178,11 +1219,11 @@ pub fn seed_gb_huds(env: &Env, rows: &[(i64, &str)]) {
     }
 }
 
-/// v5's Helltaker card's three tags, none of which shares a card-wide row with another.
+/// Three long titled tags, as wide as v5's Helltaker card's, none sharing a card-wide row.
 pub const LONG_TAGS: [&str; 3] = [
-    "Software Used: VTFEdit",
-    "Software Used: GIMP",
-    "Software Used: Paint.NET",
+    "Resolution: 1920x1080",
+    "Casual Compatibility: Casual Compatible",
+    "Aspect Ratio: Widescreen 16:9",
 ];
 
 /// Replaces GameBanana row `gb_id`'s tags in `table` (`store_huds_gb` or `store_crosshairs`).

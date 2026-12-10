@@ -1173,6 +1173,8 @@ sounds:
     delete: "Excluir da biblioteca"
     hit: "Hit"
     kill: "Kill"
+    hit_in_use: "Hitsound em uso"
+    kill_in_use: "Killsound em uso"
     add_to_profile: "Adicionar ao perfil"
     add: "Adicionar som"
     importing: "Importando..."
@@ -1307,6 +1309,8 @@ widgets:
     unavailable: "Captura de tela indisponível"
     previous: "Imagem anterior"
     next: "Próxima imagem"
+  search:
+    clear: "Limpar pesquisa"
   profile_menu:
     added: "%{item} adicionado a %{profile}"
     added_hitsound: "%{item} adicionado a %{profile} como hitsound"
