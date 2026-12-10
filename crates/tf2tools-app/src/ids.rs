@@ -1626,6 +1626,11 @@ pub fn hud_install(folder: &str) -> ElementId {
     keyed("hud-install", folder)
 }
 
+/// The disabled "Installed" mark that takes Install's place on the active HUD's card.
+pub fn hud_active(folder: &str) -> ElementId {
+    keyed("hud-active", folder)
+}
+
 /// A library HUD card's delete button.
 pub fn hud_delete(folder: &str) -> ElementId {
     keyed("hud-delete", folder)

@@ -1088,6 +1088,7 @@ huds:
     visit: "Visitar página"
     delete: "Excluir da biblioteca"
     install: "Instalar"
+    installed: "Instalado"
     add_to_profile: "Adicionar ao perfil"
   card:
     update_available: "Atualização disponível"
