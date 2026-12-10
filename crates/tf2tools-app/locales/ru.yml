@@ -3129,6 +3129,7 @@ graphics:
     checked_title: "Обновления проверены"
     taken_over_title: "mastercomfig под управлением"
     taken_over: "Теперь TF2Tools управляет mastercomfig."
+    unrecognised: "Эти строки вашего modules.cfg не распознаны и сохранены только в modules.cfg.bak: %{lines}."
     removed_title: "mastercomfig удалён"
     removed: "mastercomfig больше нет в TF2."
     preset_title: "Пресет применён"

@@ -114,7 +114,7 @@ pub use library::{
     ProfileCrosshair, ProfileCrosshairRef, ProfileDraft, ProfileGraphics, ProfileId, ProfileItem,
     ProfileSounds, ProfileUpdate, Provenance, Recovery, Reinstall, SavedHud, SkipReason,
     SkippedAssignment, SlotMode, SoundConflict, SoundEntry, SoundFormat, SoundId, SoundKind,
-    crosshair_scripts_need_repair, pictures_fit, read_recipe_file,
+    TakenOver, crosshair_scripts_need_repair, pictures_fit, read_recipe_file,
 };
 pub use library::{
     Choices, ComfigModule, ModuleCatalog, ModuleCategory, ModuleChoice, ModuleValue, readable_name,

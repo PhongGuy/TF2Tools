@@ -238,6 +238,7 @@ pub fn describe_take_over(err: &TakeOverError) -> LocalFailure {
     let message = match err {
         // The page was showing an install that has since gone or changed hands.
         TakeOverError::NotInstalled | TakeOverError::AlreadyManaged => stale_page(),
+        TakeOverError::Io { .. } => tf2_write(),
         TakeOverError::Database { .. } | _ => library_update(),
     };
     LocalFailure::new(message, err.to_string())
@@ -358,6 +359,15 @@ pub fn catalog_note(err: &ModuleCatalogError) -> SettingsNote {
         | ModuleCatalogError::TooLarge { .. }
         | _ => SettingsNote::Unsupported,
     }
+}
+
+/// The sentence naming the player's modules.cfg lines take over left in the backup; None
+/// when every line was carried over.
+pub fn unrecognised_note(lines: &[String]) -> Option<SharedString> {
+    if lines.is_empty() {
+        return None;
+    }
+    Some(tr!("graphics.toast.unrecognised", lines = lines.join(", ")))
 }
 
 /// The sentence naming settings an update dropped; None when nothing was dropped.

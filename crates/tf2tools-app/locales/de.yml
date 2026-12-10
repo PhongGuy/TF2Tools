@@ -3154,6 +3154,7 @@ graphics:
     checked_title: "Nach Updates gesucht"
     taken_over_title: "mastercomfig übernommen"
     taken_over: "TF2Tools kümmert sich jetzt um mastercomfig."
+    unrecognised: "Diese Zeilen deiner modules.cfg wurden nicht erkannt und stehen nur noch in modules.cfg.bak: %{lines}."
     removed_title: "mastercomfig entfernt"
     removed: "mastercomfig ist nicht mehr in TF2."
     preset_title: "Voreinstellung angewendet"

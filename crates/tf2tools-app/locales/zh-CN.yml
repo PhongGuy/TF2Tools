@@ -3153,6 +3153,7 @@ graphics:
     checked_title: "已检查更新"
     taken_over_title: "已接管 mastercomfig"
     taken_over: "现在由 TF2Tools 管理 mastercomfig。"
+    unrecognised: "你的 modules.cfg 中这些行无法识别，仅保留在 modules.cfg.bak 中：%{lines}。"
     removed_title: "已移除 mastercomfig"
     removed: "TF2 中已不再有 mastercomfig。"
     preset_title: "已应用预设"

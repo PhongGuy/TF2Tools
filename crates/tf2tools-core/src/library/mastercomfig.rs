@@ -94,6 +94,28 @@ pub enum MastercomfigStatus {
     },
 }
 
+/// The outcome of taking over a hand-installed mastercomfig.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct TakenOver {
+    status: MastercomfigStatus,
+    unrecognised: Vec<String>,
+}
+
+impl TakenOver {
+    /// The new Managed status.
+    pub fn status(&self) -> &MastercomfigStatus {
+        &self.status
+    }
+
+    /// The player's modules.cfg lines that were not module choices, trimmed and in file order;
+    /// they were left out of the rewritten file and kept only in its backup. Comments and blank
+    /// lines are not listed.
+    pub fn unrecognised_lines(&self) -> &[String] {
+        &self.unrecognised
+    }
+}
+
 impl Library {
     /// NotInstalled without `tf/custom/mastercomfig-base.vpk`; Managed when a state row exists;
     /// else Outside with the version read from the VPK. Blocking.
@@ -187,11 +209,12 @@ impl Library {
 
     /// Records an installed but unmanaged base as managed: version from the VPK ("unknown" when
     /// unreadable), preset from an existing setup_hook.cfg's `preset=<name>` line (else Medium),
-    /// no modules. Touches no file. Returns the new Managed status.
-    pub fn take_over_mastercomfig(
-        &self,
-        tf2: &Tf2Install,
-    ) -> Result<MastercomfigStatus, TakeOverError> {
+    /// and module choices from the `name=value` and `alias name` lines of a plain
+    /// `tf/cfg/overrides/modules.cfg` (a link, or a link on the way below `tf`, is not read).
+    /// A modules.cfg TF2Tools did not write is renamed to the first free `modules.cfg.bak`,
+    /// `.bak.1`, ... and rewritten as MODULES_HEADER plus the imported lines; the other lines
+    /// stay only in the backup and come back in `TakenOver::unrecognised_lines`.
+    pub fn take_over_mastercomfig(&self, tf2: &Tf2Install) -> Result<TakenOver, TakeOverError> {
         let db = |e: rusqlite::Error| TakeOverError::Database {
             message: e.to_string(),
         };
@@ -208,16 +231,33 @@ impl Library {
             .ok()
             .and_then(|hook| preset_in(&hook))
             .unwrap_or(Preset::Medium);
+
+        // The file is made ours before the row is written, so a failure stays retryable and
+        // a retry reads back the same choices from the rewritten file.
+        let mut imported = PlayerModules::default();
+        if let Some(path) = plain_modules_cfg(tf2) {
+            let text = std::fs::read(&path).map_err(io_at(&path))?;
+            imported = PlayerModules::parse(&String::from_utf8_lossy(&text));
+            if !written_by_us(&path)? {
+                back_up(&path)?;
+                write_cfg(&path, &imported.cfg_text())?;
+            }
+        }
+        let choices = Choices::from_saved(preset, imported.choices.iter().cloned().collect());
+        let modules = modules_json(&choices);
         self.db
             .write(|conn| {
                 conn.execute(
                     "INSERT INTO mastercomfig_state (id, version, preset, modules)
-                     VALUES (1, ?1, ?2, '{}')",
-                    [version.as_str(), preset.name()],
+                     VALUES (1, ?1, ?2, ?3)",
+                    [version.as_str(), preset.name(), modules.as_str()],
                 )
             })
             .map_err(db)?;
-        Ok(MastercomfigStatus::Managed { version, preset })
+        Ok(TakenOver {
+            status: MastercomfigStatus::Managed { version, preset },
+            unrecognised: imported.unrecognised,
+        })
     }
 
     /// Writes back a missing setup_hook.cfg for a managed install with its base present, and a
@@ -367,7 +407,12 @@ pub(crate) fn write_modules_cfg(
             ModuleChoice::NotSet => text.push_str(&format!("alias {name}\n")),
         }
     }
-    // A temp file beside the target, renamed over it, so the game never reads a half-written cfg.
+    write_cfg(path, &text)
+}
+
+/// Writes `text` to `path` through a temp file beside it, renamed over it, so the game never
+/// reads a half-written cfg.
+fn write_cfg(path: &Path, text: &str) -> Result<(), IoFailure> {
     let dir = path.parent().unwrap_or(Path::new("."));
     std::fs::create_dir_all(dir).map_err(io_at(dir))?;
     let mut part = tempfile::NamedTempFile::new_in(dir).map_err(io_at(dir))?;
@@ -375,6 +420,75 @@ pub(crate) fn write_modules_cfg(
         .map_err(io_at(part.path()))?;
     part.persist(path).map_err(|e| io_at(path)(e.error))?;
     Ok(())
+}
+
+/// `tf/cfg/overrides/modules.cfg` when it is a plain file and no folder on the way below `tf`
+/// is a link, so take over never reads or replaces anything outside `tf/cfg`.
+fn plain_modules_cfg(tf2: &Tf2Install) -> Option<PathBuf> {
+    let mut at = tf2.tf_dir();
+    let mut meta = None;
+    for segment in ["cfg", "overrides", "modules.cfg"] {
+        at.push(segment);
+        let here = std::fs::symlink_metadata(&at).ok()?;
+        if here.is_symlink() {
+            return None;
+        }
+        meta = Some(here);
+    }
+    meta.is_some_and(|m| m.is_file()).then_some(at)
+}
+
+/// The module lines of a player's modules.cfg, as mastercomfig reads them.
+#[derive(Default)]
+struct PlayerModules {
+    /// Each module once, at its first line, holding its last value.
+    choices: Vec<(String, ModuleChoice)>,
+    /// Every other line that is not blank or only a comment, trimmed.
+    unrecognised: Vec<String>,
+}
+
+impl PlayerModules {
+    /// Reads `name=value` as a Value and `alias name` as NotSet, after cutting a `//` comment;
+    /// a line with spaces around `=` or any other command is unrecognised.
+    fn parse(text: &str) -> Self {
+        let token = |t: &str| {
+            !t.is_empty()
+                && t.chars()
+                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '-' | '+'))
+        };
+        let mut found = Self::default();
+        for line in text.lines() {
+            let code = line.split("//").next().unwrap_or_default().trim();
+            let choice = match (code.split_once('='), code.strip_prefix("alias ")) {
+                _ if code.is_empty() => continue,
+                (Some((name, value)), _) if token(name) && token(value) => {
+                    Some((name, ModuleChoice::Value(value.to_owned())))
+                }
+                (None, Some(name)) if token(name) => Some((name, ModuleChoice::NotSet)),
+                _ => None,
+            };
+            match choice {
+                Some((name, choice)) => match found.choices.iter_mut().find(|(n, _)| n == name) {
+                    Some(seen) => seen.1 = choice,
+                    None => found.choices.push((name.to_owned(), choice)),
+                },
+                None => found.unrecognised.push(line.trim().to_owned()),
+            }
+        }
+        found
+    }
+
+    /// MODULES_HEADER and one line per choice in file order, as `write_modules_cfg` spells them.
+    fn cfg_text(&self) -> String {
+        let mut text = format!("{MODULES_HEADER}\n");
+        for (name, choice) in &self.choices {
+            match choice {
+                ModuleChoice::Value(v) => text.push_str(&format!("{name}={v}\n")),
+                ModuleChoice::NotSet => text.push_str(&format!("alias {name}\n")),
+            }
+        }
+        text
+    }
 }
 
 /// Renames the player's own `path` to the first free of `<name>.bak`, `.bak.1`, `.bak.2`, ...
