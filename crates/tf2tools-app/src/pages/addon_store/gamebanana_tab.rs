@@ -18,8 +18,8 @@ use gpui_kit::{
     WeakEntity, Window, div, point, px,
 };
 use tf2tools_core::{
-    AddonCard, AddonCategory, AddonCursor, AddonQuery, AddonSection, AddonSort, AddonStep,
-    BrowseError, Favorite, GbId, STEP_CARDS, StoreItemId, StoreKind,
+    AddonCard, AddonCategory, AddonCursor, AddonListings, AddonQuery, AddonSection, AddonSort,
+    AddonStep, BrowseError, Favorite, GbId, STEP_CARDS, StoreItemId, StoreKind,
 };
 
 use super::card::{CardBadge, OpenAddon, card_height, gb_addon_card};
@@ -236,6 +236,13 @@ pub struct AddonTab {
     favorite_view: Vec<AddonCard>,
     /// The one tag the listing keeps cards by; Favorites and a tag switch each other off.
     tag: Option<String>,
+    /// Each plain query's last listing from an earlier visit, kept on disk.
+    listings: AddonListings,
+    /// The stored listing the grid shows until the query's first step finishes fresh.
+    stored: Vec<AddonCard>,
+    /// Whether the current query's first step finished, so the stored listing is done with.
+    refreshed: bool,
+    stored_task: Option<Task<()>>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -351,6 +358,10 @@ impl AddonTab {
             favorites_only: false,
             favorite_view: Vec::new(),
             tag: None,
+            listings: AddonListings::new(cx.global::<Services>().data.addon_listing_dir()),
+            stored: Vec::new(),
+            refreshed: false,
+            stored_task: None,
             _subscriptions: subscriptions,
         };
         tab.categories_task = Some(tab.load_categories(section.root_category(), window, cx));
@@ -461,7 +472,7 @@ impl AddonTab {
         if self.favorites_only {
             &self.favorite_view
         } else {
-            self.feed.items()
+            self.cards()
         }
     }
 
@@ -541,9 +552,14 @@ impl AddonTab {
         cx.notify();
     }
 
-    /// The cards streamed so far for the current query.
+    /// The listing shown: the query's stored last listing while its first step refreshes it,
+    /// else the cards streamed so far.
     pub fn cards(&self) -> &[AddonCard] {
-        self.feed.items()
+        if self.stored.is_empty() {
+            self.feed.items()
+        } else {
+            &self.stored
+        }
     }
 
     /// Whether a step runs, or the first waits for the mature setting.
@@ -665,6 +681,9 @@ impl AddonTab {
         self.feed.set_thin_below(thin);
         self.feed.reset(AddonCursor::START);
         self.step_task = None;
+        self.stored.clear();
+        self.refreshed = false;
+        self.stored_task = None;
         self.error = None;
         self.grid.rearm();
         self.grid
@@ -684,10 +703,53 @@ impl AddonTab {
         } else {
             self.favorite_view.clear();
             if self.mature_known {
+                self.load_stored(cx);
                 self.next_step(cx);
             }
         }
         cx.notify();
+    }
+
+    // Reads the query's stored listing off the UI thread; it shows only if the fresh first
+    // step has not finished meanwhile. A missing or unreadable file leaves the skeletons.
+    fn load_stored(&mut self, cx: &mut Context<Self>) {
+        let (listings, query) = (self.listings.clone(), self.query());
+        let generation = self.feed.generation();
+        self.stored_task = Some(cx.spawn(async move |tab, cx| {
+            let load = cx.background_spawn(async move { listings.load(&query) });
+            let Some(cards) = load.await else {
+                return;
+            };
+            let _ = tab.update(cx, |tab, cx| {
+                if tab.feed.generation() == generation && !tab.refreshed {
+                    tab.stored = cards;
+                    tab.want_thumbnails(cx);
+                    cx.notify();
+                }
+            });
+        }));
+    }
+
+    // The query's first finished step replaces the stored listing in place and is stored for
+    // the next start. A dry first step that goes on by itself keeps the stored one up.
+    fn refreshed_by(&mut self, after: StepAfter, cx: &mut Context<Self>) {
+        let cards = self.feed.items();
+        if self.refreshed || (cards.is_empty() && matches!(after, StepAfter::Continue)) {
+            return;
+        }
+        self.refreshed = true;
+        self.stored.clear();
+        self.stored_task = None;
+        if cards.is_empty() || self.favorites_only {
+            return;
+        }
+        let (listings, query, cards) = (self.listings.clone(), self.query(), cards.to_vec());
+        cx.background_spawn(async move {
+            if let Err(err) = listings.save(&query, &cards) {
+                tracing::warn!(%err, "could not store the add-on listing");
+            }
+        })
+        .detach();
     }
 
     // Starts the next step unless one runs, the listing ended, "Load more" waits or the
@@ -749,11 +811,17 @@ impl AddonTab {
         cx: &mut Context<Self>,
     ) {
         match result {
-            Ok(Ok(step)) => match self.feed.step_done(generation, step.next()) {
-                StepAfter::Continue => self.next_step(cx),
-                StepAfter::Idle => self.grid.rearm(),
-                StepAfter::LoadMore | StepAfter::End | StepAfter::Stale => {}
-            },
+            Ok(Ok(step)) => {
+                let after = self.feed.step_done(generation, step.next());
+                if !matches!(after, StepAfter::Stale) {
+                    self.refreshed_by(after, cx);
+                }
+                match after {
+                    StepAfter::Continue => self.next_step(cx),
+                    StepAfter::Idle => self.grid.rearm(),
+                    StepAfter::LoadMore | StepAfter::End | StepAfter::Stale => {}
+                }
+            }
             Ok(Err(err)) => self.fail(generation, browse_phrase(&err), err.to_string()),
             Err(_) => self.fail(
                 generation,

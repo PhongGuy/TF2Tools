@@ -94,6 +94,12 @@ impl DataDir {
         self.image_cache.with_file_name("weapon-icons")
     }
 
+    /// The Add-on Store's stored listings: `<cache home>/tf2tools/addon-listings` beside the
+    /// store's image cache, `<root>/cache/addon-listings` from `at`. Touches no files.
+    pub fn addon_listing_dir(&self) -> PathBuf {
+        self.image_cache.with_file_name("addon-listings")
+    }
+
     /// The folder older builds kept downloaded demos.tf demos in, now cleared at start-up:
     /// `<cache home>/tf2tools/demos` beside the store's image cache, `<root>/cache/demos`
     /// from `at`.

@@ -3,7 +3,7 @@
 //! `CuratedHud` reads a hud-db record out of a store row; `CuratedFilter` narrows a list
 //! of them in memory with v5's rules (`store-state.svelte.ts`).
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::Value;
 use tf2tools_core::{StoreItem, StoreItemId, StoreKind};
@@ -253,8 +253,10 @@ impl CuratedFilter {
         let searched = query.is_empty()
             || hud.name.to_lowercase().contains(query)
             || hud.author.to_lowercase().contains(query);
+        // Facet values match ignoring case, as hud-db spells one tag several ways.
+        let has = |have: &[String], value: &str| have.iter().any(|v| v.eq_ignore_ascii_case(value));
         let any_of = |wanted: &BTreeSet<String>, have: &[String]| {
-            wanted.is_empty() || have.iter().any(|v| wanted.contains(v))
+            wanted.is_empty() || wanted.iter().any(|w| has(have, w))
         };
         searched
             && !(self.hide_prerelease && hud.prerelease)
@@ -265,7 +267,7 @@ impl CuratedFilter {
                     .os
                     .iter()
                     .any(|os| hud.os.iter().any(|v| v == os.key())))
-            && self.flags.iter().all(|f| hud.flags.contains(f))
+            && self.flags.iter().all(|f| has(&hud.flags, f))
             && any_of(&self.tags, &hud.tags)
             && any_of(&self.gamemodes, &hud.gamemodes)
             && any_of(&self.resolutions, &hud.resolutions)
@@ -289,12 +291,21 @@ impl CuratedFilter {
             .collect()
     }
 
-    /// Selects a facet value, or deselects it when already selected.
+    /// Selects a facet value, or deselects it when already selected in any spelling.
     pub fn toggle(&mut self, facet: Facet, value: &str) {
         let set = self.selected_mut(facet);
-        if !set.remove(value) {
+        let before = set.len();
+        set.retain(|v| !v.eq_ignore_ascii_case(value));
+        if set.len() == before {
             set.insert(value.to_string());
         }
+    }
+
+    /// Whether `value` is selected on `facet`, ignoring case.
+    pub fn is_selected(&self, facet: Facet, value: &str) -> bool {
+        self.selected(facet)
+            .iter()
+            .any(|v| v.eq_ignore_ascii_case(value))
     }
 
     /// Selects an OS, or deselects it when already selected.
@@ -332,10 +343,23 @@ impl CuratedFilter {
     }
 }
 
-/// Every value of a facet across the HUDs, deduplicated and sorted.
+/// Every value of a facet across the HUDs, one per spelling ignoring case, sorted. Each is
+/// named by its commonest spelling, a tie going to the lowercase one.
 pub fn facets(huds: &[CuratedHud], facet: Facet) -> Vec<String> {
-    let values: BTreeSet<&String> = huds.iter().flat_map(|h| h.values(facet)).collect();
-    values.into_iter().cloned().collect()
+    let mut spellings: BTreeMap<String, BTreeMap<&str, usize>> = BTreeMap::new();
+    for value in huds.iter().flat_map(|h| h.values(facet)) {
+        let counts = spellings.entry(value.to_ascii_lowercase()).or_default();
+        *counts.entry(value.as_str()).or_default() += 1;
+    }
+    spellings
+        .into_values()
+        .filter_map(|counts| {
+            // Uppercase sorts first, so the last of the commonest is the lowercase one.
+            let top = counts.values().copied().max()?;
+            let (name, _) = counts.into_iter().rev().find(|(_, n)| *n == top)?;
+            Some(name.to_owned())
+        })
+        .collect()
 }
 
 /// The count line: "{shown} of {total} HUDs".

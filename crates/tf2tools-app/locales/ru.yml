@@ -340,6 +340,8 @@ hud_store:
   curated:
     source: "Подборка HUD из hud-db."
     unloaded: "Не удалось загрузить магазин"
+  gamebanana:
+    source: "HUD с GameBanana."
   filter:
     os: "ОС:"
     os_tooltip: "HUD для %{os}"

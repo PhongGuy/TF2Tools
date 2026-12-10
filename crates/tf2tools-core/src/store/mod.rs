@@ -3,6 +3,7 @@
 
 mod addon_api;
 mod addon_catalog;
+mod addon_listings;
 mod addon_sections;
 mod cards;
 mod download;
@@ -45,6 +46,7 @@ pub use addon_catalog::{
     AddonProfile, AddonQuery, AddonSort, AddonStep, INDEX_STEP_CALLS, SEARCH_STEP_CALLS,
     STEP_CARDS,
 };
+pub use addon_listings::{AddonListings, ListingSaveError, STORED_CARDS};
 pub use addon_sections::AddonSection;
 pub use cards::{PackShare, StoreCard, StoreCursor, StoreQuery, StoreSort};
 pub use download::{DownloadPhase, DownloadProgress};

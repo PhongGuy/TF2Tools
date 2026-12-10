@@ -116,41 +116,13 @@ fn an_install_asks_and_installs_the_missing_fonts(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn skip_installs_nothing_and_remembers_nothing(cx: &mut TestAppContext) {
+fn skip_installs_nothing_and_is_remembered_across_a_reinstall(cx: &mut TestAppContext) {
     let env = support::env();
     let s = support::shell_window_fonts(cx, &env, found(&env), host(&env, &[]));
     install_fonthud(cx, &s, &env);
     wait_dialog(cx, &s);
     support::click_id(cx, s.win, ids::HUD_FONTS_SKIP);
     assert!(!support::present(cx, s.win, ids::HUD_FONTS_DIALOG));
-    assert!(!fonts_dir(&env).exists());
-    assert!(
-        s.services
-            .db
-            .font_check_dismissed("fonthud")
-            .unwrap()
-            .is_empty()
-    );
-    let rows = support::log_rows(&s.services);
-    assert!(!rows.iter().any(|r| r.action() == "install_fonts"));
-    // The answer frees the dialog slot, so a reinstall asks again.
-    revisit(cx, &s);
-    support::click_id(cx, s.win, ids::HUDS_UNINSTALL);
-    support::wait_real(cx, "the uninstall", |_| {
-        !env.game.join("tf/custom/fonthud").exists()
-    });
-    revisit(cx, &s);
-    support::click_id(cx, s.win, ids::hud_install("fonthud"));
-    wait_dialog(cx, &s);
-}
-
-#[gpui_kit::test]
-fn dont_ask_again_holds_across_a_reinstall(cx: &mut TestAppContext) {
-    let env = support::env();
-    let s = support::shell_window_fonts(cx, &env, found(&env), host(&env, &[]));
-    install_fonthud(cx, &s, &env);
-    wait_dialog(cx, &s);
-    support::click_id(cx, s.win, ids::HUD_FONTS_DONT_ASK);
     support::wait_real(cx, "the stored choice", |_| {
         !s.services
             .db
@@ -162,6 +134,9 @@ fn dont_ask_again_holds_across_a_reinstall(cx: &mut TestAppContext) {
         s.services.db.font_check_dismissed("fonthud").unwrap(),
         ["font:code pro", "font:surface"]
     );
+    assert!(!fonts_dir(&env).exists());
+    let rows = support::log_rows(&s.services);
+    assert!(!rows.iter().any(|r| r.action() == "install_fonts"));
     revisit(cx, &s);
     support::click_id(cx, s.win, ids::HUDS_UNINSTALL);
     // The uninstall runs off the UI thread; leaving the page before it lands would race it.

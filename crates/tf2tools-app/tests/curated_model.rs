@@ -240,3 +240,23 @@ fn a_social_that_is_not_a_page_is_hidden() {
         assert_eq!(social_url(key, value), None, "{key}: {value:?}");
     }
 }
+
+#[test]
+fn facet_values_that_differ_only_in_case_are_one_chip_and_one_filter() {
+    let huds = vec![
+        hud("a", "A", r#"{"tags":["Customization","comp"]}"#),
+        hud("b", "B", r#"{"tags":["customization","Comp"]}"#),
+        hud("c", "C", r#"{"tags":["customization"]}"#),
+    ];
+    // The commoner spelling names the chip; a tie goes to the lowercase one.
+    assert_eq!(facets(&huds, Facet::Tag), ["comp", "customization"]);
+    let mut filter = CuratedFilter::new(Os::current());
+    filter.os.clear();
+    filter.toggle(Facet::Tag, "comp");
+    assert_eq!(shown(&filter, &huds), ["a", "b"]);
+    // A card's own spelling reads as the same selection, and toggles it off.
+    assert!(filter.is_selected(Facet::Tag, "Comp"));
+    filter.toggle(Facet::Tag, "Comp");
+    assert!(!filter.is_selected(Facet::Tag, "comp"));
+    assert_eq!(shown(&filter, &huds), ["a", "b", "c"]);
+}
