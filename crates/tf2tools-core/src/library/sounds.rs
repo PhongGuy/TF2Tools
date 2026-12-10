@@ -268,14 +268,14 @@ impl Library {
             .transpose()
     }
 
-    /// Imports like `import_sound` and records `member`, the download member key the file
-    /// came from. A local sound records no member, whatever `member` holds.
+    /// Imports like `import_sound` and records `member`: the download member key the file
+    /// came from and how many usable sounds its pack holds. A local sound records neither.
     pub(crate) fn import_store_sound(
         &self,
         path: &Path,
         name: &str,
         provenance: Provenance,
-        member: Option<&str>,
+        member: Option<(&str, usize)>,
     ) -> Result<SoundEntry, ImportError> {
         let store_gb_id = match &provenance {
             Provenance::Local => None,
@@ -342,12 +342,15 @@ impl Library {
         } else {
             "local"
         };
-        let member = store_gb_id.and(member);
+        let (member, pack_size) = match store_gb_id.and(member) {
+            Some((key, size)) => (Some(key), i64::try_from(size).ok()),
+            None => (None, None),
+        };
         let recorded = self.db.write(|conn| {
             conn.execute(
                 "INSERT INTO library_sounds (id, folder_name, name, original_filename, source,
-                     store_gb_id, sound_type, created_at, store_member)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+                     store_gb_id, sound_type, created_at, store_member, store_pack_size)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
                 params![
                     entry.id.as_str(),
                     entry.folder_name,
@@ -357,7 +360,8 @@ impl Library {
                     store_gb_id,
                     format.as_str(),
                     entry.created_at,
-                    member
+                    member,
+                    pack_size
                 ],
             )
         });
@@ -758,7 +762,12 @@ mod tests {
         std::fs::write(&file, VPK_MAGIC).unwrap();
 
         let local = lib
-            .import_store_sound(&file, "local", Provenance::Local, Some("x.zip/hit.wav"))
+            .import_store_sound(
+                &file,
+                "local",
+                Provenance::Local,
+                Some(("x.zip/hit.wav", 1)),
+            )
             .unwrap();
         assert_eq!(member_of(&dir, local.id()), None);
 
@@ -767,7 +776,7 @@ mod tests {
             author: String::new(),
         };
         let gb = lib
-            .import_store_sound(&file, "store", store, Some("x.zip/hit.vpk"))
+            .import_store_sound(&file, "store", store, Some(("x.zip/hit.vpk", 1)))
             .unwrap();
         assert_eq!(member_of(&dir, gb.id()).as_deref(), Some("x.zip/hit.vpk"));
     }

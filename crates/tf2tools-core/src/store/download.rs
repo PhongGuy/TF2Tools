@@ -522,7 +522,12 @@ pub(super) fn import_members(
             gb_id,
             author: author.clone(),
         };
-        match library.import_store_sound(&member.path, &name, provenance, Some(&member.key)) {
+        match library.import_store_sound(
+            &member.path,
+            &name,
+            provenance,
+            Some((&member.key, usable_count)),
+        ) {
             Ok(sound) => imported.push(LibraryEntry::Sound(sound)),
             Err(cause) => {
                 return Err(roll_back(imported, cause.into(), |entry| match entry {

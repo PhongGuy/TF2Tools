@@ -461,6 +461,7 @@ sound_store:
     choose: "Choisir des sons"
     description: "Écoutez n'importe quel son de %{file}, puis choisissez ceux à ajouter."
     download: "Télécharger la sélection (%{count})"
+    in_library_part: "%{held} sur %{total} dans la bibliothèque"
     select_all: "Tout sélectionner"
     select_none: "Ne rien sélectionner"
     converted: "Converti pour TF2"

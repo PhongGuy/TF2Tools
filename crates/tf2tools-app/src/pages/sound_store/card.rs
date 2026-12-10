@@ -15,7 +15,7 @@ use gpui_kit::{
 use tf2tools_core::{Favorite, StoreCard, StoreItemId, StoreKind};
 
 use super::body::sound_body;
-use super::model::category_label;
+use super::model::{LibraryMark, category_label};
 use crate::audio::player::{PlayState, Player};
 use crate::counts::count_stat;
 use crate::favorites::favorite_star;
@@ -35,12 +35,12 @@ const BADGE_ROWS: usize = 2;
 const HEADER_HEIGHT: f32 = 88.;
 
 /// What the page knows about a card beyond its store row.
-#[derive(Debug, Clone, Copy, Default)]
+#[derive(Debug, Clone, Copy)]
 pub(super) struct CardState {
     /// Where this card's preview is in the player; `None` when the player holds another or none.
     pub playing: Option<PlayState>,
-    /// The library holds this sound, as stored or downloaded this session.
-    pub in_library: bool,
+    /// How much of this item the library holds, as stored or downloaded this session.
+    pub mark: LibraryMark,
 }
 
 /// One sound card's content (everything inside the shared `store_card` cell). Each tag is a
@@ -54,24 +54,22 @@ pub(super) fn sound_card(
     cx: &mut App,
 ) -> AnyElement {
     let play = play_button(card, state, player);
+    // Only a whole item counts as owned; the detail reads a partly held pack's share itself.
+    let whole = state.mark == LibraryMark::Whole;
     let item = DetailItem {
         kind: StoreKind::Sounds,
         id: card.id.clone(),
         name: card.name.clone(),
-        in_library: state.in_library,
+        in_library: whole,
     };
     let button = {
         let (item, player, on_tag) = (item.clone(), player.clone(), Rc::clone(&on_tag));
-        let label = if state.in_library {
-            tr!("store_download.button.in_library")
-        } else {
-            tr!("store_download.button.download")
-        };
         download_button(
             StoreKind::Sounds,
             &card.id,
-            label,
-            state.in_library,
+            state.mark.icon(),
+            state.mark.label(),
+            whole,
             false,
             move |window, cx| {
                 // Kit buttons let clicks bubble, and the card behind opens the dialog too.
@@ -173,7 +171,7 @@ pub(super) fn sound_card(
                                             ids::store_card_name(StoreKind::Sounds, &card.id),
                                             card.name.clone(),
                                         ))
-                                        .children(state.in_library.then(|| {
+                                        .children(whole.then(|| {
                                             Icon::new(IconName::CircleCheck)
                                                 .small()
                                                 .text_color(theme.primary)

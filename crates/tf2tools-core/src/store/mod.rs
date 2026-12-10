@@ -45,7 +45,7 @@ pub use addon_catalog::{
     STEP_CARDS,
 };
 pub use addon_sections::AddonSection;
-pub use cards::{StoreCard, StoreCursor, StoreQuery, StoreSort};
+pub use cards::{PackShare, StoreCard, StoreCursor, StoreQuery, StoreSort};
 pub use download::{DownloadPhase, DownloadProgress};
 pub use favorites::{Availability, Favorite};
 pub use gb_addon_download::GbAddonDownload;

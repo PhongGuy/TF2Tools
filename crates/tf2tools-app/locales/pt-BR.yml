@@ -460,6 +460,7 @@ sound_store:
     choose: "Escolher sons"
     description: "Toque qualquer som de %{file} e depois escolha os que quer adicionar."
     download: "Baixar selecionados (%{count})"
+    in_library_part: "%{held} de %{total} na biblioteca"
     select_all: "Selecionar tudo"
     select_none: "Selecionar nenhum"
     converted: "Convertido para o TF2"

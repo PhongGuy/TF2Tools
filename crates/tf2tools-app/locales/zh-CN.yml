@@ -458,6 +458,7 @@ sound_store:
     choose: "选择音效"
     description: "试听 %{file} 中的任意音效，然后挑选要添加的音效。"
     download: "下载所选（%{count}）"
+    in_library_part: "库中已有 %{held}/%{total} 个"
     select_all: "全选"
     select_none: "全不选"
     converted: "已为 TF2 转换"
