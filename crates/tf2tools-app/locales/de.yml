@@ -1172,6 +1172,8 @@ sounds:
     delete: "Aus Bibliothek löschen"
     hit: "Hit"
     kill: "Kill"
+    hit_in_use: "Als Hitsound aktiv"
+    kill_in_use: "Als Killsound aktiv"
     add_to_profile: "Zum Profil hinzufügen"
     add: "Sound hinzufügen"
     importing: "Wird importiert..."
@@ -1306,6 +1308,8 @@ widgets:
     unavailable: "Screenshot nicht verfügbar"
     previous: "Vorheriges Bild"
     next: "Nächstes Bild"
+  search:
+    clear: "Suche leeren"
   profile_menu:
     added: "%{item} zu %{profile} hinzugefügt"
     added_hitsound: "%{item} als Hitsound zu %{profile} hinzugefügt"

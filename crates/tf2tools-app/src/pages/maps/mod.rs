@@ -7,7 +7,7 @@ pub mod model;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonGroup, ButtonVariants as _};
-use gpui_kit::component::input::{Input, InputEvent, InputState};
+use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::select::{Select, SelectEvent, SelectState};
 use gpui_kit::component::{
     ActiveTheme as _, Disableable as _, Icon, IndexPath, Selectable as _, Sizable as _,
@@ -40,6 +40,7 @@ use crate::store_messages::{busy_text, busy_title};
 use crate::tokio_bridge;
 use crate::widgets::label_option::LabelOption;
 use crate::widgets::scroll::{scroll_area, scroll_beside};
+use crate::widgets::search::search_input;
 use crate::widgets::store_error::error_line;
 use crate::widgets::{Named as _, labelled};
 use gb_tab::GbMapsTab;
@@ -158,7 +159,11 @@ fn sort_rows() -> Vec<LabelOption> {
 
 impl MapsPage {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let search = cx.new(|cx| InputState::new(window, cx).placeholder(tr!("maps.search")));
+        let search = cx.new(|cx| {
+            InputState::new(window, cx)
+                .placeholder(tr!("maps.search"))
+                .clean_on_escape()
+        });
         let sort_select =
             cx.new(|cx| SelectState::new(sort_rows(), Some(IndexPath::default()), window, cx));
         let subscriptions = vec![
@@ -555,11 +560,7 @@ impl MapsPage {
                     .flex_1()
                     .min_w(px(160.))
                     .max_w(px(256.))
-                    .child(
-                        Input::new(&self.search)
-                            .h_9()
-                            .prefix(Icon::new(IconName::Search).text_color(muted)),
-                    ),
+                    .child(search_input(&self.search, ids::MAPS_SEARCH_CLEAR, muted, cx).h_9()),
             )
             .child(labelled(
                 div().text_sm().text_color(muted),

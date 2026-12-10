@@ -12,7 +12,7 @@ use tf2tools_core::{
 const SEED: &str = r#"
     INSERT INTO store_sounds (gb_id, name, author, category, thumbnail_url, like_count,
         view_count, tags_json, date_added, fetched_at) VALUES
-        (1, 'Alpha Ding', 'ann', 'hitsound', 'https://images.gamebanana.com/img/av/1.png', 50, 10, '["Purity: Fun"]', 1000, 'x'),
+        (1, 'Alpha Ding', 'ann', 'hitsound', 'https://images.gamebanana.com/img/av/1.png', 50, 10, '["Resolution: 1920x1080"]', 1000, 'x'),
         (2, 'Beta Boom', 'bob', 'killsound', NULL, 50, 30, '[]', 3000, 'x'),
         (3, 'Gamma', 'Cara_x', 'sound', NULL, 70, 20, 'not json', 2000, 'x'),
         (4, 'Delta 100%', 'dan', 'hitsound', NULL, 10, 40, '[]', 4000, 'x'),
@@ -157,7 +157,7 @@ fn cards_carry_their_columns_and_library_state() {
         alpha.thumbnail_url.as_deref(),
         Some("https://images.gamebanana.com/img/av/1.png")
     );
-    assert_eq!(alpha.tags, ["Purity: Fun"]);
+    assert_eq!(alpha.tags, ["Resolution: 1920x1080"]);
     assert_eq!(
         (alpha.like_count, alpha.view_count, alpha.date_added),
         (50, 10, 1000)
@@ -374,6 +374,55 @@ fn tag_filters_the_crosshair_and_hud_stores() {
     assert_eq!(cards(StoreKind::Crosshairs, "Dot"), [10]);
     assert!(cards(StoreKind::Crosshairs, "Minimal").is_empty());
     assert_eq!(cards(StoreKind::GameBananaHuds, "Minimal"), [20]);
+}
+
+// A cache synced before the clean-up still holds GameBanana's raw tags; reading it shows the
+// clean ones and filters on them without a resync.
+const RAW_TAGS: &str = r#"
+    UPDATE store_sounds SET tags_json = '["Purity: Fun","Bitrate: 1024 kbit/s","medigun"]'
+        WHERE gb_id = 1;
+    UPDATE store_sounds SET tags_json = '["ad, pd, rd","Development State: Final"]' WHERE gb_id = 2;
+    UPDATE store_sounds SET tags_json = '["Player Destruction"]' WHERE gb_id = 4;
+    UPDATE store_huds_gb SET tags_json = '["Software Used: VTFEdit","koth","Texture: Default"]'
+        WHERE gb_id = 20;
+"#;
+
+#[test]
+fn stored_technical_tags_are_hidden_and_gamemode_codes_named() {
+    let (_tmp, client) = env_with(RAW_TAGS);
+    let q = StoreQuery::new(StoreSort::MostLiked, 60);
+    let cards = client.store_cards(StoreKind::Sounds, &q).unwrap();
+    let tags = |name: &str| cards.iter().find(|c| c.name == name).unwrap().tags.clone();
+    assert_eq!(tags("Alpha Ding"), ["medigun"]);
+    assert_eq!(
+        tags("Beta Boom"),
+        ["Attack/Defend", "Player Destruction", "Robot Destruction"]
+    );
+    let gb = |id| StoreItemId::GameBanana(GbId::new(id));
+    let hud = client
+        .store_item(StoreKind::GameBananaHuds, &gb(20))
+        .unwrap()
+        .unwrap();
+    assert_eq!(hud.tags(), ["King of the Hill"]);
+    let sound = client
+        .store_item(StoreKind::Sounds, &gb(1))
+        .unwrap()
+        .unwrap();
+    assert_eq!(sound.tags(), ["medigun"]);
+
+    assert_eq!(sounds(&client, &by_tag("Player Destruction")), [2, 4]);
+    assert_eq!(
+        client
+            .store_count(StoreKind::Sounds, &by_tag("Robot Destruction"))
+            .unwrap(),
+        1
+    );
+    assert!(sounds(&client, &by_tag("Purity: Fun")).is_empty());
+    assert!(sounds(&client, &by_tag("ad, pd, rd")).is_empty());
+    let huds = client
+        .store_cards(StoreKind::GameBananaHuds, &by_tag("King of the Hill"))
+        .unwrap();
+    assert_eq!(ids(&huds), [20]);
 }
 
 // 20,000 sounds: every row carries one of 8 common tags, a third are Funny and one in 200 is
