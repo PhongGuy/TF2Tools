@@ -54,6 +54,16 @@ impl DownloadProgress {
         }
     }
 
+    /// This progress with `listed` as its total when the server announced none, unless the
+    /// bytes already outgrew it: a listed size that proved wrong is no total at all.
+    fn or_listed(self, listed: Option<u64>) -> Self {
+        let fits = listed.filter(|&size| size > 0 && size >= self.downloaded);
+        Self {
+            total: self.total.or(fits),
+            ..self
+        }
+    }
+
     /// What the download is doing.
     pub fn phase(self) -> DownloadPhase {
         self.phase
@@ -218,7 +228,8 @@ impl StoreClient {
         Ok(())
     }
 
-    /// Streams the file to `dest` under the kind's size cap and checks its md5.
+    /// Streams the file to `dest` under the kind's size cap and checks its md5. Without a
+    /// Content-Length (GitHub's archives send none) the store's listed size is the total.
     pub(super) async fn fetch(
         &self,
         kind: StoreKind,
@@ -226,16 +237,20 @@ impl StoreClient {
         dest: &Path,
         progress: &(dyn Fn(DownloadProgress) + Send + Sync),
     ) -> Result<(u64, Option<u64>), DownloadError> {
-        self.stream_to(
-            file.url(),
-            file.md5(),
-            file.file_name(),
-            self.config.size_cap(kind),
-            dest,
-            progress,
-        )
-        .await
-        .map_err(DownloadError::from)
+        let listed = file.size();
+        let (downloaded, total) = self
+            .stream_to(
+                file.url(),
+                file.md5(),
+                file.file_name(),
+                self.config.size_cap(kind),
+                dest,
+                &|p: DownloadProgress| progress(p.or_listed(listed)),
+            )
+            .await
+            .map_err(DownloadError::from)?;
+        let done = DownloadProgress::importing(downloaded, total).or_listed(listed);
+        Ok((downloaded, done.total()))
     }
 
     /// Streams `url` to `dest`, failing as soon as it passes `limit`, then checks `md5`

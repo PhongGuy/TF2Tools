@@ -5,7 +5,6 @@
 use std::rc::Rc;
 
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::progress::Progress as ProgressBar;
 use gpui_kit::component::tag::Tag;
 use gpui_kit::component::{ActiveTheme as _, Disableable as _, WindowExt as _, h_flex, v_flex};
 use gpui_kit::{
@@ -24,8 +23,8 @@ use crate::pages::common::badge_of;
 use crate::services::{Services, run_blocking};
 use crate::shell::toast::{ToastKind, toast};
 use crate::store_download::{
-    DownloadEvent, DownloadJob, DownloadTarget, StoreDownloads, format_bytes, progress_label,
-    progress_percent,
+    DownloadEvent, DownloadJob, DownloadTarget, StoreDownloads, download_bar, format_bytes,
+    progress_label,
 };
 use crate::store_messages::{
     describe_files, details_failed_title, files_phrase, listing_stopped, listing_stopped_phrase,
@@ -639,7 +638,7 @@ impl Render for StoreDetail {
                 .test_support()
                 .gap_1()
                 .child(div().text_sm().child(label))
-                .child(ProgressBar::new(ids::STORE_DETAIL_BAR).value(progress_percent(progress)))
+                .child(download_bar(ids::STORE_DETAIL_BAR, progress))
         });
         let mark = self.store_item.as_ref().and_then(|row| {
             let mark = self.body.mark.as_ref()?;

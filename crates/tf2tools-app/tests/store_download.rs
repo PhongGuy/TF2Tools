@@ -32,31 +32,38 @@ fn sizes_read_in_binary_units() {
 
 #[test]
 fn the_label_and_bar_follow_the_phase() {
+    // No total to measure against: the bar runs indeterminate (None) rather than sit empty.
     assert_eq!(progress_label(None), "Downloading...");
-    assert_eq!(progress_percent(None), 0.0);
+    assert_eq!(progress_percent(None), None);
     let p = Progress {
         phase: DownloadPhase::Downloading,
         downloaded: 1_048_576,
         total: Some(2_097_152),
     };
     assert_eq!(progress_label(Some(p)), "Downloading... 1.0 MB / 2.0 MB");
-    assert_eq!(progress_percent(Some(p)), 50.0);
+    assert_eq!(progress_percent(Some(p)), Some(50.0));
     let unsized_ = Progress { total: None, ..p };
     assert_eq!(progress_label(Some(unsized_)), "Downloading... 1.0 MB");
-    assert_eq!(progress_percent(Some(unsized_)), 0.0);
+    assert_eq!(progress_percent(Some(unsized_)), None);
     assert_eq!(
         progress_percent(Some(Progress {
             total: Some(0),
             ..p
         })),
-        0.0
+        None
     );
+    let quarter = Progress {
+        downloaded: 15_000,
+        total: Some(60_000),
+        ..p
+    };
+    assert_eq!(progress_percent(Some(quarter)), Some(25.0));
     let importing = Progress {
         phase: DownloadPhase::Importing,
         ..p
     };
     assert_eq!(progress_label(Some(importing)), "Extracting...");
-    assert_eq!(progress_percent(Some(importing)), 100.0);
+    assert_eq!(progress_percent(Some(importing)), Some(100.0));
 }
 
 #[test]
