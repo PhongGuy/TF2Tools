@@ -231,6 +231,12 @@ pub const CROSSHAIRS_WAITING: &str = "crosshairs-waiting";
 pub const CROSSHAIRS_BOARD: &str = "crosshairs-board";
 /// The board's "Everything" corner button, assigning every weapon.
 pub const CROSSHAIRS_BOARD_EVERYTHING: &str = "crosshairs-board-everything";
+/// The Everything button's tooltip content.
+pub const CROSSHAIRS_BOARD_EVERYTHING_TIP: &str = "crosshairs-board-everything-tip";
+/// The status bar's "Reset all" button, taking every weapon back to TF2's crosshair.
+pub const CROSSHAIRS_BOARD_RESET_ALL: &str = "crosshairs-board-reset-all";
+/// The Undo button on the toast after an Everything assign.
+pub const CROSSHAIRS_UNDO: &str = "crosshairs-undo";
 /// The per-weapon panel of one board cell, labelled "{Class} {slot} weapons".
 pub const CROSSHAIRS_DETAILS: &str = "crosshairs-details";
 /// The per-weapon panel's "Reset to default" button.
