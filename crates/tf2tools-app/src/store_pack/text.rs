@@ -28,6 +28,15 @@ pub fn download_selected(count: usize) -> SharedString {
     tr!("sound_store.pack.download", count = count)
 }
 
+/// How many of a pack's usable sounds the library holds, as "2 of 13 in library".
+pub fn in_library_part(held: u32, total: u32) -> SharedString {
+    tr!(
+        "sound_store.pack.in_library_part",
+        held = format::grouped(u64::from(held)),
+        total = format::grouped(u64::from(total))
+    )
+}
+
 /// The button label that ticks every selectable sound in the pack.
 pub fn select_all() -> SharedString {
     tr!("sound_store.pack.select_all")

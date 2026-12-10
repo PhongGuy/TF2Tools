@@ -718,7 +718,16 @@ fn addon_card(
         let click = move |window: &mut Window, cx: &mut App| {
             let _ = page.update(cx, |page, cx| page.download(&name, window, cx));
         };
-        download_button(KIND, &id, state.label(), false, blocked, click, cx)
+        download_button(
+            KIND,
+            &id,
+            IconName::Download,
+            state.label(),
+            false,
+            blocked,
+            click,
+            cx,
+        )
     } else {
         let icon = match state {
             AddonState::Installed => IconName::CircleCheck,

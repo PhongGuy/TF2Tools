@@ -1,5 +1,6 @@
+use gpui_kit::assets::IconName;
 use tf2tools_app::pages::sound_store::model::{
-    Category, banner_count, banner_percent, banner_text, category_label,
+    Category, LibraryMark, banner_count, banner_percent, banner_text, category_label,
 };
 use tf2tools_app::sync::SyncTick;
 
@@ -48,4 +49,18 @@ fn the_banner_reads_as_v5_s() {
         }),
         100.0
     );
+}
+
+// A card's button names how much of the item the library holds, with the icon of that state.
+#[test]
+fn a_cards_library_mark_names_its_share_with_a_matching_icon() {
+    let absent = LibraryMark::Absent;
+    assert_eq!(absent.label(), "Download");
+    assert_eq!(absent.icon(), IconName::Download);
+    let part = LibraryMark::Part { held: 2, total: 13 };
+    assert_eq!(part.label(), "2 of 13 in library");
+    assert_eq!(part.icon(), IconName::Download);
+    let whole = LibraryMark::Whole;
+    assert_eq!(whole.label(), "In Library");
+    assert_eq!(whole.icon(), IconName::CircleCheck);
 }

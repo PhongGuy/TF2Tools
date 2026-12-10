@@ -25,6 +25,7 @@ use crate::loadout::{BoardTarget, CellState, Loadout, SLOTS};
 use crate::previews::CrosshairPreviews;
 use crate::widgets::class_icon::class_short_name;
 use crate::widgets::crosshair_picker::{DraggedCrosshair, preview_image};
+use crate::widgets::tip::tip;
 use crate::widgets::weapon_assigner::slot_colour;
 
 /// Below this board width the host turns the board, classes as rows and slots as columns.
@@ -183,6 +184,10 @@ impl LoadoutBoard<'_> {
         let running = self.busy == BoardBusy::Assigning(target);
         let (width, height) = size;
         let (click, drop) = (Rc::clone(on), Rc::clone(on));
+        // Everything rewrites the whole board, so it wears the page's secondary button look
+        // and says what it does, rather than passing for one more header.
+        let everything = target == BoardTarget::Everything;
+        let (button, button_fg) = (theme.secondary, theme.secondary_foreground);
         div()
             .map(|h| match width {
                 Some(width) => h.flex_none().w(width),
@@ -202,6 +207,16 @@ impl LoadoutBoard<'_> {
             .font_weight(FontWeight::MEDIUM)
             .text_color(muted)
             .cursor_pointer()
+            .when(everything, |h| {
+                h.bg(button)
+                    .text_color(button_fg)
+                    .border_1()
+                    .border_color(theme.border)
+                    .tooltip(tip(
+                        ids::CROSSHAIRS_BOARD_EVERYTHING_TIP,
+                        tr!("crosshairs_page.board.everything_tip"),
+                    ))
+            })
             .when(running, |h| h.bg(input.opacity(0.3)))
             .hover(|h| h.bg(hover).text_color(primary))
             .drag_over::<DraggedCrosshair>(move |h, _, _, _| h.bg(hover).text_color(primary))

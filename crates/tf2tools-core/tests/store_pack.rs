@@ -10,8 +10,8 @@ use common::{
 };
 use tf2tools_core::{
     DownloadError, DownloadPhase, DownloadProgress, GbId, ImportError, LibraryEntry, LibraryKind,
-    MemberRefusal, MemberVerdict, PackAudioError, PackListing, PackMember, PackSkip, StoreFile,
-    StoreItemId, StoreKind,
+    MemberRefusal, MemberVerdict, PackAudioError, PackListing, PackMember, PackShare, PackSkip,
+    StoreCard, StoreFile, StoreItemId, StoreKind, StoreQuery, StoreSort,
 };
 use wiremock::matchers::{method, path};
 use wiremock::{Mock, ResponseTemplate};
@@ -838,4 +838,63 @@ async fn only_audio_members_are_previewable() {
         .map(PackMember::previewable)
         .collect();
     assert_eq!(flags, [false]);
+}
+
+/// The Sounds card of item 93300 as the store grid reads it.
+fn card(env: &StoreEnv) -> StoreCard {
+    env.client
+        .store_cards(
+            StoreKind::Sounds,
+            &StoreQuery::new(StoreSort::MostLiked, 10),
+        )
+        .unwrap()
+        .into_iter()
+        .find(|c| c.id == StoreItemId::GameBanana(GbId::new(GB)))
+        .expect("the seeded card")
+}
+
+fn share(part: Option<PackShare>) -> Option<(u32, u32)> {
+    part.map(|p| (p.held, p.total))
+}
+
+#[tokio::test]
+async fn a_partly_downloaded_pack_says_how_many_of_its_sounds_are_in() {
+    let env = store_env().await;
+    seed_store_row(&env);
+    let file = pack_file(&env, GB, "pack.zip", pack(), 1).await;
+    let gb = GbId::new(GB);
+    assert_eq!(share(card(&env).partly_in_library), None);
+    assert!(!card(&env).in_library);
+    env.client
+        .download_members(&file, &keys(&["b.zip/hitsound.wav"]), &|_| {})
+        .await
+        .unwrap();
+    // One of the pack's two usable members is in.
+    assert_eq!(share(card(&env).partly_in_library), Some((1, 2)));
+    assert_eq!(share(env.client.sound_share(gb).unwrap()), Some((1, 2)));
+    env.client
+        .download_members(&file, &keys(&["a.zip/hitsound.wav"]), &|_| {})
+        .await
+        .unwrap();
+    let whole = card(&env);
+    assert!(whole.in_library);
+    assert_eq!(share(whole.partly_in_library), None);
+    assert_eq!(share(env.client.sound_share(gb).unwrap()), None);
+}
+
+#[tokio::test]
+async fn a_sound_without_a_recorded_pack_size_counts_as_the_whole_item() {
+    let env = store_env().await;
+    seed_store_row(&env);
+    // One from before members were recorded, one from before pack sizes were.
+    seed_library_sound(&env, "old", None);
+    assert_eq!(share(card(&env).partly_in_library), None);
+    sql(&env.dir)
+        .execute("DELETE FROM library_sounds", [])
+        .unwrap();
+    seed_library_sound(&env, "member", Some("a.zip/hitsound.wav"));
+    let shown = card(&env);
+    assert!(shown.in_library);
+    assert_eq!(share(shown.partly_in_library), None);
+    assert_eq!(share(env.client.sound_share(GbId::new(GB)).unwrap()), None);
 }

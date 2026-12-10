@@ -47,7 +47,7 @@ use crate::services::{OpError, Services, Tf2State, require_tf2, run_blocking, tf
 use crate::shell::CONTENT_PADDING;
 use crate::shell::confirm::{Confirm, confirm};
 use crate::shell::route::{NavigateTo, Page};
-use crate::shell::toast::{ToastKind, toast, toast_error};
+use crate::shell::toast::{ToastAction, ToastKind, toast, toast_error, toast_with_action};
 use crate::widgets::crosshair_picker::{CrosshairPicker, IN_GAME_SIZE, preview_image};
 use crate::widgets::file_drop::FileDrop;
 use crate::widgets::label_option::LabelOption;
@@ -149,6 +149,9 @@ pub struct CrosshairsPage {
     scroll: ScrollHandle,
     /// Whether files from the desktop are dragged over the page, to show the drop target.
     file_drop: FileDrop,
+    /// The board before the Everything assign in flight and the crosshair it gives, which
+    /// its success toast offers to put back.
+    undo: Option<(Vec<Assignment>, String)>,
     _tf2: Subscription,
     _library: Subscription,
     _previews: Subscription,
@@ -271,6 +274,7 @@ impl CrosshairsPage {
             background,
             scroll: ScrollHandle::new(),
             file_drop: FileDrop::default(),
+            undo: None,
             _tf2: tf2,
             _library: library,
             _previews: observe_previews,
@@ -481,6 +485,9 @@ impl CrosshairsPage {
             // A removal changes no assignment, so no library event reloads the scan for it.
             let _ = page.update(cx, |page, cx| {
                 page.set_busy(None, cx);
+                if let Some(before) = page.undo.take().filter(|_| ok) {
+                    page.offer_undo(before, cx);
+                }
                 if !ok || busy == Busy::Uninstall {
                     page.reload(cx)
                 }
@@ -713,6 +720,10 @@ impl CrosshairsPage {
             return toast(window, cx, ToastKind::Error, none, SharedString::default());
         };
         let scripts = target.scripts();
+        if target == BoardTarget::Everything {
+            let name = self.assigned_name(&crosshair, cx);
+            self.undo = Some((self.assignments.clone(), name));
+        }
         self.run(
             Busy::Board(target),
             move |s| {
@@ -741,6 +752,72 @@ impl CrosshairsPage {
             },
             cx,
         );
+    }
+
+    // Toasts that `name` is on every weapon, with an Undo that puts `before` back.
+    fn offer_undo(&self, (before, name): (Vec<Assignment>, String), cx: &mut Context<Self>) {
+        let page = cx.entity().downgrade();
+        let action = ToastAction {
+            id: ids::CROSSHAIRS_UNDO,
+            label: tr!("crosshairs_page.button.undo"),
+            on_click: Rc::new(move |_, cx| {
+                let before = before.clone();
+                let _ = page.update(cx, |page, cx| page.restore(before, cx));
+            }),
+        };
+        let title = tr!("crosshairs_page.toast.everything", name = name);
+        let _ = self.win.update(cx, |_, window, cx| {
+            toast_with_action(window, cx, ToastKind::Success, title, action)
+        });
+    }
+
+    // Puts the board back to `before`: weapons it left empty are cleared and the rest get
+    // their old crosshair again, one batch per crosshair. While busy it does nothing.
+    fn restore(&mut self, before: Vec<Assignment>, cx: &mut Context<Self>) {
+        if self.busy.is_some() {
+            return;
+        }
+        self.run(
+            Busy::Board(BoardTarget::Everything),
+            move |s| {
+                let failed =
+                    |e| describe_library(&e).into_op(tr!("messages.action.assign_crosshairs"));
+                let mut groups: Vec<(&CrosshairRef, Vec<&str>)> = Vec::new();
+                for a in &before {
+                    match groups.iter_mut().find(|(c, _)| *c == a.crosshair()) {
+                        Some((_, scripts)) => scripts.push(a.weapon_script()),
+                        None => groups.push((a.crosshair(), vec![a.weapon_script()])),
+                    }
+                }
+                let empty: Vec<&str> = BoardTarget::Everything
+                    .scripts()
+                    .into_iter()
+                    .filter(|script| !before.iter().any(|a| a.weapon_script() == *script))
+                    .collect();
+                s.library.unassign_many(&empty).map_err(failed)?;
+                for (crosshair, scripts) in &groups {
+                    s.library.assign_many(scripts, crosshair).map_err(failed)?;
+                }
+                Ok(None)
+            },
+            cx,
+        );
+    }
+
+    // Asks first, naming how many weapons change, then takes every weapon back to the
+    // game's own crosshair.
+    fn reset_all(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let answer = confirm(
+            Confirm::reset_crosshairs(self.assignments.len()),
+            window,
+            cx,
+        );
+        cx.spawn(async move |page, cx| {
+            if answer.recv().await.unwrap_or(false) {
+                let _ = page.update(cx, |page, cx| page.reset(BoardTarget::Everything, cx));
+            }
+        })
+        .detach();
     }
 
     // An assignment's label: the crosshair's name, or its raw builtin name or library id when
@@ -825,9 +902,9 @@ impl CrosshairsPage {
         self.picker.read(cx).name_of(crosshair)
     }
 
-    // The quiet line over the page: where the last change stands in TF2, and a ghost button
-    // that takes every crosshair out of the game while keeping the board; it rests disabled
-    // while the managed folder is already gone.
+    // The quiet line over the page: where the last change stands in TF2, Reset all for the
+    // board, and a ghost button that takes every crosshair out of the game while keeping the
+    // board; it rests disabled while the managed folder is already gone.
     fn status_bar(&self, cx: &mut Context<Self>) -> AnyElement {
         let has_tf2 = tf2_state(cx).read(cx).install().is_some();
         let in_tf2 = self.installed.as_ref().is_some_and(|i| i.folder_exists());
@@ -838,6 +915,7 @@ impl CrosshairsPage {
         let muted = theme.muted_foreground;
         let icon = status.icon(self.loadout.waiting_count());
         let removing = self.busy == Some(Busy::Uninstall);
+        let resetting = self.busy == Some(Busy::Reset(BoardTarget::Everything));
         h_flex()
             .id(ids::CROSSHAIRS_STATUS)
             .test_support()
@@ -853,6 +931,16 @@ impl CrosshairsPage {
                 ids::CROSSHAIRS_WAITING,
                 line,
             ))
+            .child(
+                Button::new(ids::CROSSHAIRS_BOARD_RESET_ALL)
+                    .ghost()
+                    .small()
+                    .icon(IconName::RotateCcw)
+                    .label(tr!("crosshairs_page.button.reset_all"))
+                    .loading(resetting)
+                    .disabled((self.busy.is_some() || self.assignments.is_empty()) && !resetting)
+                    .on_click(cx.listener(|page, _, window, cx| page.reset_all(window, cx))),
+            )
             .child(needs_tf2(
                 Button::new(ids::CROSSHAIRS_UNINSTALL)
                     .ghost()

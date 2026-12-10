@@ -2,9 +2,11 @@
 //! sync banner's text, count and percentage.
 
 use gpui_kit::SharedString;
-use tf2tools_core::{SoundKind, StoreKind};
+use gpui_kit::assets::IconName;
+use tf2tools_core::{PackShare, SoundKind, StoreKind};
 
 use crate::i18n::{names, tr};
+use crate::store_pack::text as pack_text;
 use crate::widgets::sync_banner;
 pub use crate::widgets::sync_banner::{banner_count, banner_percent};
 
@@ -40,6 +42,49 @@ impl Category {
             Category::All => None,
             Category::Hitsounds => Some("hitsound"),
             Category::Killsounds => Some("killsound"),
+        }
+    }
+}
+
+/// How much of a store sound the library holds, as its card button says.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LibraryMark {
+    Absent,
+    /// Some but not all of the item's pack.
+    Part {
+        held: u32,
+        total: u32,
+    },
+    Whole,
+}
+
+impl LibraryMark {
+    /// A known pack share wins over `in_library`, which also holds for a part of the pack.
+    pub fn of(in_library: bool, part: Option<PackShare>) -> Self {
+        match part {
+            Some(share) => Self::Part {
+                held: share.held,
+                total: share.total,
+            },
+            None if in_library => Self::Whole,
+            None => Self::Absent,
+        }
+    }
+
+    /// "Download", "2 of 13 in library" or "In Library".
+    pub fn label(self) -> SharedString {
+        match self {
+            Self::Absent => tr!("store_download.button.download"),
+            Self::Part { held, total } => pack_text::in_library_part(held, total),
+            Self::Whole => tr!("store_download.button.in_library"),
+        }
+    }
+
+    /// A check once the whole item is in, else the download arrow the button still offers.
+    pub fn icon(self) -> IconName {
+        match self {
+            Self::Whole => IconName::CircleCheck,
+            Self::Absent | Self::Part { .. } => IconName::Download,
         }
     }
 }

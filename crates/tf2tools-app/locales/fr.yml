@@ -461,6 +461,7 @@ sound_store:
     choose: "Choisir des sons"
     description: "Écoutez n'importe quel son de %{file}, puis choisissez ceux à ajouter."
     download: "Télécharger la sélection (%{count})"
+    in_library_part: "%{held} sur %{total} dans la bibliothèque"
     select_all: "Tout sélectionner"
     select_none: "Ne rien sélectionner"
     converted: "Converti pour TF2"
@@ -911,6 +912,8 @@ crosshairs_page:
     exporting: "Exportation..."
     reset: "Réinitialiser"
     close: "Fermer"
+    reset_all: "Tout réinitialiser"
+    undo: "Annuler"
   selection:
     none: "Aucun viseur choisi"
     hint: "Choisissez-en un dans la galerie pour le voir à sa taille en jeu"
@@ -921,6 +924,7 @@ crosshairs_page:
     dark: "Sombre"
   board:
     everything: "Tout"
+    everything_tip: "Donne le viseur choisi à toutes les armes d'un coup"
     default: "Par défaut"
     mixed: "Mixte"
     not_in_tf2: "Pas dans TF2"
@@ -943,6 +947,7 @@ crosshairs_page:
     deleted: "%{name} a été supprimé de votre bibliothèque"
     removed: "Viseur retiré"
     pick_first: "Choisissez d'abord un viseur"
+    everything: "%{name} est maintenant sur toutes les armes"
   activity:
     imported: "Viseur importé\u00A0: %{name}"
     uninstalled: "Attributions de viseurs désinstallées"
@@ -976,6 +981,9 @@ confirm:
     body: "Voulez-vous vraiment supprimer %{name} de votre bibliothèque\u00A0?"
     in_tf2: "Il est aussi retiré de TF2."
   crosshair_used: { one: "%{count} arme l'utilise et reprendra le viseur par défaut.", other: "%{count} armes l'utilisent et reprendront le viseur par défaut." }
+  reset_crosshairs:
+    title: "Réinitialiser tous les viseurs\u00A0?"
+    body: { one: "%{count} arme reprend le viseur par défaut. Votre bibliothèque garde tous les viseurs.", other: "%{count} armes reprennent le viseur par défaut. Votre bibliothèque garde tous les viseurs." }
   remove: "Retirer"
   delete_addon:
     title: "Supprimer l'add-on"

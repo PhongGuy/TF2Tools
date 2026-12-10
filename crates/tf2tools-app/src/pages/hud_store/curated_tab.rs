@@ -779,6 +779,7 @@ fn curated_card(
         download_button(
             KIND,
             &id,
+            IconName::Download,
             label,
             downloaded,
             false,
