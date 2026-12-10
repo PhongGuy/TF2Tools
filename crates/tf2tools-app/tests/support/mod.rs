@@ -1187,14 +1187,14 @@ impl StoreServer {
 }
 
 /// Store sounds (id, name, category, preview URL): author "vex", likes = id, views = id * 1000,
-/// tag "Purity: Fun", date_added = 1700000000 - id.
+/// tag "Mood: Fun", date_added = 1700000000 - id.
 pub fn seed_sounds(env: &Env, rows: &[(i64, &str, &str, Option<&str>)]) {
     let conn = rusqlite::Connection::open(env.data.db_path()).unwrap();
     for (id, name, category, preview) in rows {
         conn.execute(
             "INSERT INTO store_sounds (gb_id, name, author, category, preview_url, like_count, view_count,
                 tags_json, date_added, fetched_at)
-             VALUES (?1, ?2, 'vex', ?3, ?4, ?1, ?1 * 1000, '[\"Purity: Fun\"]', 1700000000 - ?1, 'x')",
+             VALUES (?1, ?2, 'vex', ?3, ?4, ?1, ?1 * 1000, '[\"Mood: Fun\"]', 1700000000 - ?1, 'x')",
             (id, name, category, preview),
         )
         .unwrap();
@@ -1219,11 +1219,11 @@ pub fn seed_gb_huds(env: &Env, rows: &[(i64, &str)]) {
     }
 }
 
-/// v5's Helltaker card's three tags, none of which shares a card-wide row with another.
+/// Three long titled tags, as wide as v5's Helltaker card's, none sharing a card-wide row.
 pub const LONG_TAGS: [&str; 3] = [
-    "Software Used: VTFEdit",
-    "Software Used: GIMP",
-    "Software Used: Paint.NET",
+    "Resolution: 1920x1080",
+    "Casual Compatibility: Casual Compatible",
+    "Aspect Ratio: Widescreen 16:9",
 ];
 
 /// Replaces GameBanana row `gb_id`'s tags in `table` (`store_huds_gb` or `store_crosshairs`).

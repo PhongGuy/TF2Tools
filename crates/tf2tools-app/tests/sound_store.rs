@@ -262,7 +262,7 @@ fn the_sound_card_badges_are_v5_s_21_px(cx: &mut TestAppContext) {
     );
     assert_eq!(
         support::label_of(cx, w.win, ids::store_card_tag(S, &gb(1), 0)).as_deref(),
-        Some("Purity: Fun")
+        Some("Mood: Fun")
     );
 }
 
@@ -608,7 +608,7 @@ fn a_sound_card_tag_filters_the_store_without_opening_the_detail(cx: &mut TestAp
     let server = support::StoreServer::start();
     let w = support::sound_store_window(cx, &env, &server, |env| {
         seed(env);
-        support::set_gb_tags(env, "store_sounds", 2, &["Purity: Fun", "Loud"]);
+        support::set_gb_tags(env, "store_sounds", 2, &["Mood: Fun", "Loud"]);
     });
     support::click_id(cx, w.win, ids::store_card_tag(S, &gb(2), 1));
     let page = w.page.clone();
@@ -631,7 +631,7 @@ fn a_sound_detail_tag_closes_the_detail_and_filters(cx: &mut TestAppContext) {
     let server = support::StoreServer::start();
     let w = support::sound_store_window(cx, &env, &server, |env| {
         seed(env);
-        support::set_gb_tags(env, "store_sounds", 2, &["Purity: Fun", "Loud"]);
+        support::set_gb_tags(env, "store_sounds", 2, &["Mood: Fun", "Loud"]);
     });
     support::click_id(cx, w.win, ids::store_card(S, &gb(2)));
     support::wait_real(cx, "the detail's tags", |cx| {
@@ -657,7 +657,7 @@ fn the_sound_store_shows_the_tag_chip_after_search(cx: &mut TestAppContext) {
     let server = support::StoreServer::start();
     let w = support::sound_store_window(cx, &env, &server, seed);
     let grid = cx.update(|cx| w.page.read(cx).grid().clone());
-    cx.update(|cx| grid.update(cx, |g, cx| g.set_tag(Some("Purity: Fun".into()), cx)));
+    cx.update(|cx| grid.update(cx, |g, cx| g.set_tag(Some("Mood: Fun".into()), cx)));
     support::wait_real(cx, "the tag filter", |cx| {
         cx.update(|cx| grid.read(cx).shown() == Some(3) && !grid.read(cx).is_loading())
     });

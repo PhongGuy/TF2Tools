@@ -166,7 +166,7 @@ fn the_sound_detail_badges_are_the_cards_21_px_badges(cx: &mut TestAppContext) {
     );
     assert_eq!(
         support::label_of(cx, w.win, ids::store_detail_tag("tags", 0)).as_deref(),
-        Some("Purity: Fun")
+        Some("Mood: Fun")
     );
     for id in [
         gpui_kit::ElementId::from(ids::STORE_DETAIL_CATEGORY),

@@ -9,6 +9,7 @@ use std::path::Path;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
+use rusqlite::functions::FunctionFlags;
 use rusqlite::{Connection, ErrorCode, OpenFlags, OptionalExtension};
 
 use crate::error::OpenError;
@@ -96,6 +97,8 @@ impl Database {
                 message: e.to_string(),
             })?;
 
+        add_functions(&writer).map_err(|e| sqlite_error(&path, e))?;
+
         let reader = Connection::open_with_flags(
             &path,
             OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
@@ -104,6 +107,7 @@ impl Database {
         reader
             .busy_timeout(BUSY_TIMEOUT)
             .map_err(|e| sqlite_error(&path, e))?;
+        add_functions(&reader).map_err(|e| sqlite_error(&path, e))?;
         reader
             .pragma_update(None, "foreign_keys", true)
             .map_err(|e| sqlite_error(&path, e))?;
@@ -201,6 +205,21 @@ pub(crate) fn read_setting(conn: &Connection, key: &str) -> rusqlite::Result<Opt
         r.get(0)
     })
     .optional()
+}
+
+/// The crate's own SQL functions: `gb_has_tag(tags_json, tag)` filters on a GameBanana tag as
+/// cards show it, so a list stored before the clean-up filters the same as a fresh one.
+fn add_functions(conn: &Connection) -> rusqlite::Result<()> {
+    conn.create_scalar_function(
+        "gb_has_tag",
+        2,
+        FunctionFlags::SQLITE_UTF8 | FunctionFlags::SQLITE_DETERMINISTIC,
+        |ctx| {
+            let json = ctx.get_raw(0).as_str().unwrap_or("[]");
+            let tag = ctx.get_raw(1).as_str().unwrap_or("");
+            Ok(crate::store::tags::json_has_tag(json, tag))
+        },
+    )
 }
 
 fn sqlite_error(path: &Path, e: rusqlite::Error) -> OpenError {
