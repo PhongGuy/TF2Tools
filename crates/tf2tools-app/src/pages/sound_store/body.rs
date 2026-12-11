@@ -6,14 +6,12 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::button::Button;
 use gpui_kit::component::spinner::Spinner;
 use gpui_kit::component::tag::Tag;
-use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Icon, Sizable as _, Size, h_flex, v_flex,
-};
+use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, Size, h_flex, v_flex};
 use gpui_kit::{
     AnyElement, App, InteractiveElement as _, IntoElement, ParentElement as _, Styled as _,
     TestSupportExt as _, WeakEntity, Window, div, transparent_black,
 };
-use tf2tools_core::{StoreFile, StoreItem, StoreItemId};
+use tf2tools_core::{StoreItem, StoreItemId};
 
 use super::model::category_label;
 use crate::audio::player::{PlayState, Player};
@@ -22,9 +20,8 @@ use crate::i18n::tr;
 use crate::ids;
 use crate::pages::common::{badge_of, tag_button};
 use crate::pages::hud_store::bodies::{added_text, gamebanana_link};
-use crate::store_detail::{DetailBody, DetailItem, OnTag, closing_detail};
-use crate::store_download::StoreDownloads;
-use crate::store_pack::{PackTarget, open_pack_dialog, text as pack_text};
+use crate::store_detail::{DetailBody, OnTag, closing_detail};
+use crate::store_pack::{PackFlavour, choose_button};
 use crate::store_preview::{play_preview, preview_key};
 use crate::widgets::labelled;
 
@@ -35,7 +32,7 @@ use crate::widgets::labelled;
 /// sounds", which opens that file's pack dialog over the detail.
 pub fn sound_body(player: WeakEntity<Player>, on_tag: Option<OnTag>) -> DetailBody {
     let on_tag = on_tag.map(closing_detail);
-    let pack_player = player.clone();
+    let pack_flavour = PackFlavour::Sounds(player.clone());
     DetailBody::new(move |item: &StoreItem, window: &mut Window, cx: &mut App| {
         // The tags are built before the theme is borrowed, since a tag button reads `cx` itself.
         let tags: Vec<AnyElement> = item
@@ -104,39 +101,8 @@ pub fn sound_body(player: WeakEntity<Player>, on_tag: Option<OnTag>) -> DetailBo
     })
     .with_action(|item, _, _| gamebanana_link(item))
     .with_file_action(move |item, index, file, _, cx| {
-        choose_button(&pack_player, item, index, file, cx)
+        choose_button(&pack_flavour, item, index, file, cx)
     })
-}
-
-/// A file row's "Choose sounds": it opens the file's pack dialog, and waits while any download runs.
-fn choose_button(
-    player: &WeakEntity<Player>,
-    item: &DetailItem,
-    index: usize,
-    file: &StoreFile,
-    cx: &App,
-) -> Option<AnyElement> {
-    let StoreItemId::GameBanana(gb) = item.id else {
-        return None;
-    };
-    let busy = StoreDownloads::global(cx).is_some_and(|d| d.read(cx).is_busy());
-    let label = pack_text::choose();
-    let target = PackTarget {
-        gb,
-        name: item.name.clone(),
-        file_index: index,
-        file: file.clone(),
-    };
-    let player = player.clone();
-    let button = Button::new(ids::store_pack_choose(index))
-        .outline()
-        .label(label.clone())
-        .accessibility_label(label)
-        .disabled(busy)
-        .on_click(move |_, window, cx| {
-            open_pack_dialog(target.clone(), player.clone(), window, cx);
-        });
-    Some(button.into_any_element())
 }
 
 // The button's 16 px icon, drawn as a child so it sits before the text slot.

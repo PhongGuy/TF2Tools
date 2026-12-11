@@ -15,6 +15,7 @@ use super::bodies::gamebanana_body;
 use crate::gb_card::gamebanana_card;
 use crate::i18n::tr;
 use crate::ids;
+use crate::library_mark::LibraryMark;
 use crate::store_detail::{DetailItem, open_detail};
 use crate::store_download::SessionDownloads;
 use crate::store_grid::{CardRenderer, StoreGrid, StoreGridConfig, tag_handler};
@@ -56,7 +57,7 @@ impl GameBananaTab {
                     KIND,
                     card,
                     image,
-                    in_library,
+                    LibraryMark::of(in_library, None),
                     IconName::Paintbrush,
                     open,
                     Rc::clone(&on_tag),

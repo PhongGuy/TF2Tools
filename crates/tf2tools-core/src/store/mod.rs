@@ -118,6 +118,16 @@ impl StoreKind {
         }
     }
 
+    /// The library table whose entries record this store's pack members; None for the
+    /// stores whose files are not packs.
+    pub(crate) fn pack_table(self) -> Option<&'static str> {
+        match self {
+            StoreKind::Sounds => Some("library_sounds"),
+            StoreKind::Crosshairs => Some("library_crosshairs"),
+            StoreKind::CuratedHuds | StoreKind::GameBananaHuds | StoreKind::Addons => None,
+        }
+    }
+
     /// The position in `ALL`, which lists the variants in declaration order.
     fn index(self) -> usize {
         self as usize

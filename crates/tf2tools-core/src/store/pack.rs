@@ -1,20 +1,25 @@
-//! A store sound file opened as a pack: every member listed with what TF2 makes of it.
+//! A Sounds or Crosshairs store file opened as a pack: every member listed with what TF2
+//! makes of it.
 
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::sync::{Arc, PoisonError};
 
 use super::download::{
-    Target, extract_dir, has_unrecorded_sound, import_members, io_at, recorded_members, save_name,
+    Target, extract_dir, has_unrecorded_member, import_members, io_at, recorded_members, save_name,
     target,
 };
-use super::unpack::{ListedMember, no_usable_reason, sound_members};
+use super::unpack::{
+    ListedMember, MemberListing, crosshair_members, crosshair_no_usable_reason, no_usable_reason,
+    sound_members,
+};
 use super::{DownloadProgress, StoreClient, StoreFile, StoreKind};
 use crate::error::{DownloadError, PackAudioError};
 use crate::library::{GbId, Library, LibraryEntry};
+use crate::texture::RgbaImage;
 use crate::wav::WavInfo;
 
-/// Every sound member of an open pack, and the inner archives that did not open.
+/// Every member of an open pack, and the inner archives that did not open.
 #[derive(Debug, Clone)]
 #[non_exhaustive]
 pub struct PackListing {
@@ -23,18 +28,18 @@ pub struct PackListing {
 }
 
 impl PackListing {
-    /// The sound members in member-key order.
+    /// The members in member-key order.
     pub fn members(&self) -> &[PackMember] {
         &self.members
     }
 
-    /// The inner archives that did not open, so their sounds are missing.
+    /// The inner archives that did not open, so their members are missing.
     pub fn skipped(&self) -> &[PackSkip] {
         &self.skipped
     }
 }
 
-/// One sound member of an open pack.
+/// One sound or crosshair member of an open pack.
 #[derive(Debug, Clone)]
 #[non_exhaustive]
 pub struct PackMember {
@@ -43,7 +48,8 @@ pub struct PackMember {
     size: u64,
     verdict: MemberVerdict,
     in_library: bool,
-    vpk: bool,
+    previewable: bool,
+    thumbnail: Option<Arc<RgbaImage>>,
 }
 
 impl PackMember {
@@ -73,9 +79,16 @@ impl PackMember {
         self.in_library
     }
 
-    /// Whether `pack_audio` can return this member for preview; false for a VPK.
+    /// Whether `pack_audio` can return this member for preview; false for a VPK and for
+    /// every crosshair.
     pub fn previewable(&self) -> bool {
-        !self.vpk
+        self.previewable
+    }
+
+    /// A crosshair member's picture fitted to 64x64; None for a sound or a picture that does
+    /// not decode.
+    pub fn thumbnail(&self) -> Option<&RgbaImage> {
+        self.thumbnail.as_deref()
     }
 }
 
@@ -99,7 +112,7 @@ impl PackSkip {
     }
 }
 
-/// A fetched and listed sound pack; its scratch dir, holding every member, lives as long as
+/// A fetched and listed pack; its scratch dir, holding every member, lives as long as
 /// the pack does.
 #[derive(Debug)]
 pub(super) struct OpenPack {
@@ -119,27 +132,29 @@ pub(super) struct OpenPack {
 pub(crate) const PACK_AUDIO_LIMIT: u64 = 16 * 1024 * 1024;
 
 impl StoreClient {
-    /// Downloads a Sounds store file, unless it is already the open pack, and lists every sound
-    /// member inside it with its verdict, label, size and whether the library already holds it.
-    /// The pack stays open, with its members on disk under `<data>/tmp`, until another file is
-    /// opened or it is closed.
-    /// WrongKind for a file of another store, NoUsableFiles for one with no sound at all.
+    /// Downloads a Sounds or Crosshairs store file, unless it is already the open pack, and
+    /// lists every member inside it with its verdict, label, size and whether the library
+    /// already holds it. The pack stays open, with its members on disk under `<data>/tmp`,
+    /// until another file is opened or it is closed.
+    /// WrongKind for a file of another store; NoUsableFiles for a sound file with no sound at
+    /// all, or a crosshair file with no member import takes.
     pub async fn open_pack(
         &self,
         file: &StoreFile,
         progress: &(dyn Fn(DownloadProgress) + Send + Sync),
     ) -> Result<PackListing, DownloadError> {
-        let gb_id = sound_item(file)?;
+        let (_, gb_id) = pack_item(file)?;
         let _turn = self.download_lock.lock().await;
         let pack = self.ensure_pack(file, progress).await?;
         self.pack_listing(&pack, gb_id)
     }
 
-    /// Imports the members `keys` name from `file`, opening it as the pack first unless it is
-    /// already the open pack; a repeated key counts once and the pack stays open.
+    /// Imports the members `keys` name from a Sounds or Crosshairs store file, opening it as the
+    /// pack first unless it is already the open pack; a repeated key counts once and the pack
+    /// stays open.
     /// WrongKind for a file of another store and NothingSelected for an empty `keys`, both
     /// before any fetch; UnknownMember for a key the pack does not list, MemberRefused for a
-    /// member TF2 cannot play, both before any import; AlreadyInLibrary when every chosen
+    /// member import does not take, both before any import; AlreadyInLibrary when every chosen
     /// member is in the library.
     pub async fn download_members(
         &self,
@@ -147,7 +162,7 @@ impl StoreClient {
         keys: &[String],
         progress: &(dyn Fn(DownloadProgress) + Send + Sync),
     ) -> Result<Vec<LibraryEntry>, DownloadError> {
-        let gb_id = sound_item(file)?;
+        let (_, gb_id) = pack_item(file)?;
         if keys.is_empty() {
             return Err(DownloadError::NothingSelected);
         }
@@ -189,9 +204,12 @@ impl StoreClient {
             .filter(|&at| pack.members[at].verdict.usable())
             .collect();
         if chosen.is_empty() {
-            return Err(DownloadError::NoUsableFiles {
-                reason: no_usable_reason(&pack.members),
-            });
+            let reason = if pack.file.kind() == StoreKind::Crosshairs {
+                crosshair_no_usable_reason(&pack.members)
+            } else {
+                no_usable_reason(&pack.members)
+            };
+            return Err(DownloadError::NoUsableFiles { reason });
         }
         self.import_from(pack, chosen, gb_id, progress).await
     }
@@ -208,12 +226,13 @@ impl StoreClient {
         progress(DownloadProgress::importing(downloaded, total));
         let library = Library::new(self.db.clone(), self.dir.clone());
         let db = self.db.clone();
+        let kind = pack.file.kind();
         // The import holds the pack, so a close meanwhile cannot remove the members it reads.
         tokio::task::spawn_blocking(move || {
             crate::panic_mark::marked(|| {
                 let members: Vec<&ListedMember> =
                     chosen.iter().map(|&at| &pack.members[at]).collect();
-                import_members(&library, &db, gb_id, &members, pack.usable_count)
+                import_members(&library, &db, kind, gb_id, &members, pack.usable_count)
             })
         })
         .await
@@ -251,9 +270,7 @@ impl StoreClient {
             .map_err(io_at(&tmp))?;
         let saved = scratch.path().join(save_name(file.file_name()));
         let owned = file.clone();
-        let fetched = self
-            .fetch(StoreKind::Sounds, file, &saved, progress)
-            .await?;
+        let fetched = self.fetch(file.kind(), file, &saved, progress).await?;
 
         // The listing owns the scratch dir, as the download import does, so a dropped future
         // cannot remove files it is still reading; a failed listing removes it.
@@ -271,8 +288,9 @@ impl StoreClient {
 
     /// The listing of `pack`, with `in_library` read fresh from the database.
     fn pack_listing(&self, pack: &OpenPack, gb_id: GbId) -> Result<PackListing, DownloadError> {
-        let recorded = recorded_members(&self.db, gb_id)?;
-        let unrecorded = has_unrecorded_sound(&self.db, gb_id)?;
+        let kind = pack.file.kind();
+        let recorded = recorded_members(&self.db, kind, gb_id)?;
+        let unrecorded = has_unrecorded_member(&self.db, kind, gb_id)?;
         let members = pack
             .members
             .iter()
@@ -282,7 +300,8 @@ impl StoreClient {
                 size: m.size,
                 verdict: m.verdict.clone(),
                 in_library: unrecorded || recorded.contains(&m.key),
-                vpk: m.vpk,
+                previewable: kind == StoreKind::Sounds && !m.vpk,
+                thumbnail: m.thumbnail.clone(),
             })
             .collect();
         Ok(PackListing {
@@ -294,7 +313,7 @@ impl StoreClient {
     /// The original bytes of member `key` of the open pack `file`, for preview; refused members
     /// are returned too. Never waits behind a download.
     /// NotOpen unless `file` is the open pack, UnknownMember for a key it does not list,
-    /// NotAudio for a VPK, TooLarge past 16 MiB, Io when the member cannot be read.
+    /// NotAudio for a VPK or a crosshair, TooLarge past 16 MiB, Io when the member cannot be read.
     pub async fn pack_audio(&self, file: &StoreFile, key: &str) -> Result<Vec<u8>, PackAudioError> {
         let pack = self.slot().clone().ok_or(PackAudioError::NotOpen)?;
         if !same_file(&pack.file, file) {
@@ -304,7 +323,7 @@ impl StoreClient {
             key: key.to_owned(),
         };
         let member = &pack.members[*pack.index.get(key).ok_or_else(unknown)?];
-        if member.vpk {
+        if member.vpk || pack.file.kind() != StoreKind::Sounds {
             return Err(PackAudioError::NotAudio {
                 key: key.to_owned(),
             });
@@ -352,14 +371,17 @@ impl StoreClient {
     }
 }
 
-/// The GameBanana item a Sounds store file belongs to, or WrongKind.
-fn sound_item(file: &StoreFile) -> Result<GbId, DownloadError> {
-    let Some(Target::Sound(gb_id)) = target(StoreKind::Sounds, file) else {
-        return Err(DownloadError::WrongKind {
-            file_name: file.file_name().to_owned(),
-        });
-    };
-    Ok(gb_id)
+/// The store and GameBanana item of a Sounds or Crosshairs store file, or WrongKind.
+fn pack_item(file: &StoreFile) -> Result<(StoreKind, GbId), DownloadError> {
+    match target(file.kind(), file) {
+        Some(Target::Sound(gb_id)) => Ok((StoreKind::Sounds, gb_id)),
+        Some(Target::Crosshair(gb_id)) => Ok((StoreKind::Crosshairs, gb_id)),
+        Some(Target::GameBananaHud(..) | Target::CuratedHud(_) | Target::Addon(..)) | None => {
+            Err(DownloadError::WrongKind {
+                file_name: file.file_name().to_owned(),
+            })
+        }
+    }
 }
 
 /// Whether `a` and `b` name the same store file; StoreFile carries no file id, so the item,
@@ -368,20 +390,34 @@ fn same_file(a: &StoreFile, b: &StoreFile) -> bool {
     a.kind() == b.kind() && a.item() == b.item() && a.url() == b.url() && a.md5() == b.md5()
 }
 
-/// The blocking half of opening a pack: list the members of `saved` inside `scratch`, then
-/// delete the download itself unless it is a member, as a bare WAV is.
+/// The blocking half of opening a pack: list the members of `saved` inside `scratch` as its
+/// store lists them, then delete the download itself unless it is a member, as a bare WAV is.
 fn list_pack(
     scratch: tempfile::TempDir,
     saved: &Path,
     file: StoreFile,
     fetched: (u64, Option<u64>),
 ) -> Result<OpenPack, DownloadError> {
-    let listing = sound_members(saved, &extract_dir(scratch.path())?)?;
-    if listing.members.is_empty() {
-        return Err(DownloadError::NoUsableFiles {
-            reason: no_usable_reason(&listing.members),
-        });
-    }
+    let work = extract_dir(scratch.path())?;
+    // A sound pack opens with only refused members so the player sees why; a crosshair pack
+    // needs one member import takes, as its plain download does.
+    let listing: MemberListing = if file.kind() == StoreKind::Crosshairs {
+        let listing = crosshair_members(saved, &work)?;
+        if !listing.members.iter().any(|m| m.verdict.usable()) {
+            return Err(DownloadError::NoUsableFiles {
+                reason: crosshair_no_usable_reason(&listing.members),
+            });
+        }
+        listing
+    } else {
+        let listing = sound_members(saved, &work)?;
+        if listing.members.is_empty() {
+            return Err(DownloadError::NoUsableFiles {
+                reason: no_usable_reason(&listing.members),
+            });
+        }
+        listing
+    };
     // Counted as a plain download counts, before duplicate keys are dropped.
     let usable_count = listing
         .members
@@ -426,7 +462,7 @@ fn list_pack(
     })
 }
 
-/// What import would do with one member of a sound pack.
+/// What import would do with one member of a pack.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum MemberVerdict {
@@ -445,7 +481,7 @@ impl MemberVerdict {
     }
 }
 
-/// Why a member of a sound pack cannot be imported.
+/// Why a member of a pack cannot be imported.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum MemberRefusal {
@@ -465,5 +501,15 @@ pub enum MemberRefusal {
     TooLong {
         /// The cap in seconds.
         max_seconds: u32,
+    },
+    /// A crosshair picture that does not read as a PNG.
+    BadImage {
+        /// Why it is not a readable crosshair image.
+        message: String,
+    },
+    /// A crosshair picture wider or taller than import converts.
+    TooLarge {
+        /// The widest or tallest side accepted, in pixels.
+        max_side: u32,
     },
 }

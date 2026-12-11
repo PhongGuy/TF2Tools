@@ -199,7 +199,7 @@ async fn a_bare_wav_tf2_cannot_play_is_listed_refused() {
 #[tokio::test]
 async fn a_file_from_another_store_is_not_opened_or_fetched() {
     let env = store_env().await;
-    let file = gb_file(&env, StoreKind::Crosshairs, 9, "x.zip", pack(), "").await;
+    let file = gb_file(&env, StoreKind::GameBananaHuds, 9, "x.zip", pack(), "").await;
     let result = env.client.open_pack(&file, &|_| {}).await;
     assert!(
         matches!(result, Err(DownloadError::WrongKind { .. })),
@@ -674,7 +674,7 @@ async fn download_members_of_another_file_fetches_it_and_replaces_the_pack() {
 #[tokio::test]
 async fn download_members_of_a_file_from_another_store_is_refused_unfetched() {
     let env = store_env().await;
-    let file = gb_file(&env, StoreKind::Crosshairs, 9, "x.zip", pack(), "").await;
+    let file = gb_file(&env, StoreKind::GameBananaHuds, 9, "x.zip", pack(), "").await;
     let result = env
         .client
         .download_members(&file, &keys(&["a.zip/hitsound.wav"]), &|_| {})
@@ -871,7 +871,10 @@ async fn a_partly_downloaded_pack_says_how_many_of_its_sounds_are_in() {
         .unwrap();
     // One of the pack's two usable members is in.
     assert_eq!(share(card(&env).partly_in_library), Some((1, 2)));
-    assert_eq!(share(env.client.sound_share(gb).unwrap()), Some((1, 2)));
+    assert_eq!(
+        share(env.client.pack_share(StoreKind::Sounds, gb).unwrap()),
+        Some((1, 2))
+    );
     env.client
         .download_members(&file, &keys(&["a.zip/hitsound.wav"]), &|_| {})
         .await
@@ -879,7 +882,10 @@ async fn a_partly_downloaded_pack_says_how_many_of_its_sounds_are_in() {
     let whole = card(&env);
     assert!(whole.in_library);
     assert_eq!(share(whole.partly_in_library), None);
-    assert_eq!(share(env.client.sound_share(gb).unwrap()), None);
+    assert_eq!(
+        share(env.client.pack_share(StoreKind::Sounds, gb).unwrap()),
+        None
+    );
 }
 
 #[tokio::test]
@@ -896,5 +902,12 @@ async fn a_sound_without_a_recorded_pack_size_counts_as_the_whole_item() {
     let shown = card(&env);
     assert!(shown.in_library);
     assert_eq!(share(shown.partly_in_library), None);
-    assert_eq!(share(env.client.sound_share(GbId::new(GB)).unwrap()), None);
+    assert_eq!(
+        share(
+            env.client
+                .pack_share(StoreKind::Sounds, GbId::new(GB))
+                .unwrap()
+        ),
+        None
+    );
 }

@@ -690,3 +690,18 @@ async fn a_single_file_download_records_its_member_and_keeps_the_store_name() {
         "{again:?}"
     );
 }
+
+#[tokio::test]
+async fn a_png_that_does_not_convert_is_left_out_not_fatal() {
+    let env = store_env().await;
+    seed_store_rows(&env);
+    let png = png();
+    let archive = zip_bytes(&[
+        ("x/dot.png", png.as_slice()),
+        ("x/bad.png", b"junk".as_slice()),
+    ]);
+    let entries = fetch(&env, StoreKind::Crosshairs, 456577, "x.zip", archive)
+        .await
+        .unwrap();
+    assert_eq!(crosshairs(&entries), [(s("Kunai"), CrosshairFormat::Png)]);
+}

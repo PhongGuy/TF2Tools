@@ -483,6 +483,16 @@ sound_store:
       too_large: "此音效太大，无法试听。"
       unreadable: "TF2Tools 无法读取此音效。"
 
+crosshair_store:
+  pack:
+    choose: "选择准星"
+    description: "浏览 %{file} 中的准星，然后挑选要添加的准星。"
+    converted: "已从 PNG 转换"
+    skipped: "此准星包中的部分 VPK 无法打开，因此缺少其中的准星："
+    refused:
+      bad_image: "不是可读取的 PNG。"
+      too_large: "边长超过 %{side} 像素。"
+
 logs_tf:
   progress:
     finding: "正在查找日志：%{listed} / %{total}"

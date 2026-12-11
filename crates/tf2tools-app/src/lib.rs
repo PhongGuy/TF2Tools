@@ -28,6 +28,7 @@ pub mod keymap;
 pub mod kill_icons;
 pub mod leftovers;
 pub mod library_events;
+pub mod library_mark;
 pub mod library_pack;
 pub mod links;
 pub mod loadout;

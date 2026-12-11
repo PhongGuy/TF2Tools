@@ -13,12 +13,14 @@ use tf2tools_core::{StoreCard, StoreItemId, StoreKind};
 
 use crate::gb_card::gamebanana_card;
 use crate::ids;
+use crate::library_mark::LibraryMark;
 use crate::pages::hud_store::bodies::gamebanana_body;
 use crate::shell::CONTENT_PADDING;
 use crate::shell::route::Page;
 use crate::store_detail::{DetailItem, OnTag, open_detail};
 use crate::store_download::SessionDownloads;
 use crate::store_grid::{CardRenderer, StoreGrid, StoreGridConfig, tag_handler};
+use crate::store_pack::{PackFlavour, choose_button};
 use crate::sync::sync_hub;
 use crate::widgets::sync_banner::sync_banner;
 
@@ -43,7 +45,7 @@ impl CrosshairStorePage {
         let render: CardRenderer = {
             let (downloaded, on_tag) = (downloaded.clone(), Rc::clone(&on_tag));
             Rc::new(move |card, image, window, cx| {
-                let in_library = downloaded.in_library(card);
+                let mark = LibraryMark::of(downloaded.in_library(card), card.partly_in_library);
                 let (page, id) = (page.clone(), card.id.clone());
                 let open = Rc::new(move |window: &mut Window, cx: &mut App| {
                     if let Some(page) = page.upgrade() {
@@ -54,7 +56,7 @@ impl CrosshairStorePage {
                     KIND,
                     card,
                     image,
-                    in_library,
+                    mark,
                     IconName::Crosshair,
                     open,
                     Rc::clone(&on_tag),
@@ -104,17 +106,18 @@ impl CrosshairStorePage {
                 kind: KIND,
                 id: card.id.clone(),
                 name: card.name.clone(),
-                in_library: self.is_in_library(card),
+                in_library: self.is_in_library(card) && card.partly_in_library.is_none(),
             })
         else {
             return;
         };
-        open_detail(
-            item,
-            gamebanana_body(Some(Rc::clone(&self.on_tag))),
-            window,
-            cx,
+        // Every file row also offers "Choose crosshairs", opening its pack over the detail.
+        let body = gamebanana_body(Some(Rc::clone(&self.on_tag))).with_file_action(
+            |item, index, file, _, cx| {
+                choose_button(&PackFlavour::Crosshairs, item, index, file, cx)
+            },
         );
+        open_detail(item, body, window, cx);
     }
 
     /// `card.in_library`, or downloaded from the store this session.

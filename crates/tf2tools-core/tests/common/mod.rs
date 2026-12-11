@@ -240,6 +240,10 @@ const M25_COLUMNS: &str = "ALTER TABLE library_sounds ADD COLUMN store_member TE
 /// Migration 27: the usable sound count of the pack a store sound came from.
 const M27_COLUMNS: &str = "ALTER TABLE library_sounds ADD COLUMN store_pack_size INTEGER;";
 
+/// Migration 28: the pack member and pack size a store crosshair came from.
+const M28_COLUMNS: &str = "ALTER TABLE library_crosshairs ADD COLUMN store_member TEXT;
+    ALTER TABLE library_crosshairs ADD COLUMN store_pack_size INTEGER;";
+
 /// The GameBanana map tables and indexes migration 20 adds, as the schema should hold them.
 const M20_TABLES: &str = "
     CREATE TABLE IF NOT EXISTS store_gb_maps (
@@ -333,6 +337,7 @@ pub fn current_shape() -> SchemaShape {
     conn.execute_batch(M25_COLUMNS).unwrap();
     conn.execute_batch(M26_FAVORITES).unwrap();
     conn.execute_batch(M27_COLUMNS).unwrap();
+    conn.execute_batch(M28_COLUMNS).unwrap();
     let mut shape = schema_shape(&conn);
     for (name, table) in M10_INDEXES {
         shape

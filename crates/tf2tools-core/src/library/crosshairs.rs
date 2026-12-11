@@ -375,6 +375,18 @@ impl Library {
         name: &str,
         provenance: Provenance,
     ) -> Result<CrosshairEntry, ImportError> {
+        self.import_store_crosshair(path, name, provenance, None)
+    }
+
+    /// Imports like `import_crosshair` and records `member`: the download member key the file
+    /// came from and how many usable crosshairs its pack holds. A local crosshair records neither.
+    pub(crate) fn import_store_crosshair(
+        &self,
+        path: &Path,
+        name: &str,
+        provenance: Provenance,
+        member: Option<(&str, usize)>,
+    ) -> Result<CrosshairEntry, ImportError> {
         let store_gb_id = match &provenance {
             Provenance::Local => None,
             Provenance::GameBanana { gb_id, .. } => Some(gb_id_column(*gb_id)?),
@@ -421,6 +433,10 @@ impl Library {
         } else {
             "local"
         };
+        let (member, pack_size) = match store_gb_id.and(member) {
+            Some((key, size)) => (Some(key), i64::try_from(size).ok()),
+            None => (None, None),
+        };
         // The name is picked inside one immediate transaction, so two imports racing for it
         // cannot both take it. A taken name, in any case, gives way to "<name> (<n>)".
         let recorded = self.db.write(|conn| {
@@ -439,8 +455,8 @@ impl Library {
             }
             tx.execute(
                 "INSERT INTO library_crosshairs (id, folder_name, name, source_type, source,
-                     store_gb_id, created_at)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                     store_gb_id, created_at, store_member, store_pack_size)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
                 params![
                     entry.id.as_str(),
                     entry.folder_name,
@@ -448,7 +464,9 @@ impl Library {
                     format.as_str(),
                     source,
                     store_gb_id,
-                    entry.created_at
+                    entry.created_at,
+                    member,
+                    pack_size
                 ],
             )?;
             tx.commit()
@@ -1505,6 +1523,7 @@ fn encode_png(img: RgbaImage) -> Option<Vec<u8>> {
 mod tests {
     use super::*;
     use crate::db::Database;
+    use crate::library::GbId;
     use crate::paths::DataDir;
 
     fn library() -> (tempfile::TempDir, DataDir, Library) {
@@ -1646,5 +1665,48 @@ mod tests {
         .unwrap_err();
         assert!(matches!(&err, PaintError::NameTaken { .. }), "{err:?}");
         assert_eq!(lib.list_crosshairs().unwrap()[0].name(), "Dot");
+    }
+
+    fn vtf_file(dir: &Path) -> PathBuf {
+        let image = RgbaImage::from_pixels(2, 2, vec![255; 16]).unwrap();
+        let path = dir.join("dot.vtf");
+        std::fs::write(&path, rgba_to_vtf(&image).unwrap()).unwrap();
+        path
+    }
+
+    fn member_columns(dir: &DataDir, id: &str) -> (Option<String>, Option<i64>) {
+        rusqlite::Connection::open(dir.db_path())
+            .unwrap()
+            .query_row(
+                "SELECT store_member, store_pack_size FROM library_crosshairs WHERE id = ?1",
+                [id],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .unwrap()
+    }
+
+    #[test]
+    fn a_store_crosshair_records_its_member_and_pack_size_and_a_local_one_neither() {
+        let (tmp, dir, lib) = library();
+        let path = vtf_file(tmp.path());
+        let store = Provenance::GameBanana {
+            gb_id: GbId::new(456577),
+            author: String::new(),
+        };
+        let picked = lib
+            .import_store_crosshair(&path, "Kunai - a", store, Some(("x/a.vtf", 3)))
+            .unwrap();
+        assert_eq!(
+            member_columns(&dir, picked.id().as_str()),
+            (Some("x/a.vtf".to_owned()), Some(3))
+        );
+        let local = lib
+            .import_store_crosshair(&path, "Mine", Provenance::Local, Some(("x/a.vtf", 3)))
+            .unwrap();
+        assert_eq!(member_columns(&dir, local.id().as_str()), (None, None));
+        let plain = lib
+            .import_crosshair(&path, "Plain", Provenance::Local)
+            .unwrap();
+        assert_eq!(member_columns(&dir, plain.id().as_str()), (None, None));
     }
 }

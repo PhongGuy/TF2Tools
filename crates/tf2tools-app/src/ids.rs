@@ -3893,6 +3893,11 @@ pub fn store_pack_play(index: usize) -> ElementId {
     keyed("store-pack-play", &index.to_string())
 }
 
+/// One crosshair pack member's thumbnail or placeholder, by row: "store-pack-thumb:<i>".
+pub fn store_pack_thumb(index: usize) -> ElementId {
+    keyed("store-pack-thumb", &index.to_string())
+}
+
 /// A store detail file row's "Choose sounds" button, by file: "store-pack-choose:<i>".
 pub fn store_pack_choose(index: usize) -> ElementId {
     keyed("store-pack-choose", &index.to_string())

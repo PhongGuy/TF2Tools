@@ -9,7 +9,7 @@ use rusqlite::OptionalExtension;
 use tokio::io::AsyncWriteExt;
 
 use super::http::NetFailure;
-use super::unpack::{ListedMember, crosshair_files, entry_name, sound_files};
+use super::unpack::{ListedMember, crosshair_files, sound_files};
 use super::{StoreClient, StoreFile, StoreItemId, StoreKind};
 use crate::db::Database;
 use crate::error::{DownloadError, GbAddonFetchError, LibraryError};
@@ -138,7 +138,7 @@ impl StoreClient {
             self.refuse_duplicate(kind, *id, replaces)?;
         }
         // Read under the lock, so no open_pack can swap the pack between this check and the import.
-        if let Target::Sound(gb_id) = &target
+        if let Target::Sound(gb_id) | Target::Crosshair(gb_id) = &target
             && let Some(pack) = self.open_pack_of(file)
         {
             return self.download_open_pack(pack, *gb_id, progress).await;
@@ -173,8 +173,8 @@ impl StoreClient {
     }
 
     /// AlreadyInLibrary when the kind's library table already holds this GameBanana id,
-    /// unless `replaces` names a library HUD of that same item. Sounds refuse only on a row
-    /// with no recorded member, since a recorded one leaves the import to skip it.
+    /// unless `replaces` names a library HUD of that same item. Sounds and Crosshairs refuse only
+    /// on a row with no recorded member, since a recorded one leaves the import to skip it.
     fn refuse_duplicate(
         &self,
         kind: StoreKind,
@@ -206,7 +206,7 @@ impl StoreClient {
                 return Ok(());
             }
         }
-        let unrecorded = if kind == StoreKind::Sounds {
+        let unrecorded = if matches!(kind, StoreKind::Sounds | StoreKind::Crosshairs) {
             " AND store_member IS NULL"
         } else {
             ""
@@ -443,26 +443,15 @@ fn import(
         Target::Addon(name, tag) => LibraryEntry::Addon(library.import_addon(saved, &name, &tag)?),
         Target::Sound(gb_id) => return import_sounds(library, db, gb_id, saved, scratch),
         Target::Crosshair(gb_id) => {
-            let files = crosshair_files(saved, &extract_dir(scratch)?)?;
-            let (name, author) = media_row(db, StoreKind::Crosshairs, gb_id)?;
-            return import_each(
-                &files,
-                name.as_deref(),
-                |file, name| {
-                    let provenance = Provenance::GameBanana {
-                        gb_id,
-                        author: author.clone(),
-                    };
-                    Ok(LibraryEntry::Crosshair(
-                        library.import_crosshair(file, name, provenance)?,
-                    ))
-                },
-                |entry| match entry {
-                    LibraryEntry::Crosshair(crosshair) => library.delete_crosshair(crosshair.id()),
-                    LibraryEntry::Hud(_) | LibraryEntry::Sound(_) | LibraryEntry::Addon(_) => {
-                        Ok(())
-                    }
-                },
+            let usable = crosshair_files(saved, &extract_dir(scratch)?)?;
+            let members: Vec<&ListedMember> = usable.iter().collect();
+            return import_members(
+                library,
+                db,
+                StoreKind::Crosshairs,
+                gb_id,
+                &members,
+                usable.len(),
             );
         }
     };
@@ -480,27 +469,36 @@ fn import_sounds(
 ) -> Result<Vec<LibraryEntry>, DownloadError> {
     let usable = sound_files(saved, &extract_dir(scratch)?)?;
     let members: Vec<&ListedMember> = usable.iter().collect();
-    import_members(library, db, gb_id, &members, usable.len())
+    import_members(
+        library,
+        db,
+        StoreKind::Sounds,
+        gb_id,
+        &members,
+        usable.len(),
+    )
 }
 
-/// Imports each of `members` not already in the library for `gb_id`, named
-/// `"<label> - <store name>"` when the pack holds more than one usable member
-/// (`usable_count`), else the store name, or the label without a store row.
-/// AlreadyInLibrary when every member is in, which a sound recording no member makes so;
-/// a failed member undoes the ones imported before it, as `import_each` does.
+/// Imports each of `members` of `kind` item `gb_id` not already in the library. When the
+/// pack holds more than one usable member (`usable_count`) a sound is named
+/// `"<label> - <store name>"` and a crosshair `"<store name> - <label>"`; else each takes the
+/// store name, or the label without a store row.
+/// AlreadyInLibrary when every member is in, which an entry recording no member makes so;
+/// a failed member undoes the ones imported before it.
 pub(super) fn import_members(
     library: &Library,
     db: &Database,
+    kind: StoreKind,
     gb_id: GbId,
     members: &[&ListedMember],
     usable_count: usize,
 ) -> Result<Vec<LibraryEntry>, DownloadError> {
-    let (store_name, author) = media_row(db, StoreKind::Sounds, gb_id)?;
+    let (store_name, author) = media_row(db, kind, gb_id)?;
     // Naming counts every usable member of the pack, so any selection names a member as a
     // whole download does.
     let several = usable_count > 1;
-    let present = recorded_members(db, gb_id)?;
-    let fresh: Vec<&ListedMember> = if has_unrecorded_sound(db, gb_id)? {
+    let present = recorded_members(db, kind, gb_id)?;
+    let fresh: Vec<&ListedMember> = if has_unrecorded_member(db, kind, gb_id)? {
         Vec::new()
     } else {
         members
@@ -517,8 +515,12 @@ pub(super) fn import_members(
     let mut imported = Vec::with_capacity(fresh.len());
     for member in fresh {
         let name = match &store_name {
-            // The label leads, since a library card cuts a long name short.
-            Some(store) if several => format!("{} - {store}", member.label),
+            // A sound card cuts a long name short, so its label leads; crosshairs keep v5's
+            // store-first order.
+            Some(store) if several && kind == StoreKind::Sounds => {
+                format!("{} - {store}", member.label)
+            }
+            Some(store) if several => format!("{store} - {}", member.label),
             Some(store) => store.clone(),
             None => member.label.clone(),
         };
@@ -526,19 +528,23 @@ pub(super) fn import_members(
             gb_id,
             author: author.clone(),
         };
-        match library.import_store_sound(
-            &member.path,
-            &name,
-            provenance,
-            Some((&member.key, usable_count)),
-        ) {
-            Ok(sound) => imported.push(LibraryEntry::Sound(sound)),
+        let recorded = Some((member.key.as_str(), usable_count));
+        let entry = if kind == StoreKind::Crosshairs {
+            library
+                .import_store_crosshair(&member.path, &name, provenance, recorded)
+                .map(LibraryEntry::Crosshair)
+        } else {
+            library
+                .import_store_sound(&member.path, &name, provenance, recorded)
+                .map(LibraryEntry::Sound)
+        };
+        match entry {
+            Ok(entry) => imported.push(entry),
             Err(cause) => {
                 return Err(roll_back(imported, cause.into(), |entry| match entry {
                     LibraryEntry::Sound(sound) => library.delete_sound(sound.id(), None),
-                    LibraryEntry::Hud(_) | LibraryEntry::Crosshair(_) | LibraryEntry::Addon(_) => {
-                        Ok(())
-                    }
+                    LibraryEntry::Crosshair(crosshair) => library.delete_crosshair(crosshair.id()),
+                    LibraryEntry::Hud(_) | LibraryEntry::Addon(_) => Ok(()),
                 }));
             }
         }
@@ -546,59 +552,50 @@ pub(super) fn import_members(
     Ok(imported)
 }
 
-/// The member keys library sounds of `gb_id` already record.
+/// The member keys library entries of `kind` item `gb_id` already record; empty for the
+/// kinds that do not come as packs.
 pub(super) fn recorded_members(
     db: &Database,
+    kind: StoreKind,
     gb_id: GbId,
 ) -> Result<HashSet<String>, DownloadError> {
-    let Ok(column) = i64::try_from(gb_id.get()) else {
+    let (Some(table), Ok(column)) = (kind.pack_table(), i64::try_from(gb_id.get())) else {
         return Ok(HashSet::new());
     };
+    // The table name comes from `pack_table`, never caller text.
     db.read(|conn| {
-        conn.prepare(
-            "SELECT store_member FROM library_sounds
-             WHERE store_gb_id = ?1 AND store_member IS NOT NULL",
-        )?
+        conn.prepare(&format!(
+            "SELECT store_member FROM {table}
+             WHERE store_gb_id = ?1 AND store_member IS NOT NULL"
+        ))?
         .query_map([column], |r| r.get(0))?
         .collect()
     })
     .map_err(database)
 }
 
-/// Whether a library sound of `gb_id` records no member, as one imported before members
-/// were recorded does; such a sound stands for every member of its item.
-pub(super) fn has_unrecorded_sound(db: &Database, gb_id: GbId) -> Result<bool, DownloadError> {
-    let Ok(column) = i64::try_from(gb_id.get()) else {
+/// Whether a library entry of `kind` item `gb_id` records no member, as one imported before
+/// members were recorded does; such an entry stands for every member of its item. False for
+/// the kinds that do not come as packs.
+pub(super) fn has_unrecorded_member(
+    db: &Database,
+    kind: StoreKind,
+    gb_id: GbId,
+) -> Result<bool, DownloadError> {
+    let (Some(table), Ok(column)) = (kind.pack_table(), i64::try_from(gb_id.get())) else {
         return Ok(false);
     };
     db.read(|conn| {
         conn.query_row(
-            "SELECT COUNT(*) > 0 FROM library_sounds
-             WHERE store_gb_id = ?1 AND store_member IS NULL",
+            &format!(
+                "SELECT COUNT(*) > 0 FROM {table}
+                 WHERE store_gb_id = ?1 AND store_member IS NULL"
+            ),
             [column],
             |r| r.get(0),
         )
     })
     .map_err(database)
-}
-
-/// Imports `files` in order under v5's names. When one fails, every entry imported before
-/// it is undone newest first and the failure returned; RollbackFailed when any undo fails.
-fn import_each(
-    files: &[PathBuf],
-    store_name: Option<&str>,
-    import_one: impl Fn(&Path, &str) -> Result<LibraryEntry, DownloadError>,
-    undo: impl Fn(&LibraryEntry) -> Result<(), LibraryError>,
-) -> Result<Vec<LibraryEntry>, DownloadError> {
-    let several = files.len() > 1;
-    let mut imported = Vec::with_capacity(files.len());
-    for file in files {
-        match import_one(file, &entry_name(file, store_name, several)) {
-            Ok(entry) => imported.push(entry),
-            Err(cause) => return Err(roll_back(imported, cause, undo)),
-        }
-    }
-    Ok(imported)
 }
 
 /// Undoes `imported` newest first so a retry starts from a clean library. Entries whose

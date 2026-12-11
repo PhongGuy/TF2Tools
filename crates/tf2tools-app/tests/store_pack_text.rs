@@ -1,6 +1,8 @@
 use tf2tools_app::store_pack::selection::PackRow;
 use tf2tools_app::store_pack::text;
-use tf2tools_core::{MemberRefusal, MemberVerdict, PackAudioError, WavError, WavInfo, to_tf2_wav};
+use tf2tools_core::{
+    MemberRefusal, MemberVerdict, PackAudioError, StoreKind, WavError, WavInfo, to_tf2_wav,
+};
 
 /// A WAV header for `tag`, `channels`, `rate` and `bits` over `data_len` zero bytes.
 fn wav_of(tag: u16, channels: u16, rate: u32, bits: u16, data_len: u32) -> Vec<u8> {
@@ -70,7 +72,7 @@ fn row(verdict: MemberVerdict, in_library: bool) -> PackRow {
 
 #[test]
 fn a_rows_status_puts_the_library_first() {
-    let status = |r: &PackRow| text::row_status(r).map(|s| s.to_string());
+    let status = |r: &PackRow| text::row_status(StoreKind::Sounds, r).map(|s| s.to_string());
     assert_eq!(status(&row(MemberVerdict::Ready, false)), None);
     assert_eq!(
         status(&row(MemberVerdict::Converted, false)).as_deref(),
@@ -89,9 +91,9 @@ fn a_rows_status_puts_the_library_first() {
 
 #[test]
 fn the_dialog_reads_in_english() {
-    assert_eq!(text::choose(), "Choose sounds");
+    assert_eq!(text::choose(StoreKind::Sounds), "Choose sounds");
     assert_eq!(
-        text::description("pack.zip"),
+        text::description(StoreKind::Sounds, "pack.zip"),
         "Play any sound in pack.zip, then pick the ones to add."
     );
     assert_eq!(text::download_selected(2), "Download selected (2)");
@@ -99,7 +101,7 @@ fn the_dialog_reads_in_english() {
     assert_eq!(text::select_all(), "Select all");
     assert_eq!(text::select_none(), "Select none");
     assert_eq!(
-        text::skipped_header(),
+        text::skipped_header(StoreKind::Sounds),
         "Some archives in this pack didn't open, so their sounds are missing:"
     );
 }
@@ -134,5 +136,38 @@ fn a_failed_preview_reads_in_player_words() {
     assert_eq!(
         message(PackAudioError::UnknownMember { key: "x".into() }),
         "TF2Tools couldn't read this sound."
+    );
+}
+
+#[test]
+fn crosshair_refusals_read_as_image_problems() {
+    assert_eq!(
+        text::refusal(&MemberRefusal::BadImage {
+            message: "x".into()
+        })
+        .to_string(),
+        "Not a readable PNG."
+    );
+    assert_eq!(
+        text::refusal(&MemberRefusal::TooLarge { max_side: 4096 }).to_string(),
+        "Bigger than 4096 px a side."
+    );
+}
+
+#[test]
+fn the_crosshair_dialog_reads_in_english() {
+    let kind = StoreKind::Crosshairs;
+    assert_eq!(text::choose(kind), "Choose crosshairs");
+    assert_eq!(
+        text::description(kind, "pack.zip"),
+        "Look through the crosshairs in pack.zip, then pick the ones to add."
+    );
+    assert_eq!(
+        text::skipped_header(kind),
+        "Some VPKs in this pack didn't open, so their crosshairs are missing:"
+    );
+    assert_eq!(
+        text::row_status(kind, &row(MemberVerdict::Converted, false)).as_deref(),
+        Some("Converted from PNG")
     );
 }

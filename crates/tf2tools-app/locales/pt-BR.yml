@@ -485,6 +485,16 @@ sound_store:
       too_large: "Este som é grande demais para a prévia."
       unreadable: "O TF2Tools não conseguiu ler este som."
 
+crosshair_store:
+  pack:
+    choose: "Escolher miras"
+    description: "Veja as miras de %{file} e depois escolha as que quer adicionar."
+    converted: "Convertido de PNG"
+    skipped: "Alguns VPKs deste pacote não abriram, então as miras deles estão faltando:"
+    refused:
+      bad_image: "Não é um PNG legível."
+      too_large: "Maior que %{side} px de lado."
+
 logs_tf:
   progress:
     finding: "Procurando logs: %{listed} de %{total}"

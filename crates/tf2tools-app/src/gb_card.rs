@@ -16,6 +16,7 @@ use crate::counts::count_stat;
 use crate::favorites::favorite_star;
 use crate::i18n::tr;
 use crate::ids;
+use crate::library_mark::LibraryMark;
 use crate::pages::common::{badge_rows, card_frame, tag_button};
 use crate::remote_images::RemoteImage;
 use crate::store_detail::OnTag;
@@ -42,8 +43,8 @@ fn tag_rows(kind: StoreKind) -> usize {
 pub type OpenCard = Rc<dyn Fn(&mut Window, &mut App)>;
 
 /// A GameBanana store card as v5's HUD and crosshair stores draw it: the 16:9 thumbnail (else a
-/// muted area with `placeholder`), the name with a check when `in_library`, "by {author}", up to
-/// three tags, likes and views, and `download_button` reading In Library or Download.
+/// muted area with `placeholder`), the name with a check when `mark` is whole, "by {author}", up
+/// to three tags, likes and views, and `download_button` reading `mark`'s label.
 /// The button and a click on the card call `open`; each tag is a button handing its text to
 /// `on_tag`.
 #[expect(
@@ -54,7 +55,7 @@ pub fn gamebanana_card(
     kind: StoreKind,
     card: &StoreCard,
     image: Option<RemoteImage>,
-    in_library: bool,
+    mark: LibraryMark,
     placeholder: IconName,
     open: OpenCard,
     on_tag: OnTag,
@@ -111,18 +112,15 @@ pub fn gamebanana_card(
             .bg(theme.background.opacity(0.8))
             .child(star),
     );
-    let label = if in_library {
-        tr!("store_download.button.in_library")
-    } else {
-        tr!("store_download.button.download")
-    };
+    // Only a whole item is owned; a partly held pack still offers its files.
+    let in_library = mark == LibraryMark::Whole;
     let button = {
         let open = Rc::clone(&open);
         download_button(
             kind,
             &card.id,
-            IconName::Download,
-            label,
+            mark.icon(),
+            mark.label(),
             in_library,
             false,
             move |window, cx| {

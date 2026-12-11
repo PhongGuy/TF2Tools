@@ -255,6 +255,7 @@ mod store_grid_scroll;
 mod store_grid_sync;
 mod store_log;
 mod store_messages;
+mod store_pack_crosshairs;
 mod store_pack_dialog;
 mod store_pack_model;
 mod store_pack_text;
