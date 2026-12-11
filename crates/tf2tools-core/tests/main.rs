@@ -32,6 +32,7 @@ mod game_weapon_icons;
 mod gb_addon_download;
 mod gb_addon_install;
 mod gb_addon_library;
+mod gb_addon_query;
 mod gb_addon_updates;
 mod gb_addons_sync;
 mod gb_hud_updates;
