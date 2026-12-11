@@ -8,8 +8,8 @@ use std::rc::Rc;
 use gpui_kit::component::{ActiveTheme as _, h_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    AnyElement, App, FontWeight, ListAlignment, ListState, Pixels, SharedString, Window, canvas,
-    div, list, point, px,
+    AnyElement, App, FontWeight, ListAlignment, ListOffset, ListState, Pixels, SharedString,
+    Window, canvas, div, list, point, px,
 };
 
 use crate::ids;
@@ -118,7 +118,17 @@ fn body_rows(section: usize, spec: &SectionSpec, columns: usize) -> Vec<SectionR
     }
 }
 
+/// Where the list rests after `set_sections` rebuilds its rows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Scroll {
+    Top,
+    Keep,
+}
+
 type NearEndHook = Rc<dyn Fn(&mut App)>;
+/// Each drawn section's item range, in section order.
+type VisibleRanges = Vec<(usize, Range<usize>)>;
+type VisibleHook = Rc<dyn Fn(VisibleRanges, &mut App)>;
 
 /// A virtualized list of sections, owned by a view; each row is one `ListState` item.
 pub struct SectionedGrid {
@@ -130,11 +140,14 @@ pub struct SectionedGrid {
     /// The column count `rows` was built with.
     built_columns: usize,
     width: Rc<Cell<Pixels>>,
-    /// The highest row index the list drew this frame, overdraw included.
-    drawn: Rc<Cell<Option<usize>>>,
+    /// The lowest and highest row index the list drew this frame, overdraw included.
+    drawn: Rc<Cell<Option<(usize, usize)>>>,
     near_end: Rc<RefCell<Option<NearEndHook>>>,
     /// The row count the near-end hook last fired for.
     fired_near_end: Rc<Cell<Option<usize>>>,
+    visible: Rc<RefCell<Option<VisibleHook>>>,
+    /// The ranges the visible hook last reported.
+    reported_visible: Rc<RefCell<Option<VisibleRanges>>>,
 }
 
 impl SectionedGrid {
@@ -156,6 +169,8 @@ impl SectionedGrid {
             drawn: Rc::new(Cell::new(None)),
             near_end: Rc::new(RefCell::new(None)),
             fired_near_end: Rc::new(Cell::new(None)),
+            visible: Rc::new(RefCell::new(None)),
+            reported_visible: Rc::new(RefCell::new(None)),
         }
     }
 
@@ -174,6 +189,55 @@ impl SectionedGrid {
 
     pub fn list_state(&self) -> &ListState {
         &self.list
+    }
+
+    /// Replaces every section and rebuilds the rows; `Keep` holds the first visible item
+    /// (clamped to its section's new length), `Top` scrolls to the first row.
+    pub fn set_sections(&mut self, sections: Vec<SectionSpec>, scroll: Scroll) {
+        *self.sections.borrow_mut() = sections;
+        self.rebuild(scroll);
+    }
+
+    /// `(section, item)` of the first row the list shows; a header or empty row gives item 0.
+    pub fn first_visible(&self) -> Option<(usize, usize)> {
+        let top = self.list.logical_scroll_top().item_ix;
+        self.rows.borrow().get(top).map(|row| match row {
+            SectionRow::Cards { section, range } => (*section, range.start),
+            SectionRow::Table { section, index } => (*section, *index),
+            SectionRow::Header { section } | SectionRow::Empty { section } => (*section, 0),
+        })
+    }
+
+    /// Each drawn section's item range, in section order, when it changes; deferred.
+    pub fn on_visible(&mut self, f: impl Fn(Vec<(usize, Range<usize>)>, &mut App) + 'static) {
+        *self.visible.borrow_mut() = Some(Rc::new(f));
+        *self.reported_visible.borrow_mut() = None;
+    }
+
+    // Lays the rows out again from the sections at the built column count. `Keep` finds the
+    // row now holding the old first visible item, clamped into what the sections still have.
+    fn rebuild(&mut self, scroll: Scroll) {
+        let on_header = matches!(
+            self.rows
+                .borrow()
+                .get(self.list.logical_scroll_top().item_ix),
+            Some(SectionRow::Header { .. } | SectionRow::Empty { .. })
+        );
+        let kept = (scroll == Scroll::Keep)
+            .then(|| self.first_visible())
+            .flatten()
+            .map(|(section, item)| (section, item, on_header));
+        let rows = section_rows(&self.sections.borrow(), self.built_columns);
+        let target = kept.map(|kept| keep_row(&rows, &self.sections.borrow(), kept));
+        self.list.reset(rows.len());
+        *self.rows.borrow_mut() = rows;
+        self.fired_near_end.set(None);
+        if let Some(item_ix) = target {
+            self.list.scroll_to(ListOffset {
+                item_ix,
+                offset_in_item: px(0.),
+            });
+        }
     }
 
     /// Grows the last section to `len` items (never fewer) and appends the new rows by splice.
@@ -266,7 +330,11 @@ impl SectionedGrid {
             let Some(row) = rows.borrow().get(ix).cloned() else {
                 return div().into_any_element();
             };
-            drawn.set(Some(drawn.get().map_or(ix, |high| high.max(ix))));
+            drawn.set(Some(
+                drawn
+                    .get()
+                    .map_or((ix, ix), |(low, high)| (low.min(ix), high.max(ix))),
+            ));
             let spec = sections.borrow()[row_section(&row)].clone();
             let width = width.get();
             match row {
@@ -326,17 +394,14 @@ impl SectionedGrid {
     }
 
     // Rows hold the column count they were built with, so a breakpoint change lays them out
-    // again from the top.
+    // again before any row is drawn, keeping the first visible card in view.
     fn rebuild_on_column_change(&mut self) {
         let columns = self.columns();
         if columns == self.built_columns {
             return;
         }
         self.built_columns = columns;
-        let rows = section_rows(&self.sections.borrow(), columns);
-        self.list.reset(rows.len());
-        *self.rows.borrow_mut() = rows;
-        self.fired_near_end.set(None);
+        self.rebuild(Scroll::Keep);
     }
 
     /// A canvas after the list: by its prepaint the list has drawn this frame's rows. The hook
@@ -347,11 +412,20 @@ impl SectionedGrid {
         let sections = Rc::clone(&self.sections);
         let hook = Rc::clone(&self.near_end);
         let fired = Rc::clone(&self.fired_near_end);
+        let visible = Rc::clone(&self.visible);
+        let reported = Rc::clone(&self.reported_visible);
         canvas(
             move |_, _, cx| {
-                let Some(high) = drawn.get() else {
+                let Some((low, high)) = drawn.get() else {
                     return;
                 };
+                if let Some(f) = visible.borrow().clone() {
+                    let ranges = visible_ranges(rows.borrow().get(low..=high).unwrap_or_default());
+                    if reported.borrow().as_ref() != Some(&ranges) {
+                        *reported.borrow_mut() = Some(ranges.clone());
+                        cx.defer(move |cx| f(ranges, cx));
+                    }
+                }
                 let count = rows.borrow().len();
                 let more = sections.borrow().last().is_some_and(|s| s.more);
                 if more
@@ -368,6 +442,50 @@ impl SectionedGrid {
         .absolute()
         .size_full()
     }
+}
+
+// The row that now holds `(section, item)`: the section's header when the list rested on a
+// header or the section is empty, else the item clamped to the section's length; the last
+// row when the section is gone.
+fn keep_row(
+    rows: &[SectionRow],
+    sections: &[SectionSpec],
+    (section, item, on_header): (usize, usize, bool),
+) -> usize {
+    let Some(spec) = sections.get(section) else {
+        return rows.len().saturating_sub(1);
+    };
+    let on_header = on_header || spec.len == 0;
+    let item = item.min(spec.len.saturating_sub(1));
+    rows.iter()
+        .position(|row| match row {
+            SectionRow::Header { section: s } => *s == section && on_header,
+            SectionRow::Cards { section: s, range } => {
+                *s == section && !on_header && range.contains(&item)
+            }
+            SectionRow::Table { section: s, index } => {
+                *s == section && !on_header && *index == item
+            }
+            SectionRow::Empty { .. } => false,
+        })
+        .unwrap_or(0)
+}
+
+// Each section's items among the drawn rows, merged into one range per section in order.
+fn visible_ranges(rows: &[SectionRow]) -> Vec<(usize, Range<usize>)> {
+    let mut ranges: Vec<(usize, Range<usize>)> = Vec::new();
+    for row in rows {
+        let (section, items) = match row {
+            SectionRow::Cards { section, range } => (*section, range.clone()),
+            SectionRow::Table { section, index } => (*section, *index..*index + 1),
+            SectionRow::Header { .. } | SectionRow::Empty { .. } => continue,
+        };
+        match ranges.last_mut() {
+            Some((last, range)) if *last == section => range.end = items.end,
+            _ => ranges.push((section, items)),
+        }
+    }
+    ranges
 }
 
 fn row_section(row: &SectionRow) -> usize {

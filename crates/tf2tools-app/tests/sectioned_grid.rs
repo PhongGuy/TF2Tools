@@ -1,4 +1,5 @@
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
+use std::ops::Range;
 use std::rc::Rc;
 
 use gpui_kit::TestSupportExt as _;
@@ -10,13 +11,15 @@ use gpui_kit::{
 use tf2tools_app::ids;
 use tf2tools_app::shell::route::Page;
 use tf2tools_app::widgets::sectioned_grid::{
-    SectionLayout, SectionRow, SectionSpec, SectionedGrid, section_rows,
+    Scroll, SectionLayout, SectionRow, SectionSpec, SectionedGrid, section_rows,
 };
 
 use crate::support;
 use crate::support::Opened as _;
 
 const STORE: Page = Page::Maps;
+
+type Visible = Vec<(usize, Range<usize>)>;
 
 fn cards(key: &'static str, len: usize, more: bool) -> SectionSpec {
     SectionSpec::new(
@@ -331,4 +334,119 @@ fn near_end_fires_once_per_row_count_while_the_last_section_has_more(cx: &mut Te
         2,
         "a last section with nothing more never asks"
     );
+}
+
+#[gpui_kit::test]
+fn table_rows_take_the_full_width_at_their_own_height(cx: &mut TestAppContext) {
+    let (win, _host) = open(cx, 1200., vec![table("t", 5), cards("g", 8, false)]);
+    let row = support::bounds_of(cx, win, "t-0").unwrap();
+    let next = support::bounds_of(cx, win, "t-1").unwrap();
+    assert_eq!(row.size.height, px(40.));
+    assert_eq!(next.origin.y, row.origin.y + px(40.));
+    let card = support::bounds_of(cx, win, "g-0").unwrap();
+    assert!(row.size.width > card.size.width * 3.);
+    assert_eq!(
+        support::label_of(cx, win, ids::store_section(STORE, "t")).as_deref(),
+        Some("T")
+    );
+    let cards_header = support::bounds_of(cx, win, ids::store_section(STORE, "g")).unwrap();
+    assert!(cards_header.origin.y > support::bounds_of(cx, win, "t-4").unwrap().origin.y);
+}
+
+#[gpui_kit::test]
+fn a_column_change_rebuilds_the_rows_and_keeps_the_first_visible_card(cx: &mut TestAppContext) {
+    let (win, host) = open(cx, 1200., vec![cards("a", 6, false), cards("b", 121, true)]);
+    list(cx, &host).scroll_to(ListOffset {
+        item_ix: 14,
+        offset_in_item: px(0.),
+    });
+    support::settle(cx, win);
+    assert_eq!(
+        cx.update(|cx| host.read(cx).grid.first_visible()),
+        Some((1, 40))
+    );
+    cx.simulate_window_resize(win, size(px(500.), px(900.)));
+    support::settle(cx, win);
+    assert_eq!(cx.update(|cx| host.read(cx).grid.columns()), 2);
+    assert_eq!(
+        cx.update(|cx| host.read(cx).grid.rows()),
+        section_rows(&[cards("a", 6, false), cards("b", 121, true)], 2)
+    );
+    assert_eq!(
+        cx.update(|cx| host.read(cx).grid.first_visible()),
+        Some((1, 40))
+    );
+    assert!(support::present(cx, win, "b-40"));
+}
+
+#[gpui_kit::test]
+fn new_sections_scroll_to_the_top_or_keep_the_place(cx: &mut TestAppContext) {
+    let (win, host) = open(cx, 1200., vec![cards("a", 6, false), cards("b", 121, true)]);
+    let state = list(cx, &host);
+    state.scroll_to(ListOffset {
+        item_ix: 14,
+        offset_in_item: px(0.),
+    });
+    support::settle(cx, win);
+    let set = |cx: &mut TestAppContext, sections: Vec<SectionSpec>, scroll: Scroll| {
+        cx.update(|cx| {
+            host.update(cx, |h, cx| {
+                h.grid.set_sections(sections, scroll);
+                cx.notify();
+            })
+        })
+    };
+    set(
+        cx,
+        vec![cards("a", 6, false), cards("b", 130, true)],
+        Scroll::Keep,
+    );
+    support::settle(cx, win);
+    assert_eq!(
+        cx.update(|cx| host.read(cx).grid.first_visible()),
+        Some((1, 40))
+    );
+    // The kept item no longer exists; the place clamps into what is left, without a panic.
+    set(
+        cx,
+        vec![cards("a", 2, false), cards("b", 3, false)],
+        Scroll::Keep,
+    );
+    support::settle(cx, win);
+    assert!(support::present(cx, win, "b-2"));
+    set(
+        cx,
+        vec![cards("a", 6, false), cards("b", 121, true)],
+        Scroll::Top,
+    );
+    support::settle(cx, win);
+    assert_eq!(state.logical_scroll_top(), ListOffset::default());
+    assert!(support::present(cx, win, ids::store_section(STORE, "a")));
+}
+
+#[gpui_kit::test]
+fn the_visible_hook_reports_each_drawn_sections_items(cx: &mut TestAppContext) {
+    let (win, host) = open(cx, 1200., vec![cards("a", 6, false), cards("b", 121, true)]);
+    let seen: Rc<RefCell<Visible>> = Rc::default();
+    let sink = Rc::clone(&seen);
+    cx.update(|cx| {
+        host.update(cx, |h, cx| {
+            h.grid
+                .on_visible(move |ranges, _| *sink.borrow_mut() = ranges);
+            cx.notify();
+        })
+    });
+    support::settle(cx, win);
+    let at_top = seen.borrow().clone();
+    assert_eq!(at_top[0], (0, 0..6));
+    assert_eq!((at_top[1].0, at_top[1].1.start), (1, 0));
+    assert!(at_top[1].1.end > 0 && at_top[1].1.end < 121, "{at_top:?}");
+    list(cx, &host).scroll_to(ListOffset {
+        item_ix: 34,
+        offset_in_item: px(0.),
+    });
+    support::settle(cx, win);
+    let at_end = seen.borrow().clone();
+    assert_eq!(at_end.len(), 1, "{at_end:?}");
+    assert_eq!((at_end[0].0, at_end[0].1.end), (1, 121));
 }
