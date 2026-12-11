@@ -1167,6 +1167,25 @@ fn dragging_a_part_selects_and_moves_it_as_one_undo_step(cx: &mut TestAppContext
     assert_eq!(hv_box(cx, &page).0, 216);
 }
 
+// An empty field has nothing to undo, yet Ctrl+Z there still belongs to the field.
+#[gpui_kit::test]
+fn ctrl_z_in_an_empty_name_field_leaves_the_hud(cx: &mut TestAppContext) {
+    let env = support::env();
+    let s = stock_shell(cx, &env);
+    let page = open_maker(cx, &s);
+    let k = scale(cx, &s);
+    let from = bounds(cx, &s, ids::hud_maker_part(&PartKey::new(HV))).center();
+    drag_window(cx, &s, from, (45. * k, 0.));
+    assert_eq!(hv_box(cx, &page).0, 216);
+    support::click_id(cx, s.win, ids::HUD_MAKER_NAME);
+    support::press(cx, s.win, "ctrl-z");
+    assert_eq!(
+        hv_box(cx, &page).0,
+        216,
+        "Ctrl+Z in the field undid the drag"
+    );
+}
+
 #[gpui_kit::test]
 fn the_right_handle_resizes_the_selected_part(cx: &mut TestAppContext) {
     let env = support::env();
