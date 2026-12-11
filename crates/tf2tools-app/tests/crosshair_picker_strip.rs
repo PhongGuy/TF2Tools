@@ -2,6 +2,7 @@
 //! with the host's id scope.
 
 use crate::support;
+use crate::support::Opened as _;
 
 use std::cell::Cell;
 use std::rc::Rc;
@@ -52,6 +53,7 @@ fn open(
                 })
             })
         })
+        .opened(cx)
         .unwrap();
     let picker = cx.update(|cx| host.read(cx).picker.clone());
     support::settle(cx, win);

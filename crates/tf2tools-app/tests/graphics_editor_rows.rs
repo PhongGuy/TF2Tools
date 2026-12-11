@@ -2,6 +2,7 @@
 //! choices, and the Graphics page hands out the editor's live Selects.
 
 use crate::support;
+use crate::support::Opened as _;
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -81,6 +82,7 @@ fn open(
                 })
             })
         })
+        .opened(cx)
         .unwrap();
     let editor = cx.update(|cx| host.read(cx).editor.clone());
     support::settle(cx, win);

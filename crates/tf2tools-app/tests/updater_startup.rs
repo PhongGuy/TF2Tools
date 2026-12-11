@@ -10,6 +10,7 @@ use tf2tools_app::updater::{UpdateBoot, UpdateState, updater};
 use tf2tools_core::Endpoints;
 
 use crate::support;
+use crate::support::Opened as _;
 use support::update_fake::{fake_source, offer, state, visible, wait_state};
 
 fn boot(env: &support::Env, updates: UpdateBoot) -> Boot {
@@ -46,6 +47,7 @@ fn startup_checks_once_after_the_first_frame(cx: &mut TestAppContext) {
     support::init(cx);
     let win = cx
         .update(|cx| start(boot(&env, UpdateBoot::Source(source)), cx))
+        .opened(cx)
         .unwrap();
     // Tasks only, no frame yet: the updater exists but has not checked.
     support::wait_real(cx, "the updater", |cx| {
@@ -80,6 +82,7 @@ fn updates_off_installs_an_unavailable_updater_and_stays_quiet(cx: &mut TestAppC
     support::init(cx);
     let win = cx
         .update(|cx| start(boot(&env, UpdateBoot::Off), cx))
+        .opened(cx)
         .unwrap();
     shell_up(cx, win);
     for _ in 0..3 {

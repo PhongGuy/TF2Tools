@@ -1,4 +1,5 @@
 use crate::support;
+use crate::support::Opened as _;
 
 use gpui_kit::component::v_flex;
 use gpui_kit::test::TestWindowExt as _;
@@ -61,13 +62,14 @@ fn rows_window(cx: &mut TestAppContext, rows: usize) -> AnyWindowHandle {
         ..WindowOptions::default()
     };
     cx.update(|cx| {
-        gpui_kit::open_window(options, cx, |_, cx| {
+        gpui_kit::open_window(options, cx, move |_, cx| {
             cx.new(|_| Rows {
                 scroll: ScrollHandle::new(),
                 rows,
             })
         })
     })
+    .opened(cx)
     .unwrap()
     .0
 }
@@ -310,13 +312,14 @@ impl Render for Grid {
 fn grid_window(cx: &mut TestAppContext, cards: usize) -> AnyWindowHandle {
     support::init(cx);
     cx.update(|cx| {
-        gpui_kit::open_window(support::window_options(), cx, |_, cx| {
+        gpui_kit::open_window(support::window_options(), cx, move |_, cx| {
             cx.new(|_| Grid {
                 grid: CardGrid::store(GRID, 4),
                 cards,
             })
         })
     })
+    .opened(cx)
     .unwrap()
     .0
 }
@@ -703,6 +706,7 @@ fn parts_sharing_an_offset_each_keep_their_own_bar_strip(cx: &mut TestAppContext
             };
             gpui_kit::open_window(options, cx, |_, cx| cx.new(|_| Parts))
         })
+        .opened(cx)
         .unwrap()
         .0;
     // Only the wider part overflows the 400 px window, so only it opens a strip under its

@@ -1,4 +1,5 @@
 use crate::support;
+use crate::support::Opened as _;
 
 use std::rc::Rc;
 
@@ -29,11 +30,12 @@ fn open(
     support::install_services(cx, services.clone());
     let (win, host) = cx
         .update(|cx| {
-            gpui_kit::open_window(support::window_options(), cx, |window, cx| {
+            gpui_kit::open_window(support::window_options(), cx, move |window, cx| {
                 let picker = cx.new(|cx| CrosshairPicker::new(compact, window, cx));
                 cx.new(|_| Host { picker })
             })
         })
+        .opened(cx)
         .unwrap();
     let picker = cx.update(|cx| host.read(cx).picker.clone());
     support::settle(cx, win);

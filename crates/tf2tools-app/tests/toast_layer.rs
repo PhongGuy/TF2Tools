@@ -14,6 +14,7 @@ use tf2tools_app::shell::toast::{ToastKind, toast};
 use tf2tools_app::widgets::dialog_frame::{DETAIL_WIDTH, DialogFrame};
 
 use crate::support;
+use crate::support::Opened as _;
 
 /// The two window sizes the bug was seen at.
 const SIZES: [(f32, f32); 2] = [(1280., 800.), (900., 600.)];
@@ -33,6 +34,7 @@ fn dialog_and_toast(cx: &mut TestAppContext, (width, height): (f32, f32)) -> Any
             };
             gpui_kit::open_window(options, cx, |_, cx| cx.new(|_| support::Blank))
         })
+        .opened(cx)
         .unwrap();
     open_dialog(cx, win);
     cx.update_window(win, |_, w, cx| {

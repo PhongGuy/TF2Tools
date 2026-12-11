@@ -4,8 +4,8 @@ TF2Tools is built from the open-source Rust crates below. Each licence follows w
 This file is generated from Cargo.lock by scripts/third-party-notices.sh; do not edit it by hand.
 
 Overview:
-  MIT License (MIT): 571
-  Apache License 2.0 (Apache-2.0): 42
+  MIT License (MIT): 575
+  Apache License 2.0 (Apache-2.0): 40
   Unicode License v3 (Unicode-3.0): 23
   BSD 3-Clause "New" or "Revised" License (BSD-3-Clause): 15
   Mozilla Public License 2.0 (MPL-2.0): 8
@@ -1509,8 +1509,8 @@ Used by:
   constant_time_eq 0.4.2
   constant_time_eq 0.6.2
   dunce 1.0.5
-  gpui-kit-assets 0.12.0
-  gpui-kit 0.12.0
+  gpui-kit-assets 0.13.0
+  gpui-kit 0.13.0
   ryu 1.0.23
   spirv 0.4.0+sdk-1.4.341.0
   sync_wrapper 1.0.3
@@ -1593,22 +1593,20 @@ limitations under the License.
 ================================================================================
 Apache License 2.0 (Apache-2.0)
 Used by:
-  gpui-pre-linux 0.3.15
-  gpui-pre-scheduler 0.3.15
-  gpui-pre-windows 0.3.15
-  gpui-pre-collections 0.3.15
-  gpui-pre-derive-refineable 0.3.15
-  gpui-pre-http-client 0.3.15
-  gpui-pre-macros 0.3.15
-  gpui-pre-platform 0.3.15
-  gpui-pre-refineable 0.3.15
-  gpui-pre-shared-string 0.3.15
-  gpui-pre-sum-tree 0.3.15
-  gpui-pre-util 0.3.15
-  gpui-pre-wgpu 0.3.15
-  gpui-pre-ztracing-macro 0.3.15
-  gpui-pre-ztracing 0.3.15
-  gpui-pre 0.3.15
+  gpui-pre-linux 0.3.16
+  gpui-pre-windows 0.3.16
+  gpui-pre-d3d11 0.3.16
+  gpui-pre-derive-refineable 0.3.16
+  gpui-pre-http-client 0.3.16
+  gpui-pre-macros 0.3.16
+  gpui-pre-platform 0.3.16
+  gpui-pre-refineable 0.3.16
+  gpui-pre-scheduler 0.3.16
+  gpui-pre-shared-string 0.3.16
+  gpui-pre-sum-tree 0.3.16
+  gpui-pre-util 0.3.16
+  gpui-pre-wgpu 0.3.16
+  gpui-pre 0.3.16
 
 Copyright 2022 - 2025 Zed Industries, Inc.
 
@@ -1837,9 +1835,9 @@ Apache License
 ================================================================================
 Apache License 2.0 (Apache-2.0)
 Used by:
-  gpui-base 0.12.0
-  gpui-component-macros 0.12.0
-  gpui-component 0.12.0
+  gpui-base 0.13.0
+  gpui-component-macros 0.13.0
+  gpui-component 0.13.0
 
 Copyright 2024 - 2026 Longbridge <https://longbridge.com>
 
@@ -9722,7 +9720,7 @@ Used by:
   structmeta-derive 0.3.0
   structmeta 0.3.0
   svg_fmt 0.4.5
-  taffy 0.15.1
+  taffy 0.16.1
   tauri-winrt-notification 0.8.1
   windows-collections 0.3.2
   windows-core 0.62.2
@@ -10559,9 +10557,13 @@ Used by:
   encoding_rs_io 0.1.8
   globset 0.4.22
   ignore 0.4.35
+  jiff-core 0.1.8
   jiff-core 1.1.0
+  jiff-tzdb-platform 0.1.3
   jiff-tzdb-platform 1.0.0
+  jiff-tzdb 0.1.10
   jiff-tzdb 1.0.0
+  jiff 0.2.46
   jiff 1.1.0
   memchr 2.8.4
   ucd-trie 0.1.8

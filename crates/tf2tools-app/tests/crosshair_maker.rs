@@ -1516,6 +1516,20 @@ fn typing_in_the_name_field_never_triggers_a_shortcut(cx: &mut TestAppContext) {
     assert_eq!(undo_depth(cx, &page), 1);
 }
 
+// An empty field has nothing to undo, yet Ctrl+Z there still belongs to the field.
+#[gpui_kit::test]
+fn ctrl_z_in_an_empty_name_field_leaves_the_drawing(cx: &mut TestAppContext) {
+    let env = support::env();
+    let s = shell(cx, &env);
+    let page = open_maker(cx, &s);
+    paint_cell(cx, &s, &page, 1, 1);
+    support::click_id(cx, s.win, ids::CROSSHAIR_MAKER_NAME);
+    support::press(cx, s.win, "ctrl-z");
+    support::press(cx, s.win, "ctrl-y");
+    assert_eq!(painted(cx, &page), [(1, 1)]);
+    assert_eq!(undo_depth(cx, &page), 1);
+}
+
 #[gpui_kit::test]
 fn clicking_a_toolbar_button_takes_the_keys_back_from_the_name_field(cx: &mut TestAppContext) {
     let env = support::env();

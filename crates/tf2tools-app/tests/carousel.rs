@@ -1,4 +1,5 @@
 use crate::support;
+use crate::support::Opened as _;
 
 use std::sync::{Arc, Mutex};
 
@@ -27,10 +28,11 @@ fn urls(n: usize) -> Vec<String> {
 fn open(cx: &mut TestAppContext, n: usize) -> (AnyWindowHandle, Entity<Carousel>) {
     support::init(cx);
     cx.update(|cx| {
-        gpui_kit::open_window(support::window_options(), cx, |_, cx| {
+        gpui_kit::open_window(support::window_options(), cx, move |_, cx| {
             cx.new(|cx| Carousel::new(urls(n), 0, cx))
         })
     })
+    .opened(cx)
     .unwrap()
 }
 
@@ -104,6 +106,7 @@ fn wants_the_shown_and_the_next_screenshot_at_carousel_size(cx: &mut TestAppCont
                 cx.new(|cx| Carousel::new(urls(3), 0, cx))
             })
         })
+        .opened(cx)
         .unwrap();
     support::wait_real(cx, "the first two fetches", |_| {
         asked.lock().unwrap().len() >= 2
@@ -149,6 +152,7 @@ fn a_dropped_carousel_hands_back_its_wants(cx: &mut TestAppContext) {
                 cx.new(|cx| Carousel::new(urls(3), 0, cx))
             })
         })
+        .opened(cx)
         .unwrap();
     support::settle(cx, win);
     assert_eq!(
@@ -291,6 +295,7 @@ fn the_lightbox_opens_at_its_start_image(cx: &mut TestAppContext) {
                 cx.new(|cx| Carousel::new(urls(2), 5, cx))
             })
         })
+        .opened(cx)
         .unwrap();
     assert_eq!(index(cx, &c), 1, "a start past the end wraps");
 }
@@ -430,6 +435,7 @@ fn a_focused_text_field_keeps_its_arrow_keys(cx: &mut TestAppContext) {
                 })
             })
         })
+        .opened(cx)
         .unwrap();
     let (focus, carousel, field) = cx.update(|cx| {
         let v = view.read(cx);

@@ -2,6 +2,7 @@
 //! the host, ids carry the host's scope, and nothing reaches the library or the game.
 
 use crate::support;
+use crate::support::Opened as _;
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -74,6 +75,7 @@ fn open(
                 })
             })
         })
+        .opened(cx)
         .unwrap();
     support::settle(cx, win);
     (win, host, events, services)

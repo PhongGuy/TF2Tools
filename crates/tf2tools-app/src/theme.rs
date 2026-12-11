@@ -155,14 +155,13 @@ mod tests {
         cx.update(crate::init);
         let seen = Rc::new(RefCell::new(None));
         let shared = Rc::clone(&seen);
-        let win = cx
-            .update(|cx| {
-                gpui_kit::open_window(WindowOptions::default(), cx, |_, cx| {
-                    cx.new(|_| Probe(shared))
-                })
+        let opening = cx.update(|cx| {
+            gpui_kit::open_window(WindowOptions::default(), cx, |_, cx| {
+                cx.new(|_| Probe(shared))
             })
-            .unwrap()
-            .0;
+        });
+        // The window opens on a later tick; dropping the task would cancel it.
+        let win = cx.foreground_executor().block_test(opening).unwrap().0;
         cx.run_until_parked();
         cx.update_window(win, |_, w, cx| w.render_frame(cx))
             .unwrap();

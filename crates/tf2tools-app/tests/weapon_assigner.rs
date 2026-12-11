@@ -1,4 +1,5 @@
 use crate::support;
+use crate::support::Opened as _;
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -35,11 +36,12 @@ fn open(
     support::install_services(cx, support::services(env, support::no_steam()));
     let (win, host) = cx
         .update(|cx| {
-            gpui_kit::open_window(support::window_options(), cx, |_, cx| {
+            gpui_kit::open_window(support::window_options(), cx, move |_, cx| {
                 let assigner = cx.new(|cx| WeaponAssigner::new(compact, cx));
                 cx.new(|_| Host { assigner })
             })
         })
+        .opened(cx)
         .unwrap();
     let assigner = cx.update(|cx| host.read(cx).assigner.clone());
     let events: Events = Rc::default();
@@ -275,11 +277,12 @@ fn assigner_window(
 ) -> (AnyWindowHandle, Entity<WeaponAssigner>) {
     let (win, host) = cx
         .update(|cx| {
-            gpui_kit::open_window(support::window_options(), cx, |_, cx| {
+            gpui_kit::open_window(support::window_options(), cx, move |_, cx| {
                 let assigner = cx.new(|cx| WeaponAssigner::new(compact, cx));
                 cx.new(|_| Host { assigner })
             })
         })
+        .opened(cx)
         .unwrap();
     let assigner = cx.update(|cx| host.read(cx).assigner.clone());
     support::settle(cx, win);

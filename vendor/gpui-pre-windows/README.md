@@ -1,7 +1,7 @@
-# Vendored gpui-pre-windows 0.3.15
+# Vendored gpui-pre-windows 0.3.16
 
-A copy of `gpui-pre-windows` 0.3.15 from crates.io (a snapshot of
-zed@a36d4850f3c087bfef8a3552e2e15d72d97efdf4, Apache-2.0, see `LICENSE-APACHE`),
+A copy of `gpui-pre-windows` 0.3.16 from crates.io (a snapshot of
+zed@344bcda06a42124147911e689684d48a8853ef6b, Apache-2.0, see `LICENSE-APACHE`),
 used through `[patch.crates-io]` in the workspace `Cargo.toml`.
 
 ## The change

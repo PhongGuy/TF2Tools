@@ -237,7 +237,7 @@ impl GraphicsChoicesEditor {
             // Tight sides keep a changed row's controls beside its text on a 1280 px page.
             let toggle = Toggle::new(self.scope.id(ids::graphics_segment(&row.module, value)))
                 .small()
-                // The tooltip, which is also the accessible name, keeps the full words.
+                // The short label names it; the tooltip, its description, keeps the full words.
                 .label(option.segment_label.clone())
                 .tooltip(option.label.clone())
                 .checked(checked)

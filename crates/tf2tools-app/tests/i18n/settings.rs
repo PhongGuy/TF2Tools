@@ -15,6 +15,7 @@ use tf2tools_app::sync_messages::describe_sync;
 use tf2tools_core::{StoreKind, SyncError, Volume};
 
 use crate::LocaleGuard;
+use crate::support::Opened as _;
 use crate::support::{self, ShellWindow};
 
 pub const NOTE_EN: &str = "Parts of TF2Tools not yet translated stay in English.";
@@ -151,7 +152,7 @@ fn a_language_saved_last_time_applies_at_startup(cx: &mut TestAppContext) {
         .set_language("ru")
         .unwrap();
     support::init(cx);
-    let win = cx.update(|cx| start(boot(&env), cx)).unwrap();
+    let win = cx.update(|cx| start(boot(&env), cx)).opened(cx).unwrap();
     support::wait_real(cx, "the shell", |cx| {
         support::present(cx, win, ids::page(Page::Huds))
     });
@@ -173,7 +174,7 @@ fn start_with_locales(
         locales: locales.iter().map(|l| (*l).to_owned()).collect(),
         ..boot(env)
     };
-    let win = cx.update(|cx| start(boot, cx)).unwrap();
+    let win = cx.update(|cx| start(boot, cx)).opened(cx).unwrap();
     support::wait_real(cx, "the shell", |cx| {
         support::present(cx, win, ids::page(Page::Huds))
     });

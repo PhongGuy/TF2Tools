@@ -124,12 +124,15 @@ pub fn run() {
                 }
             })
             .detach();
-            match app::start(boot, cx) {
-                Ok(_) => cx.activate(true),
+            // The window opens on a later tick; the task is awaited, since dropping it cancels the open.
+            let opening = app::start(boot, cx);
+            cx.spawn(async move |cx| match opening.await {
+                Ok(_) => cx.update(|cx| cx.activate(true)),
                 Err(err) => {
                     eprintln!("tf2tools: the window failed to open: {err}");
-                    cx.quit();
+                    cx.update(|cx| cx.quit());
                 }
-            }
+            })
+            .detach();
         });
 }

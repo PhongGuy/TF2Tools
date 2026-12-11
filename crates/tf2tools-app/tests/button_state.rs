@@ -1,6 +1,7 @@
 //! Pins the kit behaviour `support::disabled_of` reads: gpui-base 0.9's Button marks its a11y
 //! node disabled only while it is.
 use crate::support;
+use crate::support::Opened as _;
 
 use gpui_kit::component::Disableable as _;
 use gpui_kit::component::button::Button;
@@ -23,6 +24,7 @@ fn a_kit_button_reads_disabled_only_when_it_is(cx: &mut TestAppContext) {
     support::init(cx);
     let win = cx
         .update(|cx| gpui_kit::open_window(support::window_options(), cx, |_, cx| cx.new(|_| Pair)))
+        .opened(cx)
         .unwrap()
         .0;
     assert!(!support::disabled_of(cx, win, "enabled"));

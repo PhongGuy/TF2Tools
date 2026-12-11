@@ -1,4 +1,5 @@
 use crate::support;
+use crate::support::Opened as _;
 
 use std::cell::Cell;
 use std::rc::Rc;
@@ -192,6 +193,7 @@ fn a_long_font_list_shows_a_scrollbar_that_takes_clicks(cx: &mut TestAppContext)
     };
     let win = cx
         .update(|cx| gpui_kit::open_window(options, cx, |_, cx| cx.new(|_| support::Blank)))
+        .opened(cx)
         .unwrap()
         .0;
     let _rx = cx
@@ -269,6 +271,7 @@ fn track_press_passes_through(cx: &mut TestAppContext, n: usize) -> bool {
                 cx.new(|_| PressProbe(probe))
             })
         })
+        .opened(cx)
         .unwrap()
         .0;
     let _rx = cx

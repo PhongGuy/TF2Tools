@@ -13,6 +13,7 @@ use tf2tools_app::shell::route::Page;
 use tf2tools_core::{Freed, LogEntry, LogLevel, NewLogEntry};
 
 use crate::support;
+use crate::support::Opened as _;
 
 fn boot(env: &support::Env, detector: Tf2Detector) -> Boot {
     Boot {
@@ -32,7 +33,7 @@ fn boot(env: &support::Env, detector: Tf2Detector) -> Boot {
 
 fn started(cx: &mut TestAppContext, boot: Boot) -> AnyWindowHandle {
     support::init(cx);
-    let win = cx.update(|cx| start(boot, cx)).unwrap();
+    let win = cx.update(|cx| start(boot, cx)).opened(cx).unwrap();
     support::wait_real(cx, "the shell", |cx| {
         support::present(cx, win, ids::page(Page::Huds))
     });

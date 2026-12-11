@@ -60,17 +60,16 @@ mod tests {
         let width = Rc::new(Cell::new(None));
         let renders = Rc::new(Cell::new(0));
         let (w, r) = (Rc::clone(&width), Rc::clone(&renders));
-        let win = cx
-            .update(|cx| {
-                gpui_kit::open_window(WindowOptions::default(), cx, |_, cx| {
-                    cx.new(|_| Column {
-                        width: w,
-                        renders: r,
-                    })
+        let opening = cx.update(|cx| {
+            gpui_kit::open_window(WindowOptions::default(), cx, |_, cx| {
+                cx.new(|_| Column {
+                    width: w,
+                    renders: r,
                 })
             })
-            .unwrap()
-            .0;
+        });
+        // The window opens on a later tick; dropping the task would cancel it.
+        let win = cx.foreground_executor().block_test(opening).unwrap().0;
         cx.run_until_parked();
         cx.update_window(win, |_, w, cx| w.render_frame(cx))
             .unwrap();

@@ -15,7 +15,7 @@ use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use gpui_kit::{App, AssetSource};
+use gpui_kit::{AnyWindowHandle, App, AssetSource, Task};
 use gpui_pilot_host::{Launch, PilotApp};
 use tf2tools_app::app::{Boot, start};
 use tf2tools_app::assets::{AppAssets, AssetRoot};
@@ -175,28 +175,35 @@ impl PilotApp for Tf2Tools {
     /// TF2TOOLS_PILOT_EMPTY_STORE's store empty, adding mastercomfig under
     /// TF2TOOLS_PILOT_GRAPHICS=1), then `start` offline with `picker()` and a detector that
     /// finds nothing. Real: `start` with `Boot::from_environment()`, on TF2TOOLS_PILOT_DATA if set.
-    fn open(&self, launch: &Launch, cx: &mut App) -> anyhow::Result<()> {
-        let plan = boot_plan(
-            std::env::var_os(REAL_VAR).as_deref(),
-            std::env::var_os(DATA_VAR).as_deref(),
-            &launch.data_dir,
-        );
-        let boot = match plan {
-            BootPlan::Real { data } => {
-                let boot = Boot::from_environment()?;
-                match data {
-                    Some(dir) => Boot {
-                        data: DataDir::at(dir),
-                        ..boot
-                    },
-                    None => boot,
-                }
-            }
-            BootPlan::Seeded { data } => seeded_boot(&data)?,
-        };
-        start(boot, cx)?;
-        Ok(())
+    /// Returns the main window's open task; a boot that cannot be built fails it at once.
+    fn open(&self, launch: Launch, cx: &mut App) -> Task<anyhow::Result<AnyWindowHandle>> {
+        match pilot_boot(&launch) {
+            Ok(boot) => start(boot, cx),
+            Err(err) => Task::ready(Err(err)),
+        }
     }
+}
+
+/// The boot `open` starts the app with, per `boot_plan`.
+fn pilot_boot(launch: &Launch) -> anyhow::Result<Boot> {
+    let plan = boot_plan(
+        std::env::var_os(REAL_VAR).as_deref(),
+        std::env::var_os(DATA_VAR).as_deref(),
+        &launch.data_dir,
+    );
+    Ok(match plan {
+        BootPlan::Real { data } => {
+            let boot = Boot::from_environment()?;
+            match data {
+                Some(dir) => Boot {
+                    data: DataDir::at(dir),
+                    ..boot
+                },
+                None => boot,
+            }
+        }
+        BootPlan::Seeded { data } => seeded_boot(&data)?,
+    })
 }
 
 /// Seeds `data` and returns the offline boot that runs against it.

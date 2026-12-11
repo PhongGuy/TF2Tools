@@ -1,6 +1,7 @@
 //! One saved volume: the sound player and Settings draw it, change it and save it together.
 
 use crate::support;
+use crate::support::Opened as _;
 
 use std::sync::Arc;
 
@@ -126,6 +127,7 @@ fn player_window(
                 cx.new(|cx| Player::new(window, cx))
             })
         })
+        .opened(cx)
         .unwrap();
     (win, player, services, audio)
 }
