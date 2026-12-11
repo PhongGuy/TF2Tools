@@ -1,7 +1,7 @@
 //! Shared logs.tf helpers: a shell over a mock logs.tf, its fixtures and page lookups.
 
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
 
@@ -183,6 +183,15 @@ pub fn serve_two_logs(server: &support::StoreServer) {
         list_body(&[(3, day_ago(1)), (2, day_ago(2))]),
     );
     server.mount_bytes("/json/3", SIXES.as_bytes().to_vec());
+    server.mount_bytes("/json/2", HIGHLANDER.as_bytes().to_vec());
+}
+
+/// Serves Arie's two logs like `serve_two_logs`, with log 3 uploaded at `date`.
+pub fn serve_two_logs_dated(server: &support::StoreServer, date: i64) {
+    server.mount_bytes("/api/v1/log", list_body(&[(3, date), (2, day_ago(2))]));
+    let mut sixes: serde_json::Value = serde_json::from_str(SIXES).unwrap();
+    sixes["info"]["date"] = json!(date);
+    server.mount_bytes("/json/3", sixes.to_string().into_bytes());
     server.mount_bytes("/json/2", HIGHLANDER.as_bytes().to_vec());
 }
 
@@ -469,6 +478,51 @@ pub fn sixes_list(base: &str) -> Vec<u8> {
             "time": SIXES_DATE + 60, "playerCount": 12}])
     .to_string()
     .into_bytes()
+}
+
+/// `sixes_list` for a log 3 uploaded at `date`.
+pub fn sixes_list_at(base: &str, date: i64) -> Vec<u8> {
+    let mut list: serde_json::Value = serde_json::from_slice(&sixes_list(base)).unwrap();
+    list[0]["time"] = json!(date + 2);
+    list.to_string().into_bytes()
+}
+
+// Answers with `before` until its switch is set, then with `after`.
+struct Switched {
+    switch: Arc<AtomicBool>,
+    before: wiremock::ResponseTemplate,
+    after: wiremock::ResponseTemplate,
+}
+
+impl wiremock::Respond for Switched {
+    fn respond(&self, _: &wiremock::Request) -> wiremock::ResponseTemplate {
+        if self.switch.load(Ordering::SeqCst) {
+            self.after.clone()
+        } else {
+            self.before.clone()
+        }
+    }
+}
+
+/// Answers `route` with `before` until the returned switch is set, then with `after`.
+pub fn mount_switched(
+    server: &super::StoreServer,
+    route: &str,
+    before: wiremock::ResponseTemplate,
+    after: wiremock::ResponseTemplate,
+) -> Arc<AtomicBool> {
+    use wiremock::matchers::{method, path};
+    let switch = Arc::new(AtomicBool::new(false));
+    let switched = Switched {
+        switch: Arc::clone(&switch),
+        before,
+        after,
+    };
+    let mock = wiremock::Mock::given(method("GET")).and(path(route));
+    server
+        .rt
+        .block_on(mock.respond_with(switched).mount(&server.server));
+    switch
 }
 
 /// The servers and shell behind an open log 3 whose demo demos.tf holds; drop it last.

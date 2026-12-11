@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use gpui_kit::{App, Context, Global, Window};
-use tf2tools_core::DemoSummary;
+use tf2tools_core::{DemoSummary, DemosError};
 
 use crate::i18n::tr;
 use crate::pages::logs_tf::text::{
@@ -61,11 +61,12 @@ fn file_name(path: &Path) -> String {
 
 /// Asks where to save `demo`, then downloads it straight to that file on tokio, tracking
 /// progress under `key` in the map `in_flight` returns. Cancel is quiet; the end is a toast,
-/// and a saved file is kept for Show file.
+/// a saved file is kept for Show file, and `gone` hears of a demo demos.tf no longer has.
 pub(crate) fn save_demo<T: 'static>(
     demo: DemoSummary,
     key: u64,
     in_flight: fn(&mut T) -> &mut HashMap<u64, Option<u8>>,
+    gone: fn(&mut T, u64),
     window: &mut Window,
     cx: &mut Context<T>,
 ) {
@@ -137,6 +138,9 @@ pub(crate) fn save_demo<T: 'static>(
                 }
                 Ok(Err(error)) => {
                     tracing::warn!(%error, key, "saving a demo failed");
+                    if matches!(error, DemosError::Gone) {
+                        gone(page, key);
+                    }
                     demo_reason(&error)
                 }
                 Err(error) => {

@@ -22,7 +22,7 @@ use gpui_kit::{
 };
 use tf2tools_core::{LogDetail, LogRow, LogState, MatrixKind, SteamId, Team, TrackedPlayer};
 
-use super::demo::DemoButton;
+use super::demo::DemoFooter;
 use super::sort::{MatrixSort, PlayerSort};
 use super::text::{log_loading, nickname_note, team_name};
 use super::{LogsTfPage, OpenLog, OpenState};
@@ -133,7 +133,7 @@ pub(super) fn panel(
     tracked: &Tracked,
     sort: PlayerSort,
     matrix: (MatrixKind, Option<MatrixSort>),
-    demo: Option<DemoButton>,
+    demo: Option<DemoFooter>,
     page: WeakEntity<LogsTfPage>,
     cx: &App,
 ) -> AnyElement {
@@ -184,7 +184,7 @@ fn log_body(
     tracked: &Tracked,
     sort: PlayerSort,
     matrix: (MatrixKind, Option<MatrixSort>),
-    demo: Option<DemoButton>,
+    demo: Option<DemoFooter>,
     page: WeakEntity<LogsTfPage>,
     cx: &App,
 ) -> impl IntoElement {
@@ -224,7 +224,7 @@ fn log_body(
             .id(ids::LOGSTF_MATRIX)
             .test_support(),
         )
-        .child(footer::footer(open.id, log, demo, page))
+        .child(footer::footer(open.id, log, demo, page, cx))
 }
 
 // A row of any player table: a tracked player's is tinted and bold, and says so in words for

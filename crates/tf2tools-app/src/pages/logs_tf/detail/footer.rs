@@ -15,7 +15,7 @@ use super::{team_cell, team_colour};
 use crate::i18n::tr;
 use crate::ids;
 use crate::pages::logs_tf::LogsTfPage;
-use crate::pages::logs_tf::demo::DemoButton;
+use crate::pages::logs_tf::demo::DemoFooter;
 use crate::pages::logs_tf::tables::ChatRow;
 use crate::pages::logs_tf::text::{DEMOS_TF, demo_button_label, duration_text, streaks_label};
 use crate::services::Services;
@@ -59,17 +59,26 @@ pub(in crate::pages::logs_tf) fn streak_rows(log: &LogDetail) -> Vec<StreakRow> 
 /// The buttons under the kill matrix: Show Chat and Show Killstreaks ask `page` to open
 /// their dialogs (Killstreaks disabled when the log has none); Download log saves log `id`.
 /// A found `demo` adds Download demo, disabled while it runs, Show file once this session
-/// saved it, and a link to its demos.tf page.
+/// saved it, and a link to its demos.tf page; otherwise a line says how its lookup stands,
+/// with Retry or Check again when asking again may help.
 pub(super) fn footer(
     id: u64,
     log: &LogDetail,
-    demo: Option<DemoButton>,
+    demo: Option<DemoFooter>,
     page: WeakEntity<LogsTfPage>,
+    cx: &App,
 ) -> Div {
     let chat_page = page.clone();
     let download_page = page.clone();
     let demo_page = page.clone();
     let show_page = page.clone();
+    let retry_page = page.clone();
+    let (found, status) = match demo {
+        Some(DemoFooter::Found(button)) => (Some(button), None),
+        Some(DemoFooter::Status { says, again }) => (None, Some((says, again))),
+        None => (None, None),
+    };
+    let demo = found;
     let streaks = log.killstreaks().len();
     // Buttons that outgrow the panel move to the next line whole; a label is never cut.
     h_flex()
@@ -137,6 +146,28 @@ pub(super) fn footer(
                         .demo_page(demo.demo_id);
                     cx.open_url(&url);
                 })
+        }))
+        .children(status.map(|(says, again)| {
+            h_flex()
+                .gap_2()
+                .items_center()
+                .child(
+                    div()
+                        .id(ids::logstf_demo_status(id))
+                        .aria_label(says.clone())
+                        .test_support()
+                        .text_color(cx.theme().muted_foreground)
+                        .child(says),
+                )
+                .children(again.map(|label| {
+                    Button::new(ids::logstf_demo_retry(id))
+                        .outline()
+                        .small()
+                        .label(label)
+                        .on_click(move |_, _, cx| {
+                            let _ = retry_page.update(cx, |page, cx| page.retry_demo(id, cx));
+                        })
+                }))
         }))
 }
 

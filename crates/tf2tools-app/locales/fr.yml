@@ -641,6 +641,13 @@ logs_tf:
     demo_download: "Télécharger la démo"
     demo_downloading: "Téléchargement de la démo"
     demo_downloading_percent: "Téléchargement de la démo %{percent}"
+    demo_looking: "Recherche de la démo..."
+    demo_not_yet: "Pas encore de démo sur demos.tf"
+    demo_check_again: "Vérifier à nouveau"
+    demo_none: "Aucune démo sur demos.tf"
+    demo_failed: "Impossible de joindre demos.tf"
+    demo_retry: "Réessayer"
+    demo_removed: "demos.tf a supprimé cette démo"
   event:
     point_capture: "Capture de point"
     captured: " a capturé le point %{point}"
