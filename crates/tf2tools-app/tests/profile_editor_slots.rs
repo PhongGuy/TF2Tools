@@ -999,7 +999,7 @@ fn without_a_catalog_only_the_presets_show(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn copy_from_the_graphics_page_takes_the_saved_choices(cx: &mut TestAppContext) {
+fn use_current_takes_the_managed_graphics_choices(cx: &mut TestAppContext) {
     let env = support::env();
     let s = support::shell_window(cx, &env, found(&env));
     support::seed_managed_mastercomfig(&env, "9.100.1", "ultra");
@@ -1009,13 +1009,13 @@ fn copy_from_the_graphics_page_takes_the_saved_choices(cx: &mut TestAppContext) 
     let page = page(cx, &s);
     let before = game_files(&env);
     let e = edit(cx, &s, &page, p.id());
-    support::wait_real(cx, "the saved choices", |cx| {
-        support::present(cx, s.win, ids::PROFILE_GFX_COPY)
-            && !support::disabled_of(cx, s.win, ids::PROFILE_GFX_COPY)
+    let use_current = ids::profile_slot_use_current("graphics");
+    support::wait_real(cx, "what is installed", |cx| {
+        !support::disabled_of(cx, s.win, use_current.clone())
     });
     support::click_id(cx, s.win, ids::profile_rail("graphics"));
-    support::click_id(cx, s.win, ids::PROFILE_GFX_COPY);
-    support::wait_real(cx, "the copy", |cx| {
+    support::click_id(cx, s.win, use_current);
+    support::wait_real(cx, "the fill", |cx| {
         cx.update(|cx| e.read(cx).draft().graphics.preset() == Preset::Ultra)
     });
     assert_ne!(
@@ -1026,18 +1026,21 @@ fn copy_from_the_graphics_page_takes_the_saved_choices(cx: &mut TestAppContext) 
 }
 
 #[gpui_kit::test]
-fn copy_is_disabled_without_a_managed_mastercomfig(cx: &mut TestAppContext) {
+fn use_current_is_off_for_a_mastercomfig_tf2tools_did_not_install(cx: &mut TestAppContext) {
     let env = support::env();
     let s = support::shell_window(cx, &env, found(&env));
+    let base = env.game.join("tf/custom/mastercomfig-base.vpk");
+    std::fs::write(base, support::mastercomfig_base("9.100.1")).unwrap();
     let p = gfx_profile(&s, &env);
     let page = page(cx, &s);
     let before = game_files(&env);
     edit(cx, &s, &page, p.id());
-    support::wait_real(cx, "the copy button", |cx| {
-        support::present(cx, s.win, ids::PROFILE_GFX_COPY)
+    let use_current = ids::profile_slot_use_current("graphics");
+    support::wait_real(cx, "what is installed", |cx| {
+        support::description_of(cx, s.win, use_current.clone()).as_deref()
+            == Some("Take over mastercomfig on the Graphics page first")
     });
-    support::settle(cx, s.win);
-    assert!(support::disabled_of(cx, s.win, ids::PROFILE_GFX_COPY));
+    assert!(support::disabled_of(cx, s.win, use_current));
     assert_eq!(game_files(&env), before);
 }
 

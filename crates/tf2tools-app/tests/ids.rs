@@ -706,7 +706,6 @@ fn profile_editor_ids_are_stable() {
         ),
         (ids::PROFILE_XH_EVERYWHERE, "profile-xh-everywhere"),
         (ids::PROFILE_XH_SELECTION, "profile-xh-selection"),
-        (ids::PROFILE_GFX_COPY, "profile-gfx-copy"),
         (ids::PROFILE_GFX_SETTINGS, "profile-gfx-settings"),
         (ids::PROFILE_GFX_NO_CATALOG, "profile-gfx-no-catalog"),
         (ids::PROFILE_ADDONS_ONLY, "profile-addons-only"),
@@ -738,6 +737,10 @@ fn profile_editor_ids_are_stable() {
             "profile-slot-mode:crosshairs:leave",
         ),
         (ids::profile_slot_text("hud"), "profile-slot-text:hud"),
+        (
+            ids::profile_slot_use_current("graphics"),
+            "profile-slot-use-current:graphics",
+        ),
         (ids::profile_pick_hud("rayshud"), "profile-pick-hud:rayshud"),
         (ids::profile_hud_shot("rayshud"), "profile-hud-shot:rayshud"),
         (

@@ -1093,6 +1093,11 @@ pub fn profile_slot_mode(slot: &str, mode: &str) -> ElementId {
     keyed("profile-slot-mode", &format!("{slot}:{mode}"))
 }
 
+/// A slot card's "Use current" button: "profile-slot-use-current:<slot>".
+pub fn profile_slot_use_current(slot: &str) -> ElementId {
+    keyed("profile-slot-use-current", slot)
+}
+
 /// The line a None or Leave slot shows in place of its body: "profile-slot-text:<slot>".
 pub fn profile_slot_text(slot: &str) -> ElementId {
     keyed("profile-slot-text", slot)
@@ -1118,9 +1123,7 @@ pub const PROFILE_SOUND_KILL_PLAY_SPINNER: &str = "profile-sound-kill-play-spinn
 pub const PROFILE_XH_EVERYWHERE: &str = "profile-xh-everywhere";
 /// The Crosshairs Set body's line naming the picked crosshair and how many weapons show it.
 pub const PROFILE_XH_SELECTION: &str = "profile-xh-selection";
-/// The Graphics Set body's "Copy from the Graphics page" button.
-pub const PROFILE_GFX_COPY: &str = "profile-gfx-copy";
-/// The Graphics Set body's Settings card, whose header holds Copy.
+/// The Graphics Set body's Settings card.
 pub const PROFILE_GFX_SETTINGS: &str = "profile-gfx-settings";
 /// The Graphics Set body's line while no settings catalogue is cached.
 pub const PROFILE_GFX_NO_CATALOG: &str = "profile-gfx-no-catalog";
