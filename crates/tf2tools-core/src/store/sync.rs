@@ -17,7 +17,7 @@ const ORDER_KEY: &str = "sounds_sync_order";
 const SOUND_ORDER: &str = "newest";
 
 /// An interrupted sync's checkpoint: the next page, when it started and items so far.
-struct Session {
+pub(crate) struct Session {
     page: u32,
     start: String,
     fetched: u32,
@@ -264,7 +264,7 @@ pub(crate) async fn run(
 /// Fetches one index page as a background call through the pacer. A blank body, or a page
 /// with no records before `full_seen`, is retried until it fails as `Throttled`; after it,
 /// that page is returned as the listing's end. Other unparseable bodies fail `Malformed`.
-async fn fetch_page(
+pub(crate) async fn fetch_page(
     client: &StoreClient,
     walk: &Walk,
     page: u32,
@@ -413,7 +413,7 @@ pub(super) fn is_stale(conn: &Connection, key: &str, hours: u32) -> rusqlite::Re
 }
 
 /// The saved checkpoint, or None unless all three keys are present and parse.
-fn read_session(conn: &Connection, key: &str) -> rusqlite::Result<Option<Session>> {
+pub(crate) fn read_session(conn: &Connection, key: &str) -> rusqlite::Result<Option<Session>> {
     let page = get_meta(conn, &format!("{key}_sync_page"))?;
     let start = get_meta(conn, &format!("{key}_sync_start"))?;
     let fetched = get_meta(conn, &format!("{key}_sync_fetched"))?;

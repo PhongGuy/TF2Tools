@@ -6,11 +6,28 @@ use rusqlite::{Connection, params};
 use serde_json::Value;
 
 use super::addon_api;
-use super::addon_catalog::AddonCard;
+use super::addon_catalog::{AddonCard, AddonSort};
 use super::addon_sections::AddonSection;
 use super::gamebanana::{self, IndexPage, Records, int};
+use super::gb_maps;
+use super::sync::{self, Confirm, Walk, database};
+use super::{StoreClient, SyncOutcome, SyncProgress};
+use crate::error::SyncError;
 
 pub(crate) const ADDONS_TABLE: &str = "store_gb_addons";
+pub(crate) const ADDONS_PAGE_SIZE: u32 = addon_api::INDEX_PAGE_SIZE;
+
+/// The section walks in sync order, smallest first, with their meta keys.
+const WALKS: [(AddonSection, &str); 5] = [
+    (AddonSection::ALL[3], "gb_addons_textures"),
+    (AddonSection::ALL[4], "gb_addons_gamefiles"),
+    (AddonSection::ALL[1], "gb_addons_effects"),
+    (AddonSection::ALL[2], "gb_addons_guis"),
+    (AddonSection::ALL[0], "gb_addons_skins"),
+];
+
+/// How many levels below a section root the category refresh reads.
+const TREE_DEPTH: u32 = 3;
 
 /// One `store_gb_addons` row before its rank is known.
 #[derive(Debug, Clone, PartialEq)]
@@ -36,6 +53,10 @@ pub(crate) fn parse_section_index(
     })
 }
 
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "the newest-first top-up parses with it")
+)]
 /// A newest-first page of the whole game: only records whose root is one of
 /// `AddonSection::ALL`, filed by root.
 pub(crate) fn parse_newest_index(body: &[u8]) -> Result<IndexPage, serde_json::Error> {
@@ -139,6 +160,10 @@ pub(crate) fn upsert_ranked(
     Ok(())
 }
 
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "the newest-first top-up stores with it")
+)]
 /// Upserts top-up rows in order. A new id takes rank MAX(rank in its section) + 1 (1 in an
 /// empty section); a known id gets section, details and fetched_at but keeps its rank. True
 /// when `rows` is non-empty and every id was already stored before this call.
@@ -195,6 +220,105 @@ pub(crate) fn replace_section_categories(
         stmt.execute(params![row.id, row.name, row.parent, section.key()])?;
     }
     Ok(())
+}
+
+/// One section's most-downloaded listing, checkpointed under `key` and owning only its own
+/// rows of the shared table, so the five walks never prune one another.
+fn walk(section: AddonSection, key: &'static str) -> Walk {
+    Walk {
+        key,
+        table: ADDONS_TABLE,
+        page_size: ADDONS_PAGE_SIZE,
+        page_limit: Box::new(|config, total| config.gb_addons_page_limit(total)),
+        url: Box::new(move |endpoints, page| {
+            Some(addon_api::index_url(
+                endpoints.gamebanana(),
+                section.root_category(),
+                AddonSort::MostDownloaded,
+                page,
+            ))
+        }),
+        parse: Box::new(move |body| parse_section_index(section, body)),
+        confirm: Confirm::CountOrRepeatedEnd,
+        page_meta: None,
+        scope: Some(("section", section.key())),
+    }
+}
+
+/// Runs each section walk that is stale, forced or checkpointed, in `WALKS` order. A fresh
+/// walk first refreshes its section's tree; the first failing walk ends the run.
+pub(crate) async fn sync(
+    client: &StoreClient,
+    force: bool,
+    progress: &(dyn Fn(SyncProgress) + Send + Sync),
+) -> Result<SyncOutcome, SyncError> {
+    let mut walked = false;
+    let mut fetched = 0_u32;
+    for (section, key) in WALKS {
+        let walk = walk(section, key);
+        let Some(start) = sync::begin(client, &walk, force, false)? else {
+            continue;
+        };
+        if !start.resumed {
+            refresh_categories(client, section).await?;
+        }
+        let outcome = sync::run(client, &walk, start, progress).await?;
+        walked = true;
+        fetched = fetched.saturating_add(outcome.fetched);
+    }
+    let rows: i64 = client
+        .db
+        .read(|conn| {
+            conn.query_row(&format!("SELECT COUNT(*) FROM {ADDONS_TABLE}"), [], |r| {
+                r.get(0)
+            })
+        })
+        .map_err(database)?;
+    Ok(SyncOutcome {
+        fresh: !walked,
+        fetched,
+        rows: u64::try_from(rows).unwrap_or(0),
+        rate_limited: 0,
+    })
+}
+
+/// Reads `section`'s tree up to `TREE_DEPTH` levels below its root and stores it in one
+/// transaction; an empty root reply or a failed call leaves the stored tree in place.
+async fn refresh_categories(client: &StoreClient, section: AddonSection) -> Result<(), SyncError> {
+    let root = section.root_category();
+    let first = gb_maps::fetch_categories(client, root).await?;
+    if first.is_empty() {
+        tracing::warn!(
+            section = section.key(),
+            "GameBanana listed no categories; the stored tree is kept"
+        );
+        return Ok(());
+    }
+    // Each pending entry is a parent, its fetched children and their depth below the root;
+    // only a child that reports children of its own costs another request.
+    let mut tree = Vec::new();
+    let mut pending = vec![(root, first, 1)];
+    while let Some((parent, rows, depth)) = pending.pop() {
+        for row in rows {
+            if row.children > 0 && depth < TREE_DEPTH {
+                let children = gb_maps::fetch_categories(client, row.id).await?;
+                pending.push((row.id, children, depth + 1));
+            }
+            tree.push(TreeRow {
+                id: row.id,
+                name: row.name,
+                parent,
+            });
+        }
+    }
+    client
+        .db
+        .write(|conn| {
+            let tx = conn.transaction()?;
+            replace_section_categories(&tx, section, &tree)?;
+            tx.commit()
+        })
+        .map_err(database)
 }
 
 #[cfg(test)]

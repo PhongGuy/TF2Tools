@@ -223,7 +223,8 @@ async fn refresh_categories(client: &StoreClient) -> Result<(), SyncError> {
         .map_err(database)
 }
 
-async fn fetch_categories(
+/// The children of `parent` as `Mod/Categories` lists them, empty categories included.
+pub(crate) async fn fetch_categories(
     client: &StoreClient,
     parent: u32,
 ) -> Result<Vec<CategoryRow>, SyncError> {

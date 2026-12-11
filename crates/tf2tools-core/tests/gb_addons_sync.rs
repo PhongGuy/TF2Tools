@@ -1,0 +1,252 @@
+//! The add-on catalogue sync: five scoped section walks, then the newest-first top-up.
+
+use crate::common;
+
+use common::{StoreEnv, fast_config, hours_ago, meta, set_meta, sql, store_env};
+use serde_json::{Value, json};
+use tf2tools_core::{StoreClient, SyncError, SyncOutcome};
+use wiremock::matchers::{method, path, query_param, query_param_is_missing};
+use wiremock::{Mock, ResponseTemplate};
+
+/// Section keys and roots in sync order.
+const SECTIONS: [(&str, u32); 5] = [
+    ("textures", 587),
+    ("gamefiles", 2774),
+    ("effects", 1090),
+    ("guis", 1644),
+    ("skins", 7951),
+];
+
+fn record(id: u64, root: u32, sub: Option<u32>) -> Value {
+    let mut r = json!({"_idRow": id, "_sName": format!("addon_{id}"), "_tsDateAdded": 1000 + id,
+        "_aRootCategory": {"_sName": "Root", "_sProfileUrl": format!("https://gamebanana.com/mods/cats/{root}")}});
+    if let Some(sub) = sub {
+        r["_aSubCategory"] = json!({"_sName": "Sub", "_sProfileUrl": format!("https://gamebanana.com/mods/cats/{sub}")});
+    }
+    r
+}
+
+fn page(records: Vec<Value>, total: u32, complete: bool) -> Vec<u8> {
+    json!({"_aMetadata": {"_nRecordCount": total, "_bIsComplete": complete, "_nPerpage": 50},
+        "_aRecords": records})
+    .to_string()
+    .into_bytes()
+}
+
+async fn mount_section_page(env: &StoreEnv, root: u32, n: u32, body: Vec<u8>) {
+    Mock::given(method("GET"))
+        .and(path("/apiv11/Mod/Index"))
+        .and(query_param("_aFilters[Generic_Category]", root.to_string()))
+        .and(query_param("_sSort", "Generic_MostDownloaded"))
+        .and(query_param("_nPage", n.to_string()))
+        .respond_with(ResponseTemplate::new(200).set_body_bytes(body))
+        .mount(&env.server)
+        .await;
+}
+
+async fn mount_newest_page(env: &StoreEnv, n: u32, body: Vec<u8>) {
+    Mock::given(method("GET"))
+        .and(path("/apiv11/Mod/Index"))
+        .and(query_param_is_missing("_aFilters[Generic_Category]"))
+        .and(query_param("_sSort", "Generic_Newest"))
+        .and(query_param("_nPage", n.to_string()))
+        .respond_with(ResponseTemplate::new(200).set_body_bytes(body))
+        .mount(&env.server)
+        .await;
+}
+
+async fn mount_categories(env: &StoreEnv, parent: u32, rows: &[(u32, &str, u32)]) {
+    let rows: Vec<Value> = rows.iter().map(|(id, name, children)|
+        json!({"_idRow": id, "_sName": name, "_nItemCount": 1, "_nCategoryCount": children})).collect();
+    Mock::given(method("GET"))
+        .and(path("/apiv11/Mod/Categories"))
+        .and(query_param("_idCategoryRow", parent.to_string()))
+        .respond_with(ResponseTemplate::new(200).set_body_json(rows))
+        .mount(&env.server)
+        .await;
+}
+
+/// Marks every section but `stale` as just synced.
+fn fresh_except(env: &StoreEnv, stale: &[&str]) {
+    for (key, _) in SECTIONS {
+        if !stale.contains(&key) {
+            set_meta(
+                &env.dir,
+                &format!("gb_addons_{key}_last_synced"),
+                &hours_ago(0),
+            );
+        }
+    }
+}
+
+fn seed(env: &StoreEnv, id: i64, section: &str, fetched_at: &str) {
+    sql(&env.dir)
+        .execute(
+            "INSERT INTO store_gb_addons (gb_id, section, name, download_rank, fetched_at)
+             VALUES (?1, ?2, 'seeded', 9999, ?3)",
+            rusqlite::params![id, section, fetched_at],
+        )
+        .unwrap();
+}
+
+fn client(env: &StoreEnv) -> StoreClient {
+    env.client.clone().with_config(fast_config())
+}
+
+async fn sync(client: &StoreClient, force: bool) -> Result<SyncOutcome, SyncError> {
+    client.sync_gb_addons(force, &|_| {}).await
+}
+
+/// Each request as "path?k=v&...", query decoded, in order.
+async fn asked(env: &StoreEnv) -> Vec<String> {
+    env.server
+        .received_requests()
+        .await
+        .unwrap()
+        .iter()
+        .map(|r| {
+            let query: Vec<String> = r
+                .url
+                .query_pairs()
+                .map(|(k, v)| format!("{k}={v}"))
+                .collect();
+            format!("{}?{}", r.url.path(), query.join("&"))
+        })
+        .collect()
+}
+
+/// (gb_id, section, rank) in id order.
+fn rows(env: &StoreEnv) -> Vec<(i64, String, i64)> {
+    let conn = sql(&env.dir);
+    let mut s = conn
+        .prepare("SELECT gb_id, section, download_rank FROM store_gb_addons ORDER BY gb_id")
+        .unwrap();
+    s.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap()
+}
+
+#[tokio::test]
+async fn a_fresh_section_walk_reads_its_tree_ranks_its_rows_and_leaves_other_sections() {
+    let env = store_env().await;
+    fresh_except(&env, &["skins"]);
+    seed(&env, 1, "skins", &hours_ago(2));
+    seed(&env, 2, "effects", &hours_ago(2));
+    mount_categories(&env, 7951, &[(7962, "Scout", 1), (7999, "Misc", 0)]).await;
+    mount_categories(&env, 7962, &[(8001, "Scattergun", 0)]).await;
+    mount_section_page(
+        &env,
+        7951,
+        1,
+        page(
+            vec![
+                record(10, 7951, Some(7962)),
+                record(11, 7951, Some(8001)),
+                record(12, 7951, None),
+            ],
+            3,
+            true,
+        ),
+    )
+    .await;
+    mount_newest_page(&env, 1, page(vec![], 0, true)).await;
+    let outcome = sync(&client(&env), false).await.unwrap();
+    assert!(!outcome.is_fresh());
+    assert_eq!(outcome.fetched(), 3);
+    assert_eq!(
+        rows(&env),
+        [
+            (2, "effects".to_owned(), 9999),
+            (10, "skins".to_owned(), 1),
+            (11, "skins".to_owned(), 2),
+            (12, "skins".to_owned(), 3)
+        ],
+        "the count confirms Skins, so its unseen row goes and the Effects row stays"
+    );
+    let asked = asked(&env).await;
+    assert!(
+        asked[0].starts_with("/apiv11/Mod/Categories?_idCategoryRow=7951&"),
+        "{asked:?}"
+    );
+    assert!(
+        asked[1].starts_with("/apiv11/Mod/Categories?_idCategoryRow=7962&"),
+        "{asked:?}"
+    );
+    for part in [
+        "_nPage=1",
+        "_nPerpage=50",
+        "_aFilters[Generic_Category]=7951",
+        "_aFilters[Generic_Game]=297",
+        "_sSort=Generic_MostDownloaded",
+    ] {
+        assert!(
+            asked[2].starts_with("/apiv11/Mod/Index?") && asked[2].contains(part),
+            "{part}: {asked:?}"
+        );
+    }
+    let tree: Vec<(i64, i64, String)> = {
+        let conn = sql(&env.dir);
+        let mut s = conn
+            .prepare("SELECT category_id, parent_id, section FROM store_gb_addon_categories ORDER BY category_id")
+            .unwrap();
+        s.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap()
+    };
+    assert_eq!(
+        tree,
+        [
+            (7962, 7951, "skins".to_owned()),
+            (7999, 7951, "skins".to_owned()),
+            (8001, 7962, "skins".to_owned())
+        ]
+    );
+    assert!(meta(&env.dir, "gb_addons_skins_last_synced").is_some());
+    assert_eq!(meta(&env.dir, "gb_addons_skins_sync_page"), None);
+}
+
+#[tokio::test]
+async fn stale_sections_walk_smallest_first_and_skins_last() {
+    let env = store_env().await;
+    for (n, (_, root)) in (1..).zip(SECTIONS) {
+        mount_categories(&env, root, &[]).await;
+        mount_section_page(&env, root, 1, page(vec![record(n, root, None)], 1, true)).await;
+    }
+    mount_newest_page(&env, 1, page(vec![], 0, true)).await;
+    let outcome = sync(&client(&env), false).await.unwrap();
+    assert_eq!((outcome.fetched(), outcome.rows()), (5, 5));
+    let order: Vec<String> = asked(&env)
+        .await
+        .into_iter()
+        .filter(|a| a.contains("Generic_MostDownloaded"))
+        .filter_map(|a| {
+            a.split("_aFilters[Generic_Category]=")
+                .nth(1)
+                .map(|s| s.split('&').next().unwrap_or("").to_owned())
+        })
+        .collect();
+    assert_eq!(order, ["587", "2774", "1090", "1644", "7951"]);
+    for (key, _) in SECTIONS {
+        assert!(
+            meta(&env.dir, &format!("gb_addons_{key}_last_synced")).is_some(),
+            "{key}"
+        );
+    }
+    let again = sync(&client(&env), false).await.unwrap();
+    assert!(again.is_fresh(), "fresh sections are not walked again");
+}
+
+#[test]
+fn the_add_on_page_limit_is_its_own_and_ten_percent_over_the_count() {
+    let c = tf2tools_core::StoreConfig::default();
+    assert_eq!(
+        (c.gb_addons_page_limit(20160), c.gb_addons_page_limit(0)),
+        (445, 500)
+    );
+    assert_eq!(
+        c.with_gb_addons_page_limit(3).gb_addons_page_limit(20160),
+        3
+    );
+}
