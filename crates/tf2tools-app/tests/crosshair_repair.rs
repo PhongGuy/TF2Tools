@@ -13,6 +13,7 @@ use tf2tools_app::shell::toast::toast_count;
 use tf2tools_core::{CrosshairRef, Tf2Install};
 
 use crate::support;
+use crate::support::Opened as _;
 
 const FIXED: &str = "Fixed your crosshairs for the latest TF2 update";
 
@@ -37,7 +38,7 @@ fn boot(env: &support::Env, detector: Tf2Detector) -> Boot {
 
 fn started(cx: &mut TestAppContext, boot: Boot) -> AnyWindowHandle {
     support::init(cx);
-    cx.update(|cx| start(boot, cx)).unwrap()
+    cx.update(|cx| start(boot, cx)).opened(cx).unwrap()
 }
 
 fn scattergun(game: &std::path::Path) -> PathBuf {

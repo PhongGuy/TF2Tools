@@ -10,6 +10,7 @@ use tf2tools_app::picker::ScriptedPicker;
 use tf2tools_app::shell::toast::toast_count;
 
 use crate::support;
+use crate::support::Opened as _;
 
 const HOOK: &str = "tf/custom/comfig-custom/cfg/app/setup_hook.cfg";
 
@@ -38,7 +39,7 @@ fn managed(env: &support::Env, preset: &str) {
 
 fn started(cx: &mut TestAppContext, env: &support::Env) -> AnyWindowHandle {
     support::init(cx);
-    cx.update(|cx| start(boot(env), cx)).unwrap()
+    cx.update(|cx| start(boot(env), cx)).opened(cx).unwrap()
 }
 
 fn connected(cx: &mut TestAppContext, win: AnyWindowHandle) {

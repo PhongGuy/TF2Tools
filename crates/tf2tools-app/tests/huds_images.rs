@@ -1,4 +1,5 @@
 use crate::support;
+use crate::support::Opened as _;
 
 use std::io::{Cursor, Write as _};
 use std::path::{Path, PathBuf};
@@ -190,6 +191,7 @@ fn a_preloaded_library_shows_screenshots_before_tf2_is_found(cx: &mut TestAppCon
                 cx.new(|cx| Shell::with_huds(false, Some(huds), window, cx))
             })
         })
+        .opened(cx)
         .unwrap();
     support::wait_real(cx, "two screenshots", |cx| {
         support::settle(cx, win);

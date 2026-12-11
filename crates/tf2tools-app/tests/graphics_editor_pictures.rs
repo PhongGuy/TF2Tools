@@ -3,6 +3,7 @@
 //! catalogue and the repo's setting pictures, where lod has crops: lod/*.zoom.webp).
 
 use crate::support;
+use crate::support::Opened as _;
 
 use std::sync::Arc;
 
@@ -56,6 +57,7 @@ fn profile_editor(
                 })
             })
         })
+        .opened(cx)
         .unwrap();
     support::settle(cx, win);
     (win, cx.update(|cx| host.read(cx).editor.clone()))

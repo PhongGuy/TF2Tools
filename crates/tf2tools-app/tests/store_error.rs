@@ -1,4 +1,5 @@
 use crate::support;
+use crate::support::Opened as _;
 
 use std::cell::Cell;
 use std::rc::Rc;
@@ -36,6 +37,7 @@ fn the_line_shows_the_error_and_retry_calls_back(cx: &mut TestAppContext) {
                 })
             })
         })
+        .opened(cx)
         .unwrap();
     assert_eq!(
         support::label_of(cx, win, ids::STORE_ERROR).as_deref(),
@@ -74,6 +76,7 @@ fn retry_stays_inside_a_narrow_pane(cx: &mut TestAppContext) {
         .update(|cx| {
             gpui_kit::open_window(support::window_options(), cx, |_, cx| cx.new(|_| Narrow))
         })
+        .opened(cx)
         .unwrap();
     let host = support::bounds_of(cx, win, "narrow-host").expect("the host");
     let text = support::bounds_of(cx, win, ids::STORE_ERROR).expect("the message");
@@ -122,6 +125,7 @@ fn the_logs_line_keeps_retry_inside_a_narrow_pane(cx: &mut TestAppContext) {
                 cx.new(|_| NarrowLogs)
             })
         })
+        .opened(cx)
         .unwrap();
     let host = support::bounds_of(cx, win, "narrow-logs-host").expect("the host");
     let text = support::bounds_of(cx, win, ids::LOGS_ERROR).expect("the message");

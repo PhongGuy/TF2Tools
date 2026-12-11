@@ -1,5 +1,5 @@
-//! The build must use the vendored gpui-pre-linux, gpui-pre-windows and gpui-pre-scheduler; a
-//! gpui-kit bump that moves gpui-pre past 0.3.15 fails here until all are re-synced.
+//! The build must use the vendored gpui-pre-linux and gpui-pre-windows; a gpui-kit bump that
+//! moves gpui-pre past 0.3.16 fails here until both are re-synced.
 
 use std::path::PathBuf;
 
@@ -23,12 +23,12 @@ fn lock_blocks_in(lock: &str, name: &str) -> Vec<String> {
 }
 
 #[test]
-fn the_build_uses_the_vendored_gpui_pre_crates_0_3_15() {
-    for name in ["gpui-pre-linux", "gpui-pre-windows", "gpui-pre-scheduler"] {
+fn the_build_uses_the_vendored_gpui_pre_crates_0_3_16() {
+    for name in ["gpui-pre-linux", "gpui-pre-windows"] {
         let blocks = lock_blocks(name);
         assert_eq!(blocks.len(), 1, "{name}: {blocks:?}");
         let block = &blocks[0];
-        assert!(block.contains("version = \"0.3.15\""), "{block}");
+        assert!(block.contains("version = \"0.3.16\""), "{block}");
         // A path package has no source line; a registry package names crates.io.
         assert!(
             !block.contains("source ="),
@@ -40,7 +40,7 @@ fn the_build_uses_the_vendored_gpui_pre_crates_0_3_15() {
 // The pilot harness is its own workspace, so it needs the same patches or pilot builds break.
 #[test]
 fn the_pilot_harness_uses_the_vendored_gpui_pre_crates_too() {
-    for name in ["gpui-pre-linux", "gpui-pre-windows", "gpui-pre-scheduler"] {
+    for name in ["gpui-pre-linux", "gpui-pre-windows"] {
         let blocks = lock_blocks_in("tools/tf2tools-pilot/Cargo.lock", name);
         assert_eq!(blocks.len(), 1, "{name}: {blocks:?}");
         assert!(
@@ -57,7 +57,7 @@ fn gpui_pre_is_still_the_vendored_base() {
         let blocks = lock_blocks(name);
         assert_eq!(blocks.len(), 1, "{name}: {blocks:?}");
         assert!(
-            blocks[0].contains("version = \"0.3.15\""),
+            blocks[0].contains("version = \"0.3.16\""),
             "{name}: {}",
             blocks[0]
         );
@@ -68,7 +68,7 @@ fn gpui_pre_is_still_the_vendored_base() {
 fn the_vendored_copy_carries_the_opaque_start() {
     let vendor = repo().join("vendor/gpui-pre-linux");
     let manifest = std::fs::read_to_string(vendor.join("Cargo.toml")).unwrap();
-    assert!(manifest.contains("version = \"0.3.15\""));
+    assert!(manifest.contains("version = \"0.3.16\""));
     let window = std::fs::read_to_string(vendor.join("src/linux/wayland/window.rs")).unwrap();
     assert!(
         window.contains("transparent: starts_transparent(surface_state.decoration().is_some()),")
@@ -77,15 +77,25 @@ fn the_vendored_copy_carries_the_opaque_start() {
     assert!(vendor.join("LICENSE-APACHE").is_file());
 }
 
+// Upstream 0.3.16 takes the scheduler's locks in one order, so the vendored copy went;
+// scheduler_lock_order.rs still races the registry crate.
 #[test]
-fn the_vendored_scheduler_carries_the_lock_order_fix() {
-    let vendor = repo().join("vendor/gpui-pre-scheduler");
-    let manifest = std::fs::read_to_string(vendor.join("Cargo.toml")).unwrap();
-    assert!(manifest.contains("version = \"0.3.15\""));
-    let scheduler = std::fs::read_to_string(vendor.join("src/test_scheduler.rs")).unwrap();
-    assert!(scheduler.contains("let timeout_ticks = self.state.lock().timeout_ticks.clone();"));
-    assert!(vendor.join("README.md").is_file());
-    assert!(vendor.join("LICENSE-APACHE").is_file());
+fn the_scheduler_comes_from_the_registry_with_the_lock_order_fix() {
+    assert!(!repo().join("vendor/gpui-pre-scheduler").exists());
+    for lock in ["Cargo.lock", "tools/tf2tools-pilot/Cargo.lock"] {
+        let blocks = lock_blocks_in(lock, "gpui-pre-scheduler");
+        assert_eq!(blocks.len(), 1, "{lock}: {blocks:?}");
+        assert!(
+            blocks[0].contains("version = \"0.3.16\""),
+            "{lock}: {}",
+            blocks[0]
+        );
+        assert!(
+            blocks[0].contains("source = \"registry+"),
+            "{lock}: {}",
+            blocks[0]
+        );
+    }
 }
 
 // Both platform crates take the app's open-dialog file types; see each vendor README.
@@ -97,7 +107,7 @@ fn the_vendored_platforms_carry_the_open_dialog_filters() {
     ] {
         let vendor = repo().join("vendor").join(crate_dir);
         let manifest = std::fs::read_to_string(vendor.join("Cargo.toml")).unwrap();
-        assert!(manifest.contains("version = \"0.3.15\""), "{crate_dir}");
+        assert!(manifest.contains("version = \"0.3.16\""), "{crate_dir}");
         let source = std::fs::read_to_string(vendor.join(platform)).unwrap();
         assert!(
             source.contains("let filters = take_next_open_filters();"),

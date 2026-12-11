@@ -15,6 +15,7 @@ use tf2tools_app::widgets::card_grid::{
 };
 
 use crate::support;
+use crate::support::Opened as _;
 
 struct Host {
     grid: CardGrid,
@@ -48,6 +49,7 @@ fn open(cx: &mut TestAppContext, width: f32) -> (AnyWindowHandle, Entity<Host>) 
                 })
             })
         })
+        .opened(cx)
         .unwrap();
     cx.simulate_window_resize(win, size(px(width), px(900.)));
     support::settle(cx, win);
@@ -196,6 +198,7 @@ fn open_hooked(cx: &mut TestAppContext) -> (AnyWindowHandle, Entity<Hooked>) {
                 })
             })
         })
+        .opened(cx)
         .unwrap();
     cx.simulate_window_resize(win, size(px(1200.), px(900.)));
     support::settle(cx, win);

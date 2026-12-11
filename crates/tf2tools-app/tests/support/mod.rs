@@ -110,6 +110,21 @@ pub fn label_of(
     .unwrap()
 }
 
+/// The element's accessible description once the window settles; it is read after the label.
+pub fn description_of(
+    cx: &mut TestAppContext,
+    win: AnyWindowHandle,
+    id: impl Into<ElementId>,
+) -> Option<String> {
+    let id = id.into();
+    settle(cx, win);
+    cx.update_window(win, |_, w, _| {
+        w.try_find(id)
+            .and_then(|e| e.description().map(str::to_owned))
+    })
+    .unwrap()
+}
+
 /// The element's label after exactly one drawn frame, so a view that needs a second frame
 /// to catch up shows its stale text.
 pub fn label_after_one_frame(
@@ -423,6 +438,17 @@ pub fn wait_real(
     }
 }
 
+/// Waits out a window open, which GPUI runs on a later tick; dropping the task would cancel it.
+pub trait Opened<T> {
+    fn opened(self, cx: &TestAppContext) -> gpui_kit::Result<T>;
+}
+
+impl<T: 'static> Opened<T> for gpui_kit::Task<gpui_kit::Result<T>> {
+    fn opened(self, cx: &TestAppContext) -> gpui_kit::Result<T> {
+        cx.foreground_executor().block_test(self)
+    }
+}
+
 /// An empty root view, for helpers that only need a window (toasts, dialogs).
 pub struct Blank;
 
@@ -434,6 +460,7 @@ impl Render for Blank {
 
 pub fn blank_window(cx: &mut TestAppContext) -> AnyWindowHandle {
     cx.update(|cx| gpui_kit::open_window(WindowOptions::default(), cx, |_, cx| cx.new(|_| Blank)))
+        .opened(cx)
         .unwrap()
         .0
 }
@@ -651,10 +678,11 @@ fn open_shell(
     let collapsed = services.db.settings().unwrap().sidebar_collapsed();
     let (win, shell) = cx
         .update(|cx| {
-            gpui_kit::open_window(window_options(), cx, |window, cx| {
+            gpui_kit::open_window(window_options(), cx, move |window, cx| {
                 cx.new(|cx| Shell::new(collapsed, window, cx))
             })
         })
+        .opened(cx)
         .unwrap();
     settle(cx, win);
     ShellWindow {
@@ -887,10 +915,11 @@ pub fn open_store_grid(
             .into_any_element()
     });
     cx.update(|cx| {
-        gpui_kit::open_window(window_options(), cx, |window, cx| {
+        gpui_kit::open_window(window_options(), cx, move |window, cx| {
             cx.new(|cx| StoreGrid::new(config, render, window, cx))
         })
     })
+    .opened(cx)
     .unwrap()
 }
 
@@ -1328,17 +1357,18 @@ pub fn store_window<V: Render>(
     env: &Env,
     server: &StoreServer,
     seed: impl FnOnce(&Env),
-    build: impl FnOnce(&mut Window, &mut Context<V>) -> V,
+    build: impl FnOnce(&mut Window, &mut Context<V>) -> V + 'static,
 ) -> (AnyWindowHandle, Entity<V>) {
     init(cx);
     install_services(cx, services(env, no_steam()));
     store_ready(cx, server);
     seed(env);
     cx.update(|cx| {
-        gpui_kit::open_window(window_options(), cx, |window, cx| {
+        gpui_kit::open_window(window_options(), cx, move |window, cx| {
             cx.new(|cx| build(window, cx))
         })
     })
+    .opened(cx)
     .unwrap()
 }
 
@@ -1367,6 +1397,7 @@ pub fn sound_store_window(
                 cx.new(|cx| SoundStorePage::new(window, cx))
             })
         })
+        .opened(cx)
         .unwrap();
     wait_real(cx, "the Sound Store", |cx| {
         cx.update(|cx| {
@@ -1726,6 +1757,7 @@ pub fn addon_store_window(
                 cx.new(|cx| AddonStorePage::new(window, cx))
             })
         })
+        .opened(cx)
         .unwrap();
     wait_real(cx, "the Add-on Store", |cx| {
         cx.update(|cx| page.read(cx).is_loaded())

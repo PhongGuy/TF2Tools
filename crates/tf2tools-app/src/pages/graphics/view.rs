@@ -38,7 +38,7 @@ pub fn control_kind(module: &ComfigModule) -> ControlKind {
 #[derive(Debug, Clone, PartialEq)]
 pub struct ChoiceView {
     pub choice: ModuleChoice,
-    /// The full words, for a Select entry, a tooltip and the accessible name.
+    /// The full words, for a Select entry, a tooltip and the accessible description.
     pub label: SharedString,
     /// The words a segment shows.
     pub segment_label: SharedString,

@@ -5,8 +5,8 @@ use std::sync::{Arc, OnceLock};
 
 use gpui_kit::component::{Theme, TitleBar};
 use gpui_kit::{
-    AnyWindowHandle, App, AppContext as _, Bounds, Font, FontWeight, TitlebarOptions, Window,
-    WindowBounds, WindowDecorations, WindowOptions, px, size,
+    AnyWindowHandle, App, AppContext as _, Bounds, Entity, Font, FontWeight, Task, TitlebarOptions,
+    Window, WindowBounds, WindowDecorations, WindowOptions, px, size,
 };
 use tf2tools_core::{DataDir, Endpoints, FontHost, Recovery, Tf2Install};
 
@@ -106,7 +106,9 @@ impl Boot {
 /// opens `Services`, reads settings and the HUD list off the UI thread, then shows the shell or the error view.
 /// After the shell's first frame it runs `resolve_tf2` in `run_blocking` and stores the result in `Tf2State`,
 /// repairs pre-6.0.2 crosshair scripts once TF2 is found, starts the tokio runtime, checks for an update once and, when `auto_sync`, syncs every store and the maps catalogue.
-pub fn start(boot: Boot, cx: &mut App) -> anyhow::Result<AnyWindowHandle> {
+/// GPUI opens the window on a later tick: the task resolves to it once open (the setup then
+/// carries on by itself) or to the open's error. Dropping the task before then cancels the window.
+pub fn start(boot: Boot, cx: &mut App) -> Task<anyhow::Result<AnyWindowHandle>> {
     let Boot {
         data,
         assets,
@@ -167,79 +169,90 @@ pub fn start(boot: Boot, cx: &mut App) -> anyhow::Result<AnyWindowHandle> {
     let fonts = startup_fonts(cx);
     cx.background_spawn(async move { text_system.prewarm_fonts(&fonts) })
         .detach();
-    let (win, root) = gpui_kit::open_window(window_options(cx), cx, |window, cx| {
+    // Runs once the window is open: waits for the services load, then swaps the loading view
+    // for the shell, or for the error view when the load failed.
+    let setup = move |win: AnyWindowHandle, root: Entity<AppRoot>, cx: &mut App| {
+        cx.spawn(async move |cx| {
+            let opened = opening.await;
+            let _ = win.update(cx, |_, window, cx| {
+                let next = match opened {
+                    Ok((services, collapsed, language, huds, update_source, crash, old_v4)) => {
+                        timing::mark(cx, "services");
+                        let store = services.store.clone();
+                        let store_for_maps = store.clone();
+                        cx.set_global(services);
+                        // The shell subscribes to the hub, so the hub must exist before it.
+                        SyncHub::install(cx, store_runner(store.clone()));
+                        MapsSync::install(cx, gb_maps_runner(store.clone()));
+                        RemoteImages::install(cx, store_fetch(store));
+                        StoreDownloads::install(cx);
+                        crate::favorites::Favorites::install(cx);
+                        crate::pages::maps::MapListSource::install(cx, store_for_maps);
+                        let updates =
+                            Updater::install(cx, update_source, updater::system_restart());
+                        activity::watch_stores(cx);
+                        install_tf2_state(cx, Tf2State::Detecting);
+                        crosshair_repair::install(win, cx);
+                        mastercomfig_restore::install(cx);
+                        CrashNotice::install(cx, crash);
+                        OldV4Notice::install(cx, old_v4, old_v4::system_runner());
+                        // The shell's first frame is drawn in the language the player chose, else the system's.
+                        crate::i18n::apply(&language);
+                        let shell = cx.new(|cx| Shell::with_huds(collapsed, huds, window, cx));
+                        // The runtime and the syncs wait for the first frame, so they never delay it.
+                        window.on_next_frame(move |_, cx| {
+                            cx.background_spawn(async move { crash::archive_crash(&archive_dir) })
+                                .detach();
+                            activity::startup(cx);
+                            crate::pages::huds::make_missing_thumbnails(cx);
+                            crate::library_pack::startup(cx);
+                            detect_tf2(win, cx);
+                            tokio_bridge::init(cx);
+                            crate::leftovers::sweep(cx);
+                            updates.update(cx, |updates, cx| updates.check(cx));
+                            // Trimming is local, so it runs whatever auto_sync says.
+                            crate::logs_trim::LogsTrim::global(cx);
+                            if auto_sync && let Some(hub) = sync_hub(cx) {
+                                hub.update(cx, |hub, cx| hub.start_all(cx));
+                            }
+                            if auto_sync && let Some(maps) = maps_sync(cx) {
+                                maps.update(cx, |maps, cx| maps.start(false, cx));
+                            }
+                        });
+                        AppRoot::Ready(shell)
+                    }
+                    Err(error) => {
+                        // The card shows only plain words, so the path and raw error go to the log.
+                        describe_startup(&error)
+                            .log(&format!("startup with data folder {}", data_dir.display()));
+                        AppRoot::Failed { error }
+                    }
+                };
+                let ready = matches!(next, AppRoot::Ready(_));
+                root.update(cx, |root, cx| {
+                    *root = next;
+                    cx.notify();
+                });
+                if ready {
+                    timing::mark(cx, "shell");
+                }
+            });
+        })
+        .detach();
+    };
+    let open = gpui_kit::open_window(window_options(cx), cx, |window, cx| {
         // X11 takes its window class only from this call, never from the options' app id.
         window.set_app_id(APP_ID);
         cx.new(|_| AppRoot::Loading)
-    })?;
-    timing::mark(cx, "window");
+    });
     cx.spawn(async move |cx| {
-        let opened = opening.await;
-        let _ = win.update(cx, |_, window, cx| {
-            let next = match opened {
-                Ok((services, collapsed, language, huds, update_source, crash, old_v4)) => {
-                    timing::mark(cx, "services");
-                    let store = services.store.clone();
-                    let store_for_maps = store.clone();
-                    cx.set_global(services);
-                    // The shell subscribes to the hub, so the hub must exist before it.
-                    SyncHub::install(cx, store_runner(store.clone()));
-                    MapsSync::install(cx, gb_maps_runner(store.clone()));
-                    RemoteImages::install(cx, store_fetch(store));
-                    StoreDownloads::install(cx);
-                    crate::favorites::Favorites::install(cx);
-                    crate::pages::maps::MapListSource::install(cx, store_for_maps);
-                    let updates = Updater::install(cx, update_source, updater::system_restart());
-                    activity::watch_stores(cx);
-                    install_tf2_state(cx, Tf2State::Detecting);
-                    crosshair_repair::install(win, cx);
-                    mastercomfig_restore::install(cx);
-                    CrashNotice::install(cx, crash);
-                    OldV4Notice::install(cx, old_v4, old_v4::system_runner());
-                    // The shell's first frame is drawn in the language the player chose, else the system's.
-                    crate::i18n::apply(&language);
-                    let shell = cx.new(|cx| Shell::with_huds(collapsed, huds, window, cx));
-                    // The runtime and the syncs wait for the first frame, so they never delay it.
-                    window.on_next_frame(move |_, cx| {
-                        cx.background_spawn(async move { crash::archive_crash(&archive_dir) })
-                            .detach();
-                        activity::startup(cx);
-                        crate::pages::huds::make_missing_thumbnails(cx);
-                        crate::library_pack::startup(cx);
-                        detect_tf2(win, cx);
-                        tokio_bridge::init(cx);
-                        crate::leftovers::sweep(cx);
-                        updates.update(cx, |updates, cx| updates.check(cx));
-                        // Trimming is local, so it runs whatever auto_sync says.
-                        crate::logs_trim::LogsTrim::global(cx);
-                        if auto_sync && let Some(hub) = sync_hub(cx) {
-                            hub.update(cx, |hub, cx| hub.start_all(cx));
-                        }
-                        if auto_sync && let Some(maps) = maps_sync(cx) {
-                            maps.update(cx, |maps, cx| maps.start(false, cx));
-                        }
-                    });
-                    AppRoot::Ready(shell)
-                }
-                Err(error) => {
-                    // The card shows only plain words, so the path and raw error go to the log.
-                    describe_startup(&error)
-                        .log(&format!("startup with data folder {}", data_dir.display()));
-                    AppRoot::Failed { error }
-                }
-            };
-            let ready = matches!(next, AppRoot::Ready(_));
-            root.update(cx, |root, cx| {
-                *root = next;
-                cx.notify();
-            });
-            if ready {
-                timing::mark(cx, "shell");
-            }
+        let (win, root) = open.await?;
+        cx.update(|cx| {
+            timing::mark(cx, "window");
+            setup(win, root, cx);
         });
+        Ok(win)
     })
-    .detach();
-    Ok(win)
 }
 
 /// The theme's UI family at the weights the first frame draws: 400, 500, 600 and 700, normal style.

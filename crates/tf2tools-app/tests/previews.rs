@@ -1,4 +1,5 @@
 use crate::support;
+use crate::support::Opened as _;
 
 use std::sync::Arc;
 
@@ -160,6 +161,7 @@ fn both_kinds_of_preview_render_headlessly(cx: &mut TestAppContext) {
                 cx.new(|_| Shown(vec![("png", png), ("decoded", decoded)]))
             })
         })
+        .opened(cx)
         .unwrap();
     // `img` loads a path through this loader; wait until it has decoded the PNG, not merely drawn.
     support::wait_real(cx, "the bundled PNG to decode", |cx| {

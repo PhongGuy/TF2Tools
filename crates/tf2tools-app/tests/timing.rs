@@ -1,4 +1,5 @@
 use crate::support;
+use crate::support::Opened as _;
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -146,7 +147,7 @@ fn startup_marks_keep_their_order_with_the_preloaded_library(cx: &mut TestAppCon
         updates: tf2tools_app::updater::UpdateBoot::Off,
         locales: Vec::new(),
     };
-    let win = cx.update(|cx| start(boot, cx)).unwrap();
+    let win = cx.update(|cx| start(boot, cx)).opened(cx).unwrap();
     support::wait_real(cx, "the first-frame mark", |cx| {
         support::settle(cx, win);
         marks(cx).contains(&"first-frame")

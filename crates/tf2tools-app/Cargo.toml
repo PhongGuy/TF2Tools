@@ -46,10 +46,10 @@ sys-locale.workspace = true
 
 # The platform crates' open-dialog filter hook (see vendor/); the gpui-pre version in use.
 [target.'cfg(any(target_os = "linux", target_os = "freebsd"))'.dependencies]
-gpui-pre-linux = { version = "=0.3.15", default-features = false }
+gpui-pre-linux = { version = "=0.3.16", default-features = false }
 
 [target.'cfg(windows)'.dependencies]
-gpui-pre-windows = { version = "=0.3.15", default-features = false }
+gpui-pre-windows = { version = "=0.3.16", default-features = false }
 
 [build-dependencies]
 embed-resource.workspace = true
@@ -67,7 +67,7 @@ wiremock.workspace = true
 sha2.workspace = true
 minisign.workspace = true
 # The real cosmic-text system, so a test can resolve the bundled font weights.
-gpui-pre-wgpu = "=0.3.15"
+gpui-pre-wgpu = "=0.3.16"
 
 # A single test executable keeps the link count (and the target dir) small.
 [[test]]

@@ -141,10 +141,10 @@ mod tests {
             })),
             ..WindowOptions::default()
         };
-        let win = cx
-            .update(|cx| gpui_kit::open_window(options, cx, |_, cx| cx.new(|_| Sample)))
-            .unwrap()
-            .0;
+        let opening =
+            cx.update(|cx| gpui_kit::open_window(options, cx, |_, cx| cx.new(|_| Sample)));
+        // The window opens on a later tick; dropping the task would cancel it.
+        let win = cx.foreground_executor().block_test(opening).unwrap().0;
         cx.run_until_parked();
         cx.update_window(win, |_, w, cx| w.render_frame(cx))
             .unwrap();

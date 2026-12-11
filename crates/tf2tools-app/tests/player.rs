@@ -1,4 +1,5 @@
 use crate::support;
+use crate::support::Opened as _;
 
 use std::sync::Arc;
 
@@ -34,6 +35,7 @@ pub(crate) fn host(cx: &mut TestAppContext, volume: u8) -> Host {
                 cx.new(|cx| Player::new(window, cx))
             })
         })
+        .opened(cx)
         .unwrap();
     support::wait_real(cx, "the saved volume", |cx| {
         cx.update(|cx| player.read(cx).is_ready())

@@ -216,9 +216,15 @@ fn a_segmented_row_shows_and_offers_let_tf2_decide(cx: &mut TestAppContext) {
     let (s, page) = managed_page(cx, &env, r#"{"decals":null}"#);
     let values = ["off", "low", "medium", "high", "ultra"];
     assert_eq!(segment_checked(cx, &s, "decals", ""), Some(true));
-    // The segment reads "Auto", but its tooltip and accessible name keep the full wording.
+    // The segment reads "Auto" and is named by it; its tooltip and accessible description keep
+    // the full wording.
+    let segment = ids::graphics_segment("decals", "");
     assert_eq!(
-        support::label_of(cx, s.win, ids::graphics_segment("decals", "")).as_deref(),
+        support::label_of(cx, s.win, segment.clone()).as_deref(),
+        Some("Auto")
+    );
+    assert_eq!(
+        support::description_of(cx, s.win, segment).as_deref(),
         Some("Let TF2 decide")
     );
     for v in values {

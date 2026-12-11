@@ -19,6 +19,7 @@ use tf2tools_core::{Database, LibraryKind, Provenance, Tf2Install};
 use tf2tools_app::audio::RecordingAudio;
 
 use crate::support;
+use crate::support::Opened as _;
 
 fn boot(env: &support::Env, detector: Tf2Detector) -> Boot {
     Boot {
@@ -38,7 +39,21 @@ fn boot(env: &support::Env, detector: Tf2Detector) -> Boot {
 
 fn started(cx: &mut TestAppContext, boot: Boot) -> AnyWindowHandle {
     support::init(cx);
-    cx.update(|cx| start(boot, cx)).unwrap()
+    cx.update(|cx| start(boot, cx)).opened(cx).unwrap()
+}
+
+// Windows open on a later tick, so `start` hands back the open as a task. It resolves to the
+// app's one open window, and the setup that follows still brings up the shell.
+#[gpui_kit::test]
+fn start_resolves_to_the_open_window_then_loads_the_shell(cx: &mut TestAppContext) {
+    let env = support::env();
+    support::init(cx);
+    let opening = cx.update(|cx| start(boot(&env, support::no_steam()), cx));
+    let win = opening.opened(cx).unwrap();
+    assert_eq!(cx.update(|cx| cx.windows()), vec![win]);
+    support::wait_real(cx, "the shell", |cx| {
+        support::present(cx, win, ids::page(Page::Huds))
+    });
 }
 
 #[gpui_kit::test]
@@ -217,6 +232,7 @@ fn the_first_huds_page_is_born_with_the_library_loaded(cx: &mut TestAppContext) 
     });
     let win = cx
         .update(|cx| start(boot(&env, support::no_steam()), cx))
+        .opened(cx)
         .unwrap();
     support::wait_real(cx, "the shell", |cx| {
         support::present(cx, win, ids::page(Page::Huds))
@@ -240,6 +256,7 @@ fn a_failed_preload_falls_back_to_the_pages_own_load(cx: &mut TestAppContext) {
     });
     let win = cx
         .update(|cx| start(boot(&env, support::no_steam()), cx))
+        .opened(cx)
         .unwrap();
     support::wait_real(cx, "the load error toast", |cx| {
         support::toast_labels(cx, win)
