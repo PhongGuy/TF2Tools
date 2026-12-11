@@ -1,5 +1,6 @@
 //! The HUD Store page: the curated hud-db tab and the GameBanana tab.
 
+pub mod all_view;
 pub mod bodies;
 pub mod curated;
 pub mod curated_tab;

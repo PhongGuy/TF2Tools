@@ -360,6 +360,8 @@ addon_store:
 
 hud_store:
   added: "Hinzugefügt am %{date}"
+  source:
+    curated: "Kuratiert"
   tab:
     curated: "Kuratiert"
   curated:

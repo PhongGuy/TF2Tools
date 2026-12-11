@@ -359,6 +359,8 @@ addon_store:
 
 hud_store:
   added: "添加于 %{date}"
+  source:
+    curated: "精选"
   tab:
     curated: "精选"
   curated:

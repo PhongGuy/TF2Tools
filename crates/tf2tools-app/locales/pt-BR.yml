@@ -361,6 +361,8 @@ addon_store:
 
 hud_store:
   added: "Adicionado em %{date}"
+  source:
+    curated: "Selecionados"
   tab:
     curated: "Selecionados"
   curated:

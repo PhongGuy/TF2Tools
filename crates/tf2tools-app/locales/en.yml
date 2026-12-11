@@ -337,6 +337,8 @@ addon_store:
 
 hud_store:
   added: "Added %{date}"
+  source:
+    curated: "Curated"
   tab:
     curated: "Curated"
   curated:

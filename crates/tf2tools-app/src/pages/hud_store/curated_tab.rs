@@ -797,8 +797,8 @@ fn untouched_beyond_search(filter: &CuratedFilter) -> bool {
     os_untouched && rest == cleared
 }
 
-// A card's 16:9 screenshot over its text, in a cell `width` wide.
-fn card_height(width: Pixels) -> Pixels {
+/// A curated card's height in a cell `width` wide: its 16:9 screenshot over its text.
+pub fn card_height(width: Pixels) -> Pixels {
     width * (9. / 16.) + CARD_TEXT_HEIGHT
 }
 
