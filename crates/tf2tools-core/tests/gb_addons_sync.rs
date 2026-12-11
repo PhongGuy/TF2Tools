@@ -467,7 +467,10 @@ async fn the_top_up_appends_new_ids_to_their_section_until_a_page_is_all_known()
     )
     .await;
     let outcome = sync(&client(&env), false).await.unwrap();
-    assert!(outcome.is_fresh(), "no section walk ran");
+    assert!(
+        !outcome.is_fresh(),
+        "the top-up wrote rows, so the run is not fresh"
+    );
     assert_eq!(
         rows(&env),
         [
@@ -536,4 +539,27 @@ async fn the_top_up_ends_on_the_listings_last_page() {
     sync(&client(&env), false).await.unwrap();
     assert_eq!(newest_pages_asked(&asked(&env).await), ["1"]);
     assert_eq!(ids(&env), [30]);
+}
+
+#[tokio::test]
+async fn a_failed_top_up_keeps_the_walks_outcome() {
+    let env = store_env().await;
+    fresh_all(&env);
+    seed(&env, 1, "skins", "x");
+    Mock::given(method("GET"))
+        .and(path("/apiv11/Mod/Index"))
+        .and(query_param("_sSort", "Generic_Newest"))
+        .and(query_param("_nPage", "1"))
+        .respond_with(ResponseTemplate::new(404))
+        .mount(&env.server)
+        .await;
+    let before = rows(&env);
+    let outcome = sync(&client(&env), false).await;
+    let outcome = outcome.expect("a failed top-up does not fail the sync");
+    assert!(
+        outcome.is_fresh(),
+        "no walk ran and the top-up wrote nothing"
+    );
+    assert_eq!(rows(&env), before);
+    assert_eq!(newest_pages_asked(&asked(&env).await), ["1"]);
 }

@@ -243,7 +243,8 @@ fn walk(section: AddonSection, key: &'static str) -> Walk {
 
 /// Runs each section walk that is stale, forced or checkpointed, in `WALKS` order. A fresh
 /// walk first refreshes its section's tree; the first failing walk ends the run. When every
-/// walk succeeds, the newest-first top-up runs last.
+/// walk succeeds, the newest-first top-up runs last; its failure is logged and the walks'
+/// outcome kept. The run is fresh only when no walk ran and the top-up wrote nothing.
 pub(crate) async fn sync(
     client: &StoreClient,
     force: bool,
@@ -263,7 +264,12 @@ pub(crate) async fn sync(
         walked = true;
         fetched = fetched.saturating_add(outcome.fetched);
     }
-    fetched = fetched.saturating_add(top_up(client).await?);
+    // The top-up is best-effort: a failure here must not discard the walks that succeeded.
+    let top_up_rows = top_up(client).await.unwrap_or_else(|error| {
+        tracing::warn!(%error, "the add-on top-up failed; it retries next run");
+        0
+    });
+    fetched = fetched.saturating_add(top_up_rows);
     let rows: i64 = client
         .db
         .read(|conn| {
@@ -273,7 +279,7 @@ pub(crate) async fn sync(
         })
         .map_err(database)?;
     Ok(SyncOutcome {
-        fresh: !walked,
+        fresh: !walked && top_up_rows == 0,
         fetched,
         rows: u64::try_from(rows).unwrap_or(0),
         rate_limited: 0,
