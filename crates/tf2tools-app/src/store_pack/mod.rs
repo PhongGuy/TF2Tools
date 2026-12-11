@@ -32,6 +32,7 @@ use crate::i18n::tr;
 use crate::ids;
 use crate::previews::to_render_image;
 use crate::services::{OpError, Services, run_blocking};
+use crate::store_detail::DetailItem;
 use crate::store_download::{
     DownloadEvent, DownloadJob, DownloadTarget, Progress, StoreDownloads, format_bytes,
     progress_label,
@@ -577,6 +578,39 @@ pub fn open_pack_dialog(
         });
     });
     dialog
+}
+
+/// A store detail file row's "Choose sounds" or "Choose crosshairs" (`ids::store_pack_choose`):
+/// it opens that file's pack dialog with `flavour`, and waits while any download runs. A
+/// non-GameBanana item gets no button.
+pub fn choose_button(
+    flavour: &PackFlavour,
+    item: &DetailItem,
+    index: usize,
+    file: &StoreFile,
+    cx: &App,
+) -> Option<AnyElement> {
+    let StoreItemId::GameBanana(gb) = item.id else {
+        return None;
+    };
+    let busy = StoreDownloads::global(cx).is_some_and(|d| d.read(cx).is_busy());
+    let label = text::choose(file.kind());
+    let target = PackTarget {
+        gb,
+        name: item.name.clone(),
+        file_index: index,
+        file: file.clone(),
+    };
+    let flavour = flavour.clone();
+    let button = Button::new(ids::store_pack_choose(index))
+        .outline()
+        .label(label.clone())
+        .accessibility_label(label)
+        .disabled(busy)
+        .on_click(move |_, window, cx| {
+            open_pack_dialog(target.clone(), flavour.clone(), window, cx);
+        });
+    Some(button.into_any_element())
 }
 
 // Runs on the tokio worker beside the open, so no thumbnail is converted during render.

@@ -203,7 +203,7 @@ pub struct StoreDetail {
     // Set only for a favorite the store dropped; Download waits for an Available answer.
     vanished: Option<VanishedCheck>,
     check_task: Option<Task<()>>,
-    /// Set for a sound pack the library holds only part of.
+    /// Set for a sound or crosshair pack the library holds only part of.
     share: Option<PackShare>,
     share_task: Option<Task<()>>,
     _subscriptions: Vec<Subscription>,
@@ -215,6 +215,11 @@ pub fn has_screenshots(kind: StoreKind) -> bool {
         kind,
         StoreKind::CuratedHuds | StoreKind::GameBananaHuds | StoreKind::Crosshairs
     )
+}
+
+// Whether `kind`'s files open as packs, so the library may hold only part of an item.
+fn has_pack(kind: StoreKind) -> bool {
+    matches!(kind, StoreKind::Sounds | StoreKind::Crosshairs)
 }
 
 impl StoreDetail {
@@ -235,8 +240,8 @@ impl StoreDetail {
                     && target.kind == this.item.kind
                     && target.item == this.item.id
                 {
-                    // A sound pick may leave part of the pack out, so the share is read first.
-                    if this.item.kind == StoreKind::Sounds {
+                    // A pack pick may leave part of the pack out, so the share is read first.
+                    if has_pack(this.item.kind) {
                         this.load_share(true, cx);
                     } else {
                         this.item.in_library = true;
@@ -298,7 +303,7 @@ impl StoreDetail {
             _subscriptions: subscriptions,
         };
         detail.load_files(cx);
-        if detail.item.kind == StoreKind::Sounds {
+        if has_pack(detail.item.kind) {
             detail.load_share(false, cx);
         }
         detail
@@ -321,7 +326,7 @@ impl StoreDetail {
         &self.carousel
     }
 
-    /// The part of a sound pack the library holds, when it holds some but not all.
+    /// The part of a sound or crosshair pack the library holds, when it holds some but not all.
     pub fn share(&self) -> Option<PackShare> {
         self.share
     }
@@ -343,7 +348,7 @@ impl StoreDetail {
             let _ = this.update(cx, |d, cx| {
                 match share {
                     Ok(share) => d.share = share,
-                    Err(err) => tracing::warn!("could not read a sound pack's share: {err}"),
+                    Err(err) => tracing::warn!("could not read a pack's share: {err}"),
                 }
                 d.item.in_library |= owned;
                 cx.notify();

@@ -192,3 +192,76 @@ fn the_store_detail_is_padded_like_v5(cx: &mut TestAppContext) {
     );
     assert_eq!(b.size.width, gpui_kit::px(672.));
 }
+
+fn pack_zip() -> Vec<u8> {
+    let v = tf2tools_core::rgba_to_vtf(
+        &tf2tools_core::RgbaImage::from_pixels(8, 8, vec![255; 8 * 8 * 4]).unwrap(),
+    )
+    .unwrap();
+    support::zip_of(&[("x/a.vtf", v.as_slice()), ("x/b.vtf", v.as_slice())])
+}
+
+#[gpui_kit::test]
+fn choose_crosshairs_opens_the_pack_over_the_detail(cx: &mut TestAppContext) {
+    let env = support::env();
+    let server = support::StoreServer::start();
+    server.mount_gb_files(7, &[("pack.zip", pack_zip())], Duration::ZERO);
+    let (win, page) = support::store_window(
+        cx,
+        &env,
+        &server,
+        |env| support::seed_crosshairs(env, [7], 0, false),
+        CrosshairStorePage::new,
+    );
+    support::wait_real(cx, "the grid", |cx| {
+        cx.update(|cx| page.read(cx).grid().read(cx).is_loaded())
+    });
+    support::click_id(cx, win, ids::store_card(C, &gb(7)));
+    support::wait_real(cx, "the file row", |cx| {
+        support::present(cx, win, ids::store_pack_choose(0))
+    });
+    assert_eq!(
+        support::label_of(cx, win, ids::store_pack_choose(0)).as_deref(),
+        Some("Choose crosshairs")
+    );
+    support::click_id(cx, win, ids::store_pack_choose(0));
+    support::wait_real(cx, "the members", |cx| {
+        support::present(cx, win, ids::store_pack_check(1))
+    });
+    assert!(support::present(cx, win, ids::store_pack_thumb(0)));
+    assert!(
+        support::present(cx, win, ids::STORE_DETAIL),
+        "the detail stays under it"
+    );
+}
+
+#[gpui_kit::test]
+fn a_partly_held_crosshair_card_says_how_much_is_in(cx: &mut TestAppContext) {
+    let env = support::env();
+    let server = support::StoreServer::start();
+    let (win, page) = support::store_window(
+        cx,
+        &env,
+        &server,
+        |env| {
+            support::seed_crosshairs(env, [7], 0, false);
+            rusqlite::Connection::open(env.data.db_path())
+                .unwrap()
+                .execute(
+                    "INSERT INTO library_crosshairs (id, folder_name, name, source_type, created_at,
+                         source, store_gb_id, store_member, store_pack_size)
+                     VALUES ('a', 'a', 'Cross 7 - a', 'vtf', 'x', 'store', 7, 'x/a.vtf', 2)",
+                    [],
+                )
+                .unwrap();
+        },
+        CrosshairStorePage::new,
+    );
+    support::wait_real(cx, "the grid", |cx| {
+        cx.update(|cx| page.read(cx).grid().read(cx).is_loaded())
+    });
+    assert_eq!(
+        support::label_of(cx, win, ids::store_download(C, &gb(7))).as_deref(),
+        Some("1 of 2 in library")
+    );
+}
