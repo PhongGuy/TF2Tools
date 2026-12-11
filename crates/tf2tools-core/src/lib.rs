@@ -116,6 +116,7 @@ pub use library::{
     SkippedAssignment, SlotMode, SoundConflict, SoundEntry, SoundFormat, SoundId, SoundKind,
     TakenOver, crosshair_scripts_need_repair, pictures_fit, read_recipe_file,
 };
+pub use library::{AppliedModules, ForeignModules, ModulesBackup};
 pub use library::{
     Choices, ComfigModule, ModuleCatalog, ModuleCategory, ModuleChoice, ModuleValue, readable_name,
 };

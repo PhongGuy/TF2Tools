@@ -997,6 +997,10 @@ confirm:
     title: "Нужен mastercomfig"
     body: "Этому дополнению нужен mastercomfig. Установить оба?"
     ok: "Установить оба"
+  import_modules_cfg:
+    title: "Перенести ваш modules.cfg?"
+    body: "Его настройки будут прочитаны; то, что TF2Tools не может прочитать, останется в modules.cfg.bak."
+    ok: "Перенести"
   discard_changes:
     title: "Несохранённые изменения"
     body: "Есть несохранённые изменения. Отбросить их?"
@@ -3157,6 +3161,10 @@ install_parts:
 graphics:
   no_tf2: "Укажите папку TF2 в настройках, чтобы пользоваться mastercomfig."
   running: "TF2 запущена. Изменения вступят в силу при её следующем запуске."
+  backup:
+    found: "Найдены настройки из вашего старого modules.cfg."
+    restore: "Вернуть их"
+    dismiss: "Скрыть"
   status:
     not_installed: "mastercomfig не установлен"
     install_hint: "Установите его, чтобы выбрать графический пресет."
@@ -3189,6 +3197,10 @@ graphics:
     dropped_title: "Некоторые настройки вернулись к пресету"
     dropped: "Этих настроек нет в этой версии mastercomfig, и они вернулись к пресету: %{names}."
     own_kept: "Ваш собственный modules.cfg сохранён, поэтому настройки ниже не используются. Измените любую из них, чтобы использовать их вместо него."
+    imported_title: "Ваш modules.cfg прочитан"
+    restored_title: "Настройки возвращены"
+    restored: "Настройки из вашего старого modules.cfg снова используются."
+    backup_unread: "Эти строки в modules.cfg.bak не удалось прочитать, они остаются там: %{lines}."
   activity:
     imported: { one: "Из вашего modules.cfg импортирована %{count} настройка.", few: "Из вашего modules.cfg импортированы %{count} настройки.", many: "Из вашего modules.cfg импортировано %{count} настроек." }
     changed: { one: "Изменена %{count} настройка mastercomfig", few: "Изменены %{count} настройки mastercomfig", many: "Изменено %{count} настроек mastercomfig" }

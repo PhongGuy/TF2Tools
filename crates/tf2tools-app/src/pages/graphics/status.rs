@@ -133,6 +133,52 @@ impl GraphicsPage {
     }
 }
 
+impl GraphicsPage {
+    // The offer of an old modules.cfg.bak's settings, in a card like the status row's.
+    pub(super) fn backup_banner(&self, cx: &mut Context<Self>) -> AnyElement {
+        let busy = self.busy;
+        let buttons = h_flex()
+            .flex_wrap()
+            .items_center()
+            .gap_2()
+            .child(
+                Button::new(ids::GRAPHICS_BACKUP_RESTORE)
+                    .primary()
+                    .icon(IconName::Undo2)
+                    .label(tr!("graphics.backup.restore"))
+                    .disabled(busy)
+                    .on_click(cx.listener(|page, _, _, cx| page.restore_backup(cx))),
+            )
+            .child(
+                Button::new(ids::GRAPHICS_BACKUP_DISMISS)
+                    .outline()
+                    .label(tr!("graphics.backup.dismiss"))
+                    .disabled(busy)
+                    .on_click(cx.listener(|page, _, _, cx| page.dismiss_backup(cx))),
+            );
+        card_frame(cx)
+            .id(ids::GRAPHICS_BACKUP)
+            .test_support()
+            .px_4()
+            .py_3()
+            .child(
+                h_flex()
+                    .flex_wrap()
+                    .items_center()
+                    .justify_between()
+                    .gap_x_4()
+                    .gap_y_3()
+                    .child(labelled(
+                        div().text_sm(),
+                        ids::GRAPHICS_BACKUP_TEXT,
+                        tr!("graphics.backup.found"),
+                    ))
+                    .child(buttons),
+            )
+            .into_any_element()
+    }
+}
+
 // The amber line under the status row while TF2 runs. It only warns: edits stay enabled and
 // take effect when TF2 next reads its config.
 pub(super) fn running_banner(cx: &App) -> AnyElement {

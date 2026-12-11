@@ -66,7 +66,7 @@ fn take_over_records_the_vpk_version_and_the_existing_preset() {
         &custom.join("comfig-custom/cfg/app/autoexec.cfg"),
         b"echo app\n",
     );
-    let taken = env.lib.take_over_mastercomfig(&env.tf2).unwrap();
+    let taken = env.lib.take_over_mastercomfig(&env.tf2, None).unwrap();
     let status = taken.status().clone();
     assert_eq!(status, status_of("9.99.0", Preset::Low));
     assert!(taken.unrecognised_lines().is_empty());
@@ -88,7 +88,7 @@ fn take_over_records_the_vpk_version_and_the_existing_preset() {
         autoexec.is_file(),
         "take over leaves every file where it is"
     );
-    let again = env.lib.take_over_mastercomfig(&env.tf2).unwrap_err();
+    let again = env.lib.take_over_mastercomfig(&env.tf2, None).unwrap_err();
     assert!(matches!(again, TakeOverError::AlreadyManaged), "{again:?}");
 }
 
@@ -96,14 +96,14 @@ fn take_over_records_the_vpk_version_and_the_existing_preset() {
 fn take_over_defaults_to_medium_and_an_unreadable_version_is_unknown() {
     let env = library_env();
     write_file(&env.tf2.custom_dir().join(BASE), b"not a vpk");
-    let taken = env.lib.take_over_mastercomfig(&env.tf2).unwrap();
+    let taken = env.lib.take_over_mastercomfig(&env.tf2, None).unwrap();
     assert_eq!(taken.status(), &status_of("unknown", Preset::Medium));
 }
 
 #[test]
 fn take_over_needs_the_base_vpk() {
     let env = library_env();
-    let err = env.lib.take_over_mastercomfig(&env.tf2).unwrap_err();
+    let err = env.lib.take_over_mastercomfig(&env.tf2, None).unwrap_err();
     assert!(matches!(err, TakeOverError::NotInstalled), "{err:?}");
 }
 
@@ -125,7 +125,7 @@ fn take_over_imports_the_players_modules_cfg_and_marks_it_as_ours() {
     let original =
         "lod=low\r\n\nphong=off // shiny\nalias motion_blur\nhud_avatars=friends\nlod=medium\n";
     let modules = write_file(&env.tf2.tf_dir().join(MODULES), original.as_bytes());
-    let taken = env.lib.take_over_mastercomfig(&env.tf2).unwrap();
+    let taken = env.lib.take_over_mastercomfig(&env.tf2, None).unwrap();
     assert!(taken.unrecognised_lines().is_empty());
     let choices = env.lib.mastercomfig_choices().unwrap().unwrap();
     assert_eq!(choices.preset(), Preset::Medium);
@@ -152,7 +152,7 @@ fn take_over_names_the_lines_it_cannot_carry_and_keeps_them_in_the_backup() {
     hand_install(&env);
     let original = "// my settings\nlod=low\nexec mine\nwater=low\nbandwidth=2.5Mbps\nlod = high\n";
     let modules = write_file(&env.tf2.tf_dir().join(MODULES), original.as_bytes());
-    let taken = env.lib.take_over_mastercomfig(&env.tf2).unwrap();
+    let taken = env.lib.take_over_mastercomfig(&env.tf2, None).unwrap();
     assert_eq!(taken.unrecognised_lines(), ["exec mine", "lod = high"]);
     assert_eq!(taken.imported(), 3, "lod, water and bandwidth");
     let choices = env.lib.mastercomfig_choices().unwrap().unwrap();
@@ -173,7 +173,7 @@ fn take_over_reads_a_modules_cfg_tf2tools_wrote_without_a_backup() {
     hand_install(&env);
     let ours = format!("{HEADER}fpscap=120\n");
     let modules = write_file(&env.tf2.tf_dir().join(MODULES), ours.as_bytes());
-    env.lib.take_over_mastercomfig(&env.tf2).unwrap();
+    env.lib.take_over_mastercomfig(&env.tf2, None).unwrap();
     let choices = env.lib.mastercomfig_choices().unwrap().unwrap();
     assert_eq!(choices.get("fpscap"), Some(&value("120")));
     assert_eq!(fs::read_to_string(&modules).unwrap(), ours);
@@ -200,7 +200,7 @@ fn take_over_never_follows_a_linked_modules_cfg_or_folder() {
             std::os::unix::fs::symlink(outside.join("modules.cfg"), overrides.join("modules.cfg"))
                 .unwrap();
         }
-        let taken = env.lib.take_over_mastercomfig(&env.tf2).unwrap();
+        let taken = env.lib.take_over_mastercomfig(&env.tf2, None).unwrap();
         assert!(taken.unrecognised_lines().is_empty());
         let choices = env.lib.mastercomfig_choices().unwrap().unwrap();
         assert!(choices.modules().is_empty(), "linked_dir={linked_dir}");
@@ -271,5 +271,43 @@ fn restore_writes_the_addon_list_even_when_mastercomfig_is_not_managed() {
         hook(&env),
         None,
         "the preset file is only restored for a managed install"
+    );
+}
+
+#[test]
+fn take_over_with_a_cached_catalog_keeps_only_its_modules() {
+    let env = library_env();
+    hand_install(&env);
+    let original = "lod=low\nalias motion_blur\nexec=x\nalias water\nphong=shiny\nalias +jump\n";
+    let modules = write_file(&env.tf2.tf_dir().join(MODULES), original.as_bytes());
+    let catalog = common::module_catalog();
+    let taken = env
+        .lib
+        .take_over_mastercomfig(&env.tf2, Some(&catalog))
+        .unwrap();
+    assert_eq!(
+        taken.unrecognised_lines(),
+        ["exec=x", "alias water", "phong=shiny", "alias +jump"]
+    );
+    assert_eq!(taken.imported(), 2);
+    assert_eq!(
+        fs::read_to_string(&modules).unwrap(),
+        format!("{HEADER}lod=low\nalias motion_blur\n")
+    );
+    let backup = env.tf2.tf_dir().join("cfg/overrides/modules.cfg.bak");
+    assert_eq!(fs::read_to_string(backup).unwrap(), original);
+}
+
+#[test]
+fn take_over_without_a_catalog_never_writes_an_alias_on_a_command() {
+    let env = library_env();
+    hand_install(&env);
+    let original = "lod=low\nalias +jump\nalias -attack\n";
+    let modules = write_file(&env.tf2.tf_dir().join(MODULES), original.as_bytes());
+    let taken = env.lib.take_over_mastercomfig(&env.tf2, None).unwrap();
+    assert_eq!(taken.unrecognised_lines(), ["alias +jump", "alias -attack"]);
+    assert_eq!(
+        fs::read_to_string(&modules).unwrap(),
+        format!("{HEADER}lod=low\n")
     );
 }

@@ -387,3 +387,22 @@ fn rows_a_removed_viewer_left_behind_do_not_break_settings() {
         .expect("old viewer rows are ignored");
     assert_eq!(s.volume().get(), 30);
 }
+
+#[test]
+fn a_dismissed_modules_backup_is_remembered_by_its_fingerprint() {
+    let (_tmp, dir) = common::temp_data_dir();
+    let db = Database::open(&dir).unwrap();
+    assert_eq!(db.modules_backup_dismissed().unwrap(), None);
+    db.set_modules_backup_dismissed("abc").unwrap();
+    db.set_modules_backup_dismissed("def").unwrap();
+    drop(db);
+    let db = Database::open(&dir).unwrap();
+    assert_eq!(
+        db.modules_backup_dismissed().unwrap().as_deref(),
+        Some("def")
+    );
+    assert_eq!(
+        raw_setting(&dir, "modules_backup_dismissed").as_deref(),
+        Some("def")
+    );
+}

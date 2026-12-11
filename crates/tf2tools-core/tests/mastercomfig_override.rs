@@ -7,7 +7,9 @@ use common::{
     vpk_bytes, write_file,
 };
 use tempfile::TempDir;
-use tf2tools_core::{ApplyModulesError, Choices, ModuleChoice, Preset, Tf2Install};
+use tf2tools_core::{
+    AppliedModules, ApplyModulesError, Choices, ForeignModules, ModuleChoice, Preset, Tf2Install,
+};
 use wiremock::matchers::{method, path};
 use wiremock::{Mock, ResponseTemplate};
 
@@ -75,9 +77,9 @@ async fn apply(
     env: &StoreEnv,
     tf2: &Tf2Install,
     choices: &Choices,
-) -> Result<Vec<String>, ApplyModulesError> {
+) -> Result<AppliedModules, ApplyModulesError> {
     env.client
-        .apply_mastercomfig_modules(tf2, &module_catalog(), choices, false)
+        .apply_mastercomfig_modules(tf2, &module_catalog(), choices, ForeignModules::Refuse)
         .await
 }
 
@@ -190,7 +192,7 @@ async fn a_failed_download_leaves_a_foreign_modules_cfg_where_it_was() {
     choices.set(&catalog, "sound", value("low"));
     let err = env
         .client
-        .apply_mastercomfig_modules(&tf2, &catalog, &choices, true)
+        .apply_mastercomfig_modules(&tf2, &catalog, &choices, ForeignModules::Import)
         .await
         .unwrap_err();
     assert!(

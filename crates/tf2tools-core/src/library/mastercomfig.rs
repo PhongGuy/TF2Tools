@@ -7,6 +7,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use rusqlite::OptionalExtension;
+use sha2::{Digest, Sha256};
 
 use super::addons::{ADDONS_CFG, rewrite_addons_cfg};
 use super::movement::restore_config;
@@ -27,6 +28,8 @@ use crate::tf2::Tf2Install;
 const SETUP_HOOK: &str = "comfig-custom/cfg/app/setup_hook.cfg";
 /// The first line of a `modules.cfg` TF2Tools wrote; any other file is the player's.
 const MODULES_HEADER: &str = "// Written by TF2Tools; changes here are replaced";
+/// Far above any hand-written modules.cfg, so only a wrong file reaches it.
+const BACKUP_CAP: u64 = 64 * 1024;
 
 /// A mastercomfig graphics preset.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -122,7 +125,129 @@ impl TakenOver {
     }
 }
 
+/// What applying module choices does with a `modules.cfg` TF2Tools did not write.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum ForeignModules {
+    /// Change nothing and fail with `ApplyModulesError::ForeignModulesCfg`.
+    Refuse,
+    /// Read its module lines in, keep the file byte for byte as a backup and write ours.
+    Import,
+}
+
+/// What an apply of module choices left out.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct AppliedModules {
+    dropped: Vec<String>,
+    unread: Vec<String>,
+}
+
+impl AppliedModules {
+    pub(crate) fn new(dropped: Vec<String>, unread: Vec<String>) -> Self {
+        Self { dropped, unread }
+    }
+
+    /// Saved or chosen modules this mastercomfig version lacks, which went back to the preset.
+    pub fn dropped(&self) -> &[String] {
+        &self.dropped
+    }
+
+    /// Lines of an imported modules.cfg that were not written, trimmed: module lines the
+    /// catalog rejects, then every other line that is not blank or only a comment.
+    pub fn unread(&self) -> &[String] {
+        &self.unread
+    }
+}
+
+/// An old `modules.cfg.bak` holding module settings that are not in use.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct ModulesBackup {
+    path: PathBuf,
+    choices: BTreeMap<String, ModuleChoice>,
+    unknown: Vec<String>,
+    fingerprint: String,
+}
+
+impl ModulesBackup {
+    /// The backup file, which is only ever read.
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
+    /// Its module choices the catalog knows, by name and value.
+    pub fn choices(&self) -> &BTreeMap<String, ModuleChoice> {
+        &self.choices
+    }
+
+    /// Its other lines, trimmed: module lines the catalog rejects, then the rest that are not
+    /// blank or only a comment.
+    pub fn unknown(&self) -> &[String] {
+        &self.unknown
+    }
+
+    /// The SHA-256 of its bytes in lower-case hex, which changes whenever the file does.
+    pub fn fingerprint(&self) -> &str {
+        &self.fingerprint
+    }
+
+    /// `saved` with this backup's choices on top.
+    pub fn merged_into(&self, saved: &Choices) -> Choices {
+        let mut modules = saved.modules().clone();
+        modules.extend(self.choices.clone());
+        Choices::from_saved(saved.preset(), modules)
+    }
+}
+
 impl Library {
+    /// The newest plain `tf/cfg/overrides/modules.cfg.bak[.N]` (highest N) of at most 64 KiB
+    /// that TF2Tools did not write, read against `catalog`; None when there is none, it is
+    /// unreadable, or every choice it holds is already in `saved`. A link, or a link on the
+    /// way below `tf`, is never read. Blocking.
+    pub fn modules_backup(
+        &self,
+        tf2: &Tf2Install,
+        catalog: &ModuleCatalog,
+        saved: &Choices,
+    ) -> Option<ModulesBackup> {
+        let dir = plain_dir(tf2.tf_dir(), &["cfg", "overrides"])?;
+        let (_, path) = std::fs::read_dir(&dir)
+            .ok()?
+            .filter_map(|entry| {
+                let entry = entry.ok()?;
+                let n = backup_number(entry.file_name().to_str()?)?;
+                let meta = std::fs::symlink_metadata(entry.path()).ok()?;
+                (meta.is_file() && meta.len() <= BACKUP_CAP).then(|| (n, entry.path()))
+            })
+            .max_by_key(|(n, _)| *n)?;
+        let bytes = std::fs::read(&path).ok()?;
+        let first = bytes.split(|&b| b == b'\n').next().unwrap_or_default();
+        if bytes.len() as u64 > BACKUP_CAP
+            || first.strip_suffix(b"\r").unwrap_or(first) == MODULES_HEADER.as_bytes()
+        {
+            return None;
+        }
+        let (choices, unknown) =
+            PlayerModules::parse(&String::from_utf8_lossy(&bytes)).split_known(catalog);
+        if choices
+            .iter()
+            .all(|(name, choice)| saved.get(name) == Some(choice))
+        {
+            return None;
+        }
+        let fingerprint = Sha256::digest(&bytes)
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect();
+        Some(ModulesBackup {
+            path,
+            choices,
+            unknown,
+            fingerprint,
+        })
+    }
+
     /// NotInstalled without `tf/custom/mastercomfig-base.vpk`; Managed when a state row exists;
     /// else Outside with the version read from the VPK. Blocking.
     pub fn mastercomfig_status(
@@ -217,10 +342,15 @@ impl Library {
     /// unreadable), preset from an existing setup_hook.cfg's `preset=<name>` line (else Medium),
     /// and module choices from the `name=value` and `alias name` lines of a plain
     /// `tf/cfg/overrides/modules.cfg` (a link, or a link on the way below `tf`, is not read).
-    /// A modules.cfg TF2Tools did not write is renamed to the first free `modules.cfg.bak`,
-    /// `.bak.1`, ... and rewritten as MODULES_HEADER plus the imported lines; the other lines
-    /// stay only in the backup and come back in `TakenOver::unrecognised_lines`.
-    pub fn take_over_mastercomfig(&self, tf2: &Tf2Install) -> Result<TakenOver, TakeOverError> {
+    /// With `catalog`, the cached catalog of that version, only lines naming its modules and
+    /// values are imported. A modules.cfg TF2Tools did not write is renamed to the first free
+    /// `modules.cfg.bak`, `.bak.1`, ... and rewritten as MODULES_HEADER plus the imported lines;
+    /// the other lines stay only in the backup and come back in `TakenOver::unrecognised_lines`.
+    pub fn take_over_mastercomfig(
+        &self,
+        tf2: &Tf2Install,
+        catalog: Option<&ModuleCatalog>,
+    ) -> Result<TakenOver, TakeOverError> {
         let db = |e: rusqlite::Error| TakeOverError::Database {
             message: e.to_string(),
         };
@@ -244,6 +374,9 @@ impl Library {
         if let Some(path) = plain_modules_cfg(tf2) {
             let text = std::fs::read(&path).map_err(io_at(&path))?;
             imported = PlayerModules::parse(&String::from_utf8_lossy(&text));
+            if let Some(catalog) = catalog {
+                imported.keep_known(catalog);
+            }
             if !written_by_us(&path)? {
                 back_up(&path)?;
                 write_cfg(&path, &imported.cfg_text())?;
@@ -432,22 +565,41 @@ fn write_cfg(path: &Path, text: &str) -> Result<(), IoFailure> {
 /// `tf/cfg/overrides/modules.cfg` when it is a plain file and no folder on the way below `tf`
 /// is a link, so take over never reads or replaces anything outside `tf/cfg`.
 fn plain_modules_cfg(tf2: &Tf2Install) -> Option<PathBuf> {
-    let mut at = tf2.tf_dir();
-    let mut meta = None;
-    for segment in ["cfg", "overrides", "modules.cfg"] {
+    let dir = plain_dir(tf2.tf_dir(), &["cfg", "overrides"])?;
+    let path = dir.join("modules.cfg");
+    let meta = std::fs::symlink_metadata(&path).ok()?;
+    meta.is_file().then_some(path)
+}
+
+/// `base` joined with `segments` when each step is a real folder and none is a link.
+fn plain_dir(mut at: PathBuf, segments: &[&str]) -> Option<PathBuf> {
+    for segment in segments {
         at.push(segment);
         let here = std::fs::symlink_metadata(&at).ok()?;
-        if here.is_symlink() {
+        if here.is_symlink() || !here.is_dir() {
             return None;
         }
-        meta = Some(here);
     }
-    meta.is_some_and(|m| m.is_file()).then_some(at)
+    Some(at)
+}
+
+/// The order of a `modules.cfg.bak` name: 0 for the plain one, N + 1 for `.bak.N`; None for
+/// any other name.
+fn backup_number(name: &str) -> Option<u64> {
+    let rest = name.strip_prefix("modules.cfg.bak")?;
+    if rest.is_empty() {
+        return Some(0);
+    }
+    let digits = rest.strip_prefix('.')?;
+    if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    digits.parse::<u64>().ok()?.checked_add(1)
 }
 
 /// The module lines of a player's modules.cfg, as mastercomfig reads them.
 #[derive(Default)]
-struct PlayerModules {
+pub(crate) struct PlayerModules {
     /// Each module once, at its first line, holding its last value.
     choices: Vec<(String, ModuleChoice)>,
     /// Every other line that is not blank or only a comment, trimmed.
@@ -456,8 +608,13 @@ struct PlayerModules {
 
 impl PlayerModules {
     /// Reads `name=value` as a Value and `alias name` as NotSet, after cutting a `//` comment;
-    /// a line with spaces around `=` or any other command is unrecognised.
-    fn parse(text: &str) -> Self {
+    /// a line with spaces around `=`, a name that is not plain letters, digits and `_` (so never
+    /// `alias +jump`), or any other command is unrecognised.
+    pub(crate) fn parse(text: &str) -> Self {
+        let name_token = |t: &str| {
+            t.starts_with(|c: char| c.is_ascii_alphabetic())
+                && t.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+        };
         let token = |t: &str| {
             !t.is_empty()
                 && t.chars()
@@ -468,10 +625,10 @@ impl PlayerModules {
             let code = line.split("//").next().unwrap_or_default().trim();
             let choice = match (code.split_once('='), code.strip_prefix("alias ")) {
                 _ if code.is_empty() => continue,
-                (Some((name, value)), _) if token(name) && token(value) => {
+                (Some((name, value)), _) if name_token(name) && token(value) => {
                     Some((name, ModuleChoice::Value(value.to_owned())))
                 }
-                (None, Some(name)) if token(name) => Some((name, ModuleChoice::NotSet)),
+                (None, Some(name)) if name_token(name) => Some((name, ModuleChoice::NotSet)),
                 _ => None,
             };
             match choice {
@@ -485,17 +642,61 @@ impl PlayerModules {
         found
     }
 
+    /// The choices `catalog` knows, by name and value, and every line it does not: rejected
+    /// module lines as `write_modules_cfg` spells them, then the unrecognised lines.
+    pub(crate) fn split_known(
+        mut self,
+        catalog: &ModuleCatalog,
+    ) -> (BTreeMap<String, ModuleChoice>, Vec<String>) {
+        self.keep_known(catalog);
+        (self.choices.into_iter().collect(), self.unrecognised)
+    }
+
+    /// Moves the choices `catalog` does not know, as `write_modules_cfg` spells them, to the
+    /// front of the unrecognised lines.
+    fn keep_known(&mut self, catalog: &ModuleCatalog) {
+        let mut rejected = Vec::new();
+        self.choices.retain(|(name, choice)| {
+            let known = catalog.knows(name, choice);
+            if !known {
+                rejected.push(module_line(name, choice));
+            }
+            known
+        });
+        rejected.append(&mut self.unrecognised);
+        self.unrecognised = rejected;
+    }
+
     /// MODULES_HEADER and one line per choice in file order, as `write_modules_cfg` spells them.
     fn cfg_text(&self) -> String {
         let mut text = format!("{MODULES_HEADER}\n");
         for (name, choice) in &self.choices {
-            match choice {
-                ModuleChoice::Value(v) => text.push_str(&format!("{name}={v}\n")),
-                ModuleChoice::NotSet => text.push_str(&format!("alias {name}\n")),
-            }
+            text.push_str(&module_line(name, choice));
+            text.push('\n');
         }
         text
     }
+}
+
+/// One choice as modules.cfg spells it: `name=value`, or `alias name` to leave it unset.
+fn module_line(name: &str, choice: &ModuleChoice) -> String {
+    match choice {
+        ModuleChoice::Value(v) => format!("{name}={v}"),
+        ModuleChoice::NotSet => format!("alias {name}"),
+    }
+}
+
+/// The module choices `catalog` knows in the player's own `tf/cfg/overrides/modules.cfg`, and
+/// its other lines; nothing for a link, or a link on the way below `tf`.
+pub(crate) fn read_player_modules(
+    tf2: &Tf2Install,
+    catalog: &ModuleCatalog,
+) -> Result<(BTreeMap<String, ModuleChoice>, Vec<String>), IoFailure> {
+    let Some(path) = plain_modules_cfg(tf2) else {
+        return Ok((BTreeMap::new(), Vec::new()));
+    };
+    let bytes = std::fs::read(&path).map_err(io_at(&path))?;
+    Ok(PlayerModules::parse(&String::from_utf8_lossy(&bytes)).split_known(catalog))
 }
 
 /// Renames the player's own `path` to the first free of `<name>.bak`, `.bak.1`, `.bak.2`, ...

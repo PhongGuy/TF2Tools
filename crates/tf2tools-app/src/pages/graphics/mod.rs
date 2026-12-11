@@ -26,7 +26,8 @@ use gpui_kit::{
     StatefulInteractiveElement as _, Styled as _, Subscription, TestSupportExt as _, Window, px,
 };
 use tf2tools_core::{
-    Choices, LogLevel, MastercomfigRelease, MastercomfigStatus, ModuleCatalog, NewLogEntry, Preset,
+    AppliedModules, Choices, ForeignModules, LogLevel, MastercomfigRelease, MastercomfigStatus,
+    ModuleCatalog, ModulesBackup, NewLogEntry, Preset,
 };
 
 use crate::activity;
@@ -46,9 +47,9 @@ use crate::widgets::width_watch::width_watch;
 use editor::ValueSelect;
 use jobs::{ModulesFailure, save_failed};
 use model::{
-    SettingsNote, StatusCard, changed_row, describe_apply, describe_remove, describe_take_over,
-    dropped_note, foreign_modules_cfg, own_modules_cfg_kept, preset_label, status_card,
-    unrecognised_note,
+    SettingsNote, StatusCard, backup_unread_note, changed_row, describe_apply, describe_remove,
+    describe_take_over, dropped_note, foreign_modules_cfg, own_modules_cfg_kept, preset_label,
+    status_card, unrecognised_note,
 };
 use pictures::PictureIndex;
 use settings::{RAIL_GUTTER, RAIL_WIDTH};
@@ -91,6 +92,8 @@ struct Loaded {
     choices: Option<Choices>,
     /// The cached catalog of a managed version the page did not hold yet.
     catalog: Option<ModuleCatalog>,
+    /// An old modules.cfg.bak with settings not in use, unless the player dismissed it.
+    backup: Option<ModulesBackup>,
 }
 
 /// The download job whose button spins; other actions only lock the buttons.
@@ -124,6 +127,8 @@ pub struct GraphicsPage {
     selects: BTreeMap<String, ValueSelect>,
     /// Why there is no catalog yet; None before a fetch is asked.
     note: Option<SettingsNote>,
+    /// The old modules.cfg.bak the banner offers back, from the last load.
+    backup: Option<ModulesBackup>,
     /// The version whose catalog this visit already asked GitHub for.
     asked: Option<String>,
     /// The settings search; rows filter on its value at render.
@@ -211,6 +216,7 @@ impl GraphicsPage {
             catalog: None,
             selects: BTreeMap::new(),
             note: None,
+            backup: None,
             asked: None,
             search,
             language: i18n::current(),
@@ -402,6 +408,11 @@ impl GraphicsPage {
         self.choices.as_ref()
     }
 
+    /// The old modules.cfg.bak the banner offers; None without a catalog to read it against.
+    pub fn backup(&self) -> Option<&ModulesBackup> {
+        self.backup.as_ref().filter(|_| self.catalog.is_some())
+    }
+
     /// What shows in place of the list while there is no catalog; None with a catalog or unmanaged.
     pub fn settings_note(&self) -> Option<SettingsNote> {
         if self.catalog.is_some() || self.managed_version().is_none() {
@@ -497,9 +508,17 @@ impl GraphicsPage {
         let log = Logged::new("take_over", failed.clone());
         self.run(
             move |s| {
+                // A cached catalog of the hand-installed version lets take-over keep only real
+                // modules; without one it reads every module-shaped line.
+                let catalog = match s.library.mastercomfig_status(&tf2) {
+                    Ok(MastercomfigStatus::Outside { version: Some(v) }) => {
+                        s.store.cached_mastercomfig_catalog(&v)
+                    }
+                    _ => None,
+                };
                 let taken = s
                     .library
-                    .take_over_mastercomfig(&tf2)
+                    .take_over_mastercomfig(&tf2, catalog.as_ref())
                     .map_err(|e| describe_take_over(&e).into_op(failed))?;
                 let mut text = tr!("graphics.toast.taken_over");
                 let mut details = plural("graphics.activity.imported", taken.imported() as u64);
@@ -612,7 +631,7 @@ impl GraphicsPage {
             Arc::clone(&catalog),
             new.clone(),
             guard_tf2,
-            false,
+            ForeignModules::Refuse,
             cx,
         );
         let win = self.win;
@@ -622,7 +641,7 @@ impl GraphicsPage {
                 let dropped = match job.await {
                     Err(ModulesFailure::Foreign) => {
                         let Ok(answer) = win.update(&mut acx, |_, window, cx| {
-                            confirm(Confirm::replace_modules_cfg(), window, cx)
+                            confirm(Confirm::import_modules_cfg(), window, cx)
                         }) else {
                             return Ok(None);
                         };
@@ -630,19 +649,17 @@ impl GraphicsPage {
                             return Ok(None);
                         }
                         let again = acx.update(|cx| {
-                            jobs::apply_modules(tf2, catalog, new, guard_tf2, true, cx)
+                            let import = ForeignModules::Import;
+                            jobs::apply_modules(tf2, catalog, new, guard_tf2, import, cx)
                         });
                         again.await
                     }
                     first => first,
                 };
                 match dropped {
-                    Ok(dropped) => Ok(Some(Ending {
-                        toast: dropped_note(&dropped).map(|text| {
-                            let title = tr!("graphics.toast.dropped_title");
-                            (ToastKind::Warning, title, text)
-                        }),
-                        row,
+                    Ok(applied) => Ok(Some(Ending {
+                        toast: left_out_toast(&applied),
+                        row: with_unread(row, &applied),
                     })),
                     Err(ModulesFailure::Foreign) => {
                         Err(OpError::core(save_failed(), foreign_modules_cfg()))
@@ -653,6 +670,75 @@ impl GraphicsPage {
             log,
             cx,
         );
+    }
+
+    // Saves the shown choices with the old backup's settings on top, through the same apply
+    // as an edit; the toast names the backup's lines that stay unread.
+    fn restore_backup(&mut self, cx: &mut Context<Self>) {
+        let (Some(catalog), Some(backup)) = (self.catalog.clone(), self.backup.clone()) else {
+            return;
+        };
+        if self.busy || self.managed_version().is_none() {
+            return;
+        }
+        let log = Logged::new("apply", save_failed());
+        let tf2 = match require_tf2(cx) {
+            Ok(tf2) => tf2,
+            Err(err) => return self.settle(async move { Err(err) }, log, cx),
+        };
+        let old = self.shown_against();
+        let new = backup.merged_into(&old);
+        let (message, details) = changed_row(&old, &new);
+        let guard_tf2 = old.override_mask() != new.override_mask();
+        let import = ForeignModules::Import;
+        let job = jobs::apply_modules(tf2, catalog, new, guard_tf2, import, cx);
+        self.settle(
+            async move {
+                let applied = job.await.map_err(|failure| match failure {
+                    ModulesFailure::Foreign => OpError::core(save_failed(), foreign_modules_cfg()),
+                    ModulesFailure::Op(err) => err,
+                })?;
+                let notes: Vec<String> = [
+                    Some(tr!("graphics.toast.restored")),
+                    dropped_note(applied.dropped()),
+                    unrecognised_note(applied.unread()),
+                    backup_unread_note(backup.unknown()),
+                ]
+                .into_iter()
+                .flatten()
+                .map(|note| note.to_string())
+                .collect();
+                let text: SharedString = notes.join(" ").into();
+                let details = [details.unwrap_or_default(), text.to_string()].join(" ");
+                let title = tr!("graphics.toast.restored_title");
+                Ok(Some(Ending {
+                    toast: Some((ToastKind::Success, title, text)),
+                    row: (message, Some(details.trim().to_owned())),
+                }))
+            },
+            log,
+            cx,
+        );
+    }
+
+    // Hides the banner at once and remembers this backup's bytes, so only a changed backup
+    // is offered again.
+    fn dismiss_backup(&mut self, cx: &mut Context<Self>) {
+        let Some(backup) = self.backup.take() else {
+            return;
+        };
+        cx.notify();
+        let fingerprint = backup.fingerprint().to_owned();
+        let saving = run_blocking(cx, move |s| {
+            if let Err(e) = s.db.set_modules_backup_dismissed(&fingerprint) {
+                tracing::warn!("modules.cfg backup dismissal: {e}");
+            }
+            Ok(())
+        });
+        cx.spawn(async move |_, _| {
+            let _ = saving.await;
+        })
+        .detach();
     }
 
     // Runs a blocking library change off the UI thread through `finish`.
@@ -727,7 +813,7 @@ impl GraphicsPage {
         self.load_generation += 1;
         let generation = self.load_generation;
         let tf2 = tf2_state(cx).read(cx).install().cloned();
-        let held = self.catalog.as_ref().map(|c| c.tag().to_owned());
+        let held = self.catalog.clone();
         let loading = run_blocking(cx, move |s| {
             let failed = || tr!("messages.action.load_mastercomfig");
             // Puts back a preset file another tool cleared; a failure only costs the restore.
@@ -737,32 +823,41 @@ impl GraphicsPage {
                 tracing::warn!("mastercomfig restore: {e}");
             }
             let status = tf2
-                .map(|tf2| s.library.mastercomfig_status(&tf2))
+                .as_ref()
+                .map(|tf2| s.library.mastercomfig_status(tf2))
                 .transpose()
                 .map_err(|e| model::describe_status(&e).into_op(failed()))?;
             let release = s
                 .store
                 .mastercomfig_release()
                 .map_err(|e| describe_store_status(&e).into_op(failed()))?;
-            let (choices, catalog) = match &status {
-                Some(MastercomfigStatus::Managed { version, .. }) => {
+            let (choices, catalog, backup) = match (&status, &tf2) {
+                (Some(MastercomfigStatus::Managed { version, preset }), Some(tf2)) => {
                     // Unreadable choices show the preset's values rather than failing the page.
                     let choices = s.library.mastercomfig_choices().unwrap_or_else(|e| {
                         tracing::warn!("mastercomfig settings: {e}");
                         None
                     });
-                    let catalog = (held.as_deref() != Some(version.as_str()))
+                    let held = held.filter(|c| c.tag() == version);
+                    let catalog = held
+                        .is_none()
                         .then(|| s.store.cached_mastercomfig_catalog(version))
                         .flatten();
-                    (choices, catalog)
+                    // An old backup is only read against this version's catalog.
+                    let backup = catalog.as_ref().or(held.as_deref()).and_then(|catalog| {
+                        let saved = choices.clone().unwrap_or_else(|| Choices::new(*preset));
+                        offered_backup(s, tf2, catalog, &saved)
+                    });
+                    (choices, catalog, backup)
                 }
-                _ => (None, None),
+                _ => (None, None, None),
             };
             Ok(Loaded {
                 status,
                 release,
                 choices,
                 catalog,
+                backup,
             })
         });
         let win = self.win;
@@ -780,6 +875,7 @@ impl GraphicsPage {
                                 page.status = loaded.status.clone();
                                 page.release = loaded.release.clone();
                                 page.choices = loaded.choices.clone();
+                                page.backup = loaded.backup.clone();
                                 page.sync_list(loaded.catalog.clone(), window, cx);
                             } else {
                                 // A refused pick still shows on its Select; move it back.
@@ -847,6 +943,8 @@ impl GraphicsPage {
                             Ok(catalog) => {
                                 page.catalog = Some(Arc::new(catalog));
                                 page.sync_editor(window, cx);
+                                // An old backup can only be read now the catalog is here.
+                                page.reload(cx);
                             }
                             Err(note) => page.note = Some(note),
                         }
@@ -956,6 +1054,9 @@ impl Render for GraphicsPage {
                 children.push(status::running_banner(cx));
             }
         }
+        if self.backup().is_some() {
+            children.push(self.backup_banner(cx));
+        }
         let mut items = BTreeMap::new();
         let mut toolbar = None;
         if self.preset().is_some() {
@@ -996,6 +1097,51 @@ impl Render for GraphicsPage {
 /// Whether the rail sits above the list as chips, from the scroll column's measured width. Before
 /// the first measurement it estimates the column from the window with the full sidebar, so the
 /// first frame matches only then; with a collapsed sidebar it corrects itself one frame later.
+/// The newest modules.cfg.bak whose settings are not in `saved`, unless its bytes were
+/// dismissed; a failed read of the dismissal offers it.
+fn offered_backup(
+    s: &Services,
+    tf2: &tf2tools_core::Tf2Install,
+    catalog: &ModuleCatalog,
+    saved: &Choices,
+) -> Option<ModulesBackup> {
+    let backup = s.library.modules_backup(tf2, catalog, saved)?;
+    let dismissed = s.db.modules_backup_dismissed().unwrap_or_else(|e| {
+        tracing::warn!("modules.cfg backup dismissal: {e}");
+        None
+    });
+    (dismissed.as_deref() != Some(backup.fingerprint())).then_some(backup)
+}
+
+/// A warning naming what an apply left out: settings this version lacks and lines of an
+/// imported modules.cfg it could not read. None when nothing was left out.
+fn left_out_toast(applied: &AppliedModules) -> Outcome {
+    let dropped = dropped_note(applied.dropped());
+    let title = if dropped.is_some() {
+        tr!("graphics.toast.dropped_title")
+    } else {
+        tr!("graphics.toast.imported_title")
+    };
+    let notes: Vec<String> = dropped
+        .into_iter()
+        .chain(unrecognised_note(applied.unread()))
+        .map(|note| note.to_string())
+        .collect();
+    (!notes.is_empty()).then(|| (ToastKind::Warning, title, notes.join(" ").into()))
+}
+
+/// `row` with the imported modules.cfg's unread lines added to its details.
+fn with_unread((message, details): Row, applied: &AppliedModules) -> Row {
+    let Some(note) = unrecognised_note(applied.unread()) else {
+        return (message, details);
+    };
+    let details = match details {
+        Some(details) if !details.is_empty() => format!("{details} {note}"),
+        _ => note.to_string(),
+    };
+    (message, Some(details))
+}
+
 /// The Graphics row a change that ended as `done` keeps under `log`: Info with its own row,
 /// Error titled `log.failed` with the failure's text, and None for a cancel.
 fn log_entry(log: &Logged, done: &Result<Option<Ending>, OpError>) -> Option<NewLogEntry> {

@@ -955,6 +955,14 @@ pub const GRAPHICS_NO_TF2: &str = "graphics-no-tf2";
 pub const GRAPHICS_STATUS: &str = "graphics-status";
 /// The banner under the status row while TF2 runs, labelled with its text.
 pub const GRAPHICS_RUNNING: &str = "graphics-running";
+/// The banner offering an old modules.cfg.bak's settings back.
+pub const GRAPHICS_BACKUP: &str = "graphics-backup";
+/// The backup banner's text, labelled with it.
+pub const GRAPHICS_BACKUP_TEXT: &str = "graphics-backup-text";
+/// The backup banner's Bring them back.
+pub const GRAPHICS_BACKUP_RESTORE: &str = "graphics-backup-restore";
+/// The backup banner's Dismiss.
+pub const GRAPHICS_BACKUP_DISMISS: &str = "graphics-backup-dismiss";
 /// The preset segmented control's frame on the Graphics page.
 pub const GRAPHICS_PRESETS: &str = "graphics-presets";
 /// The preset control's heading, labelled with its text.

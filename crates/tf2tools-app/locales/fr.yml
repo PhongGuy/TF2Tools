@@ -1024,6 +1024,10 @@ confirm:
     title: "mastercomfig requis"
     body: "Cet add-on nécessite mastercomfig. Installer les deux\u00A0?"
     ok: "Installer les deux"
+  import_modules_cfg:
+    title: "Reprendre votre modules.cfg\u00A0?"
+    body: "Ses paramètres sont repris\u00A0; ce que TF2Tools ne sait pas lire reste dans modules.cfg.bak."
+    ok: "Le reprendre"
   discard_changes:
     title: "Modifications non enregistrées"
     body: "Vous avez des modifications non enregistrées. Les abandonner\u00A0?"
@@ -3184,6 +3188,10 @@ install_parts:
 graphics:
   no_tf2: "Indiquez le dossier de TF2 dans les Paramètres pour utiliser mastercomfig."
   running: "TF2 est lancé. Vos modifications s'appliqueront au prochain démarrage du jeu."
+  backup:
+    found: "Des paramètres de votre ancien modules.cfg ont été trouvés."
+    restore: "Les récupérer"
+    dismiss: "Ignorer"
   status:
     not_installed: "mastercomfig n'est pas installé"
     install_hint: "Installez-le pour choisir un préréglage graphique."
@@ -3216,6 +3224,10 @@ graphics:
     dropped_title: "Certains paramètres sont revenus au préréglage"
     dropped: "Ces paramètres n'existent pas dans cette version de mastercomfig et sont revenus au préréglage\u00A0: %{names}."
     own_kept: "Votre propre modules.cfg a été conservé, donc les paramètres ci-dessous ne sont pas utilisés. Modifiez-en un pour les utiliser à la place."
+    imported_title: "Votre modules.cfg a été repris"
+    restored_title: "Paramètres récupérés"
+    restored: "Les paramètres de votre ancien modules.cfg sont de nouveau utilisés."
+    backup_unread: "Ces lignes de modules.cfg.bak n'ont pas pu être lues et y restent\u00A0: %{lines}."
   activity:
     imported: { one: "%{count} paramètre importé depuis votre modules.cfg.", other: "%{count} paramètres importés depuis votre modules.cfg." }
     changed: { one: "%{count} paramètre mastercomfig modifié", other: "%{count} paramètres mastercomfig modifiés" }

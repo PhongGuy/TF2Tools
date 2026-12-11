@@ -370,6 +370,17 @@ pub fn unrecognised_note(lines: &[String]) -> Option<SharedString> {
     Some(tr!("graphics.toast.unrecognised", lines = lines.join(", ")))
 }
 
+/// The sentence naming an old modules.cfg.bak's lines that stay unread; None when there are none.
+pub fn backup_unread_note(lines: &[String]) -> Option<SharedString> {
+    if lines.is_empty() {
+        return None;
+    }
+    Some(tr!(
+        "graphics.toast.backup_unread",
+        lines = lines.join(", ")
+    ))
+}
+
 /// The sentence naming settings an update dropped; None when nothing was dropped.
 pub fn dropped_note(names: &[String]) -> Option<SharedString> {
     if names.is_empty() {

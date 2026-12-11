@@ -153,6 +153,14 @@ impl ModuleCatalog {
             .find(|m| m.name == name)
     }
 
+    /// Whether `module` is in the catalog and, for a Value, that value is one of its values.
+    pub(crate) fn knows(&self, module: &str, choice: &ModuleChoice) -> bool {
+        self.module(module).is_some_and(|m| match choice {
+            ModuleChoice::Value(v) => m.has_value(v),
+            ModuleChoice::NotSet => true,
+        })
+    }
+
     /// The value `preset` gives `module`: its own entry, else the module's "default";
     /// None when neither exists or the value is not one of the module's values.
     pub fn resolve(&self, module: &str, preset: Preset) -> Option<&str> {
@@ -313,16 +321,33 @@ impl Choices {
     pub fn retain_known(&mut self, catalog: &ModuleCatalog) -> Vec<String> {
         let mut dropped = Vec::new();
         self.modules.retain(|name, choice| {
-            let known = catalog.module(name).is_some_and(|m| match choice {
-                ModuleChoice::Value(v) => m.has_value(v),
-                ModuleChoice::NotSet => true,
-            });
+            let known = catalog.knows(name, choice);
             if !known {
                 dropped.push(name.clone());
             }
             known
         });
         dropped
+    }
+
+    /// `saved` with `file`'s modules on top, then `edit`'s changes from `saved` on top of both:
+    /// a module it set or changed takes its value and one it reset is dropped. The preset is
+    /// `edit`'s.
+    pub(crate) fn imported(
+        saved: &Choices,
+        file: BTreeMap<String, ModuleChoice>,
+        edit: &Choices,
+    ) -> Choices {
+        let mut modules = saved.modules.clone();
+        modules.extend(file);
+        for (name, choice) in &edit.modules {
+            if saved.get(name) != Some(choice) {
+                modules.insert(name.clone(), choice.clone());
+            }
+        }
+        modules
+            .retain(|name, _| edit.modules.contains_key(name) || !saved.modules.contains_key(name));
+        Self::from_saved(edit.preset, modules)
     }
 
     /// Bit 1 for a saved sound=low, bit 2 for a saved decals=off; 0 for neither.

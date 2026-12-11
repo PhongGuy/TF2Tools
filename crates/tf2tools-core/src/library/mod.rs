@@ -65,10 +65,12 @@ pub use hud_presets::{PresetEntry, read_recipe_file};
 pub use huds::{ExternalHud, HudEntry, HudInstall, HudStatus};
 pub use live_link::{Recovery, Reinstall};
 pub use made_huds::{HudAssets, MadeHud, MakeTarget, SavedHud, pictures_fit};
-pub use mastercomfig::{MastercomfigStatus, Preset, TakenOver};
+pub use mastercomfig::{
+    AppliedModules, ForeignModules, MastercomfigStatus, ModulesBackup, Preset, TakenOver,
+};
 pub(crate) use mastercomfig::{
-    back_up, modules_cfg_path, modules_json, parse_modules, read_choices, record_install,
-    save_modules, write_modules_cfg, write_setup_hook, written_by_us,
+    back_up, modules_cfg_path, modules_json, parse_modules, read_choices, read_player_modules,
+    record_install, save_modules, write_modules_cfg, write_setup_hook, written_by_us,
 };
 pub use mastercomfig_modules::{
     Choices, ComfigModule, ModuleCatalog, ModuleCategory, ModuleChoice, ModuleValue, readable_name,

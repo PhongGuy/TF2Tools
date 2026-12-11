@@ -324,6 +324,17 @@ impl Database {
         .map_err(db_error)
     }
 
+    /// The fingerprint of the modules.cfg backup the player last dismissed, if any.
+    pub fn modules_backup_dismissed(&self) -> Result<Option<String>, SettingsError> {
+        self.read(|conn| read_setting(conn, MODULES_BACKUP_DISMISSED))
+            .map_err(db_error)
+    }
+
+    /// Stores `fingerprint` as the dismissed modules.cfg backup, replacing an earlier one.
+    pub fn set_modules_backup_dismissed(&self, fingerprint: &str) -> Result<(), SettingsError> {
+        self.save_setting(MODULES_BACKUP_DISMISSED, fingerprint)
+    }
+
     fn save_setting(&self, key: &str, value: &str) -> Result<(), SettingsError> {
         self.write(|conn| save_setting(conn, key, value))
             .map_err(db_error)
@@ -331,6 +342,7 @@ impl Database {
 }
 
 const FONT_CHECK_DISMISSED: &str = "font_check_dismissed";
+const MODULES_BACKUP_DISMISSED: &str = "modules_backup_dismissed";
 
 /// The per-HUD dismissal lists, empty when the stored value is missing or malformed.
 fn parse_dismissals(stored: Option<&str>) -> BTreeMap<String, Vec<String>> {
