@@ -132,17 +132,17 @@ fn no_demo_or_one_on_another_map_is_no_match() {
 }
 
 #[test]
-fn the_upload_times_may_differ_by_five_minutes_at_most() {
+fn the_upload_times_may_differ_by_two_minutes_at_most() {
     assert_eq!(
-        picked(&[wire(7, MAP, DATE + 300, LENGTH, &url(7))]),
+        picked(&[wire(7, MAP, DATE + 120, LENGTH, &url(7))]),
         Some(7)
     );
     assert_eq!(
-        picked(&[wire(7, MAP, DATE - 300, LENGTH, &url(7))]),
+        picked(&[wire(7, MAP, DATE - 120, LENGTH, &url(7))]),
         Some(7)
     );
-    assert_eq!(picked(&[wire(7, MAP, DATE + 301, LENGTH, &url(7))]), None);
-    assert_eq!(picked(&[wire(7, MAP, DATE - 301, LENGTH, &url(7))]), None);
+    assert_eq!(picked(&[wire(7, MAP, DATE + 121, LENGTH, &url(7))]), None);
+    assert_eq!(picked(&[wire(7, MAP, DATE - 121, LENGTH, &url(7))]), None);
 }
 
 #[test]
@@ -151,31 +151,49 @@ fn an_upload_time_at_the_edge_of_i64_is_no_match() {
 }
 
 #[test]
-fn the_lengths_may_differ_by_a_tenth_or_ninety_seconds_whichever_is_more() {
-    // 1800 s allows 180 s either way.
+fn the_demo_may_be_at_most_thirty_seconds_shorter_than_the_log() {
+    assert_eq!(picked(&[wire(7, MAP, DATE, LENGTH - 30, &url(7))]), Some(7));
+    assert_eq!(picked(&[wire(7, MAP, DATE, LENGTH - 31, &url(7))]), None);
+    let short = query_of(240);
     assert_eq!(
-        picked(&[wire(7, MAP, DATE, LENGTH + 180, &url(7))]),
-        Some(7)
-    );
-    assert_eq!(
-        picked(&[wire(7, MAP, DATE, LENGTH - 180, &url(7))]),
-        Some(7)
-    );
-    assert_eq!(picked(&[wire(7, MAP, DATE, LENGTH + 181, &url(7))]), None);
-    // 600 s allows 90 s, not 60.
-    let short = query_of(600);
-    assert_eq!(
-        picked_for(&short, &[wire(7, MAP, DATE, 690, &url(7))]),
-        Some(7)
-    );
-    assert_eq!(
-        picked_for(&short, &[wire(7, MAP, DATE, 510, &url(7))]),
-        Some(7)
-    );
-    assert_eq!(
-        picked_for(&short, &[wire(7, MAP, DATE, 691, &url(7))]),
+        picked_for(&short, &[wire(7, MAP, DATE, 209, &url(7))]),
         None
     );
+}
+
+#[test]
+fn the_demo_may_run_ten_minutes_or_35_percent_past_the_log_whichever_is_more() {
+    // 1800 s allows 630 s more (35 %), not 600.
+    assert_eq!(
+        picked(&[wire(7, MAP, DATE, LENGTH + 630, &url(7))]),
+        Some(7)
+    );
+    assert_eq!(picked(&[wire(7, MAP, DATE, LENGTH + 631, &url(7))]), None);
+    // 600 s allows 600 s more, not 210.
+    let short = query_of(600);
+    assert_eq!(
+        picked_for(&short, &[wire(7, MAP, DATE, 1200, &url(7))]),
+        Some(7)
+    );
+    assert_eq!(
+        picked_for(&short, &[wire(7, MAP, DATE, 1201, &url(7))]),
+        None
+    );
+}
+
+// Logs 4163008, 4162984 and 4162976: the right demo, 2 s from the log, each beside an
+// earlier match by the same players that is no candidate.
+#[test]
+fn demos_that_run_well_past_the_log_are_matched() {
+    for (length, excess) in [(240, 306), (1345, 383), (1520, 158)] {
+        let query = query_of(length);
+        let earlier = DATE - i64::from(length) - 900;
+        let list = [
+            wire(6, MAP, earlier, length + 60, &url(6)),
+            wire(7, MAP, DATE + 2, length + excess, &url(7)),
+        ];
+        assert_eq!(picked_for(&query, &list), Some(7), "log of {length} s");
+    }
 }
 
 #[test]
@@ -195,8 +213,8 @@ fn a_short_log_is_not_matched_to_the_full_match_beside_it() {
 #[test]
 fn a_rematch_with_the_same_players_is_no_match() {
     let two = [
-        wire(7, MAP, DATE - 200, LENGTH, &url(7)),
-        wire(8, MAP, DATE + 250, LENGTH + 60, &url(8)),
+        wire(7, MAP, DATE - 100, LENGTH + 40, &url(7)),
+        wire(8, MAP, DATE + 110, LENGTH + 60, &url(8)),
     ];
     assert_eq!(picked(&two), None);
 }

@@ -6,11 +6,17 @@ use super::list::DemoFormat;
 use crate::error::DemosError;
 use crate::logstf::{LogDetail, SteamId};
 
-/// How far apart a log's and its demo's upload times may be, in seconds.
-const TIME_SLACK: u64 = 300;
+/// How far apart a log's and its demo's upload times may be, in seconds. Both upload as the
+/// match ends (seen within 3 s); a rematch by the same players is a whole match away.
+const TIME_SLACK: u64 = 120;
 
-/// The least length difference always allowed, in seconds; longer logs allow a tenth.
-const LENGTH_SLACK: i64 = 90;
+/// How much shorter than its log a demo may be, in seconds: a demo records the whole log.
+const SHORTER_SLACK: i64 = 30;
+
+/// How much longer than its log a demo may be, in seconds, before `LONGER_PERCENT` of a long
+/// log takes over. Pre-round and post-game time add a roughly fixed excess, seen up to 383 s.
+const LONGER_SLACK: i64 = 600;
+const LONGER_PERCENT: i64 = 35;
 
 /// What a demos.tf search needs from one log.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -153,15 +159,17 @@ impl DemoDetail {
     }
 }
 
-/// The demo recorded for `query`: the one candidate on its map, uploaded within five minutes
-/// and about as long, with a public url. Two such candidates are a rematch, so neither is.
+/// The demo recorded for `query`: the one candidate on its map, uploaded within two minutes,
+/// as long as the log or somewhat longer, with a public url. Two such candidates are a rematch,
+/// so neither is.
 pub fn pick_demo<'a>(query: &DemoQuery, candidates: &'a [DemoSummary]) -> Option<&'a DemoSummary> {
     let length = i64::from(query.length);
-    let length_slack = LENGTH_SLACK.max(length / 10);
+    let longer_slack = LONGER_SLACK.max(length * LONGER_PERCENT / 100);
     let mut close = candidates.iter().filter(|demo| {
+        let excess = i64::from(demo.duration) - length;
         demo.map == query.map
             && demo.time.abs_diff(query.date) <= TIME_SLACK
-            && (i64::from(demo.duration) - length).abs() <= length_slack
+            && (-SHORTER_SLACK..=longer_slack).contains(&excess)
             && !demo.url.is_empty()
     });
     let first = close.next()?;
