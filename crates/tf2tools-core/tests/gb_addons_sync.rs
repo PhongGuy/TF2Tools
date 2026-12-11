@@ -471,6 +471,7 @@ async fn the_top_up_appends_new_ids_to_their_section_until_a_page_is_all_known()
         !outcome.is_fresh(),
         "the top-up wrote rows, so the run is not fresh"
     );
+    assert_eq!(outcome.fetched(), 3, "only 20, 22 and 23 are new");
     assert_eq!(
         rows(&env),
         [
@@ -561,5 +562,17 @@ async fn a_failed_top_up_keeps_the_walks_outcome() {
         "no walk ran and the top-up wrote nothing"
     );
     assert_eq!(rows(&env), before);
+    assert_eq!(newest_pages_asked(&asked(&env).await), ["1"]);
+}
+
+#[tokio::test]
+async fn a_top_up_of_only_known_ids_stays_fresh() {
+    let env = store_env().await;
+    fresh_all(&env);
+    seed(&env, 1, "skins", "x");
+    mount_newest_page(&env, 1, page(vec![record(1, 7951, None)], 9000, false)).await;
+    let outcome = sync(&client(&env), false).await.unwrap();
+    assert!(outcome.is_fresh(), "a known id is updated but is not news");
+    assert_eq!(outcome.fetched(), 0);
     assert_eq!(newest_pages_asked(&asked(&env).await), ["1"]);
 }

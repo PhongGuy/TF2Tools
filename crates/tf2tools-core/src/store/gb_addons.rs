@@ -161,13 +161,13 @@ pub(crate) fn upsert_ranked(
 }
 
 /// Upserts top-up rows in order. A new id takes rank MAX(rank in its section) + 1 (1 in an
-/// empty section); a known id gets section, details and fetched_at but keeps its rank. True
-/// when `rows` is non-empty and every id was already stored before this call.
+/// empty section); a known id gets section, details and fetched_at but keeps its rank.
+/// Returns whether `rows` is non-empty and every id was already stored, and how many were new.
 pub(crate) fn upsert_newest(
     conn: &Connection,
     rows: &[AddonRow],
     fetched_at: &str,
-) -> rusqlite::Result<bool> {
+) -> rusqlite::Result<(bool, u32)> {
     // The rank is computed in the INSERT, so consecutive new rows of a section count up;
     // a conflicting row never reaches the rank, since the update leaves it out.
     let sql = INSERT
@@ -179,15 +179,17 @@ pub(crate) fn upsert_newest(
     let mut stmt = conn.prepare(&sql)?;
     let mut known =
         conn.prepare("SELECT EXISTS(SELECT 1 FROM store_gb_addons WHERE gb_id = ?1)")?;
-    let mut all_known = !rows.is_empty();
+    let mut new = 0_u32;
     for row in rows {
         let Ok(gb_id) = i64::try_from(row.card.id.get()) else {
             continue;
         };
-        all_known &= known.query_row([gb_id], |r| r.get::<_, bool>(0))?;
+        if !known.query_row([gb_id], |r| r.get::<_, bool>(0))? {
+            new = new.saturating_add(1);
+        }
         bind(&mut stmt, row, None, fetched_at)?;
     }
-    Ok(all_known)
+    Ok((!rows.is_empty() && new == 0, new))
 }
 
 /// One category of a section's tree and its parent, the section root for a first level.
@@ -244,7 +246,7 @@ fn walk(section: AddonSection, key: &'static str) -> Walk {
 /// Runs each section walk that is stale, forced or checkpointed, in `WALKS` order. A fresh
 /// walk first refreshes its section's tree; the first failing walk ends the run. When every
 /// walk succeeds, the newest-first top-up runs last; its failure is logged and the walks'
-/// outcome kept. The run is fresh only when no walk ran and the top-up wrote nothing.
+/// outcome kept. The run is fresh only when no walk ran and the top-up found no new id.
 pub(crate) async fn sync(
     client: &StoreClient,
     force: bool,
@@ -265,11 +267,11 @@ pub(crate) async fn sync(
         fetched = fetched.saturating_add(outcome.fetched);
     }
     // The top-up is best-effort: a failure here must not discard the walks that succeeded.
-    let top_up_rows = top_up(client).await.unwrap_or_else(|error| {
+    let new_ids = top_up(client).await.unwrap_or_else(|error| {
         tracing::warn!(%error, "the add-on top-up failed; it retries next run");
         0
     });
-    fetched = fetched.saturating_add(top_up_rows);
+    fetched = fetched.saturating_add(new_ids);
     let rows: i64 = client
         .db
         .read(|conn| {
@@ -279,7 +281,7 @@ pub(crate) async fn sync(
         })
         .map_err(database)?;
     Ok(SyncOutcome {
-        fresh: !walked && top_up_rows == 0,
+        fresh: !walked && new_ids == 0,
         fetched,
         rows: u64::try_from(rows).unwrap_or(0),
         rate_limited: 0,
@@ -296,8 +298,8 @@ pub(crate) fn newest_url(base: &str, page: u32) -> String {
 
 /// Reads newest-first pages into the catalogue until a page whose section rows are all
 /// known (a page with none does not count), the listing's last page, or `TOP_UP_PAGES`.
-/// Returns the rows written. Does nothing (Ok(0), no request) while any section walk holds
-/// a checkpoint.
+/// Returns how many ids were new; known ids are updated but not counted. Does nothing
+/// (Ok(0), no request) while any section walk holds a checkpoint.
 pub(crate) async fn top_up(client: &StoreClient) -> Result<u32, SyncError> {
     // A walk left mid-listing finishes first, so appended ranks never interleave with a
     // walk's own; the first run after it tops up.
@@ -328,27 +330,27 @@ pub(crate) async fn top_up(client: &StoreClient) -> Result<u32, SyncError> {
         page_meta: None,
         scope: None,
     };
-    let mut written = 0_u32;
+    let mut new_ids = 0_u32;
     for page in 1..=TOP_UP_PAGES {
         let index = sync::fetch_page(client, &walk, page, true).await?;
         let Records::Addons(rows) = index.records else {
             break;
         };
-        let all_known = client
+        let (all_known, new) = client
             .db
             .write(|conn| {
                 let tx = conn.transaction()?;
-                let all_known = upsert_newest(&tx, &rows, &timestamp::now())?;
+                let upserted = upsert_newest(&tx, &rows, &timestamp::now())?;
                 tx.commit()?;
-                Ok(all_known)
+                Ok(upserted)
             })
             .map_err(database)?;
-        written = written.saturating_add(u32::try_from(rows.len()).unwrap_or(u32::MAX));
+        new_ids = new_ids.saturating_add(new);
         if all_known || !index.more {
             break;
         }
     }
-    Ok(written)
+    Ok(new_ids)
 }
 
 /// Reads `section`'s tree up to `TREE_DEPTH` levels below its root and stores it in one
@@ -554,8 +556,9 @@ mod tests {
             ]))
             .unwrap(),
         );
-        let all_known = db.write(|c| upsert_newest(c, &page, "t1")).unwrap();
+        let (all_known, new) = db.write(|c| upsert_newest(c, &page, "t1")).unwrap();
         assert!(!all_known);
+        assert_eq!(new, 3, "20, 21 and 22 are new; 1 is known");
         assert_eq!(
             stored(&db),
             [
@@ -570,14 +573,18 @@ mod tests {
             parse_newest_index(&body(vec![record(20, 7951, None), record(22, 1644, None)]))
                 .unwrap(),
         );
-        assert!(db.write(|c| upsert_newest(c, &again, "t2")).unwrap());
+        assert_eq!(
+            db.write(|c| upsert_newest(c, &again, "t2")).unwrap(),
+            (true, 0)
+        );
         assert_eq!(
             stored(&db)[4],
             (22, "guis".to_owned(), 1, "addon_22".to_owned()),
             "rank kept, section moved"
         );
-        assert!(
-            !db.write(|c| upsert_newest(c, &[], "t3")).unwrap(),
+        assert_eq!(
+            db.write(|c| upsert_newest(c, &[], "t3")).unwrap(),
+            (false, 0),
             "an empty page is not all known"
         );
     }
