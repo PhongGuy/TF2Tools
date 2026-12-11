@@ -31,6 +31,7 @@ impl DemosTfPage {
             demo,
             id,
             |p: &mut DemosTfPage| &mut p.save_downloads,
+            |_, _| {},
             window,
             cx,
         );

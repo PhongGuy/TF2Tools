@@ -3587,6 +3587,18 @@ pub fn logstf_demo_link(log_id: u64) -> ElementId {
     keyed("logstf-demo-link", &log_id.to_string())
 }
 
+/// The open log's line saying how its demo lookup stands, absent once a demo is found:
+/// "logstf-demo-status:<log id>".
+pub fn logstf_demo_status(log_id: u64) -> ElementId {
+    keyed("logstf-demo-status", &log_id.to_string())
+}
+
+/// The open log's Retry or Check again button, asking demos.tf for its demo once more:
+/// "logstf-demo-retry:<log id>".
+pub fn logstf_demo_retry(log_id: u64) -> ElementId {
+    keyed("logstf-demo-retry", &log_id.to_string())
+}
+
 /// One tracked player's chip, selected while active: "logstf-chip:<id64>".
 pub fn logstf_chip(id: SteamId) -> ElementId {
     keyed("logstf-chip", &id.id64().to_string())

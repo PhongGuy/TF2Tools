@@ -614,6 +614,13 @@ logs_tf:
     demo_download: "Скачать демо"
     demo_downloading: "Скачивание демо"
     demo_downloading_percent: "Скачивание демо %{percent}"
+    demo_looking: "Поиск демо..."
+    demo_not_yet: "На demos.tf пока нет демо"
+    demo_check_again: "Проверить снова"
+    demo_none: "На demos.tf нет демо"
+    demo_failed: "Не удалось связаться с demos.tf"
+    demo_retry: "Повторить"
+    demo_removed: "demos.tf удалил это демо"
   event:
     point_capture: "Захват точки"
     captured: " захватил точку %{point}"

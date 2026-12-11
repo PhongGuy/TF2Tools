@@ -638,6 +638,13 @@ logs_tf:
     demo_download: "下载录像"
     demo_downloading: "正在下载录像"
     demo_downloading_percent: "正在下载录像 %{percent}"
+    demo_looking: "正在查找录像…"
+    demo_not_yet: "demos.tf 上暂无录像"
+    demo_check_again: "再次检查"
+    demo_none: "demos.tf 上没有录像"
+    demo_failed: "无法连接 demos.tf"
+    demo_retry: "重试"
+    demo_removed: "demos.tf 已删除此录像"
   event:
     point_capture: "占领控制点"
     captured: " 占领了控制点 %{point}"

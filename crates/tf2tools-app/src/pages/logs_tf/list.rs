@@ -327,7 +327,7 @@ fn log_item(
                 .filter(|open| open.id == id)
                 .map(|open| {
                     let (sort, matrix) = (state.player_sort, (state.matrix, state.matrix_sort));
-                    let demo = state.demo_button(id, cx);
+                    let demo = state.demo_footer(id, cx);
                     detail::panel(row, open, &state.tracked(cx), sort, matrix, demo, page, cx)
                 }),
         )

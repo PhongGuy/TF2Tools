@@ -11,7 +11,7 @@ pub mod sort;
 pub mod tables;
 pub mod text;
 
-pub use demo::DemoLookup;
+pub use demo::{DemoFailure, DemoLookup};
 pub use list::STAT_COLUMNS;
 
 use std::collections::{BTreeSet, HashMap, HashSet};
@@ -110,8 +110,10 @@ pub struct LogsTfPage {
     // Logs whose fetch from logs.tf is out. A row reopened meanwhile waits for that fetch,
     // since a second one of a trimmed log would miss the restore and rewrite its rows.
     fetching: HashSet<u64>,
-    // Each opened log's demo lookup by log id; an entry means demos.tf was asked once already.
+    // Each opened log's demo lookup by log id; a settled entry is never asked again.
     demos: HashMap<u64, DemoLookup>,
+    // How long a young log's miss stands before reopening it asks demos.tf again.
+    demo_recheck: std::time::Duration,
     // Demo downloads running by log id, each with its whole percent once the size is known.
     demo_downloads: HashMap<u64, Option<u8>>,
     // The players table's order, kept across logs while the page lives.
@@ -246,6 +248,7 @@ impl LogsTfPage {
             open: None,
             fetching: HashSet::new(),
             demos: HashMap::new(),
+            demo_recheck: demo::DEMO_RECHECK,
             demo_downloads: HashMap::new(),
             player_sort: PlayerSort::default(),
             matrix: MatrixKind::Kills,
