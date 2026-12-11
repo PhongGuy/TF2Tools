@@ -74,3 +74,27 @@ fn a_language_switch_measures_the_header_again(cx: &mut TestAppContext) {
     );
     assert_crumb_fits(cx, &s);
 }
+
+// Every language words Use current, its tooltips and its failed read, not English's fallback.
+#[test]
+fn every_language_words_use_current() {
+    let keys = [
+        "profiles.editor.use_current",
+        "profiles.editor.use_current_label",
+        "profiles.editor.use_current_same",
+        "profiles.editor.use_current_unmanaged",
+        "profiles.editor.use_current_out_of_game",
+        "profiles.editor.use_current_outside",
+        "profiles.editor.use_current_needs_graphics",
+        "profiles.editor.use_current_no_tf2",
+        "messages.action.read_current",
+    ];
+    let words = |lang: &str, key: &str| tf2tools_app::_rust_i18n_try_translate(lang, key);
+    for key in keys {
+        let english = words("en", key).unwrap_or_else(|| panic!("en {key}"));
+        for lang in ["de", "es", "fr", "pt-BR", "ru", "zh-CN"] {
+            let text = words(lang, key).unwrap_or_else(|| panic!("{lang} {key}"));
+            assert_ne!(text, english, "{lang} {key}");
+        }
+    }
+}
