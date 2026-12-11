@@ -165,6 +165,7 @@ fn walk() -> Walk {
         parse: Box::new(parse_index),
         confirm: Confirm::CountOrRepeatedEnd,
         page_meta: None,
+        scope: None,
     }
 }
 

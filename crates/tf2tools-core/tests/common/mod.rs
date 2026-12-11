@@ -244,6 +244,48 @@ const M27_COLUMNS: &str = "ALTER TABLE library_sounds ADD COLUMN store_pack_size
 const M28_COLUMNS: &str = "ALTER TABLE library_crosshairs ADD COLUMN store_member TEXT;
     ALTER TABLE library_crosshairs ADD COLUMN store_pack_size INTEGER;";
 
+/// The GameBanana add-on catalogue and category tables migration 29 adds.
+const M29_TABLES: &str = "
+    CREATE TABLE IF NOT EXISTS store_gb_addons (
+        gb_id INTEGER PRIMARY KEY,
+        section TEXT NOT NULL,
+        name TEXT NOT NULL,
+        author TEXT NOT NULL DEFAULT '',
+        thumbnail_url TEXT,
+        like_count INTEGER NOT NULL DEFAULT 0,
+        view_count INTEGER NOT NULL DEFAULT 0,
+        date_added INTEGER NOT NULL DEFAULT 0,
+        date_modified INTEGER NOT NULL DEFAULT 0,
+        category_id INTEGER,
+        category_name TEXT,
+        download_rank INTEGER NOT NULL,
+        obsolete INTEGER NOT NULL DEFAULT 0,
+        mature INTEGER NOT NULL DEFAULT 0,
+        profile_url TEXT NOT NULL DEFAULT '',
+        tags_json TEXT NOT NULL DEFAULT '[]',
+        fetched_at TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS store_gb_addon_categories (
+        category_id INTEGER PRIMARY KEY,
+        name TEXT NOT NULL,
+        parent_id INTEGER NOT NULL,
+        section TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_store_gb_addons_section_rank
+        ON store_gb_addons(section, download_rank, gb_id DESC);
+    CREATE INDEX IF NOT EXISTS idx_store_gb_addons_section_date
+        ON store_gb_addons(section, date_added DESC, gb_id DESC);
+    CREATE INDEX IF NOT EXISTS idx_store_gb_addons_section_likes
+        ON store_gb_addons(section, like_count DESC, gb_id DESC);
+    CREATE INDEX IF NOT EXISTS idx_store_gb_addons_rank ON store_gb_addons(download_rank, gb_id DESC);
+    CREATE INDEX IF NOT EXISTS idx_store_gb_addons_date ON store_gb_addons(date_added DESC, gb_id DESC);
+    CREATE INDEX IF NOT EXISTS idx_store_gb_addons_likes ON store_gb_addons(like_count DESC, gb_id DESC);
+    CREATE INDEX IF NOT EXISTS idx_store_gb_addons_section_fetched
+        ON store_gb_addons(section, fetched_at);
+    CREATE INDEX IF NOT EXISTS idx_store_gb_addon_categories_parent
+        ON store_gb_addon_categories(parent_id);
+";
+
 /// The GameBanana map tables and indexes migration 20 adds, as the schema should hold them.
 const M20_TABLES: &str = "
     CREATE TABLE IF NOT EXISTS store_gb_maps (
@@ -319,7 +361,8 @@ const M26_FAVORITES: &str = "
 /// migration 13's mastercomfig tables, migration 14's add-on table, migration 15's logs.tf
 /// tables, migration 16's weapon rows, migration 17's HUD checks, migration 18's damage taken, migration 19's
 /// nicknames, migration 20's GameBanana maps, migration 21's log opened time, migration 23's
-/// profile slots, migration 25's sound pack member and migration 26's store favorites: the schema
+/// profile slots, migration 25's sound pack member, migration 26's store favorites and migration 29's
+/// GameBanana add-ons: the schema
 /// v6 opens to.
 pub fn current_shape() -> SchemaShape {
     let conn = v5_fixture_connection();
@@ -338,6 +381,7 @@ pub fn current_shape() -> SchemaShape {
     conn.execute_batch(M26_FAVORITES).unwrap();
     conn.execute_batch(M27_COLUMNS).unwrap();
     conn.execute_batch(M28_COLUMNS).unwrap();
+    conn.execute_batch(M29_TABLES).unwrap();
     let mut shape = schema_shape(&conn);
     for (name, table) in M10_INDEXES {
         shape

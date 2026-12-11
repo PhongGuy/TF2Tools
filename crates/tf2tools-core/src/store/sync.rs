@@ -67,6 +67,9 @@ pub(crate) struct Walk {
     pub(crate) confirm: Confirm,
     /// A meta key and value written in each page's transaction.
     pub(crate) page_meta: Option<(&'static str, &'static str)>,
+    /// A `(column, value)` the walk owns inside a shared table; its count, prune and row
+    /// total see only those rows. The column is a crate constant, the value is bound.
+    pub(crate) scope: Option<(&'static str, &'static str)>,
 }
 
 impl Walk {
@@ -87,6 +90,7 @@ impl Walk {
             parse: Box::new(move |body| gamebanana::parse_index(kind, body)),
             confirm: Confirm::ShortPageOrCount,
             page_meta: (kind == StoreKind::Sounds).then_some((ORDER_KEY, SOUND_ORDER)),
+            scope: None,
         })
     }
 }
@@ -202,7 +206,7 @@ pub(crate) async fn run(
                     set_meta(&tx, key, value)?;
                 }
                 save_checkpoint(&tx, walk.key, page + 1, &start, fetched)?;
-                let distinct = seen_since(&tx, walk.table, &start)?;
+                let distinct = seen_since(&tx, walk.table, walk.scope, &start)?;
                 tx.commit()?;
                 Ok(distinct)
             })
@@ -238,12 +242,12 @@ pub(crate) async fn run(
         .write(|conn| {
             let tx = conn.transaction()?;
             if end == End::Confirmed {
-                drop_unseen(&tx, walk.table, &start)?;
+                drop_unseen(&tx, walk.table, walk.scope, &start)?;
             }
             if let Confirm::CountOrRepeatedEnd = walk.confirm {
                 settle_listing_end(&tx, walk, end, distinct, total, &start)?;
             }
-            let rows = stamp(&tx, walk.key, walk.table)?;
+            let rows = stamp(&tx, walk.key, walk.table, walk.scope)?;
             clear_session(&tx, walk.key)?;
             tx.commit()?;
             Ok(rows)
@@ -285,8 +289,8 @@ async fn fetch_page(
 /// A sync's closing steps inside the caller's transaction: drop rows older than `start`,
 /// stamp `{key}_last_synced` and return the table's row count.
 pub(super) fn finish(tx: &Connection, kind: StoreKind, start: &str) -> rusqlite::Result<u64> {
-    drop_unseen(tx, kind.table(), start)?;
-    stamp(tx, kind.key(), kind.table())
+    drop_unseen(tx, kind.table(), None, start)?;
+    stamp(tx, kind.key(), kind.table(), None)
 }
 
 /// Keeps `{key}_listing_end_start`, the start of the last walk that ended on the real last
@@ -308,7 +312,7 @@ fn settle_listing_end(
         return Ok(());
     }
     if let Some(marker) = get_meta(tx, &key)? {
-        let dropped = drop_unseen(tx, walk.table, &marker)?;
+        let dropped = drop_unseen(tx, walk.table, walk.scope, &marker)?;
         tracing::warn!(
             key = walk.key,
             dropped,
@@ -320,29 +324,66 @@ fn settle_listing_end(
     set_meta(tx, &key, start)
 }
 
-/// Deletes the rows this run (started at `start`) did not see, returning how many.
-fn drop_unseen(tx: &Connection, table: &str, start: &str) -> rusqlite::Result<usize> {
-    // The table name is one of the crate's own constants, never caller text.
-    tx.execute(
-        &format!("DELETE FROM {table} WHERE fetched_at < ?1"),
-        [start],
-    )
+/// Deletes the rows this run (started at `start`) did not see, within `scope` when given,
+/// returning how many.
+fn drop_unseen(
+    tx: &Connection,
+    table: &str,
+    scope: Option<(&str, &str)>,
+    start: &str,
+) -> rusqlite::Result<usize> {
+    // Table and scope column are the crate's own constants, never caller text.
+    match scope {
+        None => tx.execute(
+            &format!("DELETE FROM {table} WHERE fetched_at < ?1"),
+            [start],
+        ),
+        Some((column, value)) => tx.execute(
+            &format!("DELETE FROM {table} WHERE {column} = ?1 AND fetched_at < ?2"),
+            [value, start],
+        ),
+    }
 }
 
-/// Stamps `{key}_last_synced` and returns the table's row count.
-fn stamp(tx: &Connection, key: &str, table: &str) -> rusqlite::Result<u64> {
+/// Stamps `{key}_last_synced` and returns the row count, within `scope` when given.
+fn stamp(
+    tx: &Connection,
+    key: &str,
+    table: &str,
+    scope: Option<(&str, &str)>,
+) -> rusqlite::Result<u64> {
     set_meta(tx, &format!("{key}_last_synced"), &timestamp::now())?;
-    let rows: i64 = tx.query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |r| r.get(0))?;
+    let rows: i64 = match scope {
+        None => tx.query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |r| r.get(0))?,
+        Some((column, value)) => tx.query_row(
+            &format!("SELECT COUNT(*) FROM {table} WHERE {column} = ?1"),
+            [value],
+            |r| r.get(0),
+        )?,
+    };
     Ok(u64::try_from(rows).unwrap_or(0))
 }
 
-/// The distinct rows this run has stored, compared as timestamp text like the cleanup.
-fn seen_since(conn: &Connection, table: &str, start: &str) -> rusqlite::Result<u64> {
-    let rows: i64 = conn.query_row(
-        &format!("SELECT COUNT(*) FROM {table} WHERE fetched_at >= ?1"),
-        [start],
-        |r| r.get(0),
-    )?;
+/// The distinct rows this run has stored within `scope` when given, compared as timestamp
+/// text like the cleanup.
+fn seen_since(
+    conn: &Connection,
+    table: &str,
+    scope: Option<(&str, &str)>,
+    start: &str,
+) -> rusqlite::Result<u64> {
+    let rows: i64 = match scope {
+        None => conn.query_row(
+            &format!("SELECT COUNT(*) FROM {table} WHERE fetched_at >= ?1"),
+            [start],
+            |r| r.get(0),
+        )?,
+        Some((column, value)) => conn.query_row(
+            &format!("SELECT COUNT(*) FROM {table} WHERE {column} = ?1 AND fetched_at >= ?2"),
+            [value, start],
+            |r| r.get(0),
+        )?,
+    };
     Ok(u64::try_from(rows).unwrap_or(0))
 }
 
@@ -572,5 +613,49 @@ mod tests {
         assert!(begin(&client, &walk, false, false).unwrap().is_none());
         assert!(begin(&client, &walk, true, false).unwrap().is_some());
         assert!(Walk::for_store(StoreKind::Addons).is_none());
+    }
+
+    #[test]
+    fn a_scope_limits_the_count_the_prune_and_the_row_total_to_its_rows() {
+        let tmp = tempfile::tempdir().unwrap();
+        let client = client(&tmp);
+        client
+            .db
+            .write(|c| {
+                c.execute_batch(
+                    "INSERT INTO store_gb_addons (gb_id, section, name, download_rank, fetched_at) VALUES
+                        (1, 'skins', 'a', 1, '2026-01-01'), (2, 'skins', 'b', 2, '2026-03-01'),
+                        (3, 'effects', 'c', 1, '2026-01-01'), (4, 'effects', 'd', 2, '2026-03-01');",
+                )
+            })
+            .unwrap();
+        let skins = Some(("section", "skins"));
+        let (seen, all, dropped, rows) = client
+            .db
+            .write(|c| {
+                let tx = c.transaction()?;
+                let seen = seen_since(&tx, "store_gb_addons", skins, "2026-02-01")?;
+                let all = seen_since(&tx, "store_gb_addons", None, "2026-02-01")?;
+                let dropped = drop_unseen(&tx, "store_gb_addons", skins, "2026-02-01")?;
+                let rows = stamp(&tx, "gb_addons_skins", "store_gb_addons", skins)?;
+                tx.commit()?;
+                Ok((seen, all, dropped, rows))
+            })
+            .unwrap();
+        assert_eq!((seen, all, dropped, rows), (1, 2, 1, 1));
+        let left: Vec<i64> = client
+            .db
+            .read(|c| {
+                let mut s = c.prepare("SELECT gb_id FROM store_gb_addons ORDER BY gb_id")?;
+                let rows = s.query_map([], |r| r.get(0))?;
+                rows.collect()
+            })
+            .unwrap();
+        assert_eq!(left, [2, 3, 4], "the effects row older than start stays");
+        let stamped = client
+            .db
+            .read(|c| get_meta(c, "gb_addons_skins_last_synced"))
+            .unwrap();
+        assert!(stamped.is_some());
     }
 }

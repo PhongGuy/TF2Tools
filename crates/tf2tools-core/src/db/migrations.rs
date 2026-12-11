@@ -3,7 +3,7 @@
 use rusqlite::Connection;
 
 /// The newest schema this build understands. v5 stopped at 9; v6 steps start at 10.
-pub(crate) const SCHEMA_VERSION: u32 = 28;
+pub(crate) const SCHEMA_VERSION: u32 = 29;
 
 /// One migration step: SQL to run, then columns to add when missing.
 struct Step {
@@ -202,6 +202,12 @@ const STEPS: &[Step] = &[
             ("library_crosshairs", "store_member", "TEXT"),
             ("library_crosshairs", "store_pack_size", "INTEGER"),
         ],
+    },
+    // v6 step 29: GameBanana's add-on catalogue across its five sections, and their category tree.
+    Step {
+        version: 29,
+        sql: STEP_29_SQL,
+        add_columns: &[],
     },
 ];
 
@@ -698,4 +704,47 @@ const STEP_26_SQL: &str = "
         added_at INTEGER NOT NULL,
         PRIMARY KEY(kind, source, item_key)
     ) WITHOUT ROWID;
+";
+
+/// Migration 29: the add-on catalogue, one row per item tagged with its section, plus the
+/// sections' category tree. Sort indexes come per section and across all sections.
+const STEP_29_SQL: &str = "
+    CREATE TABLE IF NOT EXISTS store_gb_addons (
+        gb_id INTEGER PRIMARY KEY,
+        section TEXT NOT NULL,
+        name TEXT NOT NULL,
+        author TEXT NOT NULL DEFAULT '',
+        thumbnail_url TEXT,
+        like_count INTEGER NOT NULL DEFAULT 0,
+        view_count INTEGER NOT NULL DEFAULT 0,
+        date_added INTEGER NOT NULL DEFAULT 0,
+        date_modified INTEGER NOT NULL DEFAULT 0,
+        category_id INTEGER,
+        category_name TEXT,
+        download_rank INTEGER NOT NULL,
+        obsolete INTEGER NOT NULL DEFAULT 0,
+        mature INTEGER NOT NULL DEFAULT 0,
+        profile_url TEXT NOT NULL DEFAULT '',
+        tags_json TEXT NOT NULL DEFAULT '[]',
+        fetched_at TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS store_gb_addon_categories (
+        category_id INTEGER PRIMARY KEY,
+        name TEXT NOT NULL,
+        parent_id INTEGER NOT NULL,
+        section TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_store_gb_addons_section_rank
+        ON store_gb_addons(section, download_rank, gb_id DESC);
+    CREATE INDEX IF NOT EXISTS idx_store_gb_addons_section_date
+        ON store_gb_addons(section, date_added DESC, gb_id DESC);
+    CREATE INDEX IF NOT EXISTS idx_store_gb_addons_section_likes
+        ON store_gb_addons(section, like_count DESC, gb_id DESC);
+    CREATE INDEX IF NOT EXISTS idx_store_gb_addons_rank ON store_gb_addons(download_rank, gb_id DESC);
+    CREATE INDEX IF NOT EXISTS idx_store_gb_addons_date ON store_gb_addons(date_added DESC, gb_id DESC);
+    CREATE INDEX IF NOT EXISTS idx_store_gb_addons_likes ON store_gb_addons(like_count DESC, gb_id DESC);
+    CREATE INDEX IF NOT EXISTS idx_store_gb_addons_section_fetched
+        ON store_gb_addons(section, fetched_at);
+    CREATE INDEX IF NOT EXISTS idx_store_gb_addon_categories_parent
+        ON store_gb_addon_categories(parent_id);
 ";
