@@ -2,7 +2,7 @@
 
 use crate::common;
 
-use common::{StoreEnv, fast_config, hours_ago, meta, set_meta, sql, store_env};
+use common::{StoreEnv, count, fast_config, hours_ago, meta, set_meta, sql, store_env};
 use serde_json::{Value, json};
 use tf2tools_core::{StoreClient, SyncError, SyncOutcome};
 use wiremock::matchers::{method, path, query_param, query_param_is_missing};
@@ -248,5 +248,156 @@ fn the_add_on_page_limit_is_its_own_and_ten_percent_over_the_count() {
     assert_eq!(
         c.with_gb_addons_page_limit(3).gb_addons_page_limit(20160),
         3
+    );
+}
+
+fn ids(env: &StoreEnv) -> Vec<i64> {
+    rows(env).into_iter().map(|(id, _, _)| id).collect()
+}
+
+#[tokio::test]
+async fn a_failed_page_keeps_the_checkpoint_and_the_next_run_resumes_there() {
+    let env = store_env().await;
+    fresh_except(&env, &["skins"]);
+    mount_categories(&env, 7951, &[]).await;
+    let full: Vec<Value> = (100..150).map(|i| record(i, 7951, None)).collect();
+    mount_section_page(&env, 7951, 1, page(full, 60, false)).await;
+    Mock::given(method("GET"))
+        .and(path("/apiv11/Mod/Index"))
+        .and(query_param("_nPage", "2"))
+        .respond_with(ResponseTemplate::new(404))
+        .mount(&env.server)
+        .await;
+    let failed = sync(&client(&env), false).await;
+    assert!(
+        matches!(failed, Err(SyncError::Http { status: 404, .. })),
+        "{failed:?}"
+    );
+    assert_eq!(
+        meta(&env.dir, "gb_addons_skins_sync_page").as_deref(),
+        Some("2")
+    );
+    assert!(
+        !asked(&env)
+            .await
+            .iter()
+            .any(|a| a.contains("Generic_Newest")),
+        "no top-up while a checkpoint waits"
+    );
+    env.server.reset().await;
+    let rest: Vec<Value> = (150..160).map(|i| record(i, 7951, None)).collect();
+    mount_section_page(&env, 7951, 2, page(rest, 60, true)).await;
+    mount_newest_page(&env, 1, page(vec![], 0, true)).await;
+    sync(&client(&env), false).await.unwrap();
+    let asked = asked(&env).await;
+    assert!(
+        !asked.iter().any(|a| a.contains("/Mod/Categories")),
+        "a resumed walk reuses the tree: {asked:?}"
+    );
+    assert!(
+        !asked
+            .iter()
+            .any(|a| a.contains("_nPage=1&") && a.contains("MostDownloaded")),
+        "{asked:?}"
+    );
+    assert_eq!(count(&env.dir, "store_gb_addons"), 60);
+    let rank: i64 = sql(&env.dir)
+        .query_row(
+            "SELECT download_rank FROM store_gb_addons WHERE gb_id = 150",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(rank, 51);
+    assert_eq!(meta(&env.dir, "gb_addons_skins_sync_page"), None);
+}
+
+#[tokio::test]
+async fn a_sections_count_ignores_other_sections_rows() {
+    let env = store_env().await;
+    fresh_except(&env, &["skins"]);
+    seed(&env, 1, "skins", &hours_ago(3));
+    // Newer than any walk's start: counted by an unscoped tally, it would make 4 of 4 and prune.
+    seed(&env, 2, "effects", "9999-12-31T00:00:00.000000+00:00");
+    mount_categories(&env, 7951, &[]).await;
+    mount_section_page(
+        &env,
+        7951,
+        1,
+        page(
+            vec![
+                record(10, 7951, None),
+                record(11, 7951, None),
+                record(12, 7951, None),
+            ],
+            4,
+            true,
+        ),
+    )
+    .await;
+    mount_newest_page(&env, 1, page(vec![], 0, true)).await;
+    sync(&client(&env), false).await.unwrap();
+    assert_eq!(
+        ids(&env),
+        [1, 2, 10, 11, 12],
+        "3 of 4 Skins rows is no confirmed end"
+    );
+}
+
+#[tokio::test]
+async fn a_repeated_listing_end_prunes_only_its_own_section() {
+    let env = store_env().await;
+    fresh_except(&env, &["skins"]);
+    seed(&env, 1, "skins", &hours_ago(5));
+    seed(&env, 2, "effects", &hours_ago(5));
+    let listing: Vec<Value> = (100..139).map(|i| record(i, 7951, None)).collect();
+    for walk in 1..=2 {
+        env.server.reset().await;
+        mount_categories(&env, 7951, &[]).await;
+        // 39 of 40: a real last page above the 95% floor, so two such walks prune.
+        mount_section_page(&env, 7951, 1, page(listing.clone(), 40, true)).await;
+        mount_newest_page(&env, 1, page(vec![], 0, true)).await;
+        sync(&client(&env), false).await.unwrap();
+        if walk == 1 {
+            assert!(meta(&env.dir, "gb_addons_skins_listing_end_start").is_some());
+            assert!(ids(&env).contains(&1), "one listing end prunes nothing");
+            set_meta(&env.dir, "gb_addons_skins_last_synced", &hours_ago(400));
+        }
+    }
+    let ids = ids(&env);
+    assert!(
+        !ids.contains(&1),
+        "the second agreeing walk drops the unseen Skins row: {ids:?}"
+    );
+    assert!(
+        ids.contains(&2),
+        "the Effects row is outside the Skins walk: {ids:?}"
+    );
+}
+
+#[tokio::test]
+async fn a_failed_section_stops_the_later_sections_and_the_top_up() {
+    let env = store_env().await;
+    fresh_except(&env, &["textures", "skins"]);
+    mount_categories(&env, 587, &[]).await;
+    Mock::given(method("GET"))
+        .and(path("/apiv11/Mod/Index"))
+        .and(query_param("_aFilters[Generic_Category]", "587"))
+        .respond_with(ResponseTemplate::new(404))
+        .mount(&env.server)
+        .await;
+    let failed = sync(&client(&env), false).await;
+    assert!(
+        matches!(failed, Err(SyncError::Http { status: 404, .. })),
+        "{failed:?}"
+    );
+    let asked = asked(&env).await;
+    assert!(
+        !asked.iter().any(|a| a.contains("=7951")),
+        "Skins waits: {asked:?}"
+    );
+    assert!(
+        !asked.iter().any(|a| a.contains("Generic_Newest")),
+        "{asked:?}"
     );
 }
