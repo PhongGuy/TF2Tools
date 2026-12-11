@@ -401,3 +401,139 @@ async fn a_failed_section_stops_the_later_sections_and_the_top_up() {
         "{asked:?}"
     );
 }
+
+fn fresh_all(env: &StoreEnv) {
+    fresh_except(env, &[]);
+}
+
+fn newest_pages_asked(asked: &[String]) -> Vec<String> {
+    asked
+        .iter()
+        .filter(|a| a.contains("Generic_Newest"))
+        .filter_map(|a| {
+            a.split("_nPage=")
+                .nth(1)
+                .map(|s| s.split('&').next().unwrap_or("").to_owned())
+        })
+        .collect()
+}
+
+#[tokio::test]
+async fn the_top_up_appends_new_ids_to_their_section_until_a_page_is_all_known() {
+    let env = store_env().await;
+    fresh_all(&env);
+    for (id, section, rank) in [(1, "skins", 1), (2, "skins", 2), (3, "guis", 1)] {
+        sql(&env.dir)
+            .execute(
+                "INSERT INTO store_gb_addons (gb_id, section, name, download_rank, fetched_at)
+                 VALUES (?1, ?2, 'old', ?3, 'x')",
+                rusqlite::params![id, section, rank],
+            )
+            .unwrap();
+    }
+    mount_newest_page(
+        &env,
+        1,
+        page(
+            vec![
+                record(20, 7951, None),
+                record(1, 7951, None),
+                record(21, 5371, None),
+                record(22, 1644, None),
+            ],
+            9000,
+            false,
+        ),
+    )
+    .await;
+    mount_newest_page(
+        &env,
+        2,
+        page(
+            vec![record(23, 587, None), record(2, 7951, None)],
+            9000,
+            false,
+        ),
+    )
+    .await;
+    mount_newest_page(
+        &env,
+        3,
+        page(
+            vec![record(1, 7951, None), record(3, 1644, None)],
+            9000,
+            false,
+        ),
+    )
+    .await;
+    let outcome = sync(&client(&env), false).await.unwrap();
+    assert!(outcome.is_fresh(), "no section walk ran");
+    assert_eq!(
+        rows(&env),
+        [
+            (1, "skins".to_owned(), 1),
+            (2, "skins".to_owned(), 2),
+            (3, "guis".to_owned(), 1),
+            (20, "skins".to_owned(), 3),
+            (22, "guis".to_owned(), 2),
+            (23, "textures".to_owned(), 1)
+        ],
+        "the map (21) is not kept; known ranks stay"
+    );
+    let name: String = sql(&env.dir)
+        .query_row(
+            "SELECT name FROM store_gb_addons WHERE gb_id = 1",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(name, "addon_1", "a known id gets its details updated");
+    let asked = asked(&env).await;
+    assert_eq!(newest_pages_asked(&asked), ["1", "2", "3"]);
+    let first = asked.iter().find(|a| a.contains("Generic_Newest")).unwrap();
+    for part in ["_nPerpage=50", "_aFilters[Generic_Game]=297"] {
+        assert!(first.contains(part), "{part}: {first}");
+    }
+    assert!(!first.contains("Generic_Category"), "{first}");
+}
+
+#[tokio::test]
+async fn the_top_up_stops_after_five_pages() {
+    let env = store_env().await;
+    fresh_all(&env);
+    for n in 1..=6 {
+        mount_newest_page(
+            &env,
+            n,
+            page(vec![record(u64::from(n) + 100, 7951, None)], 9000, false),
+        )
+        .await;
+    }
+    sync(&client(&env), false).await.unwrap();
+    assert_eq!(
+        newest_pages_asked(&asked(&env).await),
+        ["1", "2", "3", "4", "5"]
+    );
+    assert_eq!(count(&env.dir, "store_gb_addons"), 5);
+}
+
+#[tokio::test]
+async fn a_page_of_only_other_roots_does_not_stop_the_top_up() {
+    let env = store_env().await;
+    fresh_all(&env);
+    seed(&env, 1, "skins", "x");
+    mount_newest_page(&env, 1, page(vec![record(21, 5371, None)], 9000, false)).await;
+    mount_newest_page(&env, 2, page(vec![record(1, 7951, None)], 9000, false)).await;
+    sync(&client(&env), false).await.unwrap();
+    assert_eq!(newest_pages_asked(&asked(&env).await), ["1", "2"]);
+}
+
+#[tokio::test]
+async fn the_top_up_ends_on_the_listings_last_page() {
+    let env = store_env().await;
+    fresh_all(&env);
+    mount_newest_page(&env, 1, page(vec![record(30, 2774, None)], 1, true)).await;
+    sync(&client(&env), false).await.unwrap();
+    assert_eq!(newest_pages_asked(&asked(&env).await), ["1"]);
+    assert_eq!(ids(&env), [30]);
+}

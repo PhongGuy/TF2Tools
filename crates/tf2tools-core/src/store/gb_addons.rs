@@ -8,11 +8,12 @@ use serde_json::Value;
 use super::addon_api;
 use super::addon_catalog::{AddonCard, AddonSort};
 use super::addon_sections::AddonSection;
-use super::gamebanana::{self, IndexPage, Records, int};
+use super::gamebanana::{self, IndexPage, Records, TF2_GAME_ID, int};
 use super::gb_maps;
 use super::sync::{self, Confirm, Walk, database};
 use super::{StoreClient, SyncOutcome, SyncProgress};
 use crate::error::SyncError;
+use crate::timestamp;
 
 pub(crate) const ADDONS_TABLE: &str = "store_gb_addons";
 pub(crate) const ADDONS_PAGE_SIZE: u32 = addon_api::INDEX_PAGE_SIZE;
@@ -25,6 +26,9 @@ const WALKS: [(AddonSection, &str); 5] = [
     (AddonSection::ALL[2], "gb_addons_guis"),
     (AddonSection::ALL[0], "gb_addons_skins"),
 ];
+
+/// The most newest-first pages one top-up reads.
+pub(crate) const TOP_UP_PAGES: u32 = 5;
 
 /// How many levels below a section root the category refresh reads.
 const TREE_DEPTH: u32 = 3;
@@ -53,10 +57,6 @@ pub(crate) fn parse_section_index(
     })
 }
 
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "the newest-first top-up parses with it")
-)]
 /// A newest-first page of the whole game: only records whose root is one of
 /// `AddonSection::ALL`, filed by root.
 pub(crate) fn parse_newest_index(body: &[u8]) -> Result<IndexPage, serde_json::Error> {
@@ -160,10 +160,6 @@ pub(crate) fn upsert_ranked(
     Ok(())
 }
 
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "the newest-first top-up stores with it")
-)]
 /// Upserts top-up rows in order. A new id takes rank MAX(rank in its section) + 1 (1 in an
 /// empty section); a known id gets section, details and fetched_at but keeps its rank. True
 /// when `rows` is non-empty and every id was already stored before this call.
@@ -246,7 +242,8 @@ fn walk(section: AddonSection, key: &'static str) -> Walk {
 }
 
 /// Runs each section walk that is stale, forced or checkpointed, in `WALKS` order. A fresh
-/// walk first refreshes its section's tree; the first failing walk ends the run.
+/// walk first refreshes its section's tree; the first failing walk ends the run. When every
+/// walk succeeds, the newest-first top-up runs last.
 pub(crate) async fn sync(
     client: &StoreClient,
     force: bool,
@@ -266,6 +263,7 @@ pub(crate) async fn sync(
         walked = true;
         fetched = fetched.saturating_add(outcome.fetched);
     }
+    fetched = fetched.saturating_add(top_up(client).await?);
     let rows: i64 = client
         .db
         .read(|conn| {
@@ -280,6 +278,71 @@ pub(crate) async fn sync(
         rows: u64::try_from(rows).unwrap_or(0),
         rate_limited: 0,
     })
+}
+
+/// The whole game's Mod Index, newest first, 50 a page, no category filter.
+pub(crate) fn newest_url(base: &str, page: u32) -> String {
+    format!(
+        "{base}/Mod/Index?_nPage={page}&_nPerpage={ADDONS_PAGE_SIZE}\
+         &_aFilters[Generic_Game]={TF2_GAME_ID}&_sSort=Generic_Newest"
+    )
+}
+
+/// Reads newest-first pages into the catalogue until a page whose section rows are all
+/// known (a page with none does not count), the listing's last page, or `TOP_UP_PAGES`.
+/// Returns the rows written. Does nothing (Ok(0), no request) while any section walk holds
+/// a checkpoint.
+pub(crate) async fn top_up(client: &StoreClient) -> Result<u32, SyncError> {
+    // A walk left mid-listing finishes first, so appended ranks never interleave with a
+    // walk's own; the first run after it tops up.
+    let checkpointed = client
+        .db
+        .read(|conn| {
+            for (_, key) in WALKS {
+                if sync::read_session(conn, key)?.is_some() {
+                    return Ok(true);
+                }
+            }
+            Ok(false)
+        })
+        .map_err(database)?;
+    if checkpointed {
+        return Ok(0);
+    }
+    // A throwaway walk lends `fetch_page` its URL and parser; `full_seen` makes an empty
+    // page an answer rather than a retry, since a page of maps parses empty.
+    let walk = Walk {
+        key: "gb_addons_topup",
+        table: ADDONS_TABLE,
+        page_size: ADDONS_PAGE_SIZE,
+        page_limit: Box::new(|_, _| TOP_UP_PAGES),
+        url: Box::new(|endpoints, page| Some(newest_url(endpoints.gamebanana(), page))),
+        parse: Box::new(parse_newest_index),
+        confirm: Confirm::CountOrRepeatedEnd,
+        page_meta: None,
+        scope: None,
+    };
+    let mut written = 0_u32;
+    for page in 1..=TOP_UP_PAGES {
+        let index = sync::fetch_page(client, &walk, page, true).await?;
+        let Records::Addons(rows) = index.records else {
+            break;
+        };
+        let all_known = client
+            .db
+            .write(|conn| {
+                let tx = conn.transaction()?;
+                let all_known = upsert_newest(&tx, &rows, &timestamp::now())?;
+                tx.commit()?;
+                Ok(all_known)
+            })
+            .map_err(database)?;
+        written = written.saturating_add(u32::try_from(rows.len()).unwrap_or(u32::MAX));
+        if all_known || !index.more {
+            break;
+        }
+    }
+    Ok(written)
 }
 
 /// Reads `section`'s tree up to `TREE_DEPTH` levels below its root and stores it in one
@@ -545,5 +608,29 @@ mod tests {
                 (7960, "Soldier".to_owned(), 7951, "skins".to_owned())
             ]
         );
+    }
+
+    #[tokio::test]
+    async fn the_top_up_does_nothing_while_a_section_walk_holds_a_checkpoint() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = DataDir::at(tmp.path().join("data"));
+        let client = StoreClient::new(
+            Database::open(&dir).unwrap(),
+            dir,
+            crate::store::Endpoints::loopback("http://127.0.0.1:1"),
+        );
+        client
+            .db
+            .write(|c| {
+                crate::store::sync::set_meta(c, "gb_addons_guis_sync_page", "3")?;
+                crate::store::sync::set_meta(
+                    c,
+                    "gb_addons_guis_sync_start",
+                    "2026-12-01T00:00:00.000000+00:00",
+                )?;
+                crate::store::sync::set_meta(c, "gb_addons_guis_sync_fetched", "100")
+            })
+            .unwrap();
+        assert_eq!(top_up(&client).await.unwrap(), 0);
     }
 }
