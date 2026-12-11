@@ -909,3 +909,15 @@ fn the_profile_menu_new_item_is_keyed_by_role() {
         );
     }
 }
+
+#[test]
+fn store_section_ids_carry_the_store_and_source() {
+    assert_eq!(
+        name(ids::store_section(Page::HudStore, "curated")),
+        "store-section:hud-store:curated"
+    );
+    assert_eq!(
+        name(ids::store_section_count(Page::HudStore, "gamebanana")),
+        "store-section-count:hud-store:gamebanana"
+    );
+}

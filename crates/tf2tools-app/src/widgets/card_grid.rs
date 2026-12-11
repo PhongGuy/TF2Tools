@@ -59,7 +59,7 @@ pub fn columns_for_min(width: Pixels, min: Pixels) -> usize {
 }
 
 // One whole-pixel cell of `columns` across `width`, gaps between them.
-fn cell_width(width: Pixels, columns: usize) -> Pixels {
+pub(crate) fn cell_width(width: Pixels, columns: usize) -> Pixels {
     ((width - GRID_GAP * (columns - 1) as f32) / columns as f32).floor()
 }
 

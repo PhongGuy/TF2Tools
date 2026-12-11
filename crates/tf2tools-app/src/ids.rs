@@ -1968,6 +1968,16 @@ pub fn weapon_spinner(script: &str) -> ElementId {
     keyed("weapon-spinner", script)
 }
 
+/// A section header in a store's All view: "store-section:<page slug>:<source>".
+pub fn store_section(store: Page, source: &str) -> ElementId {
+    keyed(&format!("store-section:{}", store.slug()), source)
+}
+
+/// The count beside that header: "store-section-count:<page slug>:<source>".
+pub fn store_section_count(store: Page, source: &str) -> ElementId {
+    keyed(&format!("store-section-count:{}", store.slug()), source)
+}
+
 /// A store card, keyed by store and item: "store-card:<slug>:<id>", the id being the GameBanana
 /// number, the curated `hud_id` or the addon name.
 pub fn store_card(kind: StoreKind, id: &StoreItemId) -> ElementId {

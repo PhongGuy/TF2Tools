@@ -230,6 +230,7 @@ mod remote_images_queue;
 mod restart_helper;
 mod scheduler_lock_order;
 mod scrollbars;
+mod sectioned_grid;
 mod services;
 mod session_downloads;
 mod settings;
