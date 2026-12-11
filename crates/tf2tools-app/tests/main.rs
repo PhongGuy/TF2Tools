@@ -163,6 +163,7 @@ mod hud_maker_zoom;
 mod hud_store;
 mod hud_store_badge;
 mod hud_store_gamebanana;
+mod hud_store_sources;
 mod hud_visit_page;
 mod huds;
 mod huds_drop;
