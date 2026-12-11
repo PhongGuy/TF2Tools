@@ -75,6 +75,7 @@ impl CrosshairStorePage {
             .collect();
         subscriptions.push(cx.observe(&grid, |_, _, cx| cx.notify()));
         subscriptions.extend(downloaded.track(&grid, cx));
+        subscriptions.extend(downloaded.track_shares(&grid, cx));
         Self {
             grid,
             downloaded,
