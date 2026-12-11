@@ -31,7 +31,7 @@ use crate::loadout::{BoardTarget, Loadout};
 use crate::local_messages::describe_library;
 use crate::pages::crosshairs::{added_message, import_job};
 use crate::pages::graphics::ChoicesEdit;
-use crate::pages::graphics::model::{describe_status, version_parts};
+use crate::pages::graphics::model::version_parts;
 use crate::pages::graphics::pictures::PictureIndex;
 use crate::pages::graphics::view::Filter;
 use crate::pages::huds::{card_images, rounded_picture};
@@ -681,14 +681,12 @@ pub(super) fn on_sound_confirm(
 }
 
 impl ProfileDraftEditor {
-    /// Reads, off the UI thread and once per editor, the Graphics page's saved choices for
-    /// Copy, the settings catalogue (the managed version's, else the newest cached one) and
-    /// the setting pictures, and hands the last two to the Graphics widget.
+    /// Reads, off the UI thread and once per editor, the settings catalogue (the managed
+    /// version's, else the newest cached one) and the setting pictures, and hands them to the
+    /// Graphics widget.
     pub(super) fn load_graphics(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let tf2 = tf2_state(cx).read(cx).install().cloned();
         let reading = run_blocking(cx, move |s| {
-            let choices = (s.library.mastercomfig_choices())
-                .map_err(|e| describe_status(&e).into_op(tr!("messages.action.load_mastercomfig")));
             let managed = tf2.and_then(|tf2| match s.library.mastercomfig_status(&tf2) {
                 Ok(MastercomfigStatus::Managed { version, .. }) => Some(version),
                 _ => None,
@@ -697,17 +695,16 @@ impl ProfileDraftEditor {
                 .and_then(|tag| s.store.cached_mastercomfig_catalog(&tag))
                 .or_else(|| newest_cached_catalog(s));
             let pictures = PictureIndex::open(&s.assets.setting_pictures_dir());
-            Ok((choices, catalog, pictures))
+            Ok((catalog, pictures))
         });
         let win = window.window_handle();
         cx.spawn(async move |editor, cx| {
-            let Ok((choices, catalog, pictures)) = reading.await else {
+            let Ok((catalog, pictures)) = reading.await else {
                 return;
             };
             let _ = cx.update(|cx| {
                 win.update(cx, |_, window, cx| {
                     let _ = editor.update(cx, |e, cx| {
-                        e.page_choices = Some(choices);
                         e.graphics.update(cx, |g, cx| {
                             g.set_catalog(catalog.map(Arc::new), window, cx);
                             g.set_pictures(Some(Arc::new(pictures)), cx);
@@ -743,15 +740,6 @@ impl ProfileDraftEditor {
         (self.graphics).update(cx, |g, cx| g.set_choices(choices, window, cx));
     }
 
-    // Copy: the Graphics page's saved choices into the draft; a failed read toasts.
-    fn copy_graphics(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        match self.page_choices.clone() {
-            Some(Ok(Some(choices))) => self.set_graphics(choices, window, cx),
-            Some(Err(err)) => toast_error(window, cx, &err),
-            Some(Ok(None)) | None => {}
-        }
-    }
-
     // Cuts the Graphics sections again only when the rows were rebuilt, rewording them first
     // after a language switch, so a plain redraw reads the last cut.
     pub(super) fn cut_graphics_sections(&mut self, cx: &mut Context<Self>) {
@@ -767,7 +755,7 @@ impl ProfileDraftEditor {
         self.sections_cut += 1;
     }
 
-    // The presets card, the changes strip, then one Settings card headed by Copy over each
+    // The presets card, the changes strip, then one Settings card headed by its help over each
     // category's heading and rows; without a catalogue the card holds a line saying where to
     // get one.
     fn graphics_body(&self, cx: &mut Context<Self>) -> AnyElement {
@@ -775,17 +763,6 @@ impl ProfileDraftEditor {
         let sections = (self.graphics_sections.as_ref()).map(|(_, s)| Rc::clone(s));
         let theme = cx.theme();
         let (muted, border, background) = (theme.muted_foreground, theme.border, theme.background);
-        let no_tf2 = tf2_state(cx).read(cx).install().is_none();
-        let not_managed = matches!(self.page_choices, Some(Ok(None)));
-        let copy = Button::new(ids::PROFILE_GFX_COPY)
-            .ghost()
-            .small()
-            .label(tr!("profiles.editor.gfx_copy"))
-            .disabled(no_tf2 || not_managed || self.page_choices.is_none() || self.busy)
-            .when(not_managed, |b| {
-                b.tooltip(tr!("profiles.editor.gfx_copy_none"))
-            })
-            .on_click(cx.listener(|editor, _, window, cx| editor.copy_graphics(window, cx)));
         let header = h_flex()
             .flex_wrap()
             .items_center()
@@ -807,8 +784,7 @@ impl ProfileDraftEditor {
                     .text_sm()
                     .text_color(muted)
                     .child(tr!("profiles.editor.gfx_settings_help")),
-            )
-            .child(copy);
+            );
         // Clipping drops a flex item's content height as its floor, so the card keeps it.
         let card = v_flex()
             .id(ids::PROFILE_GFX_SETTINGS)

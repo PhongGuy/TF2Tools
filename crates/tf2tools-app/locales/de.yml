@@ -862,8 +862,6 @@ profiles:
     xh_pick_first: "Wähle ein Fadenkreuz und klicke dann auf eine Waffe"
     gfx_settings: "Einstellungen"
     gfx_settings_help: "Die Liste der Grafik-Seite, in diesem Profil gespeichert."
-    gfx_copy: "Von der Grafik-Seite übernehmen"
-    gfx_copy_none: "Installiere zuerst mastercomfig auf der Grafik-Seite"
     gfx_no_catalog: "Öffne einmal die Grafik-Seite, um Einstellungen zu wählen"
     use_current: "Aktuelles übernehmen"
     use_current_label: "Das jetzt Installierte für %{slot} übernehmen"

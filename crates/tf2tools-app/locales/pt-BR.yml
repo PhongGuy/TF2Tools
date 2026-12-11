@@ -863,8 +863,6 @@ profiles:
     xh_pick_first: "Escolha uma mira e depois clique em uma arma"
     gfx_settings: "Configurações"
     gfx_settings_help: "A lista da página de Gráficos, salva neste perfil."
-    gfx_copy: "Copiar da página de Gráficos"
-    gfx_copy_none: "Instale o mastercomfig na página de Gráficos primeiro"
     gfx_no_catalog: "Abra a página de Gráficos uma vez para escolher as configurações"
     use_current: "Usar o atual"
     use_current_label: "Usar o que está instalado agora em %{slot}"

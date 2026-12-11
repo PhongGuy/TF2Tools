@@ -294,7 +294,7 @@ impl Draft {
                     Mode::Set
                 }
                 SlotMode::None => Mode::None,
-                _ => return Err(NotCurrent::Unmanaged),
+                SlotMode::Leave | _ => return Err(NotCurrent::Unmanaged),
             },
             SlotKind::Sounds if setup.unmanaged_sounds => return Err(NotCurrent::Unmanaged),
             SlotKind::Sounds => {
@@ -318,7 +318,7 @@ impl Draft {
                     Mode::Set
                 }
                 SlotMode::None => Mode::None,
-                _ => return Err(NotCurrent::GraphicsOutside),
+                SlotMode::Leave | _ => return Err(NotCurrent::GraphicsOutside),
             },
             SlotKind::Addons if self.addons_need_graphics() => {
                 return Err(NotCurrent::NeedsGraphics);

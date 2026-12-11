@@ -864,8 +864,6 @@ profiles:
     xh_pick_first: "Choisissez un viseur, puis cliquez sur une arme"
     gfx_settings: "Paramètres"
     gfx_settings_help: "La liste de la page Graphismes, enregistrée dans ce profil."
-    gfx_copy: "Copier depuis la page Graphismes"
-    gfx_copy_none: "Installez d'abord mastercomfig sur la page Graphismes"
     gfx_no_catalog: "Ouvrez une fois la page Graphismes pour choisir les réglages"
     use_current: "Utiliser l'actuel"
     use_current_label: "Utiliser ce qui est installé pour %{slot}"

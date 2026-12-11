@@ -159,7 +159,7 @@ fn a_sound_row_puts_play_before_its_select(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn copy_heads_the_graphics_settings_card(cx: &mut TestAppContext) {
+fn use_current_sits_beside_the_mode_pill_in_each_slot_header(cx: &mut TestAppContext) {
     let env = support::env();
     let s = support::shell_window(cx, &env, found(&env));
     support::seed_managed_mastercomfig(&env, "9.100.1", "medium");
@@ -172,26 +172,20 @@ fn copy_heads_the_graphics_settings_card(cx: &mut TestAppContext) {
     support::wait_real(cx, "the rows", |cx| {
         support::present(cx, s.win, gfx.id(ids::graphics_row("fpscap")))
     });
-    let card = support::bounds_of(cx, s.win, ids::PROFILE_GFX_SETTINGS).unwrap();
-    let copy = support::bounds_of(cx, s.win, ids::PROFILE_GFX_COPY).unwrap();
-    let row = support::bounds_of(cx, s.win, gfx.id(ids::graphics_row("fpscap"))).unwrap();
-    let presets = support::bounds_of(
-        cx,
-        s.win,
-        gfx.id(ids::graphics_preset(tf2tools_core::Preset::Low)),
-    )
-    .unwrap();
-    assert!(
-        card.top() > presets.bottom(),
-        "the card comes after the presets"
-    );
-    assert!(card.contains(&copy.center()), "{copy:?} in {card:?}");
-    assert!(card.contains(&row.center()), "{row:?} in {card:?}");
-    assert!(copy.bottom() <= row.top(), "Copy heads the rows");
-    assert!(
-        copy.right() >= card.right() - px(32.),
-        "Copy sits at the header's right: {copy:?}"
-    );
+    for slot in ["hud", "sounds", "crosshairs", "graphics", "addons"] {
+        let card = support::bounds_of(cx, s.win, ids::profile_slot(slot)).unwrap();
+        let button = support::bounds_of(cx, s.win, ids::profile_slot_use_current(slot)).unwrap();
+        let pill = support::bounds_of(cx, s.win, ids::profile_slot_modes(slot)).unwrap();
+        assert!(
+            card.contains(&button.center()),
+            "{slot}: {button:?} in {card:?}"
+        );
+        assert!(button.right() <= pill.left(), "{slot}: left of the pill");
+        assert!(
+            button.top() < pill.bottom() && pill.top() < button.bottom(),
+            "{slot}: on the pill's line"
+        );
+    }
 }
 
 // The Graphics card's Custom stays in the preset bar beside the ranked four while they fit.

@@ -839,8 +839,6 @@ profiles:
     xh_pick_first: "Pick a crosshair, then click a weapon"
     gfx_settings: "Settings"
     gfx_settings_help: "The Graphics page's list, saved to this profile."
-    gfx_copy: "Copy from the Graphics page"
-    gfx_copy_none: "Install mastercomfig on the Graphics page first"
     gfx_no_catalog: "Open the Graphics page once to choose settings"
     use_current: "Use current"
     use_current_label: "Use what's installed now for %{slot}"

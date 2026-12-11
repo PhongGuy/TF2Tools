@@ -861,8 +861,6 @@ profiles:
     xh_pick_first: "先选一个准星，再点击一把武器"
     gfx_settings: "设置"
     gfx_settings_help: "图形页面的列表，保存到此配置文件。"
-    gfx_copy: "从图形页面复制"
-    gfx_copy_none: "请先在图形页面安装 mastercomfig"
     gfx_no_catalog: "先打开一次图形页面再选择设置"
     use_current: "使用当前"
     use_current_label: "将%{slot}设为当前已安装的内容"

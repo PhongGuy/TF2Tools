@@ -19,8 +19,8 @@ use gpui_kit::{
 use std::cell::Cell;
 use std::rc::Rc;
 use tf2tools_core::{
-    AddonName, Choices, CrosshairRef, CurrentSetup, LogLevel, NewLogEntry, Profile, ProfileError,
-    ProfileId, SoundId, SoundKind,
+    AddonName, CrosshairRef, CurrentSetup, LogLevel, NewLogEntry, Profile, ProfileError, ProfileId,
+    SoundId, SoundKind,
 };
 
 use super::ProfilesPage;
@@ -141,8 +141,6 @@ pub struct ProfileDraftEditor {
     pub(super) image_viewer: String,
     /// The Graphics body's presets, changes and rows over the draft's choices.
     pub(super) graphics: Entity<GraphicsChoicesEditor>,
-    /// The Graphics page's saved choices for Copy; None until the read lands.
-    pub(super) page_choices: Option<Result<Option<Choices>, OpError>>,
     /// What is installed now, for the Use current buttons; None until the first read lands.
     current: Option<Result<CurrentSetup, OpError>>,
     /// A Use current click is re-reading what is installed.
@@ -238,7 +236,6 @@ impl ProfileDraftEditor {
         });
         Self {
             graphics,
-            page_choices: None,
             current: None,
             reading_current: false,
             narrow: false,
