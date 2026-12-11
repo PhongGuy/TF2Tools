@@ -89,6 +89,27 @@ impl Mode {
     }
 }
 
+/// Why Use current cannot fill a slot from what is installed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NotCurrent {
+    /// The game holds an item TF2Tools did not install, or several HUDs.
+    Unmanaged,
+    /// The library assigns crosshairs that were removed from TF2.
+    OutOfGame,
+    /// mastercomfig is installed but not managed by TF2Tools.
+    GraphicsOutside,
+    /// Add-ons cannot be Set while the draft's Graphics is None.
+    NeedsGraphics,
+}
+
+/// What Use current would do to one slot of the draft.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CurrentFill {
+    Differs,
+    Same,
+    Unavailable(NotCurrent),
+}
+
 /// A library item in the draft; two are equal when they name the same folder.
 #[derive(Debug, Clone)]
 pub struct Picked<T> {
@@ -247,39 +268,86 @@ impl Draft {
         d
     }
 
-    /// The new-draft fill: name empty; HUD copied (Set, None or Leave); Sounds and Crosshairs
-    /// Set, or Leave when the game has ones the library did not install or, for Crosshairs,
-    /// has none of the assigned ones; Graphics copied; Add-ons Set to the installed ones with
-    /// Only these, or Leave when Graphics is None.
+    /// The new-draft fill: name empty, then `use_current` on each slot in page order, a slot
+    /// it refuses left as Leave. Graphics fills before Add-ons, so Add-ons sees its mode.
     pub fn from_current(setup: &CurrentSetup, addon_name: &dyn Fn(&AddonName) -> String) -> Self {
-        let graphics = Mode::of(&setup.graphics);
-        let addons = if graphics == Mode::None {
-            Mode::Leave
-        } else {
-            Mode::Set
-        };
-        let set_unless = |unmanaged: bool| if unmanaged { Mode::Leave } else { Mode::Set };
-        let modes = [
-            Mode::of(&setup.hud),
-            set_unless(setup.unmanaged_sounds),
-            set_unless(setup.unmanaged_crosshairs || setup.crosshairs_out_of_game),
-            graphics,
-            addons,
-        ];
-        let mut d = Self::empty(String::new(), modes);
-        d.hud = setup.hud.as_set().map(Picked::kept);
-        d.hit = setup.sounds.hit.as_ref().map(Picked::kept);
-        d.kill = setup.sounds.kill.as_ref().map(Picked::kept);
-        d.crosshairs = setup.crosshairs.iter().map(WeaponPick::kept).collect();
-        if let Some(g) = setup.graphics.as_set() {
-            d.graphics = g.choices.clone();
+        let mut d = Self::empty(String::new(), [Mode::Leave; 5]);
+        for slot in SlotKind::ALL {
+            let _ = d.use_current(slot, setup, addon_name);
         }
-        if addons == Mode::Set {
-            d.addons = kept_addons(&setup.addons, addon_name);
-            d.only_these = true;
-        }
-        d.sort();
         d
+    }
+
+    /// Fills `slot` from what `setup` says is installed and switches it to Set (None for no
+    /// HUD or no mastercomfig). Refuses, changing nothing, when the game's item is not one the
+    /// library can name, or Add-ons while Graphics is None.
+    pub fn use_current(
+        &mut self,
+        slot: SlotKind,
+        setup: &CurrentSetup,
+        addon_name: &dyn Fn(&AddonName) -> String,
+    ) -> Result<(), NotCurrent> {
+        let mode = match slot {
+            SlotKind::Hud => match &setup.hud {
+                SlotMode::Set(item) => {
+                    self.hud = Some(Picked::kept(item));
+                    Mode::Set
+                }
+                SlotMode::None => Mode::None,
+                _ => return Err(NotCurrent::Unmanaged),
+            },
+            SlotKind::Sounds if setup.unmanaged_sounds => return Err(NotCurrent::Unmanaged),
+            SlotKind::Sounds => {
+                self.hit = setup.sounds.hit.as_ref().map(Picked::kept);
+                self.kill = setup.sounds.kill.as_ref().map(Picked::kept);
+                Mode::Set
+            }
+            SlotKind::Crosshairs if setup.crosshairs_out_of_game => {
+                return Err(NotCurrent::OutOfGame);
+            }
+            SlotKind::Crosshairs if setup.unmanaged_crosshairs => {
+                return Err(NotCurrent::Unmanaged);
+            }
+            SlotKind::Crosshairs => {
+                self.crosshairs = setup.crosshairs.iter().map(WeaponPick::kept).collect();
+                Mode::Set
+            }
+            SlotKind::Graphics => match &setup.graphics {
+                SlotMode::Set(g) => {
+                    self.graphics = g.choices.clone();
+                    Mode::Set
+                }
+                SlotMode::None => Mode::None,
+                _ => return Err(NotCurrent::GraphicsOutside),
+            },
+            SlotKind::Addons if self.addons_need_graphics() => {
+                return Err(NotCurrent::NeedsGraphics);
+            }
+            SlotKind::Addons => {
+                self.addons = kept_addons(&setup.addons, addon_name);
+                self.only_these = true;
+                Mode::Set
+            }
+        };
+        self.sort();
+        self.set_mode(slot, mode);
+        Ok(())
+    }
+
+    /// What Use current on `slot` would do to this draft: change it, leave it as it is, or
+    /// nothing at all, and why.
+    pub fn current_fill(
+        &self,
+        slot: SlotKind,
+        setup: &CurrentSetup,
+        addon_name: &dyn Fn(&AddonName) -> String,
+    ) -> CurrentFill {
+        let mut filled = self.clone();
+        match filled.use_current(slot, setup, addon_name) {
+            Err(why) => CurrentFill::Unavailable(why),
+            Ok(()) if filled.slot_differs(slot, self) => CurrentFill::Differs,
+            Ok(()) => CurrentFill::Same,
+        }
     }
 
     fn sort(&mut self) {
@@ -385,24 +453,30 @@ impl Draft {
         self.mode(SlotKind::Graphics) == Mode::None
     }
 
-    /// Dirty: the trimmed names differ, a mode differs, or a Set slot's content differs.
+    /// Dirty: the trimmed names differ, or any slot differs.
     pub fn differs_from(&self, baseline: &Draft) -> bool {
-        if self.name.trim() != baseline.name.trim() || self.modes != baseline.modes {
+        self.name.trim() != baseline.name.trim()
+            || SlotKind::ALL
+                .into_iter()
+                .any(|slot| self.slot_differs(slot, baseline))
+    }
+
+    /// `slot`'s mode differs from `other`'s, or both are Set and their content differs.
+    pub fn slot_differs(&self, slot: SlotKind, other: &Draft) -> bool {
+        if self.mode(slot) != other.mode(slot) {
             return true;
         }
-        SlotKind::ALL
-            .into_iter()
-            .filter(|&slot| self.mode(slot) == Mode::Set)
-            .any(|slot| match slot {
-                SlotKind::Hud => self.hud != baseline.hud,
-                SlotKind::Sounds => self.hit != baseline.hit || self.kill != baseline.kill,
-                SlotKind::Crosshairs => sorted_crosshairs(self) != sorted_crosshairs(baseline),
-                SlotKind::Graphics => self.graphics != baseline.graphics,
+        self.mode(slot) == Mode::Set
+            && match slot {
+                SlotKind::Hud => self.hud != other.hud,
+                SlotKind::Sounds => self.hit != other.hit || self.kill != other.kill,
+                SlotKind::Crosshairs => sorted_crosshairs(self) != sorted_crosshairs(other),
+                SlotKind::Graphics => self.graphics != other.graphics,
                 SlotKind::Addons => {
-                    self.only_these != baseline.only_these
-                        || sorted_addons(self) != sorted_addons(baseline)
+                    self.only_these != other.only_these
+                        || sorted_addons(self) != sorted_addons(other)
                 }
-            })
+            }
     }
 
     /// Name as typed; Set slots from their content (HUD Set without a pick saves as None).

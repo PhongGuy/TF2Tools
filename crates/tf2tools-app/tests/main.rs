@@ -220,6 +220,7 @@ mod profile_editor_look;
 mod profile_editor_open;
 mod profile_editor_slots;
 mod profile_summary;
+mod profile_use_current;
 mod profiles;
 mod profiles_apply;
 mod profiles_layout;
