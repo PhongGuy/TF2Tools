@@ -11,9 +11,9 @@ use super::{StoreClient, StoreKind};
 use crate::archive::VPK_MAGIC;
 use crate::error::{ApplyModulesError, InstallMastercomfigError, ModuleCatalogError, QueryError};
 use crate::library::{
-    Choices, IoFailure, ModuleCatalog, back_up, game_custom_dir, io_at, modules_cfg_path,
-    read_choices, record_install, remove_file_if_present, save_modules, write_modules_cfg,
-    write_setup_hook, written_by_us,
+    AppliedModules, Choices, ForeignModules, IoFailure, ModuleCatalog, back_up, game_custom_dir,
+    io_at, modules_cfg_path, read_choices, read_player_modules, record_install,
+    remove_file_if_present, save_modules, write_modules_cfg, write_setup_hook, written_by_us,
 };
 use crate::templates::{BASE_VPK, override_vpk};
 use crate::tf2::Tf2Install;
@@ -233,12 +233,14 @@ impl StoreClient {
         Ok(release.tag().to_owned())
     }
 
-    /// Holds the download lock. Refuses an unmanaged install and, unless `replace_foreign`, a
-    /// `tf/cfg/overrides/modules.cfg` that exists and whose first line is not MODULES_HEADER; with
-    /// it, that file is renamed, right before the write, to the first free of modules.cfg.bak,
-    /// .bak.1, .bak.2, ... Writes MODULES_HEADER and one line per kept choice in catalog order
-    /// (`name=value`, `alias name` for NotSet) and saves the kept choices' modules
-    /// (`{"name":"value"|null}`). Returns the dropped names (`Choices::retain_known`).
+    /// Holds the download lock. Refuses an unmanaged install, and with `ForeignModules::Refuse`
+    /// a `tf/cfg/overrides/modules.cfg` that exists and whose first line is not MODULES_HEADER.
+    /// With Import that file's module lines are read in (`Choices::imported`: the saved choices,
+    /// then the file's, then what `choices` changed), and the file is renamed unchanged, right
+    /// before the write, to the first free of modules.cfg.bak, .bak.1, ... Writes MODULES_HEADER
+    /// and one line per kept choice in catalog order (`name=value`, `alias name` for NotSet) and
+    /// saves the kept choices' modules (`{"name":"value"|null}`). Returns the dropped names
+    /// (`Choices::retain_known`) and the file's lines the catalog does not know.
     /// `choices.preset()` is not written; the saved preset stays. A write that fails after the
     /// override swap heals on the next apply, since the saved mask still differs.
     pub async fn apply_mastercomfig_modules(
@@ -246,8 +248,8 @@ impl StoreClient {
         install: &Tf2Install,
         catalog: &ModuleCatalog,
         choices: &Choices,
-        replace_foreign: bool,
-    ) -> Result<Vec<String>, ApplyModulesError> {
+        foreign_file: ForeignModules,
+    ) -> Result<AppliedModules, ApplyModulesError> {
         let _turn = self.download_lock.lock().await;
         let database = |e: rusqlite::Error| ApplyModulesError::Database {
             message: e.to_string(),
@@ -256,18 +258,22 @@ impl StoreClient {
         let saved = read_choices(&self.db)
             .map_err(database)?
             .ok_or(ApplyModulesError::NotManaged)?;
-        let mut kept = choices.clone();
-        let dropped = kept.retain_known(catalog);
-
         // Every refusal comes before the first change, so a refused apply leaves all as it was.
         let path = modules_cfg_path(install);
         let foreign = path.try_exists().map_err(|source| ApplyModulesError::Io {
             path: path.clone(),
             source,
         })? && !written_by_us(&path)?;
-        if foreign && !replace_foreign {
+        if foreign && foreign_file == ForeignModules::Refuse {
             return Err(ApplyModulesError::ForeignModulesCfg { path });
         }
+        let (mut kept, unread) = if foreign {
+            let (file, unread) = read_player_modules(install, catalog)?;
+            (Choices::imported(&saved, file, choices), unread)
+        } else {
+            (choices.clone(), Vec::new())
+        };
+        let dropped = kept.retain_known(catalog);
         // The saved mask, not the files on disk, decides: addon-era overrides stay until it
         // changes.
         let mask = kept.override_mask();
@@ -280,7 +286,7 @@ impl StoreClient {
         }
         write_modules_cfg(&path, catalog, &kept)?;
         save_modules(&self.db, &kept).map_err(database)?;
-        Ok(dropped)
+        Ok(AppliedModules::new(dropped, unread))
     }
 
     /// Replaces the override VPK with the one for `mask` (none for 0): the new one is downloaded

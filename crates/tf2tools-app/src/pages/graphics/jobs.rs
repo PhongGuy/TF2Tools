@@ -5,8 +5,8 @@ use std::sync::Arc;
 
 use gpui_kit::{AnyWindowHandle, App, AsyncApp, SharedString};
 use tf2tools_core::{
-    ApplyModulesError, Choices, Library, MastercomfigStatus, ModuleCatalog, StoreClient, StoreKind,
-    Tf2Install,
+    AppliedModules, ApplyModulesError, Choices, ForeignModules, Library, MastercomfigStatus,
+    ModuleCatalog, StoreClient, StoreKind, Tf2Install,
 };
 
 use super::model::{SettingsNote, catalog_note, describe_apply_modules, describe_install};
@@ -120,10 +120,10 @@ async fn reapply_choices(
         }
     };
     match store
-        .apply_mastercomfig_modules(tf2, &catalog, &choices, false)
+        .apply_mastercomfig_modules(tf2, &catalog, &choices, ForeignModules::Refuse)
         .await
     {
-        Ok(dropped) => (dropped, false),
+        Ok(applied) => (applied.dropped().to_vec(), false),
         Err(e) => {
             tracing::warn!("mastercomfig settings after install: {e}");
             (
@@ -147,16 +147,17 @@ pub enum ModulesFailure {
     Op(OpError),
 }
 
-/// Applies `choices` through core on the tokio bridge. With `guard_tf2` it first refuses while
-/// TF2 runs (`close_tf2()`). Resolves to the dropped module names. Errors are titled `save_failed()`.
+/// Applies `choices` through core on the tokio bridge, treating a player's own modules.cfg as
+/// `foreign` says. With `guard_tf2` it first refuses while TF2 runs (`close_tf2()`). Resolves to
+/// what the apply left out. Errors are titled `save_failed()`.
 pub fn apply_modules(
     tf2: Tf2Install,
     catalog: Arc<ModuleCatalog>,
     choices: Choices,
     guard_tf2: bool,
-    replace_foreign: bool,
+    foreign: ForeignModules,
     cx: &mut App,
-) -> impl Future<Output = Result<Vec<String>, ModulesFailure>> + 'static + use<> {
+) -> impl Future<Output = Result<AppliedModules, ModulesFailure>> + 'static + use<> {
     let store = cx.global::<Services>().store.clone();
     let probe = Tf2Probe::get(cx);
     if !tokio_bridge::is_running(cx) {
@@ -172,7 +173,7 @@ pub fn apply_modules(
                 .map_err(ModulesFailure::Op)?;
         }
         store
-            .apply_mastercomfig_modules(&tf2, &catalog, &choices, replace_foreign)
+            .apply_mastercomfig_modules(&tf2, &catalog, &choices, foreign)
             .await
             .map_err(|e| {
                 if let ApplyModulesError::ForeignModulesCfg { .. } = e {

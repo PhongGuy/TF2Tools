@@ -1023,6 +1023,10 @@ confirm:
     title: "mastercomfig necessário"
     body: "Este add-on precisa do mastercomfig. Instalar os dois?"
     ok: "Instalar os dois"
+  import_modules_cfg:
+    title: "Trazer o seu modules.cfg?"
+    body: "As configurações dele são lidas; o que o TF2Tools não consegue ler fica no modules.cfg.bak."
+    ok: "Trazer"
   discard_changes:
     title: "Alterações não salvas"
     body: "Você tem alterações não salvas. Descartá-las?"
@@ -3183,6 +3187,10 @@ install_parts:
 graphics:
   no_tf2: "Defina a pasta do TF2 nas Configurações para usar o mastercomfig."
   running: "O TF2 está em execução. Suas mudanças valem a partir da próxima vez que ele abrir."
+  backup:
+    found: "Encontramos configurações do seu modules.cfg antigo."
+    restore: "Trazer de volta"
+    dismiss: "Dispensar"
   status:
     not_installed: "O mastercomfig não está instalado"
     install_hint: "Instale-o para escolher uma predefinição gráfica."
@@ -3215,6 +3223,10 @@ graphics:
     dropped_title: "Algumas configurações voltaram à predefinição"
     dropped: "Estas configurações não existem nesta versão do mastercomfig e voltaram à predefinição: %{names}."
     own_kept: "Seu próprio modules.cfg foi mantido, então as configurações abaixo não estão em uso. Altere uma para usá-las no lugar."
+    imported_title: "Seu modules.cfg foi lido"
+    restored_title: "Configurações trazidas de volta"
+    restored: "As configurações do seu modules.cfg antigo voltaram a ser usadas."
+    backup_unread: "Estas linhas do modules.cfg.bak não puderam ser lidas e continuam lá: %{lines}."
   activity:
     imported: { one: "%{count} configuração importada do seu modules.cfg.", other: "%{count} configurações importadas do seu modules.cfg." }
     changed: { one: "%{count} configuração do mastercomfig alterada", other: "%{count} configurações do mastercomfig alteradas" }

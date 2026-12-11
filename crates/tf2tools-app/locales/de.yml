@@ -1022,6 +1022,10 @@ confirm:
     title: "mastercomfig benötigt"
     body: "Dieses Add-on benötigt mastercomfig. Beides installieren?"
     ok: "Beides installieren"
+  import_modules_cfg:
+    title: "Deine modules.cfg übernehmen?"
+    body: "Ihre Einstellungen werden eingelesen; was TF2Tools nicht lesen kann, bleibt in modules.cfg.bak."
+    ok: "Übernehmen"
   discard_changes:
     title: "Ungespeicherte Änderungen"
     body: "Du hast ungespeicherte Änderungen. Möchtest du sie verwerfen?"
@@ -3182,6 +3186,10 @@ install_parts:
 graphics:
   no_tf2: "Lege den TF2-Ordner in den Einstellungen fest, um mastercomfig zu nutzen."
   running: "TF2 läuft. Deine Änderungen wirken ab dem nächsten Start von TF2."
+  backup:
+    found: "Einstellungen aus deiner alten modules.cfg gefunden."
+    restore: "Zurückholen"
+    dismiss: "Ausblenden"
   status:
     not_installed: "mastercomfig ist nicht installiert"
     install_hint: "Installiere es, um eine Grafik-Voreinstellung zu wählen."
@@ -3214,6 +3222,10 @@ graphics:
     dropped_title: "Einige Einstellungen sind zur Voreinstellung zurückgekehrt"
     dropped: "Diese Einstellungen gibt es in dieser mastercomfig-Version nicht, daher gilt wieder die Voreinstellung: %{names}."
     own_kept: "Deine eigene modules.cfg wurde behalten, daher werden die Einstellungen unten nicht verwendet. Ändere eine davon, um sie stattdessen zu verwenden."
+    imported_title: "Deine modules.cfg wurde eingelesen"
+    restored_title: "Einstellungen zurückgeholt"
+    restored: "Die Einstellungen aus deiner alten modules.cfg gelten wieder."
+    backup_unread: "Diese Zeilen in modules.cfg.bak konnten nicht gelesen werden und bleiben dort: %{lines}."
   activity:
     imported: { one: "%{count} Einstellung aus deiner modules.cfg übernommen.", other: "%{count} Einstellungen aus deiner modules.cfg übernommen." }
     changed: { one: "%{count} mastercomfig-Einstellung geändert", other: "%{count} mastercomfig-Einstellungen geändert" }

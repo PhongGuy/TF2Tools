@@ -9,10 +9,11 @@ use support::graphics::{
 };
 use tf2tools_app::ids;
 
-const REPLACE: &str = "TF2 already has a modules.cfg that TF2Tools didn't write. Your file is kept as a backup next to it.";
+const REPLACE: &str =
+    "Its settings are read in; anything TF2Tools can't read stays in modules.cfg.bak.";
 
 #[gpui_kit::test]
-fn a_foreign_modules_cfg_is_replaced_only_after_asking(cx: &mut TestAppContext) {
+fn a_foreign_modules_cfg_is_brought_in_only_after_asking(cx: &mut TestAppContext) {
     let env = support::env();
     let s = support::shell_window(cx, &env, found(&env));
     support::seed_managed_mastercomfig(&env, "9.100.1", "medium");
@@ -227,4 +228,81 @@ fn a_fresh_install_leaves_the_player_s_own_modules_cfg_alone(cx: &mut TestAppCon
 fn a_fresh_install_writes_no_modules_cfg(cx: &mut TestAppContext) {
     let env = fresh_install(cx, None);
     assert_eq!(modules_cfg(&env), None);
+}
+
+const FOUND: &str = "Found settings from your old modules.cfg.";
+
+// A managed 9.100.1 with its catalog cached and `text` as an old modules.cfg.bak.
+fn with_backup(cx: &mut TestAppContext, text: &str) -> (support::Env, support::ShellWindow) {
+    let env = support::env();
+    let s = support::shell_window(cx, &env, found(&env));
+    support::seed_managed_mastercomfig(&env, "9.100.1", "medium");
+    support::seed_mastercomfig_catalog(&env, "9.100.1");
+    write_backup(&env, text);
+    (env, s)
+}
+
+fn write_backup(env: &support::Env, text: &str) {
+    let bak = env.game.join("tf/cfg/overrides/modules.cfg.bak");
+    std::fs::create_dir_all(bak.parent().unwrap()).unwrap();
+    std::fs::write(bak, text).unwrap();
+}
+
+fn offered(cx: &mut TestAppContext, s: &support::ShellWindow) -> bool {
+    support::present(cx, s.win, ids::GRAPHICS_BACKUP)
+}
+
+#[gpui_kit::test]
+fn an_old_backup_is_offered_until_dismissed_and_again_once_it_changes(cx: &mut TestAppContext) {
+    let (env, s) = with_backup(cx, "fpscap=60\n");
+    let page = open(cx, &s);
+    wait_for_list(cx, &s, &page);
+    support::wait_real(cx, "the offer", |cx| offered(cx, &s));
+    assert_eq!(
+        support::label_of(cx, s.win, ids::GRAPHICS_BACKUP_TEXT).as_deref(),
+        Some(FOUND)
+    );
+
+    support::click_id(cx, s.win, ids::GRAPHICS_BACKUP_DISMISS);
+    support::wait_real(cx, "the banner to go", |cx| !offered(cx, &s));
+    // A change reloads the page; the dismissed backup stays hidden.
+    choose(cx, &page, "fpscap", Some(value("120")));
+    idle(cx, &page);
+    assert!(!offered(cx, &s));
+    assert_eq!(
+        saved(cx, &page, "fpscap"),
+        Some(value("120")),
+        "nothing was brought back"
+    );
+
+    write_backup(&env, "fpscap=75\n");
+    choose(cx, &page, "fpscap", Some(value("144")));
+    idle(cx, &page);
+    support::wait_real(cx, "the changed backup's offer", |cx| offered(cx, &s));
+}
+
+#[gpui_kit::test]
+fn bringing_a_backup_back_applies_its_settings_and_names_what_stays(cx: &mut TestAppContext) {
+    let (env, s) = with_backup(cx, "fpscap=60\nlod=low\nbind x y\n");
+    let page = open(cx, &s);
+    wait_for_list(cx, &s, &page);
+    support::wait_real(cx, "the offer", |cx| offered(cx, &s));
+
+    support::click_id(cx, s.win, ids::GRAPHICS_BACKUP_RESTORE);
+    support::wait_real(cx, "the settings to come back", |cx| {
+        saved(cx, &page, "fpscap") == Some(value("60"))
+    });
+    idle(cx, &page);
+    toasted(cx, &s, "couldn't be read and stay there: bind x y.");
+    assert_eq!(saved(cx, &page, "lod"), Some(value("low")));
+    assert_eq!(
+        modules_cfg(&env).as_deref(),
+        Some(format!("{HEADER}lod=low\nfpscap=60\n").as_str())
+    );
+    assert!(!offered(cx, &s), "its settings are in use now");
+    let bak = env.game.join("tf/cfg/overrides/modules.cfg.bak");
+    assert_eq!(
+        std::fs::read_to_string(bak).unwrap(),
+        "fpscap=60\nlod=low\nbind x y\n"
+    );
 }

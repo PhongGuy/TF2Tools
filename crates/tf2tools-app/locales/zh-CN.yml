@@ -1021,6 +1021,10 @@ confirm:
     title: "需要 mastercomfig"
     body: "此插件需要 mastercomfig。要同时安装两者吗？"
     ok: "同时安装"
+  import_modules_cfg:
+    title: "导入你的 modules.cfg？"
+    body: "会读取其中的设置；TF2Tools 无法读取的内容保留在 modules.cfg.bak 中。"
+    ok: "导入"
   discard_changes:
     title: "未保存的更改"
     body: "有未保存的更改。要放弃这些更改吗？"
@@ -3181,6 +3185,10 @@ install_parts:
 graphics:
   no_tf2: "请在设置中指定 TF2 文件夹以使用 mastercomfig。"
   running: "TF2 正在运行。你的更改将在下次启动时生效。"
+  backup:
+    found: "找到了你旧 modules.cfg 中的设置。"
+    restore: "恢复这些设置"
+    dismiss: "忽略"
   status:
     not_installed: "未安装 mastercomfig"
     install_hint: "安装后即可选择图形预设。"
@@ -3213,6 +3221,10 @@ graphics:
     dropped_title: "部分设置已恢复为预设值"
     dropped: "此 mastercomfig 版本中没有以下设置，已恢复为预设值：%{names}。"
     own_kept: "已保留您自己的 modules.cfg，因此下方的设置不会生效。更改其中任意一项即可改用这些设置。"
+    imported_title: "已读取你的 modules.cfg"
+    restored_title: "设置已恢复"
+    restored: "你旧 modules.cfg 中的设置已重新生效。"
+    backup_unread: "modules.cfg.bak 中的这些行无法读取，仍保留在那里：%{lines}。"
   activity:
     imported: { other: "已从您的 modules.cfg 导入 %{count} 项设置。" }
     changed: { other: "已更改 %{count} 项 mastercomfig 设置" }

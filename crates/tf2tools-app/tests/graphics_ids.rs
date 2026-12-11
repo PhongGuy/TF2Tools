@@ -67,7 +67,7 @@ fn collect_when(
 
 // Walks one shell through each state that draws ids of its own: every install state, the
 // list before and after a change, open pictures with and without a difference, an open
-// Select, an empty search and a missing TF2.
+// Select, an empty search, an old modules.cfg.bak's offer and a missing TF2.
 #[gpui_kit::test]
 fn every_graphics_id_is_drawn_in_some_page_state(cx: &mut TestAppContext) {
     let env = support::env();
@@ -143,6 +143,13 @@ fn every_graphics_id_is_drawn_in_some_page_state(cx: &mut TestAppContext) {
 
     search(cx, &s, &page, "zzz");
     collect(cx, &s, &mut seen);
+
+    let backup = env.game.join("tf/cfg/overrides/modules.cfg.bak");
+    std::fs::create_dir_all(backup.parent().unwrap()).unwrap();
+    std::fs::write(&backup, "fpscap=60\n").unwrap();
+    let page = revisit(cx, &s);
+    wait_for_list(cx, &s, &page);
+    collect_when(cx, &s, ids::GRAPHICS_BACKUP.into(), &mut seen);
 
     cx.update(|cx| {
         s.tf2.update(cx, |state, cx| {

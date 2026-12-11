@@ -90,23 +90,30 @@ fn without_a_cached_catalog_graphics_fails_and_the_profile_stays_inactive(
 }
 
 #[gpui_kit::test]
-fn a_foreign_modules_cfg_fails_graphics_with_its_reason(cx: &mut gpui_kit::TestAppContext) {
+fn a_foreign_modules_cfg_is_read_in_and_kept_as_a_backup(cx: &mut gpui_kit::TestAppContext) {
     let env = support::env();
     let s = support::shell_window(cx, &env, found(&env));
     support::seed_managed_mastercomfig(&env, "9.100.1", "medium");
     support::seed_mastercomfig_catalog(&env, "9.100.1");
     let cfg = env.game.join("tf/cfg/overrides/modules.cfg");
     std::fs::create_dir_all(cfg.parent().unwrap()).unwrap();
-    std::fs::write(&cfg, "lod=low\n").unwrap();
+    std::fs::write(&cfg, "lod=low\nbind x y\n").unwrap();
     let potato = graphics_only(&s, "Potato");
     open(cx, &s);
     support::click_apply(cx, s.win, &potato);
     assert_eq!(
         toast(cx, &s),
-        "Couldn't apply Potato. Graphics: Your modules.cfg was not written by TF2Tools; open the Graphics page to replace it."
+        "Potato applied. TF2 picks it up the next time it starts."
     );
-    assert_eq!(std::fs::read_to_string(&cfg).unwrap(), "lod=low\n");
-    assert_eq!(s.services.library.active_profile().unwrap(), None);
+    assert_eq!(
+        modules_cfg(&env).as_deref(),
+        Some(format!("{HEADER}lod=low\nfpscap=60\n").as_str())
+    );
+    assert_eq!(
+        std::fs::read_to_string(cfg.with_file_name("modules.cfg.bak")).unwrap(),
+        "lod=low\nbind x y\n"
+    );
+    assert_eq!(s.services.library.active_profile().unwrap(), Some(potato));
 }
 
 #[gpui_kit::test]

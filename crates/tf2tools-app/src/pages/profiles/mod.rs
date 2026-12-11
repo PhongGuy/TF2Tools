@@ -28,8 +28,9 @@ use gpui_kit::{
 
 use tf2tools_core::{
     AddonName, ApplyProfileError, ApplyProfileReport, ApplyStep, Choices, CrosshairRef,
-    ExternalHud, HudEntry, LogLevel, MastercomfigStatus, MissingItem, MissingKind, NewLogEntry,
-    Profile, ProfileError, ProfileId, SoundEntry, SoundKind, StoreItemId, StoreKind, Tf2Install,
+    ExternalHud, ForeignModules, HudEntry, LogLevel, MastercomfigStatus, MissingItem, MissingKind,
+    NewLogEntry, Profile, ProfileError, ProfileId, SoundEntry, SoundKind, StoreItemId, StoreKind,
+    Tf2Install,
 };
 
 use self::draft_editor::{EditorEvent, ProfileDraftEditor};
@@ -1237,7 +1238,8 @@ async fn finish_apply(
 }
 
 // Applies `choices` as the Graphics page saves them, against the cached settings catalogue of
-// the installed release; the reason it could not, if any.
+// the installed release, reading in a modules.cfg the player wrote; the reason it could not,
+// if any.
 async fn modules_phase(choices: Choices, tf2: Tf2Install, cx: &mut AsyncApp) -> Option<String> {
     let reading_tf2 = tf2.clone();
     let reading = cx.update(|cx| {
@@ -1253,8 +1255,16 @@ async fn modules_phase(choices: Choices, tf2: Tf2Install, cx: &mut AsyncApp) -> 
     let Some(catalog) = reading.await.ok().flatten() else {
         return Some(model::modules_no_catalog().to_string());
     };
-    let applying =
-        cx.update(|cx| jobs::apply_modules(tf2, Arc::new(catalog), choices, false, false, cx));
+    let applying = cx.update(|cx| {
+        jobs::apply_modules(
+            tf2,
+            Arc::new(catalog),
+            choices,
+            false,
+            ForeignModules::Import,
+            cx,
+        )
+    });
     match applying.await {
         Ok(_) => None,
         Err(ModulesFailure::Foreign) => Some(model::modules_foreign().to_string()),

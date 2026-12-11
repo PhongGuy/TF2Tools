@@ -1914,17 +1914,6 @@ mod tests {
         ),
         ("shell/confirm.rs", "Remove", DIALOG_ELSEWHERE),
         (
-            "shell/confirm.rs",
-            "Replace your modules.cfg?",
-            DIALOG_ELSEWHERE,
-        ),
-        (
-            "shell/confirm.rs",
-            "TF2 already has a modules.cfg that TF2Tools didn't write. Your file is kept as a backup next to it.",
-            DIALOG_ELSEWHERE,
-        ),
-        ("shell/confirm.rs", "Replace it", DIALOG_ELSEWHERE),
-        (
             "shell/root.rs",
             "TF2Tools",
             "a proper noun, the loading screen's title",
