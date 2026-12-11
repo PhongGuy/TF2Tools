@@ -363,8 +363,7 @@ hud_store:
   all:
     not_synced: "Noch nicht synchronisiert"
   source:
-    curated: "Kuratiert"
-  tab:
+    all: "Alle"
     curated: "Kuratiert"
   curated:
     source: "Kuratierte HUDs von hud-db."

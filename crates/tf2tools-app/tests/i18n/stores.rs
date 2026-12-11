@@ -11,8 +11,8 @@ use tf2tools_app::pages::addon_store::gamebanana_tab::{AddonTab, search_placehol
 use tf2tools_app::pages::addon_store::model::AddonState;
 use tf2tools_app::pages::addon_store::{InfoLink, info_links, info_text};
 use tf2tools_app::pages::crosshair_store::CrosshairStorePage;
-use tf2tools_app::pages::hud_store::HudStorePage;
 use tf2tools_app::pages::hud_store::bodies::{curated_body, gamebanana_body};
+use tf2tools_app::pages::hud_store::{HudStorePage, HudStoreSource};
 use tf2tools_app::pages::sound_store::model::{Category, category_label};
 use tf2tools_app::services::Tf2State;
 use tf2tools_app::shell::route::Page;
@@ -304,7 +304,7 @@ fn hud_store(
             support::seed_curated(env, "budhud", "budhud", "Whisker", None, all_os);
             support::seed_gb_huds(env, &[(7, "FlawHUD")]);
         },
-        HudStorePage::new,
+        |w, cx| HudStorePage::showing(HudStoreSource::Curated, w, cx),
     );
     let curated = cx
         .update(|cx| page.read(cx).curated())
@@ -321,15 +321,24 @@ fn the_hud_store_reads_in_russian(cx: &mut TestAppContext) {
     let (env, server) = (support::env(), support::StoreServer::start());
     let (win, page) = hud_store(cx, &env, &server);
     let texts = [
-        (ids::HUD_STORE_TAB_CURATED, "Подборка"),
-        (ids::HUD_STORE_TAB_GAMEBANANA, "GameBanana"),
-        (ids::HUD_STORE_CURATED_SOURCE, "Подборка HUD из hud-db."),
-        (ids::STORE_FILTER_OS_LABEL, "ОС:"),
-        (ids::STORE_FILTER_MORE, "Ещё фильтры"),
+        (
+            ids::store_source_chip(Page::HudStore, "curated"),
+            "Подборка",
+        ),
+        (
+            ids::store_source_chip(Page::HudStore, "gamebanana"),
+            "GameBanana",
+        ),
+        (
+            ids::HUD_STORE_CURATED_SOURCE.into(),
+            "Подборка HUD из hud-db.",
+        ),
+        (ids::STORE_FILTER_OS_LABEL.into(), "ОС:"),
+        (ids::STORE_FILTER_MORE.into(), "Ещё фильтры"),
     ];
     for (id, text) in texts {
         assert_eq!(
-            support::label_of(cx, win, id).as_deref(),
+            support::label_of(cx, win, id.clone()).as_deref(),
             Some(text),
             "{id}"
         );
@@ -349,7 +358,11 @@ fn the_hud_store_reads_in_russian(cx: &mut TestAppContext) {
         Some("Скачать")
     );
 
-    support::click_id(cx, win, ids::HUD_STORE_TAB_GAMEBANANA);
+    support::click_id(
+        cx,
+        win,
+        ids::store_source_chip(Page::HudStore, "gamebanana"),
+    );
     let tab = cx
         .update(|cx| page.read(cx).gamebanana())
         .expect("the GameBanana tab");

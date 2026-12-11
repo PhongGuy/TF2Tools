@@ -338,8 +338,7 @@ hud_store:
   all:
     not_synced: "Ещё не синхронизировано"
   source:
-    curated: "Подборка"
-  tab:
+    all: "Все"
     curated: "Подборка"
   curated:
     source: "Подборка HUD из hud-db."

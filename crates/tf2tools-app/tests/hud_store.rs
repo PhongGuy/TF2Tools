@@ -9,7 +9,7 @@ use gpui_kit::{AnyWindowHandle, AppContext as _, Entity, TestAppContext, px, siz
 use tf2tools_app::ids;
 use tf2tools_app::pages::hud_store::curated::{CuratedHud, Facet, Os};
 use tf2tools_app::pages::hud_store::curated_tab::CuratedTab;
-use tf2tools_app::pages::hud_store::{HudStorePage, HudStoreTab};
+use tf2tools_app::pages::hud_store::{HudStorePage, HudStoreSource};
 use tf2tools_app::remote_images::RemoteImages;
 use tf2tools_app::remote_images::decode::decode_image;
 use tf2tools_app::remote_images::queue::IMAGE_BUDGET;
@@ -74,7 +74,7 @@ fn open(
                 )
                 .unwrap();
         },
-        HudStorePage::new,
+        |w, cx| HudStorePage::showing(HudStoreSource::Curated, w, cx),
     );
     let tab = cx
         .update(|cx| page.read(cx).curated())
@@ -130,7 +130,10 @@ fn curated_opens_with_v5_defaults_and_counts(cx: &mut TestAppContext) {
     let env = support::env();
     let server = support::StoreServer::start();
     let (win, page, tab) = open(cx, &env, &server);
-    assert_eq!(cx.update(|cx| page.read(cx).tab()), HudStoreTab::Curated);
+    assert_eq!(
+        cx.update(|cx| page.read(cx).source()),
+        HudStoreSource::Curated
+    );
     cx.update(|cx| {
         let f = tab.read(cx).filter();
         assert!(f.hide_prerelease);
@@ -204,9 +207,16 @@ fn tabs_switch_and_keep_their_state(cx: &mut TestAppContext) {
     let server = support::StoreServer::start();
     let (win, page, tab) = open(cx, &env, &server);
     cx.update(|cx| tab.update(cx, |t, cx| t.set_search("ray".into(), cx)));
-    support::click_id(cx, win, ids::HUD_STORE_TAB_GAMEBANANA);
-    assert_eq!(cx.update(|cx| page.read(cx).tab()), HudStoreTab::GameBanana);
-    support::click_id(cx, win, ids::HUD_STORE_TAB_CURATED);
+    support::click_id(
+        cx,
+        win,
+        ids::store_source_chip(Page::HudStore, "gamebanana"),
+    );
+    assert_eq!(
+        cx.update(|cx| page.read(cx).source()),
+        HudStoreSource::GameBanana
+    );
+    support::click_id(cx, win, ids::store_source_chip(Page::HudStore, "curated"));
     assert_eq!(
         cx.update(|cx| page.read(cx).curated()),
         Some(tab.clone()),
@@ -219,7 +229,13 @@ fn tabs_switch_and_keep_their_state(cx: &mut TestAppContext) {
 fn an_empty_store_says_it_could_not_load(cx: &mut TestAppContext) {
     let env = support::env();
     let server = support::StoreServer::start();
-    let (win, page) = support::store_window(cx, &env, &server, |_| {}, HudStorePage::new);
+    let (win, page) = support::store_window(
+        cx,
+        &env,
+        &server,
+        |_| {},
+        |w, cx| HudStorePage::showing(HudStoreSource::Curated, w, cx),
+    );
     let tab = cx.update(|cx| page.read(cx).curated()).unwrap();
     support::wait_real(cx, "the curated list", |cx| {
         cx.update(|cx| tab.read(cx).is_loaded())
@@ -237,7 +253,13 @@ fn a_finished_curated_sync_fills_an_empty_store(cx: &mut TestAppContext) {
     let env = support::env();
     let server = support::StoreServer::start();
     let (hub, runs) = support::fake_hub(cx);
-    let (win, page) = support::store_window(cx, &env, &server, |_| {}, HudStorePage::new);
+    let (win, page) = support::store_window(
+        cx,
+        &env,
+        &server,
+        |_| {},
+        |w, cx| HudStorePage::showing(HudStoreSource::Curated, w, cx),
+    );
     let tab = cx.update(|cx| page.read(cx).curated()).unwrap();
     support::wait_real(cx, "the curated list", |cx| {
         cx.update(|cx| tab.read(cx).is_loaded())
@@ -282,7 +304,13 @@ fn the_curated_skeletons_follow_v5_s_responsive_columns(cx: &mut TestAppContext)
     let env = support::env();
     let server = support::StoreServer::start();
     let (hub, _runs) = support::fake_hub(cx);
-    let (win, page) = support::store_window(cx, &env, &server, |_| {}, HudStorePage::new);
+    let (win, page) = support::store_window(
+        cx,
+        &env,
+        &server,
+        |_| {},
+        |w, cx| HudStorePage::showing(HudStoreSource::Curated, w, cx),
+    );
     let tab = cx.update(|cx| page.read(cx).curated()).unwrap();
     support::wait_real(cx, "the curated list", |cx| {
         cx.update(|cx| tab.read(cx).is_loaded())
@@ -354,7 +382,13 @@ fn the_curated_store_stays_syncing_until_the_post_sync_reload_lands(cx: &mut Tes
     let env = support::env();
     let server = support::StoreServer::start();
     let (hub, runs) = support::fake_hub(cx);
-    let (_win, page) = support::store_window(cx, &env, &server, |_| {}, HudStorePage::new);
+    let (_win, page) = support::store_window(
+        cx,
+        &env,
+        &server,
+        |_| {},
+        |w, cx| HudStorePage::showing(HudStoreSource::Curated, w, cx),
+    );
     let tab = cx.update(|cx| page.read(cx).curated()).unwrap();
     support::wait_real(cx, "the curated list", |cx| {
         cx.update(|cx| tab.read(cx).is_loaded())
@@ -406,7 +440,7 @@ fn a_failed_first_load_shows_could_not_load(cx: &mut TestAppContext) {
                 .execute("DROP TABLE library_huds", [])
                 .unwrap();
         },
-        HudStorePage::new,
+        |w, cx| HudStorePage::showing(HudStoreSource::Curated, w, cx),
     );
     let tab = cx.update(|cx| page.read(cx).curated()).unwrap();
     support::wait_real(cx, "the failed load", |cx| {
@@ -717,7 +751,7 @@ fn a_curated_card_links_its_repository_beside_the_name_like_v5(cx: &mut TestAppC
                 all_os,
             );
         },
-        HudStorePage::new,
+        |w, cx| HudStorePage::showing(HudStoreSource::Curated, w, cx),
     );
     let tab = cx
         .update(|cx| page.read(cx).curated())
@@ -864,7 +898,7 @@ fn the_curated_card_caps_its_flags_at_two_rows(cx: &mut TestAppContext) {
                 r#"{"flags":["Software Used: VTFEdit","Software Used: GIMP","Software Used: Paint.NET","Software Used: Photoshop"],"traits":{"os":["windows","mac","linux"]}}"#,
             );
         },
-        HudStorePage::new,
+        |w, cx| HudStorePage::showing(HudStoreSource::Curated, w, cx),
     );
     let tab = cx
         .update(|cx| page.read(cx).curated())
@@ -900,8 +934,11 @@ fn the_tab_strip_is_v5_s_36_px(cx: &mut TestAppContext) {
     let env = support::env();
     let server = support::StoreServer::start();
     let (win, _page, _tab) = open(cx, &env, &server);
-    for id in [ids::HUD_STORE_TAB_CURATED, ids::HUD_STORE_TAB_GAMEBANANA] {
-        let tab = support::bounds_of(cx, win, id).unwrap();
+    for id in [
+        ids::store_source_chip(Page::HudStore, "curated"),
+        ids::store_source_chip(Page::HudStore, "gamebanana"),
+    ] {
+        let tab = support::bounds_of(cx, win, id.clone()).unwrap();
         assert_eq!(tab.size.height, gpui_kit::px(36.), "{id}: {tab:?}");
     }
 }

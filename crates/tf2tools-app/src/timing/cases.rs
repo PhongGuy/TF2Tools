@@ -9,7 +9,7 @@ use gpui_kit::{App, Entity, ListState, ScrollHandle, Window, point, px};
 use tf2tools_core::{ProfileId, StoreKind, TfClass};
 
 use super::{Case, FrameStats, memory};
-use crate::pages::hud_store::HudStoreTab;
+use crate::pages::hud_store::HudStoreSource;
 use crate::pages::profiles::probe::Tf2Probe;
 use crate::remote_images::RemoteImages;
 use crate::services::Services;
@@ -985,15 +985,15 @@ fn sound_sync_running(cx: &App) -> bool {
     sync_hub(cx).is_some_and(|hub| hub.read(cx).is_running(StoreKind::Sounds))
 }
 
-// The HUD Store opens on its Curated tab, and navigating rebuilds the page, so the GameBanana
-// case reselects its tab whenever the page shows another.
+// The HUD Store may open on another source, and navigating rebuilds the page, so the GameBanana
+// case reselects its source whenever the page shows another.
 fn select_gamebanana(shell: &Entity<Shell>, window: &mut Window, cx: &mut App) {
     let Some(page) = shell.read(cx).hud_store_page() else {
         return;
     };
-    if page.read(cx).tab() != HudStoreTab::GameBanana {
+    if page.read(cx).source() != HudStoreSource::GameBanana {
         page.update(cx, |page, cx| {
-            page.select(HudStoreTab::GameBanana, window, cx)
+            page.select(HudStoreSource::GameBanana, window, cx)
         });
     }
 }

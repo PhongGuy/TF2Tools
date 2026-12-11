@@ -937,3 +937,11 @@ fn store_section_retry_ids_carry_the_store_and_source() {
         "store-section-retry:hud-store:gamebanana"
     );
 }
+
+#[test]
+fn store_source_chip_ids_carry_the_store_and_key() {
+    assert_eq!(
+        name(ids::store_source_chip(Page::HudStore, "all")),
+        "store-source-chip:hud-store:all"
+    );
+}

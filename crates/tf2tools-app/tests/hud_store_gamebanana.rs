@@ -7,7 +7,7 @@ use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{AnyWindowHandle, AppContext as _, Entity, TestAppContext};
 use tf2tools_app::ids;
 use tf2tools_app::pages::hud_store::gamebanana_tab::GameBananaTab;
-use tf2tools_app::pages::hud_store::{HudStorePage, HudStoreTab};
+use tf2tools_app::pages::hud_store::{HudStorePage, HudStoreSource};
 use tf2tools_app::services::{Services, Tf2State};
 use tf2tools_app::shell::route::Page;
 use tf2tools_app::store_download::StoreDownloads;
@@ -58,7 +58,11 @@ fn open(
             .import_hud(&env.tmp.path().join("toonhud.zip"), gb8)
             .unwrap();
     });
-    support::click_id(cx, win, ids::HUD_STORE_TAB_GAMEBANANA);
+    support::click_id(
+        cx,
+        win,
+        ids::store_source_chip(Page::HudStore, "gamebanana"),
+    );
     (win, page)
 }
 
@@ -83,7 +87,11 @@ fn open_tagged(
         },
         HudStorePage::new,
     );
-    support::click_id(cx, win, ids::HUD_STORE_TAB_GAMEBANANA);
+    support::click_id(
+        cx,
+        win,
+        ids::store_source_chip(Page::HudStore, "gamebanana"),
+    );
     (win, page)
 }
 
@@ -92,7 +100,10 @@ fn the_tab_lists_the_store_with_library_state(cx: &mut TestAppContext) {
     let env = support::env();
     let server = support::StoreServer::start();
     let (win, page) = open(cx, &env, &server);
-    assert_eq!(cx.update(|cx| page.read(cx).tab()), HudStoreTab::GameBanana);
+    assert_eq!(
+        cx.update(|cx| page.read(cx).source()),
+        HudStoreSource::GameBanana
+    );
     let _tab = gamebanana(cx, &page);
     assert!(support::present(cx, win, ids::store_card(GB, &gb(7))));
     assert_eq!(
@@ -151,7 +162,11 @@ fn a_download_from_the_store_lands_on_the_huds_page(cx: &mut TestAppContext) {
     let page = cx
         .update(|cx| s.shell.read(cx).hud_store_page())
         .expect("the page");
-    support::click_id(cx, s.win, ids::HUD_STORE_TAB_GAMEBANANA);
+    support::click_id(
+        cx,
+        s.win,
+        ids::store_source_chip(Page::HudStore, "gamebanana"),
+    );
     let tab = gamebanana(cx, &page);
     support::click_id(cx, s.win, ids::store_download(GB, &gb(7)));
     support::wait_real(cx, "the file row", |cx| {
@@ -234,7 +249,11 @@ fn cards_and_the_detail_show_compact_counts(cx: &mut TestAppContext) {
         },
         HudStorePage::new,
     );
-    support::click_id(cx, win, ids::HUD_STORE_TAB_GAMEBANANA);
+    support::click_id(
+        cx,
+        win,
+        ids::store_source_chip(Page::HudStore, "gamebanana"),
+    );
     let _tab = gamebanana(cx, &page);
     assert_eq!(
         support::label_of(cx, win, ids::store_likes(GB, &gb(7))).as_deref(),

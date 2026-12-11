@@ -362,8 +362,7 @@ hud_store:
   all:
     not_synced: "尚未同步"
   source:
-    curated: "精选"
-  tab:
+    all: "全部"
     curated: "精选"
   curated:
     source: "来自 hud-db 的精选 HUD。"

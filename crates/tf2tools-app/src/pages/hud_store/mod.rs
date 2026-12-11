@@ -1,4 +1,4 @@
-//! The HUD Store page: the curated hud-db tab and the GameBanana tab.
+//! The HUD Store page: an All view over both sources, the curated hud-db tab and the GameBanana tab.
 
 pub mod all_view;
 pub mod bodies;
@@ -19,35 +19,57 @@ use crate::ids;
 use crate::shell::CONTENT_PADDING;
 use crate::shell::route::Page;
 use crate::widgets::scroll::scroll_area;
+use all_view::AllView;
 use curated_tab::CuratedTab;
 use gamebanana_tab::GameBananaTab;
 
-/// Which of the HUD Store's two sources shows.
+/// Which of the HUD Store's sources shows: both together, or one alone.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum HudStoreTab {
+pub enum HudStoreSource {
+    All,
     Curated,
     GameBanana,
 }
 
-/// The HUD Store page. Each tab is built on first show and kept while the page lives, so
-/// switching back finds its filters as they were; the shell keeps the page across visits.
+impl HudStoreSource {
+    const ORDER: [Self; 3] = [Self::All, Self::Curated, Self::GameBanana];
+
+    /// The source's key in its chip id: "all", "curated" or "gamebanana".
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::All => "all",
+            Self::Curated => "curated",
+            Self::GameBanana => "gamebanana",
+        }
+    }
+}
+
+/// The HUD Store page. Each source's body is built on first show and kept while the page
+/// lives, so switching back finds its filters as they were; the shell keeps the page across visits.
 pub struct HudStorePage {
-    tab: HudStoreTab,
+    source: HudStoreSource,
+    all: Option<Entity<AllView>>,
     curated: Option<Entity<CuratedTab>>,
     gamebanana: Option<Entity<GameBananaTab>>,
     scroll: ScrollHandle,
 }
 
 impl HudStorePage {
-    /// Needs the `Services` global. Opens on the Curated tab, which starts loading at once.
+    /// Needs the `Services` global. Opens on the Curated source, which starts loading at once.
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+        Self::showing(HudStoreSource::Curated, window, cx)
+    }
+
+    /// Needs the `Services` global. Opens on `source`, building only that source's body.
+    pub fn showing(source: HudStoreSource, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let mut page = Self {
-            tab: HudStoreTab::GameBanana,
+            source,
+            all: None,
             curated: None,
             gamebanana: None,
             scroll: ScrollHandle::new(),
         };
-        page.select(HudStoreTab::Curated, window, cx);
+        page.select(source, window, cx);
         page
     }
 
@@ -56,48 +78,70 @@ impl HudStorePage {
         self.scroll.clone()
     }
 
-    pub fn tab(&self) -> HudStoreTab {
-        self.tab
+    pub fn source(&self) -> HudStoreSource {
+        self.source
     }
 
-    /// Shows `tab`, building it the first time.
-    pub fn select(&mut self, tab: HudStoreTab, window: &mut Window, cx: &mut Context<Self>) {
-        self.tab = tab;
-        if tab == HudStoreTab::Curated && self.curated.is_none() {
-            let scroll = self.scroll.clone();
-            self.curated = Some(cx.new(|cx| CuratedTab::new(window, cx).in_page(scroll)));
+    /// Shows `source`, building its body the first time.
+    pub fn select(&mut self, source: HudStoreSource, window: &mut Window, cx: &mut Context<Self>) {
+        self.source = source;
+        match source {
+            HudStoreSource::All => {
+                if self.all.is_none() {
+                    self.all = Some(cx.new(|cx| AllView::new(window, cx)));
+                }
+            }
+            HudStoreSource::Curated => {
+                if self.curated.is_none() {
+                    let scroll = self.scroll.clone();
+                    self.curated = Some(cx.new(|cx| CuratedTab::new(window, cx).in_page(scroll)));
+                }
+            }
+            HudStoreSource::GameBanana => {
+                if self.gamebanana.is_none() {
+                    self.gamebanana = Some(cx.new(|cx| GameBananaTab::new(window, cx)));
+                }
+            }
         }
-        if tab == HudStoreTab::GameBanana && self.gamebanana.is_none() {
-            self.gamebanana = Some(cx.new(|cx| GameBananaTab::new(window, cx)));
-        }
-        // A tab the page hid when it went away wakes when the player picks it.
-        self.set_tab_hidden(tab, false, cx);
+        // A body the page hid when it went away wakes when the player picks it.
+        self.set_source_hidden(source, false, cx);
         cx.notify();
     }
 
-    /// Hides both tabs while the page is away; showing it wakes only the selected tab.
+    /// Hides every source while the page is away; showing it wakes only the selected one.
     pub fn set_hidden(&mut self, hidden: bool, cx: &mut Context<Self>) {
         if hidden {
-            self.set_tab_hidden(HudStoreTab::Curated, true, cx);
-            self.set_tab_hidden(HudStoreTab::GameBanana, true, cx);
+            for source in HudStoreSource::ORDER {
+                self.set_source_hidden(source, true, cx);
+            }
         } else {
-            self.set_tab_hidden(self.tab, false, cx);
+            self.set_source_hidden(self.source, false, cx);
         }
     }
 
-    fn set_tab_hidden(&self, tab: HudStoreTab, hidden: bool, cx: &mut Context<Self>) {
-        match tab {
-            HudStoreTab::Curated => {
+    fn set_source_hidden(&self, source: HudStoreSource, hidden: bool, cx: &mut Context<Self>) {
+        match source {
+            HudStoreSource::All => {
+                if let Some(all) = &self.all {
+                    all.update(cx, |view, cx| view.set_hidden(hidden, cx));
+                }
+            }
+            HudStoreSource::Curated => {
                 if let Some(curated) = &self.curated {
                     curated.update(cx, |tab, cx| tab.set_hidden(hidden, cx));
                 }
             }
-            HudStoreTab::GameBanana => {
+            HudStoreSource::GameBanana => {
                 if let Some(gamebanana) = &self.gamebanana {
                     gamebanana.update(cx, |tab, cx| tab.set_hidden(hidden, cx));
                 }
             }
         }
+    }
+
+    /// The All view, once built.
+    pub fn all(&self) -> Option<Entity<AllView>> {
+        self.all.clone()
     }
 
     /// The Curated tab, once built.
@@ -110,28 +154,30 @@ impl HudStorePage {
         self.gamebanana.clone()
     }
 
-    fn tab_button(&self, tab: HudStoreTab, cx: &mut Context<Self>) -> Button {
-        let (id, label) = match tab {
-            HudStoreTab::Curated => (ids::HUD_STORE_TAB_CURATED, tr!("hud_store.tab.curated")),
-            HudStoreTab::GameBanana => (ids::HUD_STORE_TAB_GAMEBANANA, "GameBanana".into()),
+    fn source_chip(&self, source: HudStoreSource, cx: &mut Context<Self>) -> Button {
+        let label = match source {
+            HudStoreSource::All => tr!("hud_store.source.all"),
+            HudStoreSource::Curated => tr!("hud_store.source.curated"),
+            HudStoreSource::GameBanana => "GameBanana".into(),
         };
         // v5's TabsList is h-9, so the strip and every row under it sit where v5's do.
-        Button::new(id)
+        Button::new(ids::store_source_chip(Page::HudStore, source.key()))
             .label(label)
             .h(px(36.))
-            .selected(self.tab == tab)
-            .on_click(cx.listener(move |page, _, window, cx| page.select(tab, window, cx)))
+            .selected(self.source == source)
+            .on_click(cx.listener(move |page, _, window, cx| page.select(source, window, cx)))
     }
 }
 
 impl Render for HudStorePage {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        // Only the selected tab's body renders, so ids the tabs share never collide.
-        let body = match self.tab {
-            HudStoreTab::Curated => self.curated.clone().map(|tab| tab.into_any_element()),
-            HudStoreTab::GameBanana => self.gamebanana.clone().map(|tab| tab.into_any_element()),
+        // Only the selected source's body renders, so ids the bodies share never collide.
+        let body = match self.source {
+            HudStoreSource::All => self.all.clone().map(|all| all.into_any_element()),
+            HudStoreSource::Curated => self.curated.clone().map(|tab| tab.into_any_element()),
+            HudStoreSource::GameBanana => self.gamebanana.clone().map(|tab| tab.into_any_element()),
         };
-        // The tab keeps its grid at least a card row tall; a short window, or open filters,
+        // The body keeps its grid at least a card row tall; a short window, or open filters,
         // scrolls the whole page to reach it, as on HUDs, so the toolbar never squeezes it.
         let content = v_flex()
             .id(ids::page(Page::HudStore))
@@ -142,10 +188,9 @@ impl Render for HudStorePage {
             .p(CONTENT_PADDING)
             .gap_6()
             .child(
-                ButtonGroup::new(ids::HUD_STORE_TABS)
+                ButtonGroup::new(ids::HUD_STORE_SOURCES)
                     .outline()
-                    .child(self.tab_button(HudStoreTab::Curated, cx))
-                    .child(self.tab_button(HudStoreTab::GameBanana, cx)),
+                    .children(HudStoreSource::ORDER.map(|source| self.source_chip(source, cx))),
             )
             .child(v_flex().flex_1().children(body));
         scroll_area(ids::page_scrollbar(Page::HudStore), &self.scroll, content).size_full()

@@ -11,7 +11,7 @@ use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{AnyWindowHandle, AppContext as _, ElementId, Entity, TestAppContext};
 use tf2tools_app::ids;
 use tf2tools_app::pages::crosshair_store::CrosshairStorePage;
-use tf2tools_app::pages::hud_store::{HudStorePage, HudStoreTab};
+use tf2tools_app::pages::hud_store::{HudStorePage, HudStoreSource};
 use tf2tools_app::pages::sound_store::SoundStorePage;
 use tf2tools_app::shell::route::Page;
 use tf2tools_app::store_grid::{SEARCH_DEBOUNCE, StoreGrid};
@@ -116,7 +116,11 @@ fn open(cx: &mut TestAppContext, store: Store, cached: bool) -> Opened {
         }
         Store::GameBananaHuds => {
             let (win, page) = support::store_window(cx, &env, &server, seed, HudStorePage::new);
-            support::click_id(cx, win, ids::HUD_STORE_TAB_GAMEBANANA);
+            support::click_id(
+                cx,
+                win,
+                ids::store_source_chip(Page::HudStore, "gamebanana"),
+            );
             let tab = cx
                 .update(|cx| page.read(cx).gamebanana())
                 .expect("the GameBanana tab");
@@ -363,11 +367,13 @@ fn loading_skeletons_before_the_first_page(cx: &mut TestAppContext, store: Store
             support::store_window(cx, &env, &server, none, CrosshairStorePage::new).0
         }
         Store::GameBananaHuds => {
-            let (win, page) = support::store_window(cx, &env, &server, none, HudStorePage::new);
+            let (win, page) = support::store_window(cx, &env, &server, none, |w, cx| {
+                HudStorePage::showing(HudStoreSource::Curated, w, cx)
+            });
             // The GameBanana tab and its grid are made on first select, so its reads queue here.
             support::settle(cx, win);
             cx.update_window(win, |_, w, cx| {
-                page.update(cx, |p, cx| p.select(HudStoreTab::GameBanana, w, cx));
+                page.update(cx, |p, cx| p.select(HudStoreSource::GameBanana, w, cx));
             })
             .unwrap();
             win

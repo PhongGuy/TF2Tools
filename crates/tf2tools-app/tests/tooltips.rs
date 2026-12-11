@@ -8,7 +8,7 @@ use std::time::Duration;
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{AnyWindowHandle, AppContext as _, ElementId, TestAppContext};
 use tf2tools_app::ids;
-use tf2tools_app::pages::hud_store::HudStorePage;
+use tf2tools_app::pages::hud_store::{HudStorePage, HudStoreSource};
 use tf2tools_app::services::Tf2State;
 use tf2tools_app::shell::route::Page;
 use tf2tools_core::{AddonName, PartKey, Scene, StoreKind, Tf2Install};
@@ -95,7 +95,7 @@ fn scrolling_the_store_takes_the_favorites_tooltip_with_it(cx: &mut TestAppConte
                 );
             }
         },
-        HudStorePage::new,
+        |w, cx| HudStorePage::showing(HudStoreSource::Curated, w, cx),
     );
     let tab = cx.update(|cx| page.read(cx).curated()).unwrap();
     support::wait_real(cx, "the curated list", |cx| {
