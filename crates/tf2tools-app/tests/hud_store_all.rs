@@ -1,5 +1,6 @@
 use std::cell::RefCell;
 use std::rc::Rc;
+use std::sync::Arc;
 use std::time::Duration;
 
 use crate::support;
@@ -8,6 +9,7 @@ use gpui_kit::{AnyWindowHandle, Entity, ListOffset, TestAppContext, px};
 use tf2tools_app::ids;
 use tf2tools_app::pages::hud_store::all_view::{AllView, AllViewEvent};
 use tf2tools_app::pages::hud_store::curated::Facet;
+use tf2tools_app::remote_images::{ImageFetch, RemoteImages};
 use tf2tools_app::shell::route::Page;
 use tf2tools_app::store_grid::SEARCH_DEBOUNCE;
 use tf2tools_core::{GbId, StoreItemId, StoreKind};
@@ -254,4 +256,30 @@ fn an_unsynced_gamebanana_section_offers_a_sync_beside_the_curated_huds(cx: &mut
         win,
         ids::store_section_retry(STORE, "gamebanana")
     ));
+}
+
+#[gpui_kit::test]
+fn showing_all_again_asks_for_the_drawn_cards_images(cx: &mut TestAppContext) {
+    let env = support::env();
+    let server = support::StoreServer::start();
+    // Fetches never finish, so a want stays held until its viewer drops it.
+    let fetch: ImageFetch = Arc::new(|_| Box::pin(std::future::pending()));
+    cx.update(|cx| RemoteImages::install(cx, fetch));
+    let (win, all) = open(cx, &env, &server, &[(7, "FlawHUD"), (8, "Rayon HUD")]);
+    support::settle(cx, win);
+    let images = cx.update(|cx| RemoteImages::global(cx)).unwrap();
+    let viewers = |cx: &mut TestAppContext| cx.update(|cx| images.read(cx).viewers());
+    assert!(
+        viewers(cx) > 0,
+        "the drawn GameBanana cards want thumbnails"
+    );
+    cx.update(|cx| all.update(cx, |a, cx| a.set_hidden(true, cx)));
+    cx.run_until_parked();
+    assert_eq!(viewers(cx), 0);
+    cx.update(|cx| all.update(cx, |a, cx| a.set_hidden(false, cx)));
+    support::settle(cx, win);
+    assert!(
+        viewers(cx) > 0,
+        "showing All again asks for the drawn cards' images"
+    );
 }

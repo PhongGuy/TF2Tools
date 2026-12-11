@@ -197,6 +197,11 @@ impl AllView {
             .update(cx, |tab, cx| tab.set_hidden(hidden, cx));
         self.gamebanana
             .update(cx, |grid, cx| grid.set_hidden(hidden, cx));
+        // The grid keeps its drawn ranges, so nothing re-fires `on_visible` on return; ask
+        // for the drawn cards' images here, including any scroll made while hidden.
+        if !hidden {
+            self.forward_visible(cx);
+        }
     }
 
     // Redraws on every hub change once a hub exists, so a section's syncing line follows it.
