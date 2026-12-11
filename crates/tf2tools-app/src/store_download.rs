@@ -250,6 +250,26 @@ impl SessionDownloads {
         });
         vec![progress, finished]
     }
+
+    /// For the pack stores: re-reads `grid` on every finished download of this kind, since a
+    /// pick from a pack may leave part of it out and only the library can say how much. None
+    /// without the `StoreDownloads` global.
+    #[must_use]
+    pub fn track_shares<T: 'static>(
+        &self,
+        grid: &Entity<StoreGrid>,
+        cx: &mut Context<T>,
+    ) -> Option<Subscription> {
+        let downloads = StoreDownloads::global(cx)?;
+        let (kind, grid) = (self.kind, grid.clone());
+        Some(cx.subscribe(&downloads, move |_, _, event, cx| {
+            if let DownloadEvent::Finished { target } = event
+                && target.kind == kind
+            {
+                grid.update(cx, |grid, cx| grid.refresh(cx));
+            }
+        }))
+    }
 }
 
 /// The app's one running store download. It lives in a global so leaving a page never drops

@@ -99,8 +99,11 @@ fn a_downloaded_crosshair_lands_on_the_crosshairs_page(cx: &mut TestAppContext) 
     );
     cx.update_window(s.win, |_, window, cx| window.close_dialog(cx))
         .unwrap();
+    // A finished download re-reads the cards, so the library's own word replaces the session's.
+    support::wait_real(cx, "the re-read card", |cx| {
+        cx.update(|cx| page.read(cx).grid().read(cx).cards()[0].in_library)
+    });
     let card = cx.update(|cx| page.read(cx).grid().read(cx).cards()[0].clone());
-    assert!(!card.in_library, "no re-query yet");
     assert!(cx.update(|cx| page.read(cx).is_in_library(&card)));
     assert_eq!(
         support::label_of(cx, s.win, ids::store_download(C, &gb(7))).as_deref(),
@@ -264,4 +267,47 @@ fn a_partly_held_crosshair_card_says_how_much_is_in(cx: &mut TestAppContext) {
         support::label_of(cx, win, ids::store_download(C, &gb(7))).as_deref(),
         Some("1 of 2 in library")
     );
+}
+
+// Picking part of a pack leaves the card reading the share, not In Library, as the detail does.
+#[gpui_kit::test]
+fn picking_part_of_a_crosshair_pack_marks_the_card_as_part(cx: &mut TestAppContext) {
+    let env = support::env();
+    let server = support::StoreServer::start();
+    server.mount_gb_files(7, &[("pack.zip", pack_zip())], Duration::ZERO);
+    let (win, page) = support::store_window(
+        cx,
+        &env,
+        &server,
+        |env| support::seed_crosshairs(env, [7], 0, false),
+        CrosshairStorePage::new,
+    );
+    support::wait_real(cx, "the grid", |cx| {
+        cx.update(|cx| page.read(cx).grid().read(cx).is_loaded())
+    });
+    support::click_id(cx, win, ids::store_card(C, &gb(7)));
+    support::wait_real(cx, "the file row", |cx| {
+        support::present(cx, win, ids::store_pack_choose(0))
+    });
+    support::click_id(cx, win, ids::store_pack_choose(0));
+    support::wait_real(cx, "the members", |cx| {
+        support::present(cx, win, ids::store_pack_check(1))
+    });
+    support::click_id(cx, win, ids::store_pack_check(1));
+    support::click_id(cx, win, ids::STORE_PACK_DOWNLOAD);
+    let dl = cx.update(|cx| StoreDownloads::global(cx)).unwrap();
+    support::wait_real(cx, "the import", |cx| {
+        cx.update(|cx| !dl.read(cx).is_busy())
+    });
+    cx.update_window(win, |_, window, cx| window.close_dialog(cx))
+        .unwrap();
+    support::wait_real(cx, "the detail share", |cx| {
+        support::label_of(cx, win, ids::STORE_DETAIL_BADGE).as_deref() == Some("1 of 2 in library")
+    });
+    cx.update_window(win, |_, window, cx| window.close_dialog(cx))
+        .unwrap();
+    support::wait_real(cx, "the card share", |cx| {
+        support::label_of(cx, win, ids::store_download(C, &gb(7))).as_deref()
+            == Some("1 of 2 in library")
+    });
 }
