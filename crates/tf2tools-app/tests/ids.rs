@@ -929,3 +929,11 @@ fn store_section_empty_ids_carry_the_store_and_source() {
         "store-section-empty:hud-store:curated"
     );
 }
+
+#[test]
+fn store_section_retry_ids_carry_the_store_and_source() {
+    assert_eq!(
+        name(ids::store_section_retry(Page::HudStore, "gamebanana")),
+        "store-section-retry:hud-store:gamebanana"
+    );
+}

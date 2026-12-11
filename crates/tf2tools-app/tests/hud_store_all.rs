@@ -1,8 +1,13 @@
+use std::cell::RefCell;
+use std::rc::Rc;
+use std::time::Duration;
+
 use crate::support;
 
 use gpui_kit::{AnyWindowHandle, Entity, ListOffset, TestAppContext, px};
 use tf2tools_app::ids;
-use tf2tools_app::pages::hud_store::all_view::AllView;
+use tf2tools_app::pages::hud_store::all_view::{AllView, AllViewEvent};
+use tf2tools_app::pages::hud_store::curated::Facet;
 use tf2tools_app::shell::route::Page;
 use tf2tools_app::store_grid::SEARCH_DEBOUNCE;
 use tf2tools_core::{GbId, StoreItemId, StoreKind};
@@ -185,4 +190,68 @@ fn scrolling_to_the_end_pages_gamebanana_without_a_jump(cx: &mut TestAppContext)
         support::bounds_of(cx, win, ids::store_card(GB, &last)),
         Some(watched)
     );
+}
+
+#[gpui_kit::test]
+fn card_chips_in_all_ask_for_their_own_source(cx: &mut TestAppContext) {
+    let env = support::env();
+    let server = support::StoreServer::start();
+    let (win, all) = open(cx, &env, &server, &[(7, "FlawHUD")]);
+    let events: Rc<RefCell<Vec<AllViewEvent>>> = Rc::default();
+    let sink = Rc::clone(&events);
+    let _subscription = cx.update(|cx| {
+        cx.subscribe(&all, move |_, event: &AllViewEvent, _| {
+            sink.borrow_mut().push(event.clone())
+        })
+    });
+    // The GameBanana card's chips sit below a 900 px window, so each click first brings its
+    // card's row to the top.
+    let state = cx.update(|cx| all.read(cx).grid().list_state().clone());
+    let rows = cx.update(|cx| all.read(cx).grid().rows().len());
+    let to_row = |item_ix| ListOffset {
+        item_ix,
+        offset_in_item: px(0.),
+    };
+    state.scroll_to(to_row(rows - 1));
+    support::click_id(cx, win, ids::store_card_tag(GB, &gb(7), 0));
+    state.scroll_to(to_row(0));
+    support::click_id(cx, win, ids::store_card_tag(CURATED, &cid("rayshud"), 0));
+    assert_eq!(
+        *events.borrow(),
+        vec![
+            AllViewEvent::Tag("Minimal".into()),
+            AllViewEvent::Facet(Facet::Flag, "menus".into())
+        ]
+    );
+}
+
+#[gpui_kit::test]
+fn an_unsynced_gamebanana_section_offers_a_sync_beside_the_curated_huds(cx: &mut TestAppContext) {
+    let env = support::env();
+    let server = support::StoreServer::start();
+    let (win, _all) = open(cx, &env, &server, &[]);
+    let (_hub, runs) = support::fake_hub(cx);
+    assert_eq!(
+        support::label_of(cx, win, ids::store_section_empty(STORE, "gamebanana")).as_deref(),
+        Some("Not synced yet")
+    );
+    assert!(support::present(
+        cx,
+        win,
+        ids::store_card(CURATED, &cid("rayshud"))
+    ));
+    support::click_id(cx, win, ids::store_section_retry(STORE, "gamebanana"));
+    let run = runs
+        .recv_timeout(Duration::from_secs(5))
+        .expect("the GameBanana sync starts");
+    assert_eq!(run.kind, GB);
+    assert_eq!(
+        support::label_of(cx, win, ids::store_section_empty(STORE, "gamebanana")).as_deref(),
+        Some("Syncing HUDs...")
+    );
+    assert!(!support::present(
+        cx,
+        win,
+        ids::store_section_retry(STORE, "gamebanana")
+    ));
 }

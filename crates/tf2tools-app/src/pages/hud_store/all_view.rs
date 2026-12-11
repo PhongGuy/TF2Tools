@@ -4,16 +4,19 @@
 use std::ops::Range;
 use std::rc::Rc;
 
+use gpui_kit::component::button::Button;
 use gpui_kit::component::input::{InputEvent, InputState};
-use gpui_kit::component::{ActiveTheme as _, v_flex};
+use gpui_kit::component::{ActiveTheme as _, Sizable as _, h_flex, v_flex};
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement,
-    ParentElement as _, Pixels, Render, Styled as _, Subscription, TestSupportExt as _, Window,
-    div, px,
+    AnyElement, App, AppContext as _, Context, Entity, EventEmitter, Hsla, InteractiveElement as _,
+    IntoElement, ParentElement as _, Pixels, Render, SharedString, Styled as _, Subscription,
+    TestSupportExt as _, Window, div, px,
 };
 use tf2tools_core::{StoreItemId, StoreKind};
 
 use super::bodies::OnFacet;
+use super::curated::Facet;
 use super::curated_tab::{CuratedTab, card_height};
 use super::gamebanana_tab::hud_card_renderer;
 use crate::i18n::tr;
@@ -22,6 +25,7 @@ use crate::shell::route::Page;
 use crate::store_detail::OnTag;
 use crate::store_download::SessionDownloads;
 use crate::store_grid::{StoreGrid, StoreGridConfig};
+use crate::sync::sync_hub;
 use crate::widgets::labelled;
 use crate::widgets::search::search_input;
 use crate::widgets::sectioned_grid::{Scroll, SectionLayout, SectionSpec, SectionedGrid};
@@ -44,6 +48,32 @@ struct Built {
     gb_last: Option<StoreItemId>,
 }
 
+/// A card chip clicked in All, for the page to open the chip's own source narrowed to it.
+#[derive(Clone, Debug, PartialEq)]
+pub enum AllViewEvent {
+    /// A GameBanana card's tag: the GameBanana source filtered by that tag.
+    Tag(String),
+    /// A curated card's flag or tag: the Curated source with that facet value selected.
+    Facet(Facet, String),
+}
+
+/// What a section's Retry does, picked when its empty line is drawn.
+#[derive(Clone, Copy)]
+enum Retry {
+    /// Re-runs the GameBanana grid's failed query.
+    Query,
+    /// Starts a GameBanana HUD sync, for a store that has never synced.
+    Sync,
+}
+
+/// A section's empty line: its text and colour, and the Retry beside it if any.
+#[derive(Clone)]
+struct EmptyLine {
+    text: SharedString,
+    color: Hsla,
+    retry: Option<Retry>,
+}
+
 /// The All view. Both sources load on their own; this draws them and routes the search.
 pub struct AllView {
     search: Entity<InputState>,
@@ -54,8 +84,14 @@ pub struct AllView {
     /// The item ranges the grid last drew, per section.
     visible: Vec<(usize, Range<usize>)>,
     hidden: bool,
+    on_facet: OnFacet,
+    /// Whether the sync hub is observed yet; a hub installed after the view is picked up at
+    /// the next render, so the empty lines follow its syncs either way.
+    hub_observed: bool,
     _subscriptions: Vec<Subscription>,
 }
+
+impl EventEmitter<AllViewEvent> for AllView {}
 
 impl AllView {
     /// Needs `Services`. Builds `CuratedTab::for_all` and an undrawn `StoreGrid`
@@ -68,8 +104,18 @@ impl AllView {
         });
         let curated = cx.new(|cx| CuratedTab::for_all(window, cx));
         let downloaded = SessionDownloads::new(StoreKind::GameBananaHuds);
-        // Task 5 routes the card chips; until then they do nothing here.
-        let on_tag: OnTag = Rc::new(|_, _, _| {});
+        // Card chips ask the page to open their own source. The handlers live in closures the
+        // view owns, so they hold it weakly.
+        let this = cx.entity().downgrade();
+        let on_tag: OnTag = Rc::new(move |tag, _, cx| {
+            let _ = this.update(cx, |_, cx| cx.emit(AllViewEvent::Tag(tag.to_owned())));
+        });
+        let this = cx.entity().downgrade();
+        let on_facet: OnFacet = Rc::new(move |facet, value, _, cx| {
+            let _ = this.update(cx, |_, cx| {
+                cx.emit(AllViewEvent::Facet(facet, value.to_owned()))
+            });
+        });
         let render = hud_card_renderer(downloaded.clone(), on_tag);
         let config = StoreGridConfig::new(StoreKind::GameBananaHuds).image_card(GB_TEXT_HEIGHT);
         let gamebanana = cx.new(|cx| StoreGrid::new(config, render, window, cx));
@@ -115,8 +161,11 @@ impl AllView {
             built: Built::default(),
             visible: Vec::new(),
             hidden: false,
+            on_facet,
+            hub_observed: false,
             _subscriptions: subscriptions,
         };
+        view.observe_hub(cx);
         view.rebuild(Scroll::Top, cx);
         view
     }
@@ -148,6 +197,71 @@ impl AllView {
             .update(cx, |tab, cx| tab.set_hidden(hidden, cx));
         self.gamebanana
             .update(cx, |grid, cx| grid.set_hidden(hidden, cx));
+    }
+
+    // Redraws on every hub change once a hub exists, so a section's syncing line follows it.
+    fn observe_hub(&mut self, cx: &mut Context<Self>) {
+        if self.hub_observed {
+            return;
+        }
+        if let Some(hub) = sync_hub(cx) {
+            self._subscriptions
+                .push(cx.observe(&hub, |_, _, cx| cx.notify()));
+            self.hub_observed = true;
+        }
+    }
+
+    // The curated section's empty line, first matching state wins: loading, a failed read,
+    // an empty store (syncing or not), then a search or filter that hides every HUD.
+    fn curated_empty(&self, muted: Hsla, cx: &App) -> EmptyLine {
+        let tab = self.curated.read(cx);
+        let text = if !tab.is_loaded() {
+            tr!("store_grid.loading")
+        } else if tab.load_error().is_some() {
+            tr!("hud_store.curated.unloaded")
+        } else if tab.is_store_empty() && tab.is_syncing(cx) {
+            tr!("store_grid.syncing.huds")
+        } else if tab.is_store_empty() {
+            tr!("hud_store.curated.unloaded")
+        } else {
+            tr!("store_grid.no_match.search.huds")
+        };
+        EmptyLine {
+            text,
+            color: muted,
+            retry: None,
+        }
+    }
+
+    // The GameBanana section's empty line: loading, a failed query with Retry, an empty store
+    // that is syncing or offers a sync, then a search that matches nothing.
+    fn gamebanana_empty(&self, muted: Hsla, cx: &App) -> EmptyLine {
+        let gb = self.gamebanana.read(cx);
+        let line = |text, retry| EmptyLine {
+            text,
+            color: muted,
+            retry,
+        };
+        if !gb.is_loaded() {
+            return line(tr!("store_grid.loading"), None);
+        }
+        if let Some(error) = gb.error() {
+            return EmptyLine {
+                text: error,
+                color: cx.theme().danger,
+                retry: Some(Retry::Query),
+            };
+        }
+        if gb.total() == Some(0) {
+            let syncing =
+                sync_hub(cx).is_some_and(|hub| hub.read(cx).is_running(StoreKind::GameBananaHuds));
+            return if syncing {
+                line(tr!("store_grid.syncing.huds"), None)
+            } else {
+                line(tr!("hud_store.all.not_synced"), Some(Retry::Sync))
+            };
+        }
+        line(tr!("store_grid.no_match.search.huds"), None)
     }
 
     // Brings the sections in line with both sources. A new search starts at the top; a
@@ -249,6 +363,7 @@ fn has_more(gb: &StoreGrid) -> bool {
 
 impl Render for AllView {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.observe_hub(cx);
         let muted = cx.theme().muted_foreground;
         let search = div()
             .id(ids::STORE_SEARCH)
@@ -258,8 +373,7 @@ impl Render for AllView {
 
         let cards = self.curated.read(cx).cards();
         let gamebanana = self.gamebanana.clone();
-        // Task 5 routes the flag chips; until then they do nothing here.
-        let on_facet: OnFacet = Rc::new(|_, _, _, _| {});
+        let on_facet = Rc::clone(&self.on_facet);
         let item =
             move |section: usize, ix: usize, _: Pixels, window: &mut Window, cx: &mut App| {
                 match section {
@@ -268,13 +382,42 @@ impl Render for AllView {
                     _ => StoreGrid::card_cell(&gamebanana, ix, window, cx),
                 }
             };
+        let lines = [
+            self.curated_empty(muted, cx),
+            self.gamebanana_empty(muted, cx),
+        ];
+        let gamebanana = self.gamebanana.clone();
         let empty = move |section: usize, _: &mut Window, _: &mut App| -> AnyElement {
-            labelled(
-                div().text_sm().text_color(muted),
-                ids::store_section_empty(STORE, KEYS[section.min(1)]),
-                tr!("store_grid.no_match.search.huds"),
-            )
-            .into_any_element()
+            let key = KEYS[section.min(1)];
+            let line = &lines[section.min(1)];
+            let gamebanana = gamebanana.clone();
+            h_flex()
+                .gap_3()
+                .text_sm()
+                .child(labelled(
+                    div().text_color(line.color),
+                    ids::store_section_empty(STORE, key),
+                    line.text.clone(),
+                ))
+                .when_some(line.retry, |row, retry| {
+                    row.child(
+                        Button::new(ids::store_section_retry(STORE, key))
+                            .small()
+                            .outline()
+                            .label(tr!("widgets.store_error.retry"))
+                            .on_click(move |_, _, cx| match retry {
+                                Retry::Query => gamebanana.update(cx, |grid, cx| grid.retry(cx)),
+                                Retry::Sync => {
+                                    if let Some(hub) = sync_hub(cx) {
+                                        hub.update(cx, |hub, cx| {
+                                            hub.start(StoreKind::GameBananaHuds, true, cx);
+                                        });
+                                    }
+                                }
+                            }),
+                    )
+                })
+                .into_any_element()
         };
 
         v_flex().size_full().gap_6().child(search).child(

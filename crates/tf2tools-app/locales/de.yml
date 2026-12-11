@@ -360,6 +360,8 @@ addon_store:
 
 hud_store:
   added: "Hinzugefügt am %{date}"
+  all:
+    not_synced: "Noch nicht synchronisiert"
   source:
     curated: "Kuratiert"
   tab:

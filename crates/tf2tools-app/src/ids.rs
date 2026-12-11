@@ -1983,6 +1983,11 @@ pub fn store_section_empty(store: Page, source: &str) -> ElementId {
     keyed(&format!("store-section-empty:{}", store.slug()), source)
 }
 
+/// The Retry button on a section's empty line: "store-section-retry:<page slug>:<source>".
+pub fn store_section_retry(store: Page, source: &str) -> ElementId {
+    keyed(&format!("store-section-retry:{}", store.slug()), source)
+}
+
 /// A store card, keyed by store and item: "store-card:<slug>:<id>", the id being the GameBanana
 /// number, the curated `hud_id` or the addon name.
 pub fn store_card(kind: StoreKind, id: &StoreItemId) -> ElementId {

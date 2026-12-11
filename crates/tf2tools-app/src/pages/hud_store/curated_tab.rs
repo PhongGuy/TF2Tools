@@ -260,6 +260,16 @@ impl CuratedTab {
         self.loaded
     }
 
+    /// The last load's failure, until a load succeeds.
+    pub fn load_error(&self) -> Option<SharedString> {
+        self.error.as_ref().map(Phrase::text)
+    }
+
+    /// True when the store holds no curated HUDs at all, before any filter.
+    pub fn is_store_empty(&self) -> bool {
+        self.huds.is_empty()
+    }
+
     /// True while a curated sync runs and until the reload after it lands, as v5 holds `syncing`.
     pub fn is_syncing(&self, cx: &App) -> bool {
         self.sync_reload_pending || sync_hub(cx).is_some_and(|hub| hub.read(cx).is_running(KIND))

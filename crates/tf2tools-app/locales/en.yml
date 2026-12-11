@@ -337,6 +337,8 @@ addon_store:
 
 hud_store:
   added: "Added %{date}"
+  all:
+    not_synced: "Not synced yet"
   source:
     curated: "Curated"
   tab:

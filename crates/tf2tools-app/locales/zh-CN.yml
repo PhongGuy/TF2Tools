@@ -359,6 +359,8 @@ addon_store:
 
 hud_store:
   added: "添加于 %{date}"
+  all:
+    not_synced: "尚未同步"
   source:
     curated: "精选"
   tab:
