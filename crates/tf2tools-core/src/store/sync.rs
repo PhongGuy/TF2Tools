@@ -454,7 +454,7 @@ fn clear_session(conn: &Connection, key: &str) -> rusqlite::Result<()> {
     Ok(())
 }
 
-fn get_meta(conn: &Connection, key: &str) -> rusqlite::Result<Option<String>> {
+pub(crate) fn get_meta(conn: &Connection, key: &str) -> rusqlite::Result<Option<String>> {
     conn.query_row(
         "SELECT value FROM store_cache_meta WHERE key = ?1",
         [key],

@@ -5,9 +5,10 @@
 use rusqlite::types::Value;
 
 use super::StoreClient;
-use super::addon_catalog::AddonCard;
+use super::addon_catalog::{AddonCard, AddonCategory};
 use super::addon_sections::AddonSection;
 use super::cards::{database, like_pattern, where_clause};
+use super::sync::get_meta;
 use super::tags::clean_tags_json;
 use crate::GbId;
 use crate::error::QueryError;
@@ -190,23 +191,82 @@ impl StoreClient {
             .map_err(database)?;
         Ok(u64::try_from(n).unwrap_or(0))
     }
+
+    /// `parent`'s stored child categories, A to Z, without 1649, 1105 or anything below
+    /// them; `items` is the synced visible rows in the category or a direct child (mature
+    /// included). Empty before the section's first walk. Blocking.
+    pub fn gb_addon_categories(&self, parent: u32) -> Result<Vec<AddonCategory>, QueryError> {
+        let hidden = hidden_categories();
+        let sql = format!(
+            "SELECT c.category_id, c.name,
+                (SELECT COUNT(*) FROM store_gb_addons a
+                 WHERE (a.category_id = c.category_id OR a.category_id IN
+                     (SELECT k.category_id FROM store_gb_addon_categories k
+                      WHERE k.parent_id = c.category_id))
+                   AND a.category_id NOT IN ({hidden}))
+             FROM store_gb_addon_categories c
+             WHERE c.parent_id = ?1 AND c.category_id NOT IN ({hidden})
+             ORDER BY c.name COLLATE NOCASE, c.category_id"
+        );
+        self.db
+            .read(|conn| {
+                let mut stmt = conn.prepare(&sql)?;
+                let rows = stmt.query_map([i64::from(parent)], |r| {
+                    let id: i64 = r.get(0)?;
+                    let name: String = r.get(1)?;
+                    let items: i64 = r.get(2)?;
+                    Ok(u32::try_from(id).ok().map(|id| AddonCategory {
+                        id,
+                        name,
+                        items: u64::try_from(items).unwrap_or(0),
+                    }))
+                })?;
+                rows.filter_map(Result::transpose).collect()
+            })
+            .map_err(database)
+    }
+
+    /// The sections whose walk has finished at least once, in `AddonSection::ALL` order.
+    /// Blocking.
+    pub fn gb_addon_sections_synced(&self) -> Result<Vec<AddonSection>, QueryError> {
+        self.db
+            .read(|conn| {
+                let mut synced = Vec::new();
+                for section in AddonSection::ALL {
+                    let key = format!("gb_addons_{}_last_synced", section.key());
+                    if get_meta(conn, &key)?.is_some() {
+                        synced.push(section);
+                    }
+                }
+                Ok(synced)
+            })
+            .map_err(database)
+    }
 }
 
-/// The page (or, with `count`, the count) query and its parameters. Browsing walks one of
-/// migration 29's sort indexes, with or without `section`; a search, tag or favorites
-/// filter scans the table once instead.
-fn page_sql(q: &GbAddonQuery, count: bool) -> (String, Vec<Value>) {
-    // HUDs and crosshairs have their own stores, so their whole category subtrees stay out.
+/// A subquery listing every category id the add-on store hides: HUDs and crosshairs have
+/// their own stores, so their whole stored subtrees stay out.
+fn hidden_categories() -> String {
     let roots = AddonSection::ALL
         .iter()
         .flat_map(|s| s.exclude())
         .map(|id| format!("({id})"))
         .collect::<Vec<_>>()
         .join(", ");
+    format!(
+        "WITH RECURSIVE hidden(id) AS (VALUES {roots} UNION SELECT c.category_id \
+         FROM store_gb_addon_categories c JOIN hidden h ON c.parent_id = h.id) \
+         SELECT id FROM hidden"
+    )
+}
+
+/// The page (or, with `count`, the count) query and its parameters. Browsing walks one of
+/// migration 29's sort indexes, with or without `section`; a search, tag or favorites
+/// filter scans the table once instead.
+fn page_sql(q: &GbAddonQuery, count: bool) -> (String, Vec<Value>) {
     let mut filters = vec![format!(
-        "(a.category_id IS NULL OR a.category_id NOT IN (WITH RECURSIVE hidden(id) AS \
-         (VALUES {roots} UNION SELECT c.category_id FROM store_gb_addon_categories c \
-         JOIN hidden h ON c.parent_id = h.id) SELECT id FROM hidden))"
+        "(a.category_id IS NULL OR a.category_id NOT IN ({}))",
+        hidden_categories()
     )];
     let mut params = Vec::new();
     if let Some(section) = q.section {
