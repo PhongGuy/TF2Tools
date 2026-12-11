@@ -49,6 +49,11 @@ pub(crate) enum Records {
     Sounds(Vec<SoundRecord>),
     Mods(Vec<ModRecord>),
     Maps(Vec<super::gb_maps::MapRecord>),
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "the add-on section walks build it")
+    )]
+    Addons(Vec<super::gb_addons::AddonRow>),
 }
 
 impl Records {
@@ -57,6 +62,7 @@ impl Records {
             Records::Sounds(rows) => rows.len(),
             Records::Mods(rows) => rows.len(),
             Records::Maps(rows) => rows.len(),
+            Records::Addons(rows) => rows.len(),
         }
     }
 }

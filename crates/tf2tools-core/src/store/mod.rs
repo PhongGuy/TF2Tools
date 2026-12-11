@@ -10,6 +10,8 @@ mod download;
 mod favorites;
 mod gamebanana;
 mod gb_addon_download;
+#[expect(dead_code, reason = "the add-on section walks and top-up call it")]
+mod gb_addons;
 mod gb_map_cards;
 mod gb_map_download;
 mod gb_map_fallback;

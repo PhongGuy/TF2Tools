@@ -5,9 +5,9 @@
 use rusqlite::{Connection, OptionalExtension, params};
 
 use super::gamebanana::{self, IndexPage, Records};
-use super::gb_maps;
 use super::pacer::{Priority, Reply};
 use super::{Endpoints, StoreClient, StoreConfig, StoreKind, SyncOutcome, SyncProgress};
+use super::{gb_addons, gb_maps};
 use crate::error::SyncError;
 use crate::timestamp;
 
@@ -482,6 +482,7 @@ fn upsert(
 ) -> rusqlite::Result<()> {
     match records {
         Records::Maps(rows) => gb_maps::upsert_maps(conn, rows, page, fetched_at)?,
+        Records::Addons(rows) => gb_addons::upsert_ranked(conn, rows, page, fetched_at)?,
         Records::Sounds(rows) => {
             let mut stmt = conn.prepare(
                 "INSERT INTO store_sounds (gb_id, name, author, category, preview_url,

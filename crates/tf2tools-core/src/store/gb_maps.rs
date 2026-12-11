@@ -288,7 +288,9 @@ mod tests {
         let body = json!({"_aMetadata": {"_nRecordCount": 9, "_bIsComplete": false}, "_aRecords": records});
         match parse_index(body.to_string().as_bytes()).unwrap().records {
             Records::Maps(rows) => rows,
-            other @ (Records::Sounds(_) | Records::Mods(_)) => panic!("{other:?}"),
+            other @ (Records::Sounds(_) | Records::Mods(_) | Records::Addons(_)) => {
+                panic!("{other:?}")
+            }
         }
     }
 

@@ -1,0 +1,425 @@
+//! The synced GameBanana add-on catalogue: index parsers for the section walks and the
+//! newest-first top-up, the upserts that file rows under a section, and the stored
+//! category tree of each section.
+
+use rusqlite::{Connection, params};
+use serde_json::Value;
+
+use super::addon_api;
+use super::addon_catalog::AddonCard;
+use super::addon_sections::AddonSection;
+use super::gamebanana::{self, IndexPage, Records, int};
+
+pub(crate) const ADDONS_TABLE: &str = "store_gb_addons";
+
+/// One `store_gb_addons` row before its rank is known.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct AddonRow {
+    pub(crate) section: AddonSection,
+    pub(crate) card: AddonCard,
+    pub(crate) view_count: i64,
+    pub(crate) date_modified: i64,
+}
+
+/// A section walk's page: every record with an id, filed under `section` whatever its root.
+pub(crate) fn parse_section_index(
+    section: AddonSection,
+    body: &[u8],
+) -> Result<IndexPage, serde_json::Error> {
+    gamebanana::index_page(body, |records| {
+        Records::Addons(
+            records
+                .iter()
+                .filter_map(|record| parse_row(record, |_| Some(section)))
+                .collect(),
+        )
+    })
+}
+
+/// A newest-first page of the whole game: only records whose root is one of
+/// `AddonSection::ALL`, filed by root.
+pub(crate) fn parse_newest_index(body: &[u8]) -> Result<IndexPage, serde_json::Error> {
+    gamebanana::index_page(body, |records| {
+        Records::Addons(
+            records
+                .iter()
+                .filter_map(|record| {
+                    parse_row(record, |root| {
+                        let root = root?;
+                        AddonSection::ALL
+                            .into_iter()
+                            .find(|s| s.root_category() == root)
+                    })
+                })
+                .collect(),
+        )
+    })
+}
+
+/// Parses one record, filing it under the section `file` picks from its root category;
+/// None when the record has no id or `file` declines it.
+fn parse_row(
+    record: &Value,
+    file: impl FnOnce(Option<u32>) -> Option<AddonSection>,
+) -> Option<AddonRow> {
+    let parsed = addon_api::parse_record(record)?;
+    Some(AddonRow {
+        section: file(parsed.root_category)?,
+        card: parsed.card,
+        view_count: int(&record["_nViewCount"]),
+        date_modified: int(&record["_tsDateModified"]),
+    })
+}
+
+/// Every column but the rank, which each upsert supplies its own way as `?13`.
+const INSERT: &str = "INSERT INTO store_gb_addons (gb_id, section, name, author, thumbnail_url,
+         like_count, view_count, date_added, date_modified, category_id, category_name,
+         obsolete, download_rank, mature, profile_url, tags_json, fetched_at)
+     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, {rank}, ?14, ?15, ?16, ?17)
+     ON CONFLICT(gb_id) DO UPDATE SET section = excluded.section, name = excluded.name,
+         author = excluded.author, thumbnail_url = excluded.thumbnail_url,
+         like_count = excluded.like_count, view_count = excluded.view_count,
+         date_added = excluded.date_added, date_modified = excluded.date_modified,
+         category_id = excluded.category_id, category_name = excluded.category_name,
+         obsolete = excluded.obsolete, mature = excluded.mature,
+         profile_url = excluded.profile_url, tags_json = excluded.tags_json,
+         fetched_at = excluded.fetched_at{rank_update}";
+
+/// Runs `INSERT` for `row`, with `rank` as `?13`. An id past i64 would be no add-on of
+/// TF2's, so it is skipped.
+fn bind(
+    stmt: &mut rusqlite::Statement<'_>,
+    row: &AddonRow,
+    rank: Option<i64>,
+    fetched_at: &str,
+) -> rusqlite::Result<()> {
+    let Ok(gb_id) = i64::try_from(row.card.id.get()) else {
+        return Ok(());
+    };
+    let c = &row.card;
+    let tags = serde_json::to_string(&c.tags).unwrap_or_else(|_| "[]".to_owned());
+    stmt.execute(params![
+        gb_id,
+        row.section.key(),
+        c.name,
+        c.author,
+        c.thumbnail_url,
+        c.like_count,
+        row.view_count,
+        c.date_added,
+        row.date_modified,
+        c.category_id,
+        c.category_name,
+        c.obsolete,
+        rank,
+        c.mature,
+        c.profile_url,
+        tags,
+        fetched_at
+    ])?;
+    Ok(())
+}
+
+/// Upserts a walk page: rank = (page - 1) * 50 + position + 1; section, details and
+/// fetched_at overwritten.
+pub(crate) fn upsert_ranked(
+    conn: &Connection,
+    rows: &[AddonRow],
+    page: u32,
+    fetched_at: &str,
+) -> rusqlite::Result<()> {
+    let sql = INSERT
+        .replace("{rank}", "?13")
+        .replace("{rank_update}", ", download_rank = excluded.download_rank");
+    let mut stmt = conn.prepare(&sql)?;
+    let first = i64::from(page.saturating_sub(1)) * i64::from(addon_api::INDEX_PAGE_SIZE) + 1;
+    for (position, row) in (0_i64..).zip(rows) {
+        bind(&mut stmt, row, Some(first + position), fetched_at)?;
+    }
+    Ok(())
+}
+
+/// Upserts top-up rows in order. A new id takes rank MAX(rank in its section) + 1 (1 in an
+/// empty section); a known id gets section, details and fetched_at but keeps its rank. True
+/// when `rows` is non-empty and every id was already stored before this call.
+pub(crate) fn upsert_newest(
+    conn: &Connection,
+    rows: &[AddonRow],
+    fetched_at: &str,
+) -> rusqlite::Result<bool> {
+    // The rank is computed in the INSERT, so consecutive new rows of a section count up;
+    // a conflicting row never reaches the rank, since the update leaves it out.
+    let sql = INSERT
+        .replace(
+            "{rank}",
+            "(SELECT COALESCE(MAX(download_rank), 0) + 1 FROM store_gb_addons WHERE section = ?2)",
+        )
+        .replace("{rank_update}", "");
+    let mut stmt = conn.prepare(&sql)?;
+    let mut known =
+        conn.prepare("SELECT EXISTS(SELECT 1 FROM store_gb_addons WHERE gb_id = ?1)")?;
+    let mut all_known = !rows.is_empty();
+    for row in rows {
+        let Ok(gb_id) = i64::try_from(row.card.id.get()) else {
+            continue;
+        };
+        all_known &= known.query_row([gb_id], |r| r.get::<_, bool>(0))?;
+        bind(&mut stmt, row, None, fetched_at)?;
+    }
+    Ok(all_known)
+}
+
+/// One category of a section's tree and its parent, the section root for a first level.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct TreeRow {
+    pub(crate) id: u32,
+    pub(crate) name: String,
+    pub(crate) parent: u32,
+}
+
+/// Replaces `section`'s stored categories with `rows`, leaving other sections' rows.
+pub(crate) fn replace_section_categories(
+    conn: &Connection,
+    section: AddonSection,
+    rows: &[TreeRow],
+) -> rusqlite::Result<()> {
+    conn.execute(
+        "DELETE FROM store_gb_addon_categories WHERE section = ?1",
+        [section.key()],
+    )?;
+    let mut stmt = conn.prepare(
+        "INSERT OR REPLACE INTO store_gb_addon_categories (category_id, name, parent_id, section)
+         VALUES (?1, ?2, ?3, ?4)",
+    )?;
+    for row in rows {
+        stmt.execute(params![row.id, row.name, row.parent, section.key()])?;
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::db::Database;
+    use crate::paths::DataDir;
+    use serde_json::{Value, json};
+
+    const SKINS: AddonSection = AddonSection::ALL[0];
+    const GUIS: AddonSection = AddonSection::ALL[2];
+    const TEXTURES: AddonSection = AddonSection::ALL[3];
+
+    fn record(id: u64, root: u32, sub: Option<u32>) -> Value {
+        let mut r = json!({"_idRow": id, "_sModelName": "Mod", "_sName": format!("addon_{id}"),
+            "_sProfileUrl": format!("https://gamebanana.com/mods/{id}"), "_tsDateAdded": 1000 + id,
+            "_tsDateModified": 2000 + id, "_nLikeCount": 3, "_nViewCount": 40, "_bIsObsolete": false,
+            "_sInitialVisibility": "show", "_bHasContentRatings": false, "_aSubmitter": {"_sName": "vex"},
+            "_aTags": ["Pack"],
+            "_aRootCategory": {"_sName": "Root", "_sProfileUrl": format!("https://gamebanana.com/mods/cats/{root}")}});
+        if let Some(sub) = sub {
+            r["_aSubCategory"] = json!({"_sName": format!("Cat {sub}"),
+                "_sProfileUrl": format!("https://gamebanana.com/mods/cats/{sub}")});
+        }
+        r
+    }
+
+    fn body(records: Vec<Value>) -> Vec<u8> {
+        json!({"_aMetadata": {"_nRecordCount": 120, "_bIsComplete": false}, "_aRecords": records})
+            .to_string()
+            .into_bytes()
+    }
+
+    fn rows(page: IndexPage) -> Vec<AddonRow> {
+        match page.records {
+            Records::Addons(rows) => rows,
+            other @ (Records::Sounds(_) | Records::Mods(_) | Records::Maps(_)) => {
+                panic!("{other:?}")
+            }
+        }
+    }
+
+    fn db(tmp: &tempfile::TempDir) -> Database {
+        Database::open(&DataDir::at(tmp.path().join("data"))).unwrap()
+    }
+
+    /// (gb_id, section, rank, name) in id order.
+    fn stored(db: &Database) -> Vec<(i64, String, i64, String)> {
+        db.read(|c| {
+            let mut s = c.prepare(
+                "SELECT gb_id, section, download_rank, name FROM store_gb_addons ORDER BY gb_id",
+            )?;
+            let rows = s.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?;
+            rows.collect()
+        })
+        .unwrap()
+    }
+
+    #[test]
+    fn a_section_page_files_every_record_under_its_section_with_counts_and_tags() {
+        let mut mature = record(2, 7951, None);
+        mature["_sInitialVisibility"] = "warn".into();
+        let page = parse_section_index(
+            SKINS,
+            &body(vec![
+                record(1, 7951, Some(8001)),
+                mature,
+                record(3, 1644, None),
+                json!({"_idRow": 0}),
+            ]),
+        )
+        .unwrap();
+        assert_eq!((page.total, page.more), (120, true));
+        let rows = rows(page);
+        assert_eq!(rows.len(), 3, "an odd root still counts toward the walk");
+        assert!(rows.iter().all(|r| r.section == SKINS));
+        let first = &rows[0];
+        assert_eq!((first.view_count, first.date_modified), (40, 2001));
+        assert_eq!(first.card.category_id, Some(8001));
+        assert_eq!(first.card.tags, ["Pack"]);
+        assert!(rows[1].card.mature);
+    }
+
+    #[test]
+    fn a_newest_page_keeps_the_five_sections_and_files_each_by_its_root() {
+        let mut rootless = record(5, 7951, None);
+        rootless["_aRootCategory"] = Value::Null;
+        let page = parse_newest_index(&body(vec![
+            record(1, 7951, None),
+            record(2, 5371, None),
+            record(3, 1644, Some(1649)),
+            record(4, 587, None),
+            rootless,
+        ]))
+        .unwrap();
+        let got: Vec<(u64, &str)> = rows(page)
+            .iter()
+            .map(|r| (r.card.id.get(), r.section.key()))
+            .collect();
+        assert_eq!(got, [(1, "skins"), (3, "guis"), (4, "textures")]);
+    }
+
+    #[test]
+    fn a_ranked_upsert_ranks_by_page_position_and_moves_a_recategorised_item() {
+        let tmp = tempfile::tempdir().unwrap();
+        let db = db(&tmp);
+        let page = rows(
+            parse_section_index(
+                SKINS,
+                &body(vec![record(1, 7951, None), record(2, 7951, None)]),
+            )
+            .unwrap(),
+        );
+        db.write(|c| upsert_ranked(c, &page, 2, "t1")).unwrap();
+        assert_eq!(
+            stored(&db),
+            [
+                (1, "skins".to_owned(), 51, "addon_1".to_owned()),
+                (2, "skins".to_owned(), 52, "addon_2".to_owned())
+            ]
+        );
+        let tags: String = db
+            .read(|c| {
+                c.query_row(
+                    "SELECT tags_json FROM store_gb_addons WHERE gb_id = 1",
+                    [],
+                    |r| r.get(0),
+                )
+            })
+            .unwrap();
+        assert_eq!(tags, r#"["Pack"]"#);
+        let moved = rows(parse_section_index(GUIS, &body(vec![record(2, 1644, None)])).unwrap());
+        db.write(|c| upsert_ranked(c, &moved, 1, "t2")).unwrap();
+        assert_eq!(
+            stored(&db)[1],
+            (2, "guis".to_owned(), 1, "addon_2".to_owned())
+        );
+    }
+
+    #[test]
+    fn a_newest_upsert_appends_new_ids_per_section_and_keeps_known_ranks() {
+        let tmp = tempfile::tempdir().unwrap();
+        let db = db(&tmp);
+        db.write(|c| {
+            c.execute_batch(
+                "INSERT INTO store_gb_addons (gb_id, section, name, download_rank, fetched_at) VALUES
+                    (1, 'skins', 'old', 7, 't0'), (9, 'skins', 'x', 40, 't0');",
+            )
+        })
+        .unwrap();
+        let page = rows(
+            parse_newest_index(&body(vec![
+                record(20, 7951, None),
+                record(1, 7951, None),
+                record(21, 7951, None),
+                record(22, 587, None),
+            ]))
+            .unwrap(),
+        );
+        let all_known = db.write(|c| upsert_newest(c, &page, "t1")).unwrap();
+        assert!(!all_known);
+        assert_eq!(
+            stored(&db),
+            [
+                (1, "skins".to_owned(), 7, "addon_1".to_owned()),
+                (9, "skins".to_owned(), 40, "x".to_owned()),
+                (20, "skins".to_owned(), 41, "addon_20".to_owned()),
+                (21, "skins".to_owned(), 42, "addon_21".to_owned()),
+                (22, "textures".to_owned(), 1, "addon_22".to_owned()),
+            ]
+        );
+        let again = rows(
+            parse_newest_index(&body(vec![record(20, 7951, None), record(22, 1644, None)]))
+                .unwrap(),
+        );
+        assert!(db.write(|c| upsert_newest(c, &again, "t2")).unwrap());
+        assert_eq!(
+            stored(&db)[4],
+            (22, "guis".to_owned(), 1, "addon_22".to_owned()),
+            "rank kept, section moved"
+        );
+        assert!(
+            !db.write(|c| upsert_newest(c, &[], "t3")).unwrap(),
+            "an empty page is not all known"
+        );
+    }
+
+    #[test]
+    fn replacing_a_sections_tree_leaves_the_other_sections() {
+        let tmp = tempfile::tempdir().unwrap();
+        let db = db(&tmp);
+        let tree = |rows: &[(u32, &str, u32)]| -> Vec<TreeRow> {
+            rows.iter()
+                .map(|&(id, name, parent)| TreeRow {
+                    id,
+                    name: name.to_owned(),
+                    parent,
+                })
+                .collect()
+        };
+        db.write(|c| {
+            replace_section_categories(
+                c,
+                SKINS,
+                &tree(&[(7962, "Scout", 7951), (8001, "Scattergun", 7962)]),
+            )?;
+            replace_section_categories(c, TEXTURES, &tree(&[(600, "Walls", 587)]))?;
+            replace_section_categories(c, SKINS, &tree(&[(7960, "Soldier", 7951)]))
+        })
+        .unwrap();
+        let got: Vec<(u32, String, u32, String)> = db
+            .read(|c| {
+                let mut s = c.prepare(
+                    "SELECT category_id, name, parent_id, section FROM store_gb_addon_categories ORDER BY category_id",
+                )?;
+                let rows = s.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?;
+                rows.collect()
+            })
+            .unwrap();
+        assert_eq!(
+            got,
+            [
+                (600, "Walls".to_owned(), 587, "textures".to_owned()),
+                (7960, "Soldier".to_owned(), 7951, "skins".to_owned())
+            ]
+        );
+    }
+}
