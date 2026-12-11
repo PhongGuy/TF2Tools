@@ -219,6 +219,7 @@ mod profile_editor_edges;
 mod profile_editor_look;
 mod profile_editor_open;
 mod profile_editor_slots;
+mod profile_editor_use_current;
 mod profile_summary;
 mod profile_use_current;
 mod profiles;

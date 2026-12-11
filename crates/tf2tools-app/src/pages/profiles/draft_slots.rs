@@ -58,6 +58,13 @@ pub(super) struct Library {
     images: Rc<HashMap<String, String>>,
 }
 
+impl Library {
+    /// The library add-ons, for their display names.
+    pub(super) fn addon_entries(&self) -> &[AddonEntry] {
+        &self.addons
+    }
+}
+
 impl ProfileDraftEditor {
     /// Reads the library HUDs, their pictures and the sounds off the UI thread; a newer load
     /// replaces an older one that lands late.

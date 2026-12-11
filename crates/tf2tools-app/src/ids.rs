@@ -1093,6 +1093,11 @@ pub fn profile_slot_mode(slot: &str, mode: &str) -> ElementId {
     keyed("profile-slot-mode", &format!("{slot}:{mode}"))
 }
 
+/// A slot card's "Use current" button: "profile-slot-use-current:<slot>".
+pub fn profile_slot_use_current(slot: &str) -> ElementId {
+    keyed("profile-slot-use-current", slot)
+}
+
 /// The line a None or Leave slot shows in place of its body: "profile-slot-text:<slot>".
 pub fn profile_slot_text(slot: &str) -> ElementId {
     keyed("profile-slot-text", slot)

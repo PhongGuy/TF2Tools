@@ -19,13 +19,13 @@ use gpui_kit::{
 use std::cell::Cell;
 use std::rc::Rc;
 use tf2tools_core::{
-    Choices, CrosshairRef, LogLevel, NewLogEntry, Profile, ProfileError, ProfileId, SoundId,
-    SoundKind,
+    AddonName, Choices, CrosshairRef, CurrentSetup, LogLevel, NewLogEntry, Profile, ProfileError,
+    ProfileId, SoundId, SoundKind,
 };
 
 use super::ProfilesPage;
 use super::draft_slots::{Library, on_sound_confirm};
-use super::editor_model::{self, Draft, Mode, SaveBlock, SlotKind};
+use super::editor_model::{self, CurrentFill, Draft, Mode, NotCurrent, SaveBlock, SlotKind};
 use crate::activity;
 use crate::audio::player::{Player, sound_player};
 use crate::i18n::tr;
@@ -38,7 +38,7 @@ use crate::pages::graphics::view::SectionView;
 use crate::pages::graphics::{ChoicesEdit, GraphicsChoicesEditor, WIDE_ROWS_MIN_WIDTH, pill};
 use crate::previews::CrosshairPreviews;
 use crate::remote_images::RemoteImages;
-use crate::services::{OpError, run_blocking};
+use crate::services::{OpError, run_blocking, tf2_state};
 use crate::shell::route::Page;
 use crate::shell::toast::toast_error;
 use crate::shell::{CONTENT_PADDING, SIDEBAR_WIDTH};
@@ -143,6 +143,10 @@ pub struct ProfileDraftEditor {
     pub(super) graphics: Entity<GraphicsChoicesEditor>,
     /// The Graphics page's saved choices for Copy; None until the read lands.
     pub(super) page_choices: Option<Result<Option<Choices>, OpError>>,
+    /// What is installed now, for the Use current buttons; None until the first read lands.
+    current: Option<Result<CurrentSetup, OpError>>,
+    /// A Use current click is re-reading what is installed.
+    reading_current: bool,
     /// The rail stood in a row above the cards last frame.
     pub(super) narrow: bool,
     /// The Graphics rows put their controls under their text last frame.
@@ -230,10 +234,13 @@ impl ProfileDraftEditor {
         cx.defer_in(window, |editor, window, cx| {
             editor.load_library(window, cx);
             editor.load_graphics(window, cx);
+            editor.read_current(None, window, cx);
         });
         Self {
             graphics,
             page_choices: None,
+            current: None,
+            reading_current: false,
             narrow: false,
             rows_narrow: false,
             body_width: Rc::new(Cell::new(None)),
@@ -645,6 +652,126 @@ impl ProfileDraftEditor {
             .children(segments)
     }
 
+    // Reads what is installed off the UI thread. With `apply`, a click: the fresh read fills
+    // that slot, and a failed read toasts and leaves the draft as it was.
+    fn read_current(
+        &mut self,
+        apply: Option<SlotKind>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(tf2) = tf2_state(cx).read(cx).install().cloned() else {
+            return;
+        };
+        self.reading_current = apply.is_some();
+        let reading = run_blocking(cx, move |s| {
+            Ok(s.library
+                .current_setup(&tf2)
+                .map_err(|e| describe_profile(&e).into_op(tr!("messages.action.read_current"))))
+        });
+        let win = window.window_handle();
+        cx.spawn(async move |editor, cx| {
+            let read = reading.await.and_then(|read| read);
+            let _ = cx.update(|cx| {
+                win.update(cx, |_, window, cx| {
+                    let _ = editor.update(cx, |e, cx| e.current_read(read, apply, window, cx));
+                })
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
+    // Keeps the fresh read for the buttons and, for a click, fills its slot or toasts.
+    fn current_read(
+        &mut self,
+        read: Result<CurrentSetup, OpError>,
+        apply: Option<SlotKind>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.reading_current = false;
+        match (&read, apply) {
+            (Ok(setup), Some(slot)) if !self.busy => {
+                let names = self.addon_names();
+                let name = |n: &AddonName| addon_display(&names, n);
+                if self.draft.use_current(slot, setup, &name).is_ok() {
+                    // The selects and the Graphics widget hold their own copy of the draft.
+                    self.sync_sound_selects(window, cx);
+                    let choices = self.draft.graphics.clone();
+                    (self.graphics).update(cx, |g, cx| g.set_choices(choices, window, cx));
+                }
+            }
+            (Err(err), Some(_)) => toast_error(window, cx, err),
+            _ => {}
+        }
+        self.current = Some(read);
+        cx.notify();
+    }
+
+    // Whether `slot`'s Use current is off, and the tooltip saying why.
+    fn use_current_state(&self, slot: SlotKind, cx: &App) -> (bool, Option<SharedString>) {
+        if tf2_state(cx).read(cx).install().is_none() {
+            return (true, Some(tr!("profiles.editor.use_current_no_tf2")));
+        }
+        if self.busy || self.reading_current {
+            return (true, None);
+        }
+        let setup = match &self.current {
+            None => return (true, Some(tr!("profiles.editor.loading"))),
+            // A failed read leaves the button on, so a click reads again and says why.
+            Some(Err(_)) => return (false, None),
+            Some(Ok(setup)) => setup,
+        };
+        let names = self.addon_names();
+        let name = |n: &AddonName| addon_display(&names, n);
+        let why = match self.draft.current_fill(slot, setup, &name) {
+            CurrentFill::Differs => return (false, None),
+            CurrentFill::Same => tr!("profiles.editor.use_current_same"),
+            CurrentFill::Unavailable(NotCurrent::Unmanaged) => {
+                tr!("profiles.editor.use_current_unmanaged")
+            }
+            CurrentFill::Unavailable(NotCurrent::OutOfGame) => {
+                tr!("profiles.editor.use_current_out_of_game")
+            }
+            CurrentFill::Unavailable(NotCurrent::GraphicsOutside) => {
+                tr!("profiles.editor.use_current_outside")
+            }
+            CurrentFill::Unavailable(NotCurrent::NeedsGraphics) => {
+                tr!("profiles.editor.use_current_needs_graphics")
+            }
+        };
+        (true, Some(why))
+    }
+
+    // The library add-ons' display names by asset name; empty until the library loads.
+    fn addon_names(&self) -> Vec<(AddonName, String)> {
+        (self.library.iter())
+            .flat_map(|l| l.addon_entries().iter())
+            .map(|a| (a.name().clone(), a.display_name().to_owned()))
+            .collect()
+    }
+
+    // A slot header's ghost "Use current": fills that one slot from what is installed now.
+    fn use_current_button(&self, slot: SlotKind, cx: &mut Context<Self>) -> impl IntoElement {
+        let (disabled, why) = self.use_current_state(slot, cx);
+        Button::new(ids::profile_slot_use_current(slot.key()))
+            .ghost()
+            .small()
+            .label(tr!("profiles.editor.use_current"))
+            .accessibility_label(tr!(
+                "profiles.editor.use_current_label",
+                slot = slot.label()
+            ))
+            .disabled(disabled)
+            .when_some(why, |b, why| b.tooltip(why))
+            .on_click(cx.listener(move |editor, _, window, cx| {
+                if !editor.busy && !editor.reading_current {
+                    editor.read_current(Some(slot), window, cx);
+                }
+            }))
+    }
+
     // A slot's card: a header of title, help and mode control over a divider, then the Set
     // body or the line saying what None or Leave does.
     fn slot_card(&self, slot: SlotKind, cx: &mut Context<Self>) -> AnyElement {
@@ -671,7 +798,13 @@ impl ProfileDraftEditor {
                         slot_help(slot),
                     )),
             )
-            .child(self.mode_control(slot, cx));
+            .child(
+                h_flex()
+                    .flex_none()
+                    .gap_2()
+                    .child(self.use_current_button(slot, cx))
+                    .child(self.mode_control(slot, cx)),
+            );
         // Under the HUD header: that Save waits for a pick.
         let hud_hint = (slot == SlotKind::Hud && self.save_block(cx) == Some(SaveBlock::NoHud))
             .then(|| {
@@ -715,6 +848,14 @@ impl ProfileDraftEditor {
             )
             .into_any_element()
     }
+}
+
+// An add-on's display name from `names`, else the name a missing add-on shows.
+fn addon_display(names: &[(AddonName, String)], name: &AddonName) -> String {
+    (names.iter().find(|(n, _)| n == name)).map_or_else(
+        || super::model::missing_addon_name(name),
+        |(_, d)| d.clone(),
+    )
 }
 
 // The scroll column's centred lane every body child sits in.
