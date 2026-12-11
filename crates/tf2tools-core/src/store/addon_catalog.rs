@@ -150,7 +150,9 @@ impl AddonCategory {
         &self.name
     }
 
-    /// How many items GameBanana counts in it, across every game.
+    /// How many items it holds. From a live listing this is GameBanana's count, across every
+    /// game; from `gb_addon_categories` it is the synced, visible rows in the category or a
+    /// direct child.
     pub fn items(&self) -> u64 {
         self.items
     }

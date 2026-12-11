@@ -359,11 +359,10 @@ const M26_FAVORITES: &str = "
 
 /// The v5 fixture's shape plus migration 10's indexes, plus migration 12's map tables,
 /// migration 13's mastercomfig tables, migration 14's add-on table, migration 15's logs.tf
-/// tables, migration 16's weapon rows, migration 17's HUD checks, migration 18's damage taken, migration 19's
-/// nicknames, migration 20's GameBanana maps, migration 21's log opened time, migration 23's
-/// profile slots, migration 25's sound pack member, migration 26's store favorites and migration 29's
-/// GameBanana add-ons: the schema
-/// v6 opens to.
+/// tables, migration 16's weapon rows, migration 17's HUD checks, migration 18's damage
+/// taken, migration 19's nicknames, migration 20's GameBanana maps, migration 21's log
+/// opened time, migration 23's profile slots, migration 25's sound pack member, migration
+/// 26's store favorites and migration 29's GameBanana add-ons: the schema v6 opens to.
 pub fn current_shape() -> SchemaShape {
     let conn = v5_fixture_connection();
     conn.execute_batch(M12_TABLES).unwrap();

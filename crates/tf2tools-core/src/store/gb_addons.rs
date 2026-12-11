@@ -401,6 +401,13 @@ mod tests {
     const GUIS: AddonSection = AddonSection::ALL[2];
     const TEXTURES: AddonSection = AddonSection::ALL[3];
 
+    #[test]
+    fn each_walk_key_is_its_sections_key() {
+        for (section, key) in WALKS {
+            assert_eq!(key, format!("gb_addons_{}", section.key()));
+        }
+    }
+
     fn record(id: u64, root: u32, sub: Option<u32>) -> Value {
         let mut r = json!({"_idRow": id, "_sModelName": "Mod", "_sName": format!("addon_{id}"),
             "_sProfileUrl": format!("https://gamebanana.com/mods/{id}"), "_tsDateAdded": 1000 + id,
