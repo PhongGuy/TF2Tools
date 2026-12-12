@@ -278,6 +278,28 @@ impl MapsAll {
             .update(cx, |tab, cx| tab.set_visible(range, cx));
     }
 
+    /// Hides or shows the GameBanana section's tab. A chip click leaves All under a still
+    /// pointer, so hiding also lets go of the hold; the owed re-read runs once All shows again.
+    pub(super) fn set_hidden(&mut self, hidden: bool, cx: &mut Context<MapsPage>) {
+        self.gamebanana.update(cx, |tab, cx| {
+            tab.set_hidden(hidden, cx);
+            if hidden {
+                tab.set_pointer_over(false, cx);
+            }
+        });
+        // The grid keeps its drawn ranges, so nothing re-fires `on_visible` on return; ask
+        // for the drawn cards' images here, including any scroll made while hidden.
+        if !hidden {
+            self.forward_visible(cx);
+        }
+    }
+
+    /// Notes the pointer entering or leaving All's grid, so a sync moves no card under it.
+    pub(super) fn set_pointer_over(&self, over: bool, cx: &mut Context<MapsPage>) {
+        self.gamebanana
+            .update(cx, |tab, cx| tab.set_pointer_over(over, cx));
+    }
+
     /// The maps sync's banner while a sync runs, worded by whether GameBanana shows cards.
     pub(super) fn sync_banner(&self, cx: &App) -> Option<AnyElement> {
         maps_sync_banner(!self.gamebanana.read(cx).cards().is_empty(), cx)

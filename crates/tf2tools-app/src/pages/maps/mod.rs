@@ -143,7 +143,6 @@ pub struct MapsPage {
     gamebanana: Option<Entity<GbMapsTab>>,
     /// The All source, built the first time it shows.
     all: Option<MapsAll>,
-    hidden: bool,
     /// The language the search box and sort Select were titled in.
     language: &'static str,
     _subscriptions: Vec<Subscription>,
@@ -218,7 +217,6 @@ impl MapsPage {
             source: MapsSource::Serveme,
             gamebanana: None,
             all: None,
-            hidden: false,
             language: i18n::current(),
             _subscriptions: subscriptions,
         };
@@ -279,13 +277,16 @@ impl MapsPage {
     }
 
     /// Re-reads the states on return, since the player may have changed `tf/maps` meanwhile.
-    /// The GameBanana tab hides with the page.
+    /// Hides every built source while the page is away; showing it wakes only the selected one.
     pub fn set_hidden(&mut self, hidden: bool, cx: &mut Context<Self>) {
-        self.hidden = hidden;
-        if !hidden {
+        if hidden {
+            for source in [MapsSource::All, MapsSource::Serveme, MapsSource::GameBanana] {
+                self.set_source_hidden(source, true, cx);
+            }
+        } else {
             self.reload(cx);
+            self.set_source_hidden(self.source, false, cx);
         }
-        self.sync_tab_hidden(cx);
     }
 
     // The page is kept while other pages show, so a language switched meanwhile retitles the
@@ -319,7 +320,12 @@ impl MapsPage {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.source = source;
+        // The source left behind sleeps as it would with the page away, so it drops its image
+        // wants and holds its re-reads until it shows again.
+        let left = std::mem::replace(&mut self.source, source);
+        if left != source {
+            self.set_source_hidden(left, true, cx);
+        }
         if source == MapsSource::GameBanana && self.gamebanana.is_none() {
             self.gamebanana = Some(cx.new(|cx| GbMapsTab::new(window, cx)));
         }
@@ -335,7 +341,8 @@ impl MapsPage {
             );
             self.all = Some(all);
         }
-        self.sync_tab_hidden(cx);
+        // A source the page hid when it went away wakes when the player picks it.
+        self.set_source_hidden(source, false, cx);
         cx.notify();
     }
 
@@ -375,12 +382,21 @@ impl MapsPage {
         }
     }
 
-    // Only a drawn tab holds image wants, so it shows only on a shown page under
-    // the GameBanana source.
-    fn sync_tab_hidden(&self, cx: &mut Context<Self>) {
-        let hidden = self.hidden || self.source != MapsSource::GameBanana;
-        if let Some(tab) = &self.gamebanana {
-            tab.update(cx, |tab, cx| tab.set_hidden(hidden, cx));
+    // Only a drawn source holds image wants; serveme.tf's rows hold none, so it has nothing
+    // to hide.
+    fn set_source_hidden(&mut self, source: MapsSource, hidden: bool, cx: &mut Context<Self>) {
+        match source {
+            MapsSource::All => {
+                if let Some(all) = self.all.as_mut() {
+                    all.set_hidden(hidden, cx);
+                }
+            }
+            MapsSource::Serveme => {}
+            MapsSource::GameBanana => {
+                if let Some(tab) = &self.gamebanana {
+                    tab.update(cx, |tab, cx| tab.set_hidden(hidden, cx));
+                }
+            }
         }
     }
 
@@ -941,6 +957,11 @@ impl Render for MapsPage {
                         .id(ids::STORE_GRID_AREA)
                         .flex_1()
                         .min_h_0()
+                        .on_hover(cx.listener(|page, over: &bool, _, cx| {
+                            if let Some(all) = &page.all {
+                                all.set_pointer_over(*over, cx);
+                            }
+                        }))
                         .child(grid),
                 )
                 .into_any_element();

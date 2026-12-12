@@ -1,16 +1,20 @@
 //! The Maps page's All source: serveme.tf's rows by most played, then GameBanana's synced
 //! maps, in one list under one search.
 
+use std::sync::Arc;
+
 use crate::support;
 use crate::support::maps::{
     fake_maps_sync, maps_shell, maps_shell_found, open_all, open_maps, seed_many_maps, seed_maps,
     shown,
 };
 
-use gpui_kit::{AnyWindowHandle, Entity, ListOffset, TestAppContext, px};
+use gpui_kit::{AnyWindowHandle, AppContext as _, Entity, ListOffset, TestAppContext, px};
 use tf2tools_app::ids;
 use tf2tools_app::pages::maps::MapsPage;
+use tf2tools_app::pages::maps::MapsSource;
 use tf2tools_app::pages::maps::gb_tab::GbMapsTab;
+use tf2tools_app::remote_images::{ImageFetch, RemoteImages};
 use tf2tools_app::shell::route::Page;
 use tf2tools_app::store_grid::SEARCH_DEBOUNCE;
 use tf2tools_app::sync::SyncSummary;
@@ -270,5 +274,141 @@ fn a_running_sync_shows_the_maps_banner_over_all(cx: &mut TestAppContext) {
         support::label_of(cx, s.win, ids::SYNC_BANNER).as_deref(),
         Some("Syncing maps from GameBanana... Not all items loaded yet.")
     );
+    run.finish(Ok(SyncSummary::default()));
+}
+
+fn select(
+    cx: &mut TestAppContext,
+    s: &support::ShellWindow,
+    page: &Entity<MapsPage>,
+    source: MapsSource,
+) {
+    cx.update_window(s.win, |_, window, cx| {
+        page.update(cx, |p, cx| p.select_source(source, window, cx))
+    })
+    .unwrap();
+    support::settle(cx, s.win);
+}
+
+fn add_map_13(env: &support::Env) {
+    support::sql(env)
+        .execute(
+            "INSERT INTO store_gb_maps (gb_id, name, author, date_added, download_rank,
+                profile_url, fetched_at)
+             VALUES (13, 'pl_new', 'kai', 600, 4, 'https://gamebanana.com/mods/13', 'x')",
+            [],
+        )
+        .unwrap();
+}
+
+#[gpui_kit::test]
+fn showing_all_again_asks_for_the_drawn_cards_images(cx: &mut TestAppContext) {
+    let (env, server) = (support::env(), support::StoreServer::start());
+    let s = maps_shell(cx, &env, &server);
+    seed_maps(&env);
+    support::sql(&env)
+        .execute_batch(
+            "UPDATE store_gb_maps SET thumbnail_url =
+                'https://images.gamebanana.com/img/ss/mods/' || gb_id || '.jpg';",
+        )
+        .unwrap();
+    // Fetches never finish, so a want stays held until its viewer drops it.
+    let fetch: ImageFetch = Arc::new(|_| Box::pin(std::future::pending()));
+    cx.update(|cx| RemoteImages::install(cx, fetch));
+    let page = open_maps(cx, &s);
+    open_all(cx, &s, &page);
+    to_end(cx, &s, &page);
+    let images = cx.update(|cx| RemoteImages::global(cx)).unwrap();
+    let viewers = |cx: &mut TestAppContext| cx.update(|cx| images.read(cx).viewers());
+    assert!(
+        viewers(cx) > 0,
+        "the drawn GameBanana cards want thumbnails"
+    );
+    cx.update(|cx| page.update(cx, |p, cx| p.set_hidden(true, cx)));
+    cx.run_until_parked();
+    assert_eq!(viewers(cx), 0);
+    cx.update(|cx| page.update(cx, |p, cx| p.set_hidden(false, cx)));
+    support::settle(cx, s.win);
+    assert!(
+        viewers(cx) > 0,
+        "showing All again asks for the drawn cards' images"
+    );
+}
+
+#[gpui_kit::test]
+fn a_sync_leaves_the_cards_under_the_pointer_in_place_until_it_leaves(cx: &mut TestAppContext) {
+    let (env, server) = (support::env(), support::StoreServer::start());
+    let s = maps_shell(cx, &env, &server);
+    let (sync, runs) = fake_maps_sync(cx);
+    seed_maps(&env);
+    let page = open_maps(cx, &s);
+    let tab = open_all(cx, &s, &page);
+    to_end(cx, &s, &page);
+    let card = ids::addon_gb_card("maps", GbId::new(10));
+    let over = support::bounds_of(cx, s.win, card).unwrap().center();
+    support::point_at(cx, s.win, over);
+    assert!(cx.update(|cx| sync.update(cx, |s, cx| s.start(false, cx))));
+    cx.run_until_parked();
+    let run = runs.try_recv().unwrap();
+    add_map_13(&env);
+    run.report(1, 4);
+    for _ in 0..15 {
+        support::next_repaint(cx);
+    }
+    assert_eq!(cx.update(|cx| tab.read(cx).requeries()), 0);
+    let away = support::bounds_of(cx, s.win, ids::STORE_SEARCH)
+        .unwrap()
+        .center();
+    support::point_at(cx, s.win, away);
+    support::wait_hub(cx, "the owed re-read", |cx| {
+        cx.update(|cx| tab.read(cx).requeries() == 1)
+    });
+    run.finish(Ok(SyncSummary::default()));
+}
+
+#[gpui_kit::test]
+fn leaving_all_releases_its_pointer_hold(cx: &mut TestAppContext) {
+    let (env, server) = (support::env(), support::StoreServer::start());
+    let s = maps_shell(cx, &env, &server);
+    let (sync, runs) = fake_maps_sync(cx);
+    seed_maps(&env);
+    let page = open_maps(cx, &s);
+    let tab = open_all(cx, &s, &page);
+    to_end(cx, &s, &page);
+    let card = ids::addon_gb_card("maps", GbId::new(10));
+    let over = support::bounds_of(cx, s.win, card).unwrap().center();
+    support::point_at(cx, s.win, over);
+    // All leaves under a still pointer, and the pointer then moves while All is not drawn, so
+    // the grid area never hears it go.
+    select(cx, &s, &page, MapsSource::Serveme);
+    assert!(cx.update(|cx| tab.read(cx).is_hidden()));
+    let strip = support::bounds_of(cx, s.win, ids::MAPS_SOURCE_TABS)
+        .unwrap()
+        .center();
+    support::point_at(cx, s.win, strip);
+    assert!(cx.update(|cx| sync.update(cx, |s, cx| s.start(false, cx))));
+    cx.run_until_parked();
+    let run = runs.try_recv().unwrap();
+    add_map_13(&env);
+    run.report(1, 4);
+    for _ in 0..15 {
+        support::next_repaint(cx);
+    }
+    assert_eq!(
+        cx.update(|cx| tab.read(cx).requeries()),
+        0,
+        "a hidden All holds its re-reads"
+    );
+    select(cx, &s, &page, MapsSource::All);
+    assert!(!cx.update(|cx| tab.read(cx).is_hidden()));
+    let again = cx.update(|cx| page.read(cx).all().unwrap().gamebanana().clone());
+    assert_eq!(
+        again.entity_id(),
+        tab.entity_id(),
+        "All is kept, not rebuilt"
+    );
+    support::wait_hub(cx, "All's owed re-read", |cx| {
+        cx.update(|cx| tab.read(cx).requeries() >= 1)
+    });
     run.finish(Ok(SyncSummary::default()));
 }
