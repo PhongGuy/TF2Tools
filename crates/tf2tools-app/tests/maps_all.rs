@@ -412,3 +412,58 @@ fn leaving_all_releases_its_pointer_hold(cx: &mut TestAppContext) {
     });
     run.finish(Ok(SyncSummary::default()));
 }
+
+fn chip(key: &str) -> gpui_kit::ElementId {
+    ids::store_source_chip(STORE, key)
+}
+
+#[gpui_kit::test]
+fn the_page_opens_on_all_with_its_three_source_chips(cx: &mut TestAppContext) {
+    let (env, server) = (support::env(), support::StoreServer::start());
+    let s = maps_shell(cx, &env, &server);
+    seed_maps(&env);
+    let page = open_maps(cx, &s);
+    assert_eq!(cx.update(|cx| page.read(cx).source()), MapsSource::All);
+    for (source, label) in MapsSource::ORDER
+        .into_iter()
+        .zip(["All", "serveme.tf", "GameBanana"])
+    {
+        assert_eq!(
+            support::label_of(cx, s.win, chip(source.key())).as_deref(),
+            Some(label)
+        );
+    }
+    assert_eq!(support::checked_of(cx, s.win, chip("all")), Some(true));
+    assert_eq!(support::checked_of(cx, s.win, chip("serveme")), Some(false));
+    assert!(support::present(cx, s.win, ids::STORE_SEARCH));
+    assert!(!support::present(cx, s.win, ids::MAPS_SEARCH));
+    assert!(!support::present(cx, s.win, ids::MAPS_GB_SEARCH));
+    assert!(cx.update(|cx| page.read(cx).gamebanana()).is_none());
+    assert!(cx.update(|cx| page.read(cx).all().is_some()));
+}
+
+#[gpui_kit::test]
+fn each_chip_shows_its_own_source_and_all_comes_back_as_it_was(cx: &mut TestAppContext) {
+    let (env, server) = (support::env(), support::StoreServer::start());
+    let s = maps_shell(cx, &env, &server);
+    seed_maps(&env);
+    let page = open_maps(cx, &s);
+    let tab = open_all(cx, &s, &page);
+    support::click_id(cx, s.win, chip("serveme"));
+    assert_eq!(cx.update(|cx| page.read(cx).source()), MapsSource::Serveme);
+    assert!(support::present(cx, s.win, ids::MAPS_SEARCH));
+    assert!(support::present(cx, s.win, ids::MAPS_SORT));
+    assert!(!support::present(cx, s.win, ids::STORE_SEARCH));
+    assert!(cx.update(|cx| tab.read(cx).is_hidden()));
+    support::click_id(cx, s.win, chip("gamebanana"));
+    assert!(support::present(cx, s.win, ids::MAPS_GB_SORT));
+    assert!(!support::present(cx, s.win, ids::MAPS_SORT));
+    support::click_id(cx, s.win, chip("all"));
+    support::settle(cx, s.win);
+    assert!(!cx.update(|cx| tab.read(cx).is_hidden()));
+    assert_eq!(names(cx, &page), MOST_PLAYED);
+    assert!(
+        !support::present(cx, s.win, ids::MAPS_SORT),
+        "All has no sort select"
+    );
+}

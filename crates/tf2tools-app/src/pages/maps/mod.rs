@@ -90,9 +90,11 @@ pub enum MapsSource {
 }
 
 impl MapsSource {
-    pub const ALL: [MapsSource; 2] = [MapsSource::Serveme, MapsSource::GameBanana];
+    /// The chips' order in the source strip.
+    pub const ORDER: [MapsSource; 3] =
+        [MapsSource::All, MapsSource::Serveme, MapsSource::GameBanana];
 
-    /// The key in the source button's id.
+    /// The key in the source chip's id.
     pub fn key(self) -> &'static str {
         match self {
             MapsSource::All => "all",
@@ -101,12 +103,12 @@ impl MapsSource {
         }
     }
 
-    /// The source button's label.
-    pub fn title(self) -> &'static str {
+    /// The source chip's label; the two sites are proper nouns and stay untranslated.
+    pub fn title(self) -> SharedString {
         match self {
-            MapsSource::All => "All",
-            MapsSource::Serveme => "serveme.tf",
-            MapsSource::GameBanana => "GameBanana",
+            MapsSource::All => tr!("maps.source.all"),
+            MapsSource::Serveme => "serveme.tf".into(),
+            MapsSource::GameBanana => "GameBanana".into(),
         }
     }
 }
@@ -214,12 +216,14 @@ impl MapsPage {
             gb_scroll: ScrollHandle::new(),
             search,
             sort_select,
-            source: MapsSource::Serveme,
+            source: MapsSource::All,
             gamebanana: None,
             all: None,
             language: i18n::current(),
             _subscriptions: subscriptions,
         };
+        // All is built at once, as the page opens on it; GameBanana's own tab waits for its chip.
+        page.select_source(MapsSource::All, window, cx);
         page.reload(cx);
         page
     }
@@ -280,7 +284,7 @@ impl MapsPage {
     /// Hides every built source while the page is away; showing it wakes only the selected one.
     pub fn set_hidden(&mut self, hidden: bool, cx: &mut Context<Self>) {
         if hidden {
-            for source in [MapsSource::All, MapsSource::Serveme, MapsSource::GameBanana] {
+            for source in MapsSource::ORDER {
                 self.set_source_hidden(source, true, cx);
             }
         } else {
@@ -308,12 +312,12 @@ impl MapsPage {
         }
     }
 
-    /// The source showing; serveme.tf when the page is made.
+    /// The source showing; All when the page is made.
     pub fn source(&self) -> MapsSource {
         self.source
     }
 
-    /// Shows `source`, building the GameBanana tab the first time, which reads its first page.
+    /// Shows `source`, building All or the GameBanana tab the first time it shows.
     pub fn select_source(
         &mut self,
         source: MapsSource,
@@ -400,10 +404,10 @@ impl MapsPage {
         }
     }
 
-    // As on the Add-on Store, a joined group of h-9 buttons.
+    // As on the HUD Store, a joined group of h-9 chips.
     fn source_strip(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let buttons = MapsSource::ALL.map(|source| {
-            Button::new(ids::maps_source(source.key()))
+        let buttons = MapsSource::ORDER.map(|source| {
+            Button::new(ids::store_source_chip(Page::Maps, source.key()))
                 .label(source.title())
                 .h(px(36.))
                 .selected(self.source == source)

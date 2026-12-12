@@ -670,6 +670,8 @@ maps:
   serveme_info: "Mapas de la comunidad alojados en serveme.tf. Las descargas van a la carpeta de mapas de TF2."
   all:
     not_synced: "Aún no sincronizado"
+  source:
+    all: "Todo"
   sort:
     title: "Ordenar:"
     name: "Nombre"

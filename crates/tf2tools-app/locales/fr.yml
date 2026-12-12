@@ -672,6 +672,8 @@ maps:
   serveme_info: "Cartes communautaires hébergées par serveme.tf. Les téléchargements vont dans le dossier maps de TF2."
   all:
     not_synced: "Pas encore synchronisé"
+  source:
+    all: "Tout"
   sort:
     title: "Tri\u00A0:"
     name: "Nom"

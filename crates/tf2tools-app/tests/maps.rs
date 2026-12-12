@@ -66,6 +66,8 @@ fn open_maps(cx: &mut TestAppContext, s: &support::ShellWindow) -> Entity<MapsPa
             p.is_loaded() && !p.is_syncing() && !p.shown_names().is_empty()
         })
     });
+    // Maps opens on All; every test here is about the serveme.tf source.
+    support::click_id(cx, s.win, ids::store_source_chip(Page::Maps, "serveme"));
     support::settle(cx, s.win);
     page
 }
@@ -228,6 +230,7 @@ fn without_a_list_source_the_page_never_fetches(cx: &mut TestAppContext) {
     support::wait_real(cx, "the cached list", |cx| {
         cx.update(|cx| page.read(cx).is_loaded())
     });
+    support::click_id(cx, s.win, ids::store_source_chip(Page::Maps, "serveme"));
     support::settle(cx, s.win);
     assert!(!cx.update(|cx| page.read(cx).is_syncing()));
     assert!(support::present(cx, s.win, ids::MAPS_EMPTY));

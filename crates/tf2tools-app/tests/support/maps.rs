@@ -135,7 +135,7 @@ pub fn open_gamebanana(
     s: &super::ShellWindow,
     page: &Entity<MapsPage>,
 ) -> Entity<GbMapsTab> {
-    super::click_id(cx, s.win, ids::maps_source("gamebanana"));
+    super::click_id(cx, s.win, ids::store_source_chip(Page::Maps, "gamebanana"));
     let tab = cx
         .update(|cx| page.read(cx).gamebanana())
         .expect("the tab is built on first show");
