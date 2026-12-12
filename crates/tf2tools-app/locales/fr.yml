@@ -670,6 +670,8 @@ maps:
   search: "Rechercher..."
   no_tf2: "Indiquez le dossier de TF2 dans les Paramètres pour télécharger des cartes."
   serveme_info: "Cartes communautaires hébergées par serveme.tf. Les téléchargements vont dans le dossier maps de TF2."
+  all:
+    not_synced: "Pas encore synchronisé"
   sort:
     title: "Tri\u00A0:"
     name: "Nom"

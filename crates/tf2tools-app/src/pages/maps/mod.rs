@@ -709,14 +709,19 @@ impl MapsPage {
             .child(div().w(px(ACTION_WIDTH)).flex_none())
     }
 
-    fn empty_state(&self, cx: &App) -> impl IntoElement {
-        let text = if self.rows.is_empty() && (self.syncing || !self.loaded) {
+    // Why no serveme.tf row shows, first match wins: still loading, none at all, or the search.
+    fn empty_text(&self) -> SharedString {
+        if self.rows.is_empty() && (self.syncing || !self.loaded) {
             tr!("maps.empty.loading")
         } else if self.rows.is_empty() {
             tr!("maps.empty.none")
         } else {
             tr!("maps.empty.no_match")
-        };
+        }
+    }
+
+    fn empty_state(&self, cx: &App) -> impl IntoElement {
+        let text = self.empty_text();
         // A line longer than the column wraps, centred, rather than spilling past it.
         h_flex().justify_center().py_12().child(labelled(
             div()
@@ -910,6 +915,8 @@ impl Render for MapsPage {
             self.refilter(cx);
         }
         let missing = matches!(tf2_state(cx).read(cx), Tf2State::Missing { .. });
+        // Worded before All borrows the page's slot for it; only All's serveme section reads it.
+        let serveme_empty = self.empty_text();
         // All draws like the serveme.tf source, its search above, its grid scrolling itself.
         if self.source == MapsSource::All
             && let Some(all) = self.all.as_mut()
@@ -920,9 +927,11 @@ impl Render for MapsPage {
                 .test_support()
                 .w(px(288.))
                 .child(search_input(all.search_input(), ids::STORE_SEARCH_CLEAR, muted, cx).h_9());
-            let grid = all.render_grid(!missing, cx);
+            let banner = all.sync_banner(cx);
+            let grid = all.render_grid(!missing, serveme_empty, cx);
             return page
                 .child(search)
+                .children(banner)
                 .when(missing, |page| {
                     page.child(no_tf2_warning(ids::MAPS_NO_TF2, tr!("maps.no_tf2"), cx))
                 })

@@ -5,28 +5,49 @@ use std::cell::Cell;
 use std::ops::Range;
 use std::rc::Rc;
 
+use gpui_kit::component::button::Button;
 use gpui_kit::component::input::{InputEvent, InputState};
-use gpui_kit::component::{ActiveTheme as _, h_flex};
+use gpui_kit::component::{ActiveTheme as _, Sizable as _, h_flex};
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, AppContext as _, Context, Entity, IntoElement, ParentElement as _, Pixels,
-    Styled as _, Subscription, Window, div, px,
+    AnyElement, App, AppContext as _, Context, Entity, Hsla, IntoElement, ParentElement as _,
+    Pixels, SharedString, Styled as _, Subscription, Window, div, px,
 };
 
 use tf2tools_core::GbId;
 
-use super::gb_tab::GbMapsTab;
+use super::gb_tab::{GbMapsTab, start_maps_sync};
 use super::model::{MapRow, MapSort, visible};
 use super::{MapsPage, ROW_HEIGHT};
 use crate::i18n::tr;
 use crate::ids;
+use crate::maps_sync::maps_sync;
 use crate::pages::addon_store::card::card_height;
 use crate::shell::route::Page;
 use crate::widgets::labelled;
 use crate::widgets::sectioned_grid::{Scroll, SectionLayout, SectionSpec, SectionedGrid};
+use crate::widgets::sync_banner::maps_sync_banner;
 
 const STORE: Page = Page::Maps;
 /// The section keys, in section order.
 const KEYS: [&str; 2] = ["serveme", "gamebanana"];
+
+/// What a section's Retry does, picked when its empty line is drawn.
+#[derive(Clone, Copy)]
+enum Retry {
+    /// Re-runs the GameBanana tab's failed query.
+    Query,
+    /// Starts a maps sync, for a catalogue that is empty or whose sync failed.
+    Sync,
+}
+
+/// A section's empty line: its text and colour, and the Retry beside it if any.
+#[derive(Clone)]
+struct EmptyLine {
+    text: SharedString,
+    color: Hsla,
+    retry: Option<Retry>,
+}
 
 /// What the sections were last built from, so a notify rebuilds only on a real change.
 #[derive(Default)]
@@ -78,7 +99,7 @@ impl MapsAll {
                 .clean_on_escape()
         });
         let gamebanana = cx.new(|cx| GbMapsTab::new(window, cx));
-        let subscriptions = vec![
+        let mut subscriptions = vec![
             cx.subscribe(&search, |page, input, event: &InputEvent, cx| {
                 if matches!(event, InputEvent::Change) {
                     let text = input.read(cx).value().to_string();
@@ -93,6 +114,10 @@ impl MapsAll {
                 cx.notify();
             }),
         ];
+        // The empty lines and banner follow the maps sync as it starts, reports and ends.
+        if let Some(sync) = maps_sync(cx) {
+            subscriptions.push(cx.observe(&sync, |_, _, cx| cx.notify()));
+        }
 
         // The grid's hooks outlive this call, so they reach All back through the page weakly.
         let mut grid = SectionedGrid::new(STORE, ids::STORE_GRID, Vec::new());
@@ -253,9 +278,55 @@ impl MapsAll {
             .update(cx, |tab, cx| tab.set_visible(range, cx));
     }
 
+    /// The maps sync's banner while a sync runs, worded by whether GameBanana shows cards.
+    pub(super) fn sync_banner(&self, cx: &App) -> Option<AnyElement> {
+        maps_sync_banner(!self.gamebanana.read(cx).cards().is_empty(), cx)
+    }
+
+    // The GameBanana section's empty line, first match wins: loading, a failed query with
+    // Retry, an empty catalogue that is syncing, failed to sync or offers one, then a search.
+    fn gamebanana_empty(&self, muted: Hsla, cx: &App) -> EmptyLine {
+        let tab = self.gamebanana.read(cx);
+        let line = |text, retry| EmptyLine {
+            text,
+            color: muted,
+            retry,
+        };
+        let failed = |text| EmptyLine {
+            text,
+            color: cx.theme().danger,
+            retry: Some(Retry::Query),
+        };
+        if !tab.is_loaded() {
+            return line(tr!("maps.gb.loading"), None);
+        }
+        if let Some(error) = tab.error() {
+            return failed(error);
+        }
+        if !tab.cards().is_empty() || !tab.search().trim().is_empty() {
+            return line(tr!("maps.gb.empty"), None);
+        }
+        let sync = maps_sync(cx).map(|sync| sync.read(cx));
+        if sync.is_some_and(|sync| sync.is_running()) {
+            return line(tr!("maps.gb.hint.sync"), None);
+        }
+        if let Some(message) = sync.and_then(|sync| sync.error()) {
+            return EmptyLine {
+                retry: Some(Retry::Sync),
+                ..failed(message)
+            };
+        }
+        line(tr!("maps.all.not_synced"), Some(Retry::Sync))
+    }
+
     /// The grid with serveme rows read from the page as the list lays out, and GameBanana
-    /// cards drawn by the tab.
-    pub(super) fn render_grid(&mut self, has_tf2: bool, cx: &mut Context<MapsPage>) -> AnyElement {
+    /// cards drawn by the tab. `serveme_empty` is the page's line for an empty serveme list.
+    pub(super) fn render_grid(
+        &mut self,
+        has_tf2: bool,
+        serveme_empty: SharedString,
+        cx: &mut Context<MapsPage>,
+    ) -> AnyElement {
         let page = cx.entity().downgrade();
         let gamebanana = self.gamebanana.clone();
         let item =
@@ -277,23 +348,41 @@ impl MapsAll {
                     None => div().into_any_element(),
                 }
             };
-        let empty = |section: usize, _: &mut Window, cx: &mut App| -> AnyElement {
+        let muted = cx.theme().muted_foreground;
+        let lines = [
+            EmptyLine {
+                text: serveme_empty,
+                color: muted,
+                retry: None,
+            },
+            self.gamebanana_empty(muted, cx),
+        ];
+        let gamebanana = self.gamebanana.clone();
+        let empty = move |section: usize, _: &mut Window, _: &mut App| -> AnyElement {
             let key = KEYS[section.min(1)];
-            let text = if section == 0 {
-                tr!("maps.empty.no_match")
-            } else {
-                tr!("maps.gb.empty")
-            };
+            let line = &lines[section.min(1)];
+            let gamebanana = gamebanana.clone();
             h_flex()
+                .gap_3()
                 .text_sm()
+                // The text takes the room left of Retry, so a long error wraps and Retry stays.
                 .child(labelled(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .text_color(cx.theme().muted_foreground),
+                    div().flex_1().min_w_0().text_color(line.color),
                     ids::store_section_empty(STORE, key),
-                    text,
+                    line.text.clone(),
                 ))
+                .when_some(line.retry, |row, retry| {
+                    row.child(
+                        Button::new(ids::store_section_retry(STORE, key))
+                            .small()
+                            .outline()
+                            .label(tr!("widgets.store_error.retry"))
+                            .on_click(move |_, _, cx| match retry {
+                                Retry::Query => gamebanana.update(cx, |tab, cx| tab.retry(cx)),
+                                Retry::Sync => start_maps_sync(cx),
+                            }),
+                    )
+                })
                 .into_any_element()
         };
         self.grid.render(item, empty).into_any_element()

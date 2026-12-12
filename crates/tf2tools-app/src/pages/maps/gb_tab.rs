@@ -1093,7 +1093,7 @@ fn map_badge(entry: Option<&GbAddonEntry>) -> Option<CardBadge> {
 }
 
 // Starts a maps sync that is not forced; a no-op without the app's maps sync or while one runs.
-fn start_maps_sync(cx: &mut App) {
+pub(super) fn start_maps_sync(cx: &mut App) {
     if let Some(sync) = maps_sync(cx) {
         sync.update(cx, |sync, cx| sync.start(false, cx));
     }
