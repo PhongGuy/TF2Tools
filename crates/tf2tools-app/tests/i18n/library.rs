@@ -860,6 +860,7 @@ fn maps_empty_line_fits_at_800(cx: &mut TestAppContext, lang: &str) {
     support::wait_real(cx, "the cached list", |cx| {
         cx.update(|cx| page.read(cx).is_loaded())
     });
+    support::click_id(cx, s.win, ids::store_source_chip(Page::Maps, "serveme"));
     let tabs = support::bounds_of(cx, s.win, ids::MAPS_SOURCE_TABS).unwrap();
     let shell = support::bounds_of(cx, s.win, ids::page(Page::Maps)).unwrap();
     let column = gpui_kit::Bounds::from_corners(
@@ -911,6 +912,7 @@ fn maps_sort_fits_at_800(cx: &mut TestAppContext, lang: &str) {
     support::wait_real(cx, "the cached list", |cx| {
         cx.update(|cx| page.read(cx).is_loaded())
     });
+    support::click_id(cx, s.win, ids::store_source_chip(Page::Maps, "serveme"));
     let labels: Vec<String> = SORTS
         .iter()
         .map(|(_, sort)| sort_label(*sort).to_string())
@@ -1285,6 +1287,7 @@ fn the_maps_page_reads_in_russian(cx: &mut TestAppContext) {
     let (env, server) = (support::env(), support::StoreServer::start());
     let s = support::maps::maps_shell(cx, &env, &server);
     let page = support::maps::open_maps(cx, &s);
+    support::click_id(cx, s.win, ids::store_source_chip(Page::Maps, "serveme"));
     assert_eq!(
         support::label_of(cx, s.win, ids::HEADER_TITLE).as_deref(),
         Some("Карты")
@@ -1358,7 +1361,7 @@ fn the_kept_maps_page_follows_a_language_switch(cx: &mut TestAppContext) {
         read(cx, &gb),
         some(&["Поиск карт...", "Популярные", "Все режимы", "Все карты"])
     );
-    support::click_id(cx, s.win, ids::maps_source("serveme"));
+    support::click_id(cx, s.win, ids::store_source_chip(Page::Maps, "serveme"));
     assert_eq!(
         read(cx, &[ids::MAPS_SEARCH, ids::MAPS_SORT]),
         some(&["Поиск карт...", "Название"])
@@ -1389,7 +1392,7 @@ fn a_kept_maps_error_follows_a_language_switch(cx: &mut TestAppContext) {
     crate::settings::open_settings(cx, &s);
     crate::settings::pick(cx, s.win, "ru");
     support::click_id(cx, s.win, ids::nav(Page::Maps));
-    support::click_id(cx, s.win, ids::maps_source("serveme"));
+    support::click_id(cx, s.win, ids::store_source_chip(Page::Maps, "serveme"));
     assert_eq!(
         support::label_of(cx, s.win, ids::MAPS_ERROR).as_deref(),
         Some("На сайте serveme.tf сейчас неполадки. Попробуйте позже.")

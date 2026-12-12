@@ -13,24 +13,6 @@ use tf2tools_app::store_grid::SEARCH_DEBOUNCE;
 use tf2tools_core::{GbId, GbMapSort};
 
 #[gpui_kit::test]
-fn the_page_opens_on_serveme_and_builds_no_gamebanana_tab(cx: &mut TestAppContext) {
-    let (env, server) = (support::env(), support::StoreServer::start());
-    let s = maps_shell(cx, &env, &server);
-    let page = open_maps(cx, &s);
-    assert_eq!(cx.update(|cx| page.read(cx).source()), MapsSource::Serveme);
-    for source in MapsSource::ALL {
-        assert_eq!(
-            support::label_of(cx, s.win, ids::maps_source(source.key())).as_deref(),
-            Some(source.title())
-        );
-    }
-    assert!(support::present(cx, s.win, ids::MAPS_SEARCH));
-    assert!(!support::present(cx, s.win, ids::MAPS_GB_INFO));
-    assert!(cx.update(|cx| page.read(cx).gamebanana()).is_none());
-    assert_eq!(server.requests_where(|p| p.starts_with("/apiv11")), 0);
-}
-
-#[gpui_kit::test]
 fn the_gamebanana_source_shows_the_synced_maps_without_the_network(cx: &mut TestAppContext) {
     let (env, server) = (support::env(), support::StoreServer::start());
     let s = maps_shell(cx, &env, &server);
@@ -88,7 +70,7 @@ fn switching_and_leaving_hide_the_tab_and_keep_it(cx: &mut TestAppContext) {
     seed_maps(&env);
     let page = open_maps(cx, &s);
     let tab = open_gamebanana(cx, &s, &page);
-    support::click_id(cx, s.win, ids::maps_source("serveme"));
+    support::click_id(cx, s.win, ids::store_source_chip(Page::Maps, "serveme"));
     support::settle(cx, s.win);
     assert!(
         cx.update(|cx| tab.read(cx).is_hidden()),
@@ -97,7 +79,7 @@ fn switching_and_leaving_hide_the_tab_and_keep_it(cx: &mut TestAppContext) {
     assert!(!support::present(cx, s.win, ids::MAPS_GB_SEARCH));
     assert!(!support::present(cx, s.win, ids::MAPS_GB_INFO));
     assert!(support::present(cx, s.win, ids::map_row("1cp_cage")));
-    support::click_id(cx, s.win, ids::maps_source("gamebanana"));
+    support::click_id(cx, s.win, ids::store_source_chip(Page::Maps, "gamebanana"));
     support::settle(cx, s.win);
     let again = cx.update(|cx| page.read(cx).gamebanana()).unwrap();
     assert_eq!(

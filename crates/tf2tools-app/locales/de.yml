@@ -668,6 +668,10 @@ maps:
   search: "Karten suchen..."
   no_tf2: "Lege den TF2-Ordner in den Einstellungen fest, um Karten herunterzuladen."
   serveme_info: "Community-Karten, gehostet von serveme.tf. Downloads landen im Kartenordner von TF2."
+  all:
+    not_synced: "Noch nicht synchronisiert"
+  source:
+    all: "Alle"
   sort:
     title: "Sortieren:"
     name: "Name"

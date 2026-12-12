@@ -3041,7 +3041,9 @@ pub const MAPS_ERROR: &str = "maps-error";
 pub const MAPS_RETRY: &str = "maps-retry";
 /// The Maps page's "TF2 not found" warning, present only without a TF2 install.
 pub const MAPS_NO_TF2: &str = "maps-no-tf2";
-/// The Maps page's source strip, serveme.tf or GameBanana.
+/// The serveme.tf table's column titles row.
+pub const MAPS_COLUMNS: &str = "maps-columns";
+/// The Maps page's source strip: All, serveme.tf or GameBanana.
 pub const MAPS_SOURCE_TABS: &str = "maps-source-tabs";
 /// The joined button group inside the source strip.
 pub const MAPS_SOURCE_GROUP: &str = "maps-source-group";
@@ -3069,11 +3071,6 @@ pub const MAPS_GB_ERROR: &str = "maps-gb-error";
 pub const MAPS_GB_RETRY: &str = "maps-gb-retry";
 /// Starts the maps sync from the empty GameBanana maps tab, labelled "Sync".
 pub const MAPS_GB_SYNC: &str = "maps-gb-sync";
-
-/// One source's button in the strip, labelled with its title: "maps-source:<key>".
-pub fn maps_source(key: &str) -> ElementId {
-    keyed("maps-source", key)
-}
 
 /// The logs.tf page's "Stats from logs.tf" credit, which opens logs.tf.
 pub const LOGSTF_CREDIT: &str = "logstf-credit";

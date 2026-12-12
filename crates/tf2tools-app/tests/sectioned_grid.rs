@@ -450,3 +450,21 @@ fn the_visible_hook_reports_each_drawn_sections_items(cx: &mut TestAppContext) {
     assert_eq!(at_end.len(), 1, "{at_end:?}");
     assert_eq!((at_end[0].0, at_end[0].1.end), (1, 121));
 }
+
+#[gpui_kit::test]
+fn a_caption_draws_between_its_title_and_first_row(cx: &mut TestAppContext) {
+    let captioned = table("serveme", 3).caption(|_| {
+        div()
+            .id("serveme-caption")
+            .test_support()
+            .h(px(24.))
+            .into_any_element()
+    });
+    let (win, _host) = open(cx, 1280., vec![captioned, cards("gamebanana", 4, false)]);
+    let title = support::bounds_of(cx, win, ids::store_section(STORE, "serveme")).unwrap();
+    let caption = support::bounds_of(cx, win, "serveme-caption").unwrap();
+    let first = support::bounds_of(cx, win, "serveme-0").unwrap();
+    assert!(title.bottom() <= caption.top(), "{title:?} {caption:?}");
+    assert!(caption.bottom() <= first.top(), "{caption:?} {first:?}");
+    assert!(!support::present(cx, win, "gamebanana-caption"));
+}

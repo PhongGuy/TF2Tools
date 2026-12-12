@@ -8,7 +8,7 @@ use gpui_kit::{AppContext as _, ElementId, Entity, ScrollDelta, TestAppContext, 
 use tf2tools_app::ids;
 use tf2tools_app::maps_sync::{MapsRunner, MapsSync};
 use tf2tools_app::pages::maps::gb_tab::GbMapsTab;
-use tf2tools_app::pages::maps::{MapListSource, MapsPage};
+use tf2tools_app::pages::maps::{MapListSource, MapsPage, MapsSource};
 use tf2tools_app::pages::profiles::probe::Tf2Probe;
 use tf2tools_app::services::Tf2State;
 use tf2tools_app::shell::route::Page;
@@ -135,12 +135,32 @@ pub fn open_gamebanana(
     s: &super::ShellWindow,
     page: &Entity<MapsPage>,
 ) -> Entity<GbMapsTab> {
-    super::click_id(cx, s.win, ids::maps_source("gamebanana"));
+    super::click_id(cx, s.win, ids::store_source_chip(Page::Maps, "gamebanana"));
     let tab = cx
         .update(|cx| page.read(cx).gamebanana())
         .expect("the tab is built on first show");
     super::wait_real(cx, "the first map page", |cx| {
         cx.update(|cx| tab.read(cx).is_loaded())
+    });
+    super::settle(cx, s.win);
+    tab
+}
+
+/// Shows the All source and returns its GameBanana tab once its first page is counted.
+pub fn open_all(
+    cx: &mut TestAppContext,
+    s: &super::ShellWindow,
+    page: &Entity<MapsPage>,
+) -> Entity<GbMapsTab> {
+    cx.update_window(s.win, |_, window, cx| {
+        page.update(cx, |p, cx| p.select_source(MapsSource::All, window, cx))
+    })
+    .unwrap();
+    let tab = cx
+        .update(|cx| page.read(cx).all().map(|all| all.gamebanana().clone()))
+        .expect("All is built on first show");
+    super::wait_real(cx, "All's GameBanana section", |cx| {
+        cx.update(|cx| tab.read(cx).is_loaded() && tab.read(cx).shown().is_some())
     });
     super::settle(cx, s.win);
     tab
@@ -163,6 +183,26 @@ pub fn seed_maps(env: &super::Env) {
             (12, 'koth_beta', 'vex', 100, 5385, 'King of the Hill', 5385, 3, 'https://gamebanana.com/mods/12', 'x');
     ",
         )
+        .unwrap();
+}
+
+/// `n` more synced maps after `seed_maps`'s three: ids 1000 up, ranked 10 up, no gamemode.
+pub fn seed_many_maps(env: &super::Env, n: usize) {
+    let rows: Vec<String> = (0..n)
+        .map(|i| {
+            let id = 1000 + i;
+            format!(
+                "({id}, 'many_{i:03}', 'bulk', {i}, {}, 'https://gamebanana.com/mods/{id}', 'x')",
+                10 + i
+            )
+        })
+        .collect();
+    super::sql(env)
+        .execute_batch(&format!(
+            "INSERT INTO store_gb_maps (gb_id, name, author, date_added, download_rank,
+                profile_url, fetched_at) VALUES {};",
+            rows.join(", ")
+        ))
         .unwrap();
 }
 
