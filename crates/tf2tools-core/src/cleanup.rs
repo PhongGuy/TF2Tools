@@ -35,6 +35,7 @@ pub struct CleanupRoots {
     demo_cache: PathBuf,
     appimage: Option<PathBuf>,
     temp: PathBuf,
+    addon_listings: Option<PathBuf>,
 }
 
 impl CleanupRoots {
@@ -51,6 +52,7 @@ impl CleanupRoots {
             demo_cache: demo_cache.into(),
             appimage: None,
             temp: temp.into(),
+            addon_listings: None,
         }
     }
 
@@ -60,19 +62,28 @@ impl CleanupRoots {
         self
     }
 
+    /// These roots with the folder older builds kept Add-on Store listings in, removed whole.
+    pub fn with_addon_listings(mut self, dir: impl Into<PathBuf>) -> Self {
+        self.addon_listings = Some(dir.into());
+        self
+    }
+
     /// The roots for `data`. Only the platform's own data folder reaches the platform's local
     /// data folder, the running AppImage and the system temp folder; any other data folder
     /// uses its own root for local data and temp, and no AppImage.
     pub fn for_data_dir(data: &DataDir) -> Self {
         let root = data.root().to_path_buf();
         let demo_cache = data.demo_cache_dir();
+        let listings = data.addon_listing_dir();
         if DataDir::platform_default().ok().as_ref() != Some(data) {
-            return Self::new(root.clone(), root.clone(), demo_cache, root);
+            return Self::new(root.clone(), root.clone(), demo_cache, root)
+                .with_addon_listings(listings);
         }
         let local_data = dirs::data_local_dir()
             .map(|dir| dir.join("com.tf2tools.app"))
             .unwrap_or_else(|| root.clone());
-        let roots = Self::new(root, local_data, demo_cache, std::env::temp_dir());
+        let roots = Self::new(root, local_data, demo_cache, std::env::temp_dir())
+            .with_addon_listings(listings);
         match InstallTarget::detect() {
             InstallTarget::AppImage(appimage) => roots.with_appimage(appimage),
             // Only an AppImage leaves files beside the running build.
@@ -138,9 +149,9 @@ impl Freed {
 
 /// Removes leftovers under `roots`: the v5 web view's data, the local data folder once it is
 /// empty, the old demo cache folder's demos and aged parts (then the folder once empty), stale
-/// update downloads, the previous AppImage backup and v5 webp thumbnails. Parts older than
-/// `max_part_age` before `now` are leftovers; a missing root frees nothing. Never fails; a
-/// removal that fails is logged and skipped.
+/// update downloads, the previous AppImage backup, v5 webp thumbnails and the old Add-on Store
+/// listings folder. Parts older than `max_part_age` before `now` are leftovers; a missing root
+/// frees nothing. Never fails; a removal that fails is logged and skipped.
 pub fn sweep_leftovers(roots: &CleanupRoots, now: SystemTime, max_part_age: Duration) -> Freed {
     let mut freed = Freed::default();
     for name in WEB_VIEW_NAMES {
@@ -155,6 +166,9 @@ pub fn sweep_leftovers(roots: &CleanupRoots, now: SystemTime, max_part_age: Dura
     }
     remove_aged(&roots.temp, is_staged_installer, aged, &mut freed);
     remove_v5_thumbnails(&roots.data.join("library").join("huds"), &mut freed);
+    if let Some(listings) = &roots.addon_listings {
+        remove(listings, &mut freed);
+    }
     freed
 }
 

@@ -292,6 +292,8 @@ common:
     days_ago: { one: "%{count} day ago", other: "%{count} days ago" }
 
 addon_store:
+  source:
+    all: "All"
   downloads: { one: "%{count} download", other: "%{count} downloads" }
   card:
     by: "by %{author}"
@@ -307,26 +309,32 @@ addon_store:
   unloaded: "Could not load add-ons"
   empty: "No add-ons found"
   empty_tag: "No add-ons with this tag"
-  tag_partial: "GameBanana can't filter by tag, so TF2Tools checks a few pages at a time."
+  not_synced: "Not synced yet"
   button:
     refresh: "Refresh"
     syncing: "Syncing..."
     installing: "Installing..."
     update: "Update"
     load_more: "Load more"
+    sync: "Sync now"
   offer:
     install: "Install"
     install_again: "Install again"
   sort:
     most_downloaded: "Most downloaded"
     newest: "Newest"
+    most_liked: "Most liked"
   category:
     title: "Category:"
     all: "All"
     all_weapons: "All weapons"
+  section:
+    title: "Section:"
+    all: "All sections"
   hint:
     category: "Try another category."
     search: "Try another search."
+    sync: "Add-ons appear here as GameBanana syncs."
   search:
     skins: "Search Skins..."
     effects: "Search Effects..."
@@ -334,6 +342,10 @@ addon_store:
     textures: "Search Textures..."
     gamefiles: "Search Game files..."
     items: "Search add-ons..."
+  all:
+    sections_synced: "%{synced} of %{total} sections synced"
+    not_synced: "Not synced yet"
+    search: "Search add-ons..."
 
 hud_store:
   added: "Added %{date}"
@@ -1352,6 +1364,7 @@ widgets:
     huds: "Syncing HUDs from GameBanana..."
     items: "Syncing items from GameBanana..."
     maps: "Syncing maps from GameBanana..."
+    addons: "Syncing add-ons from GameBanana..."
     partial: "Not all items loaded yet."
   store_error:
     retry: "Retry"

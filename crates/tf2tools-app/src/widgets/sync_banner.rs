@@ -1,5 +1,6 @@
-//! v5's muted sync banner for a GameBanana store or the maps catalogue: "Syncing {noun} from
-//! GameBanana...", the "{fetched} / {total}" count and a bar, shown only while that sync runs.
+//! v5's muted sync banner for a GameBanana store or the maps or add-on catalogue: "Syncing
+//! {noun} from GameBanana...", the "{fetched} / {total}" count and a bar, shown only while that
+//! sync runs.
 
 use gpui_kit::component::progress::Progress;
 use gpui_kit::component::{ActiveTheme as _, h_flex, v_flex};
@@ -7,6 +8,7 @@ use gpui_kit::{AnyElement, App, IntoElement, ParentElement as _, SharedString, S
 use tf2tools_core::StoreKind;
 
 use super::labelled;
+use crate::addons_sync::addons_sync;
 use crate::i18n::tr;
 use crate::ids;
 use crate::maps_sync::maps_sync;
@@ -27,6 +29,11 @@ pub fn banner_text(kind: StoreKind, has_rows: bool) -> String {
 /// The maps catalogue's banner text, worded as a store's.
 pub fn maps_banner_text(has_rows: bool) -> String {
     with_partial(tr!("widgets.sync_banner.maps"), has_rows)
+}
+
+/// The add-on catalogue's banner text, worded as a store's.
+pub fn addons_banner_text(has_rows: bool) -> String {
+    with_partial(tr!("widgets.sync_banner.addons"), has_rows)
 }
 
 // Each kind is its own whole sentence, so a language inflects its noun freely; the partial
@@ -65,6 +72,13 @@ pub fn sync_banner(kind: StoreKind, has_rows: bool, cx: &App) -> Option<AnyEleme
 pub fn maps_sync_banner(has_rows: bool, cx: &App) -> Option<AnyElement> {
     let tick = maps_sync(cx)?.read(cx).progress()?;
     Some(banner_view(maps_banner_text(has_rows), tick, cx))
+}
+
+/// The add-ons banner while the add-ons sync runs; `None` without one or while it is idle.
+/// The page must observe the add-ons sync, as a store page observes the hub.
+pub fn addons_sync_banner(has_rows: bool, cx: &App) -> Option<AnyElement> {
+    let tick = addons_sync(cx)?.read(cx).progress()?;
+    Some(banner_view(addons_banner_text(has_rows), tick, cx))
 }
 
 /// The banner itself: `text`, the tick's count and its bar.

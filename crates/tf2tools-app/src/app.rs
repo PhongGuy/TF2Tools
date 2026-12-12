@@ -11,6 +11,7 @@ use gpui_kit::{
 use tf2tools_core::{DataDir, Endpoints, FontHost, Recovery, Tf2Install};
 
 use crate::activity;
+use crate::addons_sync::{AddonsSync, addons_sync, gb_addons_runner};
 use crate::assets::{AssetRoot, AssetRootError};
 use crate::audio::{AudioOut, RecordingAudio, RodioOut};
 use crate::crash::{self, notice::CrashNotice};
@@ -184,6 +185,7 @@ pub fn start(boot: Boot, cx: &mut App) -> Task<anyhow::Result<AnyWindowHandle>> 
                         // The shell subscribes to the hub, so the hub must exist before it.
                         SyncHub::install(cx, store_runner(store.clone()));
                         MapsSync::install(cx, gb_maps_runner(store.clone()));
+                        AddonsSync::install(cx, gb_addons_runner(store.clone()));
                         RemoteImages::install(cx, store_fetch(store));
                         StoreDownloads::install(cx);
                         crate::favorites::Favorites::install(cx);
@@ -217,6 +219,9 @@ pub fn start(boot: Boot, cx: &mut App) -> Task<anyhow::Result<AnyWindowHandle>> 
                             }
                             if auto_sync && let Some(maps) = maps_sync(cx) {
                                 maps.update(cx, |maps, cx| maps.start(false, cx));
+                            }
+                            if auto_sync && let Some(addons) = addons_sync(cx) {
+                                addons.update(cx, |addons, cx| addons.start(false, cx));
                             }
                         });
                         AppRoot::Ready(shell)

@@ -315,6 +315,8 @@ common:
     days_ago: { one: "vor %{count} Tag", other: "vor %{count} Tagen" }
 
 addon_store:
+  source:
+    all: "Alle"
   downloads: { one: "%{count} Download", other: "%{count} Downloads" }
   card:
     by: "von %{author}"
@@ -330,26 +332,32 @@ addon_store:
   unloaded: "Add-ons konnten nicht geladen werden"
   empty: "Keine Add-ons gefunden"
   empty_tag: "Keine Add-ons mit diesem Tag"
-  tag_partial: "GameBanana kann nicht nach Tags filtern, deshalb prüft TF2Tools jeweils ein paar Seiten."
+  not_synced: "Noch nicht synchronisiert"
   button:
     refresh: "Neu laden"
     syncing: "Wird synchronisiert..."
     installing: "Wird installiert..."
     update: "Aktualisieren"
     load_more: "Mehr laden"
+    sync: "Jetzt synchronisieren"
   offer:
     install: "Installieren"
     install_again: "Erneut installieren"
   sort:
     most_downloaded: "Downloads"
     newest: "Neueste"
+    most_liked: "Likes"
   category:
     title: "Kategorie:"
     all: "Alle"
     all_weapons: "Alle Waffen"
+  section:
+    title: "Bereich:"
+    all: "Alle Bereiche"
   hint:
     category: "Probiere eine andere Kategorie."
     search: "Probiere eine andere Suche."
+    sync: "Add-ons erscheinen hier, während GameBanana synchronisiert wird."
   search:
     skins: "Skins suchen..."
     effects: "Effekte suchen..."
@@ -357,6 +365,10 @@ addon_store:
     textures: "Texturen suchen..."
     gamefiles: "Spieldateien suchen..."
     items: "Add-ons suchen..."
+  all:
+    sections_synced: "%{synced} von %{total} Bereichen synchronisiert"
+    not_synced: "Noch nicht synchronisiert"
+    search: "Add-ons suchen..."
 
 hud_store:
   added: "Hinzugefügt am %{date}"
@@ -1375,6 +1387,7 @@ widgets:
     huds: "HUDs werden von GameBanana synchronisiert..."
     items: "Einträge werden von GameBanana synchronisiert..."
     maps: "Karten werden von GameBanana synchronisiert..."
+    addons: "Add-ons werden von GameBanana synchronisiert..."
     partial: "Noch nicht alle Einträge geladen."
   store_error:
     retry: "Erneut versuchen"

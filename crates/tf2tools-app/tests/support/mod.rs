@@ -17,7 +17,7 @@ use gpui_kit::{
 use tf2tools_app::assets::AssetRoot;
 use tf2tools_app::audio::RecordingAudio;
 use tf2tools_app::i18n::Phrase;
-use tf2tools_app::pages::addon_store::AddonStorePage;
+use tf2tools_app::pages::addon_store::{AddonStorePage, AddonStoreSource};
 use tf2tools_app::pages::sound_store::SoundStorePage;
 use tf2tools_app::picker::ScriptedPicker;
 use tf2tools_app::remote_images::decode::decode_image;
@@ -39,6 +39,7 @@ use tf2tools_core::{LogEntry, LogQuery};
 use wiremock::matchers::{method, path, query_param};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
+pub mod addons;
 pub mod demostf;
 pub mod file_drop;
 pub mod fonts;
@@ -1751,13 +1752,28 @@ pub struct AddonStoreWindow {
     pub services: Services,
 }
 
-/// Services over `env` and TF2 `state`, pointed at `server`, then `seed`, then the page, loaded.
+/// Services over `env` and TF2 `state`, pointed at `server`, then `seed`, then the page on its
+/// mastercomfig source, loaded.
 pub fn addon_store_window(
     cx: &mut TestAppContext,
     env: &Env,
     server: &StoreServer,
     state: Tf2State,
     seed: impl FnOnce(&Env, &Services),
+) -> AddonStoreWindow {
+    addon_store_window_with(cx, env, server, state, seed, |window, cx| {
+        AddonStorePage::showing(AddonStoreSource::Mastercomfig, window, cx)
+    })
+}
+
+/// As `addon_store_window`, with the page `build` makes.
+pub fn addon_store_window_with(
+    cx: &mut TestAppContext,
+    env: &Env,
+    server: &StoreServer,
+    state: Tf2State,
+    seed: impl FnOnce(&Env, &Services),
+    build: impl FnOnce(&mut Window, &mut Context<AddonStorePage>) -> AddonStorePage + 'static,
 ) -> AddonStoreWindow {
     init(cx);
     let services = services(env, no_steam());
@@ -1768,13 +1784,13 @@ pub fn addon_store_window(
     let (win, page) = cx
         .update(|cx| {
             gpui_kit::open_window(window_options(), cx, |window, cx| {
-                cx.new(|cx| AddonStorePage::new(window, cx))
+                cx.new(|cx| build(window, cx))
             })
         })
         .opened(cx)
         .unwrap();
     wait_real(cx, "the Add-on Store", |cx| {
-        cx.update(|cx| page.read(cx).is_loaded())
+        cx.update(|cx| page.read(cx).is_loaded(cx))
     });
     settle(cx, win);
     AddonStoreWindow {

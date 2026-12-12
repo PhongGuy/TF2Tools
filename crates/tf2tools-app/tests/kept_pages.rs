@@ -217,7 +217,7 @@ fn the_addon_store_is_kept_and_rereads_on_return(cx: &mut TestAppContext) {
         .update(|cx| s.shell.read(cx).addon_store_page())
         .expect("the Add-on Store");
     support::wait_real(cx, "the first load", |cx| {
-        cx.update(|cx| page.read(cx).reloads() == 1)
+        cx.update(|cx| page.read(cx).reloads(cx) == 1)
     });
 
     away_and_back(cx, &s, Page::AddonStore);
@@ -226,7 +226,7 @@ fn the_addon_store_is_kept_and_rereads_on_return(cx: &mut TestAppContext) {
         .expect("the Add-on Store again");
     assert_eq!(again.entity_id(), page.entity_id(), "the same page");
     support::wait_real(cx, "the reload on return", |cx| {
-        cx.update(|cx| page.read(cx).reloads() == 2)
+        cx.update(|cx| page.read(cx).reloads(cx) == 2)
     });
 }
 

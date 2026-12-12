@@ -10,14 +10,18 @@
 
 mod activity;
 mod add_to_profile;
-mod addon_feed;
 mod addon_store;
+mod addon_store_all;
+mod addon_store_catalogue;
+mod addon_store_chips;
 mod addon_store_download;
 mod addon_store_gamebanana;
 mod addon_store_model;
+mod addon_store_sync;
 mod addon_updates;
 mod addons;
 mod addons_model;
+mod addons_sync;
 mod addons_update;
 mod assets;
 mod audio;

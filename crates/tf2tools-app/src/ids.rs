@@ -834,17 +834,16 @@ pub const ADDON_STORE_INFO: &str = "addon-store-info";
 pub const ADDON_STORE_INFO_TEXT: &str = "addon-store-info-text";
 /// The Add-on Store's "TF2 not found" warning, present only without a TF2 install.
 pub const ADDON_STORE_NO_TF2: &str = "addon-store-no-tf2";
-/// The Add-on Store's tab strip: mastercomfig, then one tab per GameBanana section. The
-/// sections wrap to a second line when the page is narrower than the strip.
-pub const ADDON_STORE_TABS: &str = "addon-store-tabs";
-/// The mastercomfig tab's group inside `ADDON_STORE_TABS`.
-pub const ADDON_STORE_TAB_GROUP: &str = "addon-store-tab-group";
-/// The GameBanana sections' joined group of tabs inside `ADDON_STORE_TABS`.
-pub const ADDON_STORE_SECTION_TABS: &str = "addon-store-section-tabs";
+/// The Add-on Store's source chips: All, mastercomfig and GameBanana.
+pub const ADDON_STORE_SOURCES: &str = "addon-store-sources";
 /// Wraps a GameBanana add-on tab's search input.
 pub const ADDON_SEARCH: &str = "addon-search";
 /// The x inside a GameBanana add-on tab's search box that empties it; present only while it holds text.
 pub const ADDON_SEARCH_CLEAR: &str = "addon-search-clear";
+/// Wraps a GameBanana add-on tab's section select; its rows are keyed "all" or a section key.
+pub const ADDON_SECTION: &str = "addon-section";
+/// The "Section:" label before a GameBanana add-on tab's section select.
+pub const ADDON_SECTION_LABEL: &str = "addon-section-label";
 /// Wraps a GameBanana add-on tab's sort select.
 pub const ADDON_SORT: &str = "addon-sort";
 /// The "Sort:" label before a GameBanana add-on tab's sort select.
@@ -857,14 +856,14 @@ pub const ADDON_CATEGORY_LABEL: &str = "addon-category-label";
 pub const ADDON_WEAPON: &str = "addon-weapon";
 /// A GameBanana add-on tab's card grid.
 pub const ADDON_GRID: &str = "addon-grid";
+/// The area around `ADDON_GRID` that notes the pointer over the cards.
+pub const ADDON_GRID_AREA: &str = "addon-grid-area";
 /// A GameBanana add-on tab's loading line, present while a step runs.
 pub const ADDON_LOADING: &str = "addon-loading";
 /// A GameBanana add-on tab's "no add-ons found" line.
 pub const ADDON_EMPTY: &str = "addon-empty";
-/// The "Load more" button shown after steps keep adding no cards.
-pub const ADDON_LOAD_MORE: &str = "addon-load-more";
-/// The note under "Load more" while a tag filters an add-on tab.
-pub const ADDON_TAG_PARTIAL: &str = "addon-tag-partial";
+/// The Sync button on a GameBanana add-on tab whose section has not synced yet.
+pub const ADDON_SYNC: &str = "addon-sync";
 /// The GameBanana add-on detail dialog.
 pub const ADDON_DETAIL: &str = "addon-detail";
 /// The add-on detail's name, labelled with it.
@@ -3668,11 +3667,6 @@ pub fn map_remove(name: &str) -> ElementId {
 /// A row's state, labelled "Downloaded" or "In game": "map-state:<name>".
 pub fn map_state(name: &str) -> ElementId {
     keyed("map-state", name)
-}
-
-/// An Add-on Store tab: "addon-store-tab:<key>", the key being "mastercomfig" or a section key.
-pub fn addon_store_tab(key: &str) -> ElementId {
-    keyed("addon-store-tab", key)
 }
 
 /// A GameBanana add-on tab's Favorites toggle: "addon-favorites-filter:<section>".

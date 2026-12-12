@@ -7,7 +7,7 @@ use gpui_kit::AppContext as _;
 use gpui_kit::TestAppContext;
 use tf2tools_app::gb_addon_installs::GbAddonOffer;
 use tf2tools_app::ids;
-use tf2tools_app::pages::addon_store::gamebanana_tab::{AddonTab, search_placeholder};
+use tf2tools_app::pages::addon_store::gamebanana_tab::search_placeholder;
 use tf2tools_app::pages::addon_store::model::AddonState;
 use tf2tools_app::pages::addon_store::{InfoLink, info_links, info_text};
 use tf2tools_app::pages::crosshair_store::CrosshairStorePage;
@@ -25,6 +25,7 @@ use tf2tools_core::{AddonSection, GbId, StoreItemId, StoreKind, StoreSort, Tf2In
 use crate::LocaleGuard;
 use crate::library::{shown_text, text_width};
 use crate::support;
+use crate::support::addons;
 use crate::support::update_fake::{fake_updater, offer, reach_available, wait_state};
 
 // The kit's medium Select trigger around its title: two 1 px borders, 10 px padding a side,
@@ -247,33 +248,39 @@ fn a_kept_store_grid_error_follows_a_language_switch(cx: &mut TestAppContext) {
     );
 }
 
-// The same for the Add-on Store's GameBanana tab, whose listing finds nothing on the server.
+// The same for the Add-on Store's GameBanana tab, whose synced catalogue cannot be read.
 #[gpui_kit::test]
 fn a_kept_addon_gamebanana_error_follows_a_language_switch(cx: &mut TestAppContext) {
     let _guard = LocaleGuard::hold();
-    let (env, server) = (support::env(), support::StoreServer::start());
+    let env = support::env();
     let s = support::shell_window(
         cx,
         &env,
         Tf2State::Found(Tf2Install::from_path(&env.game).unwrap()),
     );
-    support::store_ready(cx, &server);
+    support::addons::sql(
+        &env,
+        "ALTER TABLE store_gb_addons RENAME TO store_gb_addons_hidden",
+    );
     support::click_id(cx, s.win, ids::nav(Page::AddonStore));
-    support::click_id(cx, s.win, ids::addon_store_tab("textures"));
-    let section = AddonSection::by_key("textures").unwrap();
+    support::click_id(
+        cx,
+        s.win,
+        ids::store_source_chip(Page::AddonStore, "gamebanana"),
+    );
     let page = cx
         .update(|cx| s.shell.read(cx).addon_store_page())
         .expect("the Add-on Store");
     let tab = cx
-        .update(|cx| page.read(cx).gamebanana(section))
-        .expect("the textures tab");
-    support::wait_real(cx, "the failed listing", |cx| {
-        cx.update(|cx| tab.read(cx).error().is_some() && !tab.read(cx).is_loading())
+        .update(|cx| page.read(cx).gamebanana())
+        .expect("the GameBanana tab");
+    support::wait_real(cx, "the failed read", |cx| {
+        cx.update(|cx| tab.read(cx).error().is_some())
     });
     support::settle(cx, s.win);
     assert_eq!(
         support::label_of(cx, s.win, ids::STORE_ERROR).as_deref(),
-        Some("GameBanana couldn't find this. Try again later.")
+        Some("TF2Tools couldn't read the store. Restart TF2Tools and try again.")
     );
 
     crate::settings::open_settings(cx, &s);
@@ -281,7 +288,9 @@ fn a_kept_addon_gamebanana_error_follows_a_language_switch(cx: &mut TestAppConte
     support::click_id(cx, s.win, ids::nav(Page::AddonStore));
     assert_eq!(
         support::label_of(cx, s.win, ids::STORE_ERROR).as_deref(),
-        Some("На GameBanana этого не нашлось. Попробуйте позже.")
+        Some(
+            "TF2Tools не удалось прочитать данные магазина. Перезапустите TF2Tools и попробуйте снова."
+        )
     );
 }
 
@@ -483,47 +492,15 @@ fn sound_store_labels_read_in_russian() {
     assert_eq!(category_label(None), "Звук");
 }
 
-const MD: &str = "Generic_MostDownloaded";
-
-fn addon_store(
-    cx: &mut TestAppContext,
-    env: &support::Env,
-    server: &support::StoreServer,
-) -> support::AddonStoreWindow {
-    let state = Tf2State::Found(Tf2Install::from_path(&env.game).unwrap());
-    support::addon_store_window(cx, env, server, state, |_, _| {})
-}
-
-fn open_addon_tab(
-    cx: &mut TestAppContext,
-    w: &support::AddonStoreWindow,
-    key: &str,
-) -> gpui_kit::Entity<AddonTab> {
-    support::click_id(cx, w.win, ids::addon_store_tab(key));
-    let section = AddonSection::by_key(key).unwrap();
-    let tab = cx
-        .update(|cx| w.page.read(cx).gamebanana(section))
-        .expect("the tab is built on first show");
-    support::wait_real(cx, "the first step", |cx| {
-        cx.update(|cx| {
-            let t = tab.read(cx);
-            !t.is_loading() && (t.wants_load_more() || t.is_no_results() || !t.cards().is_empty())
-        })
-    });
-    tab
-}
-
 fn addon_store_reads_in(cx: &mut TestAppContext, lang: &str) {
     let _guard = LocaleGuard::switch(lang);
     let (env, server) = (support::env(), support::StoreServer::start());
     // The only GUI is a HUD, which the GUIs tab leaves out, so the listing ends empty.
-    server.mount_gb_index(
-        1644,
-        MD,
-        1,
-        support::gb_listing(vec![support::gb_addon(1, 1644, Some(1649))], true),
-    );
-    let w = addon_store(cx, &env, &server);
+    let w = addons::window(cx, &env, &server, |env| {
+        addons::seed_gb_addon_categories(env, &[(1649, "HUDs", 1644, "guis")]);
+        addons::seed_gb_addons(env, &[(1, "guis", Some(1649), 1)]);
+        addons::mark_synced(env, &["guis"]);
+    });
     if lang == "ru" {
         assert_eq!(
             support::label_of(cx, w.win, ids::STORE_EMPTY).as_deref(),
@@ -535,19 +512,39 @@ fn addon_store_reads_in(cx: &mut TestAppContext, lang: &str) {
             Some("Обновить"),
             "the Russian store refresh",
         );
+        let chip = |key| ids::store_source_chip(Page::AddonStore, key);
         assert_eq!(
-            support::label_of(cx, w.win, ids::addon_store_tab("mastercomfig")).as_deref(),
-            Some("mastercomfig"),
-            "the Russian addon store tab mastercomfig",
+            support::label_of(cx, w.win, chip("all")).as_deref(),
+            Some("Все"),
+            "the Russian addon store chip all",
         );
         assert_eq!(
-            support::label_of(cx, w.win, ids::addon_store_tab("skins")).as_deref(),
+            support::label_of(cx, w.win, chip("mastercomfig")).as_deref(),
+            Some("mastercomfig"),
+            "the Russian addon store chip mastercomfig",
+        );
+        assert_eq!(
+            support::label_of(cx, w.win, chip("gamebanana")).as_deref(),
+            Some("GameBanana"),
+            "the Russian addon store chip gamebanana",
+        );
+        support::click_id(cx, w.win, chip("gamebanana"));
+        let tab = cx.update(|cx| w.page.read(cx).gamebanana()).unwrap();
+        addons::settled(cx, &tab);
+        support::settle(cx, w.win);
+        // The Skins row's title is what the Select shows once it is picked.
+        support::click_id(cx, w.win, ids::ADDON_SECTION);
+        support::click_id(cx, w.win, ids::select_option(ids::ADDON_SECTION, "skins"));
+        assert_eq!(
+            shown_text(cx, w.win, ids::ADDON_SECTION).as_deref(),
             Some("Скины"),
-            "the Russian addon store tab skins",
+            "the Russian addon store section skins",
         );
     }
 
-    let _tab = open_addon_tab(cx, &w, "guis");
+    let tab = addons::open_section(cx, &w, "guis");
+    support::wait_real(cx, "the end", |cx| cx.update(|cx| tab.read(cx).is_end()));
+    support::settle(cx, w.win);
     if lang == "ru" {
         assert_eq!(
             shown_text(cx, w.win, ids::ADDON_SEARCH).as_deref(),
@@ -732,15 +729,15 @@ fn the_english_and_french_info_links_keep_their_ranges() {
 fn the_addon_tab_follows_a_language_switch(cx: &mut TestAppContext) {
     let _guard = LocaleGuard::hold();
     let (env, server) = (support::env(), support::StoreServer::start());
-    let listing = |id| support::gb_listing(vec![support::gb_addon(id, 2774, None)], true);
-    server.mount_gb_index(2774, MD, 1, listing(1));
-    server.mount_gb_index(2774, "Generic_Newest", 1, listing(2));
-    let w = addon_store(cx, &env, &server);
-    let tab = open_addon_tab(cx, &w, "gamefiles");
+    let w = addons::window(cx, &env, &server, |env| {
+        addons::seed_gb_addons(env, &[(1, "gamefiles", None, 1), (2, "gamefiles", None, 2)]);
+        addons::mark_synced(env, &["gamefiles"]);
+    });
+    let tab = addons::open_section(cx, &w, "gamefiles");
     support::click_id(cx, w.win, ids::ADDON_SORT);
     support::click_id(cx, w.win, ids::select_option(ids::ADDON_SORT, "Newest"));
-    support::wait_real(cx, "the newest step", |cx| {
-        cx.update(|cx| tab.read(cx).cards().first().map(|c| c.id.get()) == Some(2))
+    support::wait_real(cx, "the newest page", |cx| {
+        addons::shown(cx, &tab).first() == Some(&2)
     });
     let shown = |cx: &mut TestAppContext| {
         [ids::ADDON_SEARCH, ids::ADDON_SORT, ids::ADDON_CATEGORY]
@@ -753,7 +750,7 @@ fn the_addon_tab_follows_a_language_switch(cx: &mut TestAppContext) {
     assert_eq!(shown(cx), some(["Поиск файлов игры...", "Новые", "Все"]));
     assert_eq!(
         cx.update(|cx| tab.read(cx).sort()),
-        tf2tools_core::AddonSort::Newest
+        tf2tools_core::GbAddonSort::Newest
     );
 }
 
@@ -763,14 +760,26 @@ fn the_addon_tab_follows_a_language_switch(cx: &mut TestAppContext) {
 fn the_addon_tab_keeps_its_class_and_weapon_across_a_language_switch(cx: &mut TestAppContext) {
     let _guard = LocaleGuard::hold();
     let (env, server) = (support::env(), support::StoreServer::start());
-    server.mount_gb_categories(7951, &[(7962, "The Scout"), (27900, "Packs")]);
-    server.mount_gb_categories(7962, &[(7972, "Scattergun")]);
-    for (category, id) in [(7951, 1), (7962, 2), (7972, 3)] {
-        let listing = support::gb_listing(vec![support::gb_addon(id, 7951, None)], true);
-        server.mount_gb_index(category, MD, 1, listing);
-    }
-    let w = addon_store(cx, &env, &server);
-    let tab = open_addon_tab(cx, &w, "skins");
+    let w = addons::window(cx, &env, &server, |env| {
+        addons::seed_gb_addon_categories(
+            env,
+            &[
+                (7962, "The Scout", 7951, "skins"),
+                (27900, "Packs", 7951, "skins"),
+                (7972, "Scattergun", 7962, "skins"),
+            ],
+        );
+        addons::seed_gb_addons(
+            env,
+            &[
+                (1, "skins", Some(27900), 1),
+                (2, "skins", Some(7962), 2),
+                (3, "skins", Some(7972), 3),
+            ],
+        );
+        addons::mark_synced(env, &["skins"]);
+    });
+    let tab = addons::open_section(cx, &w, "skins");
     support::wait_real(cx, "the classes", |cx| {
         cx.update(|cx| tab.read(cx).categories().len() == 2)
     });
@@ -782,9 +791,7 @@ fn the_addon_tab_keeps_its_class_and_weapon_across_a_language_switch(cx: &mut Te
     });
     support::click_id(cx, w.win, ids::ADDON_WEAPON);
     support::click_id(cx, w.win, ids::select_option(ids::ADDON_WEAPON, "7972"));
-    support::wait_real(cx, "the scattergun step", |cx| {
-        cx.update(|cx| tab.read(cx).cards().first().map(|c| c.id.get()) == Some(3))
-    });
+    support::wait_real(cx, "the scattergun", |cx| addons::shown(cx, &tab) == [3]);
     tf2tools_app::i18n::apply("ru");
     cx.update(|cx| cx.refresh_windows());
     let chosen = |cx: &mut TestAppContext| {
@@ -1002,12 +1009,6 @@ fn download_toasts_read_in_russian() {
 fn the_addon_detail_reads_in_russian(cx: &mut TestAppContext) {
     let _guard = LocaleGuard::switch("ru");
     let (env, server) = (support::env(), support::StoreServer::start());
-    server.mount_gb_index(
-        587,
-        MD,
-        1,
-        support::gb_listing(vec![support::gb_addon(8, 587, None)], true),
-    );
     server.mount_gb_profile(
         8,
         serde_json::json!({
@@ -1017,9 +1018,12 @@ fn the_addon_detail_reads_in_russian(cx: &mut TestAppContext) {
             "_aFiles": [{"_idRow": 2, "_sFile": "new.zip", "_nFilesize": 2048, "_tsDateAdded": 200, "_sAvResult": "clean", "_sDownloadUrl": "https://gamebanana.com/dl/2"}]
         }),
     );
-    let w = addon_store(cx, &env, &server);
+    let w = addons::window(cx, &env, &server, |env| {
+        addons::seed_gb_addons(env, &[(8, "textures", None, 1)]);
+        addons::mark_synced(env, &["textures"]);
+    });
     cx.update(|cx| tf2tools_app::pages::profiles::probe::Tf2Probe::install(cx, || false));
-    let _tab = open_addon_tab(cx, &w, "textures");
+    addons::open_section(cx, &w, "textures");
     support::click_id(cx, w.win, ids::addon_gb_card("textures", GbId::new(8)));
     support::wait_real(cx, "the profile", |cx| {
         support::present(cx, w.win, ids::ADDON_DETAIL_DOWNLOADS)
@@ -1086,15 +1090,12 @@ fn a_kept_files_error_follows_a_language_switch(cx: &mut TestAppContext) {
 fn a_kept_addon_profile_error_follows_a_language_switch(cx: &mut TestAppContext) {
     let _guard = LocaleGuard::hold();
     let (env, server) = (support::env(), support::StoreServer::start());
-    server.mount_gb_index(
-        587,
-        MD,
-        1,
-        support::gb_listing(vec![support::gb_addon(8, 587, None)], true),
-    );
     server.mount_status("/apiv11/Mod/8/ProfilePage", 503);
-    let w = addon_store(cx, &env, &server);
-    let _tab = open_addon_tab(cx, &w, "textures");
+    let w = addons::window(cx, &env, &server, |env| {
+        addons::seed_gb_addons(env, &[(8, "textures", None, 1)]);
+        addons::mark_synced(env, &["textures"]);
+    });
+    addons::open_section(cx, &w, "textures");
     support::click_id(cx, w.win, ids::addon_gb_card("textures", GbId::new(8)));
     support::wait_real(cx, "the failure", |cx| {
         support::present(cx, w.win, ids::ADDON_DETAIL_ERROR)

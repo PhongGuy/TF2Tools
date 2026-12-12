@@ -1,9 +1,9 @@
-//! GameBanana Mod Index URLs and the listing parser behind the Addon Store.
+//! GameBanana Mod Index URLs and the record and profile parsers behind the Addon Store.
 
 use serde_json::Value;
 
 use super::addon_catalog::{
-    AddonCard, AddonCategory, AddonCredit, AddonCreditGroup, AddonFile, AddonProfile, AddonSort,
+    AddonCard, AddonCredit, AddonCreditGroup, AddonFile, AddonProfile, AddonSort,
 };
 use super::gamebanana::{TF2_GAME_ID, int, optional_text, preview_images, string_list, text};
 use super::tags::clean_tags;
@@ -25,52 +25,10 @@ pub(crate) fn index_url(base: &str, category: u32, sort: AddonSort, page: u32) -
     )
 }
 
-/// The Search URL for `page` of mods matching `text` in TF2. Search spans every category,
-/// so the caller filters records by root category.
-pub(crate) fn search_url(base: &str, text: &str, page: u32) -> String {
-    let text = encode_query(text);
-    format!(
-        "{base}/Util/Search/Results?_sModelName=Mod&_idGameRow={TF2_GAME_ID}\
-         &_sSearchString={text}&_nPage={page}"
-    )
-}
-
 /// The child categories of `parent`, A to Z. Naming the game here returns the game's root
 /// categories instead of the children, so it is left out.
 pub(crate) fn categories_url(base: &str, parent: u32) -> String {
     format!("{base}/Mod/Categories?_idCategoryRow={parent}&_sSort=a_to_z")
-}
-
-/// Percent-encodes everything outside RFC 3986's unreserved set, `/` and spaces included.
-fn encode_query(text: &str) -> String {
-    let mut out = String::with_capacity(text.len());
-    for byte in text.bytes() {
-        if byte.is_ascii_alphanumeric() || b"-._~".contains(&byte) {
-            out.push(char::from(byte));
-        } else {
-            out.push_str(&format!("%{byte:02X}"));
-        }
-    }
-    out
-}
-
-/// Parses a `Mod/Categories` reply, a bare array. Rows without an id or a name are skipped.
-pub(crate) fn parse_categories(body: &[u8]) -> Result<Vec<AddonCategory>, serde_json::Error> {
-    let rows: Vec<Value> = serde_json::from_slice(body)?;
-    Ok(rows
-        .iter()
-        .filter_map(|row| {
-            let id = u32::try_from(int(&row["_idRow"]))
-                .ok()
-                .filter(|&id| id > 0)?;
-            let name = text(&row["_sName"]);
-            (!name.is_empty()).then(|| AddonCategory {
-                id,
-                name,
-                items: u64::try_from(int(&row["_nItemCount"])).unwrap_or(0),
-            })
-        })
-        .collect())
 }
 
 /// The id at the end of a category profile URL such as `.../mods/cats/1105`, with or
@@ -80,38 +38,14 @@ pub(crate) fn category_id_from_url(url: &str) -> Option<u32> {
     url.rsplit('/').next()?.parse().ok()
 }
 
-/// One parsed Index or Search page.
-#[derive(Debug, Default)]
-pub(crate) struct ListingPage {
-    pub(crate) records: Vec<AddonRecord>,
-    /// `_aMetadata._bIsComplete`: no page follows this one.
-    pub(crate) complete: bool,
-}
-
-/// One listed item: its card plus the root category the section filter checks.
+/// One listed item: its card plus the root category the sync files it under.
 #[derive(Debug, Clone)]
 pub(crate) struct AddonRecord {
     pub(crate) card: AddonCard,
     pub(crate) root_category: Option<u32>,
 }
 
-/// Parses an Index or Search reply. Records without an id are skipped, and a reply
-/// without metadata counts as complete so a caller never pages past it forever.
-pub(crate) fn parse_listing(body: &[u8]) -> Result<ListingPage, serde_json::Error> {
-    let reply: Value = serde_json::from_slice(body)?;
-    let records = reply["_aRecords"]
-        .as_array()
-        .map(Vec::as_slice)
-        .unwrap_or_default()
-        .iter()
-        .filter_map(parse_record)
-        .collect();
-    let complete = reply["_aMetadata"]["_bIsComplete"]
-        .as_bool()
-        .unwrap_or(true);
-    Ok(ListingPage { records, complete })
-}
-
+/// One Index record as a card plus its root category; None for a record without an id.
 pub(crate) fn parse_record(record: &Value) -> Option<AddonRecord> {
     let id = u64::try_from(int(&record["_idRow"]))
         .ok()
@@ -397,6 +331,17 @@ mod tests {
         std::fs::read(&path).unwrap()
     }
 
+    // The records of one Index reply, read the way the sync reads each of them.
+    fn records(body: &[u8]) -> Vec<AddonRecord> {
+        let reply: serde_json::Value = serde_json::from_slice(body).unwrap();
+        reply["_aRecords"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(parse_record)
+            .collect()
+    }
+
     #[test]
     fn a_category_id_is_the_last_segment_of_its_url() {
         assert_eq!(
@@ -433,28 +378,25 @@ mod tests {
         let body = fixture("gb-addons-effects-newest.json");
         let raw: serde_json::Value = serde_json::from_slice(&body).unwrap();
         let raw = raw["_aRecords"].as_array().unwrap();
-        let page = parse_listing(&body).unwrap();
-        assert_eq!(page.records.len(), raw.len());
-        assert!(!page.complete);
+        let page = records(&body);
+        assert_eq!(page.len(), raw.len());
         assert!(
-            page.records.iter().any(|r| r.card.category_id.is_none()),
+            page.iter().any(|r| r.card.category_id.is_none()),
             "a record without _aSubCategory"
         );
         assert!(
-            page.records
-                .iter()
-                .any(|r| r.card.category_id == Some(1105)),
+            page.iter().any(|r| r.card.category_id == Some(1105)),
             "a crosshair"
         );
-        assert!(page.records.iter().all(|r| r.root_category == Some(1090)));
-        for (record, raw) in page.records.iter().zip(raw) {
+        assert!(page.iter().all(|r| r.root_category == Some(1090)));
+        for (record, raw) in page.iter().zip(raw) {
             assert!(record.card.id.get() > 0 && !record.card.name.is_empty());
             let warn = raw["_sInitialVisibility"] == "warn" || raw["_bHasContentRatings"] == true;
             assert_eq!(record.card.mature, warn, "{}", record.card.id);
             assert_eq!(record.card.obsolete, raw["_bIsObsolete"] == true);
         }
         assert!(
-            page.records.iter().any(|r| r.card.mature),
+            page.iter().any(|r| r.card.mature),
             "the page holds a mature record"
         );
     }
@@ -467,8 +409,8 @@ mod tests {
             "_aSubCategory": {"_sName": "Muzzle Flashes", "_sProfileUrl": "https://gamebanana.com/mods/cats/1093"},
             "_aPreviewMedia": {"_aImages": [{"_sBaseUrl": "https://img", "_sFile": "a.jpg", "_sFile100": "100-a.jpg"}]}
         }]});
-        let page = parse_listing(body.to_string().as_bytes()).unwrap();
-        let card = &page.records[0].card;
+        let page = records(body.to_string().as_bytes());
+        let card = &page[0].card;
         assert_eq!(card.thumbnail_url.as_deref(), Some("https://img/100-a.jpg"));
         assert_eq!(
             (card.author.as_str(), card.like_count, card.date_added),
@@ -478,7 +420,7 @@ mod tests {
             (card.category_id, card.category_name.as_deref()),
             (Some(1093), Some("Muzzle Flashes"))
         );
-        assert!(page.complete && !card.mature && !card.obsolete);
+        assert!(!card.mature && !card.obsolete);
     }
 
     #[test]
@@ -493,28 +435,12 @@ mod tests {
         let body = serde_json::json!({"_aRecords": [
             record(1, "show", false), record(2, "warn", false), record(3, "hide", true), record(4, "show", true),
         ]});
-        let page = parse_listing(body.to_string().as_bytes()).unwrap();
+        let page = records(body.to_string().as_bytes());
         let mature: Vec<_> = page
-            .records
             .iter()
             .map(|r| (r.card.id.get(), r.card.mature))
             .collect();
         assert_eq!(mature, [(1, false), (2, true), (3, true), (4, true)]);
-    }
-
-    #[test]
-    fn a_reply_without_metadata_counts_as_complete_and_a_non_json_body_fails() {
-        assert!(parse_listing(br#"{"_aRecords": []}"#).unwrap().complete);
-        assert!(parse_listing(b"<html>busy</html>").is_err());
-    }
-
-    #[test]
-    fn the_search_url_encodes_the_text_and_names_the_game() {
-        assert_eq!(
-            search_url("b", "pink & red/x", 2),
-            "b/Util/Search/Results?_sModelName=Mod&_idGameRow=297&_sSearchString=pink%20%26%20red%2Fx&_nPage=2"
-        );
-        assert!(search_url("b", "café", 1).contains("_sSearchString=caf%C3%A9&"));
     }
 
     #[test]
@@ -530,50 +456,6 @@ mod tests {
         let url = categories_url("b", 1644);
         assert_eq!(url, "b/Mod/Categories?_idCategoryRow=1644&_sSort=a_to_z");
         assert!(!url.contains("_idGameRow"));
-    }
-
-    #[test]
-    fn the_search_fixture_carries_the_fields_filtering_needs() {
-        let body = fixture("gb-addons-search-pink.json");
-        let raw: serde_json::Value = serde_json::from_slice(&body).unwrap();
-        for record in raw["_aRecords"].as_array().unwrap() {
-            assert!(
-                record.get("_sInitialVisibility").is_some(),
-                "{}",
-                record["_idRow"]
-            );
-            assert!(
-                record["_aRootCategory"]["_sProfileUrl"].is_string(),
-                "{}",
-                record["_idRow"]
-            );
-        }
-        let page = parse_listing(&body).unwrap();
-        assert!(page.records.iter().all(|r| r.root_category.is_some()));
-        assert!(
-            page.records.iter().any(|r| r.root_category == Some(7951)),
-            "pink finds skins"
-        );
-    }
-
-    #[test]
-    fn the_real_category_lists_parse() {
-        let guis = parse_categories(&fixture("gb-addons-categories-1644.json")).unwrap();
-        assert!(guis.iter().any(|c| c.id() == 1649 && c.name() == "HUDs"));
-        let skins = parse_categories(&fixture("gb-addons-categories-7951.json")).unwrap();
-        assert!(
-            skins
-                .iter()
-                .any(|c| c.id() == 7962 && c.name().contains("Scout"))
-        );
-        let scout = parse_categories(&fixture("gb-addons-categories-7962.json")).unwrap();
-        assert!(scout.iter().any(|c| c.id() == 7972));
-        assert!(
-            guis.iter()
-                .chain(&skins)
-                .chain(&scout)
-                .all(|c| c.id() > 0 && !c.name().is_empty())
-        );
     }
 
     #[test]
@@ -678,9 +560,8 @@ mod tests {
             {"_idRow": 2, "_sName": "b"},
             {"_idRow": 3, "_sName": "c", "_aTags": "hud"},
         ]});
-        let page = parse_listing(body.to_string().as_bytes()).unwrap();
+        let page = records(body.to_string().as_bytes());
         let tags: Vec<Vec<&str>> = page
-            .records
             .iter()
             .map(|r| r.card.tags.iter().map(String::as_str).collect())
             .collect();
@@ -692,9 +573,9 @@ mod tests {
         let body = serde_json::json!({"_aRecords": [
             {"_idRow": 1, "_sName": "a", "_aTags": ["Software Used: GIMP", "ad, pd", "hud"]},
         ]});
-        let page = parse_listing(body.to_string().as_bytes()).unwrap();
+        let page = records(body.to_string().as_bytes());
         assert_eq!(
-            page.records[0].card.tags,
+            page[0].card.tags,
             ["Attack/Defend", "Player Destruction", "hud"]
         );
         let body = serde_json::json!({"_idRow": 9, "_sName": "x", "_aTags": [

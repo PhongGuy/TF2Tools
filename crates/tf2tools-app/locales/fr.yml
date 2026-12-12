@@ -317,6 +317,8 @@ common:
     days_ago: { one: "il y a %{count} jour", other: "il y a %{count} jours" }
 
 addon_store:
+  source:
+    all: "Tout"
   downloads: { one: "%{count} téléchargement", other: "%{count} téléchargements" }
   card:
     by: "par %{author}"
@@ -332,26 +334,32 @@ addon_store:
   unloaded: "Impossible de charger les add-ons"
   empty: "Aucun add-on trouvé"
   empty_tag: "Aucun add-on avec ce tag"
-  tag_partial: "GameBanana ne peut pas filtrer par tag, donc TF2Tools vérifie quelques pages à la fois."
+  not_synced: "Pas encore synchronisé"
   button:
     refresh: "Actualiser"
     syncing: "Synchronisation..."
     installing: "Installation..."
     update: "Mettre à jour"
     load_more: "Afficher plus"
+    sync: "Synchroniser maintenant"
   offer:
     install: "Installer"
     install_again: "Réinstaller"
   sort:
     most_downloaded: "Populaires"
     newest: "Plus récents"
+    most_liked: "Plus aimés"
   category:
     title: "Catégorie\u00A0:"
     all: "Toutes"
     all_weapons: "Toutes les armes"
+  section:
+    title: "Section\u00A0:"
+    all: "Toutes les sections"
   hint:
     category: "Essayez une autre catégorie."
     search: "Essayez une autre recherche."
+    sync: "Les add-ons apparaissent ici au fil de la synchronisation avec GameBanana."
   search:
     skins: "Rechercher des skins..."
     effects: "Rechercher des effets..."
@@ -359,6 +367,10 @@ addon_store:
     textures: "Rechercher des textures..."
     gamefiles: "Rechercher des fichiers de jeu..."
     items: "Rechercher des add-ons..."
+  all:
+    sections_synced: "%{synced} sur %{total} sections synchronisées"
+    not_synced: "Pas encore synchronisé"
+    search: "Rechercher des add-ons..."
 
 hud_store:
   added: "Ajouté le %{date}"
@@ -1377,6 +1389,7 @@ widgets:
     huds: "Synchronisation des HUD depuis GameBanana..."
     items: "Synchronisation des objets depuis GameBanana..."
     maps: "Synchronisation des cartes depuis GameBanana..."
+    addons: "Synchronisation des add-ons depuis GameBanana..."
     partial: "Tous les objets ne sont pas encore chargés."
   store_error:
     retry: "Réessayer"

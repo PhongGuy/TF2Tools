@@ -8,6 +8,7 @@ use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{AppContext as _, ScrollDelta, TestAppContext, point, px, size};
 use tf2tools_app::ids;
 use tf2tools_app::pages::addon_store::InfoLink;
+use tf2tools_app::pages::addon_store::mastercomfig_tab::{MC_CARD_HEIGHT, MastercomfigTab};
 use tf2tools_app::services::Tf2State;
 use tf2tools_app::shell::route::Page;
 use tf2tools_app::sync::SyncSummary;
@@ -69,7 +70,7 @@ fn the_page_shows_v5_s_header_and_card_states(cx: &mut TestAppContext) {
         cx,
         w.win,
         ids::page(Page::AddonStore),
-        ids::addon_store_tab("mastercomfig"),
+        ids::store_source_chip(Page::AddonStore, "mastercomfig"),
     );
     assert!(!support::present(cx, w.win, ids::ADDON_STORE_NO_TF2));
     assert_eq!(
@@ -279,14 +280,14 @@ fn refresh_forces_an_addon_sync_and_reloads_when_it_ends(cx: &mut TestAppContext
         support::label_of(cx, w.win, ids::STORE_REFRESH).as_deref(),
         Some("Syncing...")
     );
-    let before = cx.update(|cx| w.page.read(cx).reloads());
+    let before = cx.update(|cx| w.page.read(cx).reloads(cx));
     support::seed_addons(&env, &server.uri(), &[(PYRO, "No Pyroland", "9.100.1")]);
     run.finish(Ok(SyncSummary::default()));
     support::wait_hub(cx, "the reload", |cx| {
         support::present(cx, w.win, ids::store_card(A, &addon(PYRO)))
     });
     assert_eq!(
-        cx.update(|cx| w.page.read(cx).reloads()),
+        cx.update(|cx| w.page.read(cx).reloads(cx)),
         before + 1,
         "one reload per run"
     );
@@ -399,15 +400,15 @@ fn refresh_is_disabled_while_syncing_and_enabled_after(cx: &mut TestAppContext) 
     support::click_id(cx, w.win, ids::STORE_REFRESH);
     let run = runs.recv_timeout(Duration::from_secs(5)).unwrap();
     support::next_repaint(cx);
-    assert!(cx.update(|cx| w.page.read(cx).is_syncing()));
+    assert!(cx.update(|cx| w.page.read(cx).is_syncing(cx)));
     support::click_id(cx, w.win, ids::STORE_REFRESH);
     assert!(runs.try_recv().is_err(), "a syncing Refresh starts nothing");
-    let before = cx.update(|cx| w.page.read(cx).reloads());
+    let before = cx.update(|cx| w.page.read(cx).reloads(cx));
     run.finish(Ok(SyncSummary::default()));
     support::wait_hub(cx, "the reload", |cx| {
-        cx.update(|cx| w.page.read(cx).reloads()) > before
+        cx.update(|cx| w.page.read(cx).reloads(cx)) > before
     });
-    assert!(!cx.update(|cx| w.page.read(cx).is_syncing()));
+    assert!(!cx.update(|cx| w.page.read(cx).is_syncing(cx)));
     support::click_id(cx, w.win, ids::STORE_REFRESH);
     let again = runs
         .recv_timeout(Duration::from_secs(5))
@@ -425,14 +426,14 @@ fn the_store_stays_syncing_until_the_post_sync_reload_lands(cx: &mut TestAppCont
     support::click_id(cx, w.win, ids::STORE_REFRESH);
     let run = runs.recv_timeout(Duration::from_secs(5)).unwrap();
     support::next_repaint(cx);
-    assert!(cx.update(|cx| w.page.read(cx).is_syncing()));
-    let before = cx.update(|cx| w.page.read(cx).reloads());
+    assert!(cx.update(|cx| w.page.read(cx).is_syncing(cx)));
+    let before = cx.update(|cx| w.page.read(cx).reloads(cx));
     let idle_before_reload = Rc::new(Cell::new(false));
     let seen = Rc::clone(&idle_before_reload);
     let _watch = cx.update(|cx| {
         cx.observe(&w.page, move |page, cx| {
             let page = page.read(cx);
-            if !page.is_syncing() && page.reloads() == before {
+            if !page.is_syncing(cx) && page.reloads(cx) == before {
                 seen.set(true);
             }
         })
@@ -440,10 +441,10 @@ fn the_store_stays_syncing_until_the_post_sync_reload_lands(cx: &mut TestAppCont
     support::seed_addons(&env, &server.uri(), &[(PYRO, "No Pyroland", "9.100.1")]);
     run.finish(Ok(SyncSummary::default()));
     support::wait_hub(cx, "the reload", |cx| {
-        cx.update(|cx| w.page.read(cx).reloads()) > before
+        cx.update(|cx| w.page.read(cx).reloads(cx)) > before
     });
     assert!(!idle_before_reload.get(), "idle before the reload landed");
-    assert!(!cx.update(|cx| w.page.read(cx).is_syncing()));
+    assert!(!cx.update(|cx| w.page.read(cx).is_syncing(cx)));
 }
 
 // The bar sits in a gutter beside the cards, so the last column keeps its full width.
@@ -470,4 +471,105 @@ fn a_long_addon_store_shows_a_bar_beside_its_cards(cx: &mut TestAppContext) {
     let third = ids::store_card(A, &addon(&assets[2]));
     assert_clear_of_bar(cx, w.win, third, bar.clone());
     assert_track_scrolls(cx, w.win, bar, ids::store_card(A, &addon(&assets[0])));
+}
+
+#[gpui_kit::test]
+fn the_page_and_its_mastercomfig_tab_read_the_same_load(cx: &mut TestAppContext) {
+    let (env, server) = (support::env(), support::StoreServer::start());
+    let uri = server.uri();
+    let w = support::addon_store_window(cx, &env, &server, Tf2State::Detecting, |env, _| {
+        support::seed_addons(
+            env,
+            &uri,
+            &[(FLAT, "Flat Mouse", "v1"), (LOW, "Low Memory", "v1")],
+        );
+    });
+    let tab = cx.update(|cx| w.page.read(cx).mastercomfig());
+    let names: Vec<String> = cx.update(|cx| {
+        tab.read(cx)
+            .items()
+            .iter()
+            .map(|i| i.name().to_owned())
+            .collect()
+    });
+    assert_eq!(names.len(), 2);
+    assert_eq!(
+        cx.update(|cx| w.page.read(cx).shown_items(cx)),
+        cx.update(|cx| tab.read(cx).shown_items())
+    );
+    assert_eq!(
+        cx.update(|cx| w.page.read(cx).reloads(cx)),
+        cx.update(|cx| tab.read(cx).reloads())
+    );
+}
+
+#[gpui_kit::test]
+fn a_fixed_height_card_keeps_its_footer_inside_its_cell(cx: &mut TestAppContext) {
+    let (env, server) = (support::env(), support::StoreServer::start());
+    let uri = server.uri();
+    let long = "A very long add-on description that runs on and on. ".repeat(8);
+    let (win, host) = support::addons::addons_window(
+        cx,
+        &env,
+        &server,
+        |env| {
+            support::seed_addons(env, &uri, &[(FLAT, "Flat Mouse", "v1")]);
+            support::addons::sql(
+                env,
+                &format!("UPDATE store_addons SET description = '{long}'"),
+            );
+        },
+        |window, cx| {
+            let tab = cx.new(|cx| MastercomfigTab::new(window, cx));
+            support::addons::McCellHost::new(tab, cx)
+        },
+    );
+    support::wait_real(cx, "the load", |cx| {
+        cx.update(|cx| host.read(cx).tab().read(cx).is_loaded())
+    });
+    support::settle(cx, win);
+    let id = cx.update(|cx| host.read(cx).tab().read(cx).items()[0].id().clone());
+    let card = support::bounds_of(cx, win, ids::store_card(StoreKind::Addons, &id)).unwrap();
+    let button = support::bounds_of(cx, win, ids::store_download(StoreKind::Addons, &id)).unwrap();
+    assert!((card.size.height - MC_CARD_HEIGHT).abs() < gpui_kit::px(1.));
+    // Pinned from both sides: the footer ends one bottom padding (py-6) above the card's edge,
+    // so nothing overflows, and the clamped description sits its fixed distance (size row,
+    // pb-2, gap-6) above the footer, so a too-tall constant leaves no slack between them.
+    let gap = card.bottom() - button.bottom();
+    assert!(
+        (gap - gpui_kit::px(24.)).abs() <= gpui_kit::px(1.),
+        "gap {gap:?}"
+    );
+    let description =
+        support::bounds_of(cx, win, ids::store_description(StoreKind::Addons, &id)).unwrap();
+    let slack = button.top() - description.bottom();
+    assert!(
+        (slack - gpui_kit::px(56.)).abs() <= gpui_kit::px(1.),
+        "slack {slack:?}"
+    );
+}
+
+#[gpui_kit::test]
+fn a_card_cell_past_the_loaded_add_ons_does_not_panic(cx: &mut TestAppContext) {
+    let (env, server) = (support::env(), support::StoreServer::start());
+    let uri = server.uri();
+    let (_win, host) = support::addons::addons_window(
+        cx,
+        &env,
+        &server,
+        move |env| support::seed_addons(env, &uri, &[(FLAT, "Flat Mouse", "v1")]),
+        |window, cx| {
+            let tab = cx.new(|cx| MastercomfigTab::new(window, cx));
+            support::addons::McCellHost::new(tab, cx)
+        },
+    );
+    support::wait_real(cx, "the load", |cx| {
+        cx.update(|cx| host.read(cx).tab().read(cx).is_loaded())
+    });
+    // A reload that shrinks the list lands before All rebuilds its sections; the stale index
+    // must not panic.
+    cx.update(|cx| {
+        let tab = host.read(cx).tab().clone();
+        drop(MastercomfigTab::card_cell(&tab, 5, cx));
+    });
 }

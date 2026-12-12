@@ -1,0 +1,465 @@
+//! The Add-on Store's All view: one search over the mastercomfig add-ons, then every synced
+//! GameBanana section, drawn as two sections of one `SectionedGrid` that pages GameBanana.
+
+use std::ops::Range;
+use std::rc::Rc;
+
+use gpui_kit::component::button::Button;
+use gpui_kit::component::input::{InputEvent, InputState};
+use gpui_kit::component::{ActiveTheme as _, Sizable as _, h_flex, v_flex};
+use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::{
+    AnyElement, App, AppContext as _, Context, Entity, EventEmitter, Hsla, InteractiveElement as _,
+    IntoElement, ParentElement as _, Pixels, Render, SharedString, StatefulInteractiveElement as _,
+    Styled as _, Subscription, TestSupportExt as _, Window, div, px,
+};
+use tf2tools_core::{AddonSection, GbId, StoreItem, StoreItemId};
+
+use super::card::card_height;
+use super::catalogue_tab::{CatalogueTab, start_addons_sync};
+use super::mastercomfig_tab::{MC_CARD_HEIGHT, MastercomfigTab};
+use crate::addons_sync::addons_sync;
+use crate::i18n::tr;
+use crate::ids;
+use crate::shell::route::Page;
+use crate::store_detail::OnTag;
+use crate::widgets::labelled;
+use crate::widgets::search::search_input;
+use crate::widgets::sectioned_grid::{Scroll, SectionLayout, SectionSpec, SectionedGrid};
+use crate::widgets::sync_banner::addons_sync_banner;
+
+const STORE: Page = Page::AddonStore;
+/// The section keys, in section order.
+const KEYS: [&str; 2] = ["mastercomfig", "gamebanana"];
+/// The GameBanana section's title, a brand name and so never translated.
+const GAMEBANANA: &str = "GameBanana";
+
+/// What the sections were last built from, so a source's notify rebuilds only on a real change.
+#[derive(Default)]
+struct Built {
+    mc_search: String,
+    /// Indexes into the mastercomfig items the search keeps, in order.
+    mc_shown: Rc<[usize]>,
+    mc_ids: Vec<StoreItemId>,
+    mc_total: Option<u64>,
+    gb_search: String,
+    gb_generation: u64,
+    gb_len: usize,
+    gb_last: Option<GbId>,
+    gb_synced: usize,
+}
+
+/// A card chip clicked in All, for the page to open the chip's own source narrowed to it.
+#[derive(Clone, Debug, PartialEq)]
+pub enum AllViewEvent {
+    /// A GameBanana card's tag: the GameBanana source filtered by that tag.
+    Tag(String),
+}
+
+/// What a section's Retry does, picked when its empty line is drawn.
+#[derive(Clone, Copy)]
+enum Retry {
+    /// Re-runs the GameBanana tab's failed query.
+    Query,
+    /// Starts an add-ons sync, for a catalogue that has never synced.
+    Sync,
+}
+
+/// A section's empty line: its text and colour, and the Retry beside it if any.
+#[derive(Clone)]
+struct EmptyLine {
+    text: SharedString,
+    color: Hsla,
+    retry: Option<Retry>,
+}
+
+/// The All view. Both sources load on their own; this draws them and routes the search.
+pub struct AllView {
+    search_input: Entity<InputState>,
+    /// The search the mastercomfig section is filtered by, applied as typed.
+    search: String,
+    mastercomfig: Entity<MastercomfigTab>,
+    gamebanana: Entity<CatalogueTab>,
+    grid: SectionedGrid,
+    built: Built,
+    /// The item ranges the grid last drew, per section.
+    visible: Vec<(usize, Range<usize>)>,
+    hidden: bool,
+    /// Whether the add-ons sync is observed yet; one installed after the view is picked up at
+    /// the next render, so the empty line and banner follow its runs either way.
+    sync_observed: bool,
+    _subscriptions: Vec<Subscription>,
+}
+
+impl EventEmitter<AllViewEvent> for AllView {}
+
+impl AllView {
+    /// Needs `Services`. Draws the page's shared `mastercomfig` tab and builds
+    /// `CatalogueTab::for_all`, whose tag chips emit `AllViewEvent::Tag`.
+    pub fn new(
+        mastercomfig: Entity<MastercomfigTab>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let search_input = cx.new(|cx| {
+            InputState::new(window, cx)
+                .placeholder(tr!("addon_store.all.search"))
+                .clean_on_escape()
+        });
+        // The chip handler lives in a closure the view owns, so it holds the view weakly.
+        let this = cx.entity().downgrade();
+        let on_tag: OnTag = Rc::new(move |tag, _, cx| {
+            let _ = this.update(cx, |_, cx| cx.emit(AllViewEvent::Tag(tag.to_owned())));
+        });
+        let gamebanana = cx.new(|cx| CatalogueTab::for_all(on_tag, window, cx));
+
+        let subscriptions = vec![
+            cx.subscribe(&search_input, |view, input, event: &InputEvent, cx| {
+                if matches!(event, InputEvent::Change) {
+                    let text = input.read(cx).value().to_string();
+                    view.set_search(text, cx);
+                }
+            }),
+            cx.observe(&mastercomfig, |view, _, cx| {
+                view.refresh(cx);
+                cx.notify();
+            }),
+            cx.observe(&gamebanana, |view, _, cx| {
+                view.refresh(cx);
+                cx.notify();
+            }),
+        ];
+
+        let mut grid = SectionedGrid::new(STORE, ids::STORE_GRID, Vec::new());
+        let this = cx.entity().downgrade();
+        grid.on_near_end(move |cx| {
+            let _ = this.update(cx, |view, cx| {
+                view.gamebanana.update(cx, |tab, cx| tab.load_more(cx));
+            });
+        });
+        let this = cx.entity().downgrade();
+        grid.on_visible(move |ranges, cx| {
+            let _ = this.update(cx, |view, cx| {
+                view.visible = ranges;
+                view.forward_visible(cx);
+            });
+        });
+
+        let mut view = Self {
+            search_input,
+            search: String::new(),
+            mastercomfig,
+            gamebanana,
+            grid,
+            built: Built::default(),
+            visible: Vec::new(),
+            hidden: false,
+            sync_observed: false,
+            _subscriptions: subscriptions,
+        };
+        view.observe_sync(cx);
+        view.rebuild(Scroll::Top, cx);
+        view
+    }
+
+    pub fn mastercomfig(&self) -> &Entity<MastercomfigTab> {
+        &self.mastercomfig
+    }
+
+    pub fn gamebanana(&self) -> &Entity<CatalogueTab> {
+        &self.gamebanana
+    }
+
+    pub fn grid(&self) -> &SectionedGrid {
+        &self.grid
+    }
+
+    /// Filters mastercomfig at once and GameBanana after its search debounce.
+    pub fn set_search(&mut self, text: String, cx: &mut Context<Self>) {
+        self.search = text.clone();
+        self.gamebanana
+            .update(cx, |tab, cx| tab.search_typed(text, cx));
+        self.refresh(cx);
+        cx.notify();
+    }
+
+    /// Hides or shows the GameBanana source with the page. The mastercomfig tab is the page's
+    /// own and shared with its chip, so the page hides and shows it.
+    pub fn set_hidden(&mut self, hidden: bool, cx: &mut Context<Self>) {
+        self.hidden = hidden;
+        // A chip click leaves All under a still pointer, so the cards never report it gone;
+        // hiding the tab lets go of the hold, and the owed re-read runs once All shows again.
+        self.gamebanana
+            .update(cx, |tab, cx| tab.set_hidden(hidden, cx));
+        // The grid keeps its drawn ranges, so nothing re-fires `on_visible` on return; ask
+        // for the drawn cards' images here, including any scroll made while hidden.
+        if !hidden {
+            self.forward_visible(cx);
+        }
+    }
+
+    // Redraws on every add-ons sync change once the sync exists, so the GameBanana empty line
+    // and the banner follow its run.
+    fn observe_sync(&mut self, cx: &mut Context<Self>) {
+        if self.sync_observed {
+            return;
+        }
+        if let Some(sync) = addons_sync(cx) {
+            self._subscriptions
+                .push(cx.observe(&sync, |_, _, cx| cx.notify()));
+            self.sync_observed = true;
+        }
+    }
+
+    // The mastercomfig items whose display name holds the search, case-insensitively.
+    fn mastercomfig_shown(&self, items: &[StoreItem]) -> Vec<usize> {
+        let needle = self.search.trim().to_lowercase();
+        (0..items.len())
+            .filter(|&ix| items[ix].name().to_lowercase().contains(&needle))
+            .collect()
+    }
+
+    // The mastercomfig section's empty line, first matching state wins: loading, an empty
+    // store that is syncing, an empty or unreadable store, then a search that hides every one.
+    fn mastercomfig_empty(&self, muted: Hsla, cx: &App) -> EmptyLine {
+        let tab = self.mastercomfig.read(cx);
+        let empty = tab.items().is_empty();
+        let text = if !tab.is_loaded() {
+            tr!("store_grid.loading")
+        } else if empty && tab.is_syncing() {
+            tr!("addon_store.syncing")
+        } else if empty || tab.load_failed() {
+            tr!("addon_store.unloaded")
+        } else {
+            tr!("store_grid.no_match.search.items")
+        };
+        EmptyLine {
+            text,
+            color: muted,
+            retry: None,
+        }
+    }
+
+    // The GameBanana section's empty line: loading, a failed query with Retry, a catalogue
+    // with no synced section that is syncing or offers a sync, then a search that matches none.
+    fn gamebanana_empty(&self, muted: Hsla, cx: &App) -> EmptyLine {
+        let tab = self.gamebanana.read(cx);
+        let line = |text, retry| EmptyLine {
+            text,
+            color: muted,
+            retry,
+        };
+        if !tab.is_loaded() {
+            return line(tr!("store_grid.loading"), None);
+        }
+        if let Some(error) = tab.error() {
+            return EmptyLine {
+                text: error,
+                color: cx.theme().danger,
+                retry: Some(Retry::Query),
+            };
+        }
+        if tab.cards().is_empty() && tab.synced_sections().is_empty() {
+            let syncing = addons_sync(cx).is_some_and(|sync| sync.read(cx).is_running());
+            return if syncing {
+                line(tr!("addon_store.syncing"), None)
+            } else {
+                line(tr!("addon_store.all.not_synced"), Some(Retry::Sync))
+            };
+        }
+        line(tr!("store_grid.no_match.search.items"), None)
+    }
+
+    // Brings the sections in line with both sources. A new search starts at the top; a
+    // GameBanana page that only adds cards after the old last one appends; anything else
+    // (a mastercomfig reload, a synced section, a re-query that moved cards) rebuilds in place.
+    fn refresh(&mut self, cx: &mut Context<Self>) {
+        let (mc_ids, mc_total) = {
+            let tab = self.mastercomfig.read(cx);
+            let items = tab.items();
+            let ids: Vec<_> = self
+                .mastercomfig_shown(&items)
+                .into_iter()
+                .map(|ix| items[ix].id().clone())
+                .collect();
+            let total = tab.is_loaded().then_some(ids.len() as u64);
+            (ids, total)
+        };
+        let tab = self.gamebanana.read(cx);
+        let (gb_search, generation, len) = (tab.search(), tab.generation(), tab.cards().len());
+        let (more, total) = (has_more(tab), tab.total());
+        let built = &self.built;
+        let searched = self.search != built.mc_search || gb_search != built.gb_search;
+        let changed = mc_ids != built.mc_ids
+            || mc_total != built.mc_total
+            || tab.synced_sections().len() != built.gb_synced;
+        let appended = generation == built.gb_generation
+            && len >= built.gb_len
+            && (built.gb_len == 0
+                || tab.cards().get(built.gb_len - 1).map(|card| card.card.id) == built.gb_last);
+
+        if searched {
+            self.rebuild(Scroll::Top, cx);
+        } else if changed || !appended {
+            self.rebuild(Scroll::Keep, cx);
+        } else {
+            self.grid.extend_last(len, more, total);
+            self.note_gamebanana(cx);
+        }
+    }
+
+    // Rebuilds both sections from the sources' current state, then asks again for the drawn
+    // cards' images, since identical row ranges after a rebuild do not re-fire `on_visible`.
+    fn rebuild(&mut self, scroll: Scroll, cx: &mut Context<Self>) {
+        let tab = self.mastercomfig.read(cx);
+        let items = tab.items();
+        let shown = self.mastercomfig_shown(&items);
+        self.built.mc_ids = shown.iter().map(|&ix| items[ix].id().clone()).collect();
+        self.built.mc_total = tab.is_loaded().then_some(shown.len() as u64);
+        self.built.mc_shown = shown.into();
+        self.built.mc_search = self.search.clone();
+        self.note_gamebanana(cx);
+
+        let tab = self.gamebanana.read(cx);
+        let mastercomfig = SectionSpec::new(
+            KEYS[0],
+            "mastercomfig",
+            SectionLayout::cards(|_| MC_CARD_HEIGHT),
+            self.built.mc_shown.len(),
+        )
+        .total(self.built.mc_total);
+        let gamebanana = SectionSpec::new(
+            KEYS[1],
+            gamebanana_title(self.built.gb_synced),
+            SectionLayout::cards(|width| card_height(width, true)),
+            tab.cards().len(),
+        )
+        .total(tab.total())
+        .more(has_more(tab));
+        self.grid
+            .set_sections(vec![mastercomfig, gamebanana], scroll);
+        self.forward_visible(cx);
+    }
+
+    // Records the GameBanana query and cards the sections now hold.
+    fn note_gamebanana(&mut self, cx: &App) {
+        let tab = self.gamebanana.read(cx);
+        self.built.gb_search = tab.search().to_owned();
+        self.built.gb_generation = tab.generation();
+        self.built.gb_len = tab.cards().len();
+        self.built.gb_last = tab.cards().last().map(|card| card.card.id);
+        self.built.gb_synced = tab.synced_sections().len();
+    }
+
+    // Hands GameBanana the cards the grid drew of its section; mastercomfig has no remote
+    // images, so it needs no range.
+    fn forward_visible(&self, cx: &mut Context<Self>) {
+        if self.hidden {
+            return;
+        }
+        let range = self
+            .visible
+            .iter()
+            .find(|(section, _)| *section == 1)
+            .map_or(0..0, |(_, range)| range.clone());
+        self.gamebanana
+            .update(cx, |tab, cx| tab.set_visible(range, cx));
+    }
+}
+
+// "GameBanana" once every section has synced, else how many have so far.
+fn gamebanana_title(synced: usize) -> SharedString {
+    let total = AddonSection::ALL.len();
+    if synced >= total {
+        return GAMEBANANA.into();
+    }
+    let progress = tr!(
+        "addon_store.all.sections_synced",
+        synced = synced,
+        total = total
+    );
+    format!("{GAMEBANANA} · {progress}").into()
+}
+
+// Whether GameBanana can page further. Before its first page lands the section draws empty,
+// and a near-end asked then would be remembered and read a second page unprompted.
+fn has_more(tab: &CatalogueTab) -> bool {
+    tab.is_loaded() && !tab.is_end()
+}
+
+impl Render for AllView {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.observe_sync(cx);
+        let muted = cx.theme().muted_foreground;
+        let search = div()
+            .id(ids::STORE_SEARCH)
+            .test_support()
+            .w(px(288.))
+            .child(search_input(&self.search_input, ids::STORE_SEARCH_CLEAR, muted, cx).h_9());
+        let banner = addons_sync_banner(!self.gamebanana.read(cx).cards().is_empty(), cx);
+
+        let (mastercomfig, gamebanana) = (self.mastercomfig.clone(), self.gamebanana.clone());
+        let shown = Rc::clone(&self.built.mc_shown);
+        let item =
+            move |section: usize, ix: usize, _: Pixels, window: &mut Window, cx: &mut App| {
+                if section != 0 {
+                    return CatalogueTab::card_cell(&gamebanana, ix, window, cx);
+                }
+                match shown.get(ix) {
+                    Some(&item) => MastercomfigTab::card_cell(&mastercomfig, item, cx),
+                    None => div().into_any_element(),
+                }
+            };
+        let lines = [
+            self.mastercomfig_empty(muted, cx),
+            self.gamebanana_empty(muted, cx),
+        ];
+        let gamebanana = self.gamebanana.clone();
+        let empty = move |section: usize, _: &mut Window, _: &mut App| -> AnyElement {
+            let key = KEYS[section.min(1)];
+            let line = &lines[section.min(1)];
+            let gamebanana = gamebanana.clone();
+            h_flex()
+                .gap_3()
+                .text_sm()
+                // The text takes the room left of Retry, so a long error wraps and Retry stays.
+                .child(labelled(
+                    div().flex_1().min_w_0().text_color(line.color),
+                    ids::store_section_empty(STORE, key),
+                    line.text.clone(),
+                ))
+                .when_some(line.retry, |row, retry| {
+                    row.child(
+                        Button::new(ids::store_section_retry(STORE, key))
+                            .small()
+                            .outline()
+                            .label(tr!("widgets.store_error.retry"))
+                            .on_click(move |_, _, cx| match retry {
+                                Retry::Query => gamebanana.update(cx, |tab, cx| tab.retry(cx)),
+                                Retry::Sync => start_addons_sync(cx),
+                            }),
+                    )
+                })
+                .into_any_element()
+        };
+
+        // The pointer over the cards holds GameBanana's sync re-reads, as on its own chip, so
+        // no card moves under it.
+        v_flex()
+            .size_full()
+            .gap_6()
+            .child(search)
+            .children(banner)
+            .child(
+                div()
+                    .id(ids::STORE_GRID_AREA)
+                    .flex_1()
+                    .min_h_0()
+                    .on_hover(cx.listener(|view, over: &bool, _, cx| {
+                        view.gamebanana
+                            .update(cx, |tab, cx| tab.set_pointer_over(*over, cx));
+                    }))
+                    .child(self.grid.render(item, empty)),
+            )
+    }
+}

@@ -290,6 +290,8 @@ common:
     days_ago: { one: "%{count} день назад", few: "%{count} дня назад", many: "%{count} дней назад" }
 
 addon_store:
+  source:
+    all: "Все"
   downloads: { one: "%{count} загрузка", few: "%{count} загрузки", many: "%{count} загрузок" }
   card:
     by: "автор: %{author}"
@@ -305,26 +307,32 @@ addon_store:
   unloaded: "Не удалось загрузить дополнения"
   empty: "Дополнения не найдены"
   empty_tag: "Нет дополнений с этим тегом"
-  tag_partial: "GameBanana не может фильтровать по тегам, поэтому TF2Tools проверяет по несколько страниц за раз."
+  not_synced: "Ещё не синхронизировано"
   button:
     refresh: "Обновить"
     syncing: "Синхронизация..."
     installing: "Установка..."
     update: "Обновить"
     load_more: "Загрузить ещё"
+    sync: "Синхронизировать сейчас"
   offer:
     install: "Установить"
     install_again: "Установить снова"
   sort:
     most_downloaded: "Популярные"
     newest: "Новые"
+    most_liked: "Лайки"
   category:
     title: "Категория:"
     all: "Все"
     all_weapons: "Всё оружие"
+  section:
+    title: "Раздел:"
+    all: "Все разделы"
   hint:
     category: "Попробуйте другую категорию."
     search: "Попробуйте другой запрос."
+    sync: "Дополнения появляются здесь по мере синхронизации с GameBanana."
   search:
     skins: "Поиск скинов..."
     effects: "Поиск эффектов..."
@@ -332,6 +340,10 @@ addon_store:
     textures: "Поиск текстур..."
     gamefiles: "Поиск файлов игры..."
     items: "Поиск дополнений..."
+  all:
+    sections_synced: "Синхронизировано разделов: %{synced} из %{total}"
+    not_synced: "Ещё не синхронизировано"
+    search: "Поиск дополнений..."
 
 hud_store:
   added: "Добавлено %{date}"
@@ -1350,6 +1362,7 @@ widgets:
     huds: "Синхронизация HUD с GameBanana..."
     items: "Синхронизация элементов с GameBanana..."
     maps: "Синхронизация карт с GameBanana..."
+    addons: "Синхронизация дополнений с GameBanana..."
     partial: "Загружены ещё не все элементы."
   store_error:
     retry: "Повторить"

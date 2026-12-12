@@ -314,6 +314,8 @@ common:
     days_ago: { other: "%{count} 天前" }
 
 addon_store:
+  source:
+    all: "全部"
   downloads: { other: "%{count} 次下载" }
   card:
     by: "作者：%{author}"
@@ -329,26 +331,32 @@ addon_store:
   unloaded: "无法加载插件"
   empty: "未找到插件"
   empty_tag: "没有带此标签的插件"
-  tag_partial: "GameBanana 无法按标签筛选，因此 TF2Tools 每次检查几页。"
+  not_synced: "尚未同步"
   button:
     refresh: "刷新"
     syncing: "正在同步…"
     installing: "正在安装…"
     update: "更新"
     load_more: "加载更多"
+    sync: "立即同步"
   offer:
     install: "安装"
     install_again: "重新安装"
   sort:
     most_downloaded: "下载最多"
     newest: "最新"
+    most_liked: "最多点赞"
   category:
     title: "分类："
     all: "全部"
     all_weapons: "全部武器"
+  section:
+    title: "分区："
+    all: "全部分区"
   hint:
     category: "试试其他分类。"
     search: "试试其他搜索词。"
+    sync: "插件会在 GameBanana 同步时显示在这里。"
   search:
     skins: "搜索皮肤…"
     effects: "搜索特效…"
@@ -356,6 +364,10 @@ addon_store:
     textures: "搜索纹理…"
     gamefiles: "搜索游戏文件…"
     items: "搜索插件…"
+  all:
+    sections_synced: "已同步 %{synced}/%{total} 个分区"
+    not_synced: "尚未同步"
+    search: "搜索插件…"
 
 hud_store:
   added: "添加于 %{date}"
@@ -1374,6 +1386,7 @@ widgets:
     huds: "正在从 GameBanana 同步 HUD…"
     items: "正在从 GameBanana 同步物品…"
     maps: "正在从 GameBanana 同步地图…"
+    addons: "正在从 GameBanana 同步插件…"
     partial: "尚未加载全部物品。"
   store_error:
     retry: "重试"

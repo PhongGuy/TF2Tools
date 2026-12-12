@@ -1,0 +1,167 @@
+//! The Add-on Store's All view: mastercomfig then every GameBanana section, one search.
+
+use crate::support;
+use crate::support::addons::{fake_addons_sync, mark_synced, seed_gb_addons};
+
+use gpui_kit::{AnyWindowHandle, AppContext as _, Entity, ListOffset, TestAppContext, px};
+use tf2tools_app::ids;
+use tf2tools_app::pages::addon_store::all_view::AllView;
+use tf2tools_app::pages::addon_store::mastercomfig_tab::MastercomfigTab;
+use tf2tools_app::shell::route::Page;
+use tf2tools_app::store_grid::SEARCH_DEBOUNCE;
+use tf2tools_app::widgets::sectioned_grid::SectionRow;
+
+const STORE: Page = Page::AddonStore;
+const FLAT: &str = "mastercomfig-addon-flat-mouse.vpk";
+const LOW: &str = "mastercomfig-addon-low-memory.vpk";
+
+fn open(
+    cx: &mut TestAppContext,
+    env: &support::Env,
+    server: &support::StoreServer,
+    seed: impl FnOnce(&support::Env),
+) -> (AnyWindowHandle, Entity<AllView>) {
+    let uri = server.uri();
+    let (win, view) = support::addons::addons_window(
+        cx,
+        env,
+        server,
+        move |env| {
+            support::seed_addons(env, &uri, &[(FLAT, "Alpha", "v1"), (LOW, "Bravo", "v1")]);
+            seed(env);
+        },
+        |window, cx| {
+            let mc = cx.new(|cx| MastercomfigTab::new(window, cx));
+            AllView::new(mc, window, cx)
+        },
+    );
+    support::wait_real(cx, "both sections", |cx| {
+        cx.update(|cx| {
+            let v = view.read(cx);
+            v.mastercomfig().read(cx).is_loaded() && v.gamebanana().read(cx).is_loaded()
+        })
+    });
+    support::settle(cx, win);
+    (win, view)
+}
+
+fn count(cx: &mut TestAppContext, win: AnyWindowHandle, key: &str) -> Option<String> {
+    support::label_of(cx, win, ids::store_section_count(STORE, key))
+}
+
+fn search(cx: &mut TestAppContext, view: &Entity<AllView>, text: &str) {
+    cx.update(|cx| view.update(cx, |v, cx| v.set_search(text.into(), cx)));
+    cx.executor().advance_clock(SEARCH_DEBOUNCE);
+    cx.run_until_parked();
+}
+
+#[gpui_kit::test]
+fn all_shows_mastercomfig_then_gamebanana_with_counts(cx: &mut TestAppContext) {
+    let (env, server) = (support::env(), support::StoreServer::start());
+    let (win, view) = open(cx, &env, &server, |env| {
+        seed_gb_addons(
+            env,
+            &[
+                (1, "skins", None, 1),
+                (2, "effects", None, 1),
+                (3, "guis", None, 2),
+            ],
+        );
+        mark_synced(env, &["skins", "effects", "guis", "textures", "gamefiles"]);
+    });
+    assert_eq!(
+        support::label_of(cx, win, ids::store_section(STORE, "mastercomfig")).as_deref(),
+        Some("mastercomfig")
+    );
+    assert_eq!(
+        support::label_of(cx, win, ids::store_section(STORE, "gamebanana")).as_deref(),
+        Some("GameBanana")
+    );
+    assert_eq!(count(cx, win, "mastercomfig").as_deref(), Some("2"));
+    assert_eq!(count(cx, win, "gamebanana").as_deref(), Some("3"));
+    let rows = cx.update(|cx| view.read(cx).grid().rows().to_vec());
+    assert_eq!(rows.first(), Some(&SectionRow::Header { section: 0 }));
+    assert!(rows.contains(&SectionRow::Header { section: 1 }));
+}
+
+#[gpui_kit::test]
+fn the_gamebanana_header_counts_synced_sections_until_all_five_are(cx: &mut TestAppContext) {
+    let (env, server) = (support::env(), support::StoreServer::start());
+    let (win, _view) = open(cx, &env, &server, |env| {
+        seed_gb_addons(env, &[(1, "textures", None, 1)]);
+        mark_synced(env, &["textures", "gamefiles", "effects"]);
+    });
+    assert_eq!(
+        support::label_of(cx, win, ids::store_section(STORE, "gamebanana")).as_deref(),
+        Some("GameBanana · 3 of 5 sections synced")
+    );
+}
+
+#[gpui_kit::test]
+fn one_search_narrows_both_sections(cx: &mut TestAppContext) {
+    let (env, server) = (support::env(), support::StoreServer::start());
+    let (win, view) = open(cx, &env, &server, |env| {
+        seed_gb_addons(env, &[(1, "skins", None, 1), (2, "skins", None, 2)]);
+        support::addons::sql(
+            env,
+            "UPDATE store_gb_addons SET name = 'Bravo Skin' WHERE gb_id = 2",
+        );
+        mark_synced(env, &["skins"]);
+    });
+    search(cx, &view, "bravo");
+    support::wait_real(cx, "both narrowed", |cx| {
+        count(cx, win, "mastercomfig").as_deref() == Some("1")
+            && count(cx, win, "gamebanana").as_deref() == Some("1")
+    });
+    search(cx, &view, "zzz");
+    support::wait_real(cx, "both empty", |cx| {
+        support::present(cx, win, ids::store_section_empty(STORE, "mastercomfig"))
+            && support::present(cx, win, ids::store_section_empty(STORE, "gamebanana"))
+    });
+}
+
+#[gpui_kit::test]
+fn an_unsynced_catalogue_offers_a_sync_beside_the_mastercomfig_add_ons(cx: &mut TestAppContext) {
+    let (env, server) = (support::env(), support::StoreServer::start());
+    let (sync, runs) = fake_addons_sync(cx);
+    let (win, _view) = open(cx, &env, &server, |_| {});
+    assert_eq!(count(cx, win, "mastercomfig").as_deref(), Some("2"));
+    assert_eq!(
+        support::label_of(cx, win, ids::store_section_empty(STORE, "gamebanana")).as_deref(),
+        Some("Not synced yet")
+    );
+    support::click_id(cx, win, ids::store_section_retry(STORE, "gamebanana"));
+    cx.run_until_parked();
+    assert!(
+        !runs
+            .try_recv()
+            .expect("Retry starts the add-ons sync")
+            .force
+    );
+    assert!(cx.update(|cx| sync.read(cx).is_running()));
+}
+
+#[gpui_kit::test]
+fn scrolling_to_the_end_pages_gamebanana(cx: &mut TestAppContext) {
+    let (env, server) = (support::env(), support::StoreServer::start());
+    let rows: Vec<(i64, &str, Option<u32>, i64)> =
+        (1..=130).map(|id| (id, "textures", None, id)).collect();
+    let (win, view) = open(cx, &env, &server, move |env| {
+        seed_gb_addons(env, &rows);
+        mark_synced(env, &["textures"]);
+    });
+    let len =
+        |cx: &mut TestAppContext| cx.update(|cx| view.read(cx).gamebanana().read(cx).cards().len());
+    assert_eq!(len(cx), 60);
+    let state = cx.update(|cx| view.read(cx).grid().list_state().clone());
+    for page in [120, 130] {
+        let rows = cx.update(|cx| view.read(cx).grid().rows().len());
+        state.scroll_to(ListOffset {
+            item_ix: rows - 1,
+            offset_in_item: px(0.),
+        });
+        support::settle(cx, win);
+        support::wait_real(cx, "the next page", |cx| len(cx) == page);
+    }
+    assert!(cx.update(|cx| view.read(cx).gamebanana().read(cx).is_end()));
+}

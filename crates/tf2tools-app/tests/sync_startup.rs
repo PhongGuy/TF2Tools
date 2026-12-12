@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
 use gpui_kit::{AnyWindowHandle, TestAppContext};
+use tf2tools_app::addons_sync::addons_sync;
 use tf2tools_app::app::{Boot, CLOSED_BASE, start};
 use tf2tools_app::audio::RecordingAudio;
 use tf2tools_app::ids;
@@ -195,6 +196,40 @@ fn a_boot_without_auto_sync_leaves_the_maps_sync_idle(cx: &mut TestAppContext) {
     }
     cx.update(|cx| {
         let sync = maps_sync(cx).expect("start installs the maps sync");
+        let sync = sync.read(cx);
+        assert!(!sync.is_running() && sync.last().is_none() && sync.error().is_none());
+    });
+}
+
+#[gpui_kit::test]
+fn startup_also_syncs_the_addon_catalogue(cx: &mut TestAppContext) {
+    let env = support::env();
+    started(cx, boot(&env, true));
+    support::wait_hub(
+        cx,
+        "the add-ons sync to fail against the closed port",
+        |cx| {
+            cx.update(|cx| {
+                addons_sync(cx)
+                    .expect("start installs the add-ons sync")
+                    .read(cx)
+                    .error()
+                    .is_some()
+            })
+        },
+    );
+}
+
+#[gpui_kit::test]
+fn a_boot_without_auto_sync_leaves_the_addons_sync_idle(cx: &mut TestAppContext) {
+    let env = support::env();
+    let win = started(cx, boot(&env, false));
+    for _ in 0..5 {
+        support::next_repaint(cx);
+        support::settle(cx, win);
+    }
+    cx.update(|cx| {
+        let sync = addons_sync(cx).expect("start installs the add-ons sync");
         let sync = sync.read(cx);
         assert!(!sync.is_running() && sync.last().is_none() && sync.error().is_none());
     });

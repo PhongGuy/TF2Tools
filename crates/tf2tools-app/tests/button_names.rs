@@ -68,7 +68,7 @@ fn visit(cx: &mut TestAppContext, s: &support::ShellWindow, page: Page) {
                 Page::Addons => shell.addons_page().is_some_and(|p| p.read(cx).is_loaded()),
                 Page::AddonStore => shell
                     .addon_store_page()
-                    .is_some_and(|p| p.read(cx).is_loaded()),
+                    .is_some_and(|p| p.read(cx).is_loaded(cx)),
                 Page::Settings => shell
                     .settings_page()
                     .is_some_and(|p| p.read(cx).is_loaded()),

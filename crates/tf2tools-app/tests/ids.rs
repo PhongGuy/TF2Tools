@@ -125,8 +125,8 @@ fn addon_store_ids_are_stable() {
     assert_eq!(ids::ADDON_STORE_TAG, "addon-store-tag");
     assert_eq!(ids::ADDON_STORE_INFO, "addon-store-info");
     assert_eq!(ids::ADDON_STORE_NO_TF2, "addon-store-no-tf2");
-    assert_eq!(ids::ADDON_STORE_TAB_GROUP, "addon-store-tab-group");
-    assert_eq!(ids::ADDON_STORE_SECTION_TABS, "addon-store-section-tabs");
+    assert_eq!(ids::ADDON_STORE_SOURCES, "addon-store-sources");
+    assert_eq!(ids::ADDON_SECTION, "addon-section");
     let flat = StoreItemId::Addon(AddonName::new("mastercomfig-addon-flat-mouse.vpk").unwrap());
     assert_eq!(
         name(ids::store_state(StoreKind::Addons, &flat)),
@@ -307,6 +307,18 @@ fn the_kit_wrapper_ids_are_stable() {
 fn the_sort_label_id_is_stable() {
     assert_eq!(ids::STORE_SORT_LABEL, "store-sort-label");
     assert_eq!(ids::ADDON_SORT_LABEL, "addon-sort-label");
+}
+
+#[test]
+fn the_addon_section_select_id_is_stable() {
+    assert_eq!(ids::ADDON_SECTION, "addon-section");
+    assert_eq!(ids::ADDON_SECTION_LABEL, "addon-section-label");
+}
+
+#[test]
+fn the_addon_sync_button_id_is_stable() {
+    assert_eq!(ids::ADDON_SYNC, "addon-sync");
+    assert_eq!(ids::ADDON_GRID_AREA, "addon-grid-area");
 }
 
 #[test]
@@ -770,11 +782,10 @@ fn profile_editor_ids_are_stable() {
 }
 
 #[test]
-fn addon_store_tab_and_card_ids_are_keyed_by_section_and_item() {
-    assert_eq!(name(ids::addon_store_tab("skins")), "addon-store-tab:skins");
+fn addon_store_chip_and_card_ids_are_keyed_by_source_and_item() {
     assert_eq!(
-        name(ids::addon_store_tab("mastercomfig")),
-        "addon-store-tab:mastercomfig"
+        name(ids::store_source_chip(Page::AddonStore, "mastercomfig")),
+        "store-source-chip:addon-store:mastercomfig"
     );
     assert_eq!(
         name(ids::addon_gb_card("effects", GbId::new(12592))),
@@ -793,7 +804,6 @@ fn addon_store_tab_and_card_ids_are_keyed_by_section_and_item() {
         "addon-detail-credit:0:2"
     );
     assert_eq!(name(ids::addon_detail_file(1)), "addon-detail-file:1");
-    assert_eq!(ids::ADDON_LOAD_MORE, "addon-load-more");
     assert_eq!(ids::SETTINGS_MATURE_ADDONS, "settings-mature-addons");
     assert_eq!(
         name(ids::addon_gb_card_badge("skins", GbId::new(5))),

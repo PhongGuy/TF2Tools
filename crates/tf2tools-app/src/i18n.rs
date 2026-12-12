@@ -1662,6 +1662,9 @@ mod tests {
         "pages/addon_store/mod.rs",
         "pages/addon_store/model.rs",
         "pages/addon_store/gamebanana_tab.rs",
+        "pages/addon_store/catalogue_tab.rs",
+        "pages/addon_store/mastercomfig_tab.rs",
+        "pages/addon_store/all_view.rs",
         "gb_addon_installs.rs",
         "./store_detail.rs",
         "./store_download.rs",
@@ -1814,19 +1817,15 @@ mod tests {
         ("store_grid/mod.rs", "Most Viewed", SELECT_VALUE),
         ("store_grid/mod.rs", "Newest", SELECT_VALUE),
         (
-            "pages/addon_store/gamebanana_tab.rs",
+            "pages/addon_store/catalogue_tab.rs",
             "Most downloaded",
             SELECT_VALUE,
         ),
+        ("pages/addon_store/catalogue_tab.rs", "Newest", SELECT_VALUE),
         (
-            "pages/addon_store/gamebanana_tab.rs",
-            "Newest",
+            "pages/addon_store/catalogue_tab.rs",
+            "Most liked",
             SELECT_VALUE,
-        ),
-        (
-            "pages/addon_store/gamebanana_tab.rs",
-            "the add-on listing task stopped unexpectedly",
-            "developer detail of a stopped listing",
         ),
         (
             "pages/maps/mod.rs",
@@ -1850,6 +1849,16 @@ mod tests {
             "pages/hud_store/mod.rs",
             "GameBanana",
             "a proper noun, the source tab",
+        ),
+        (
+            "pages/addon_store/all_view.rs",
+            "GameBanana",
+            "a proper noun, the section title",
+        ),
+        (
+            "pages/addon_store/mod.rs",
+            "GameBanana",
+            "a proper noun, the source chip",
         ),
         (
             "pages/hud_store/bodies.rs",

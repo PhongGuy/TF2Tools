@@ -316,6 +316,8 @@ common:
     days_ago: { one: "há %{count} dia", other: "há %{count} dias" }
 
 addon_store:
+  source:
+    all: "Tudo"
   downloads: { one: "%{count} download", other: "%{count} downloads" }
   card:
     by: "por %{author}"
@@ -331,26 +333,32 @@ addon_store:
   unloaded: "Não foi possível carregar os add-ons"
   empty: "Nenhum add-on encontrado"
   empty_tag: "Nenhum add-on com esta tag"
-  tag_partial: "O GameBanana não filtra por tag, então o TF2Tools verifica algumas páginas por vez."
+  not_synced: "Ainda não sincronizado"
   button:
     refresh: "Recarregar"
     syncing: "Sincronizando..."
     installing: "Instalando..."
     update: "Atualizar"
     load_more: "Carregar mais"
+    sync: "Sincronizar agora"
   offer:
     install: "Instalar"
     install_again: "Instalar de novo"
   sort:
     most_downloaded: "Mais baixados"
     newest: "Mais recentes"
+    most_liked: "Curtidas"
   category:
     title: "Categoria:"
     all: "Todos"
     all_weapons: "Todas as armas"
+  section:
+    title: "Seção:"
+    all: "Todas as seções"
   hint:
     category: "Tente outra categoria."
     search: "Tente outra busca."
+    sync: "Os add-ons aparecem aqui conforme o GameBanana sincroniza."
   search:
     skins: "Buscar skins..."
     effects: "Buscar efeitos..."
@@ -358,6 +366,10 @@ addon_store:
     textures: "Buscar texturas..."
     gamefiles: "Buscar arquivos do jogo..."
     items: "Buscar add-ons..."
+  all:
+    sections_synced: "%{synced} de %{total} seções sincronizadas"
+    not_synced: "Ainda não sincronizado"
+    search: "Buscar add-ons..."
 
 hud_store:
   added: "Adicionado em %{date}"
@@ -1376,6 +1388,7 @@ widgets:
     huds: "Sincronizando HUDs do GameBanana..."
     items: "Sincronizando itens do GameBanana..."
     maps: "Sincronizando mapas do GameBanana..."
+    addons: "Sincronizando add-ons do GameBanana..."
     partial: "Nem todos os itens foram carregados ainda."
   store_error:
     retry: "Tentar de novo"
