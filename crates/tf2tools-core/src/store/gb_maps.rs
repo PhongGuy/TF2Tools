@@ -165,6 +165,7 @@ fn walk() -> Walk {
         parse: Box::new(parse_index),
         confirm: Confirm::CountOrRepeatedEnd,
         page_meta: None,
+        scope: None,
     }
 }
 
@@ -222,7 +223,8 @@ async fn refresh_categories(client: &StoreClient) -> Result<(), SyncError> {
         .map_err(database)
 }
 
-async fn fetch_categories(
+/// The children of `parent` as `Mod/Categories` lists them, empty categories included.
+pub(crate) async fn fetch_categories(
     client: &StoreClient,
     parent: u32,
 ) -> Result<Vec<CategoryRow>, SyncError> {
@@ -287,7 +289,9 @@ mod tests {
         let body = json!({"_aMetadata": {"_nRecordCount": 9, "_bIsComplete": false}, "_aRecords": records});
         match parse_index(body.to_string().as_bytes()).unwrap().records {
             Records::Maps(rows) => rows,
-            other @ (Records::Sounds(_) | Records::Mods(_)) => panic!("{other:?}"),
+            other @ (Records::Sounds(_) | Records::Mods(_) | Records::Addons(_)) => {
+                panic!("{other:?}")
+            }
         }
     }
 

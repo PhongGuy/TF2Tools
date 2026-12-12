@@ -4,10 +4,10 @@ use rusqlite::Connection;
 use tf2tools_core::{Database, LibraryKind};
 
 #[test]
-fn fresh_open_creates_layout_and_reaches_v28() {
+fn fresh_open_creates_layout_and_reaches_v29() {
     let (_tmp, dir) = common::temp_data_dir();
     let db = Database::open(&dir).expect("open");
-    assert_eq!(db.schema_version(), 28);
+    assert_eq!(db.schema_version(), 29);
     assert!(dir.db_path().is_file());
     assert!(dir.tmp_dir().is_dir());
     for kind in LibraryKind::ALL {
@@ -16,7 +16,7 @@ fn fresh_open_creates_layout_and_reaches_v28() {
 }
 
 #[test]
-fn fresh_database_is_wal_at_schema_v28() {
+fn fresh_database_is_wal_at_schema_v29() {
     let (_tmp, dir) = common::temp_data_dir();
     drop(Database::open(&dir).expect("open"));
     let conn = Connection::open(dir.db_path()).unwrap();
@@ -27,7 +27,7 @@ fn fresh_database_is_wal_at_schema_v28() {
     let version: u32 = conn
         .pragma_query_value(None, "user_version", |r| r.get(0))
         .unwrap();
-    assert_eq!(version, 28);
+    assert_eq!(version, 29);
 }
 
 #[test]
@@ -50,7 +50,7 @@ fn reopen_keeps_rows_and_version() {
     .unwrap();
     drop(conn);
     let db = Database::open(&dir).expect("second open");
-    assert_eq!(db.schema_version(), 28);
+    assert_eq!(db.schema_version(), 29);
     drop(db);
     let conn = Connection::open(dir.db_path()).unwrap();
     let page: String = conn
@@ -110,4 +110,35 @@ fn a_new_database_vacuums_incrementally_and_an_existing_one_is_left_as_is() {
         0,
         "only the trim's compaction converts an existing file"
     );
+}
+
+#[test]
+fn fresh_database_has_the_add_on_catalogue_and_its_indexes() {
+    let (_tmp, dir) = common::temp_data_dir();
+    drop(Database::open(&dir).expect("open"));
+    let conn = Connection::open(dir.db_path()).unwrap();
+    let mut s = conn
+        .prepare(
+            "SELECT name FROM sqlite_master WHERE tbl_name LIKE 'store_gb_addon%' ORDER BY name",
+        )
+        .unwrap();
+    let names: Vec<String> = s
+        .query_map([], |r| r.get(0))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap();
+    for want in [
+        "store_gb_addons",
+        "store_gb_addon_categories",
+        "idx_store_gb_addons_section_rank",
+        "idx_store_gb_addons_section_date",
+        "idx_store_gb_addons_section_likes",
+        "idx_store_gb_addons_rank",
+        "idx_store_gb_addons_date",
+        "idx_store_gb_addons_likes",
+        "idx_store_gb_addons_section_fetched",
+        "idx_store_gb_addon_categories_parent",
+    ] {
+        assert!(names.iter().any(|n| n == want), "{want}: {names:?}");
+    }
 }

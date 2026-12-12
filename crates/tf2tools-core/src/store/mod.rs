@@ -9,7 +9,9 @@ mod cards;
 mod download;
 mod favorites;
 mod gamebanana;
+mod gb_addon_cards;
 mod gb_addon_download;
+mod gb_addons;
 mod gb_map_cards;
 mod gb_map_download;
 mod gb_map_fallback;
@@ -51,6 +53,7 @@ pub use addon_sections::AddonSection;
 pub use cards::{PackShare, StoreCard, StoreCursor, StoreQuery, StoreSort};
 pub use download::{DownloadPhase, DownloadProgress};
 pub use favorites::{Availability, Favorite};
+pub use gb_addon_cards::{GbAddonCard, GbAddonCursor, GbAddonQuery, GbAddonSort};
 pub use gb_addon_download::GbAddonDownload;
 pub use gb_map_cards::{GbMapCard, GbMapCursor, GbMapLibrary, GbMapQuery, GbMapShow, GbMapSort};
 pub use gb_map_download::GbMapDownload;
@@ -331,6 +334,7 @@ impl Endpoints {
 pub struct StoreConfig {
     page_limits: [Option<u32>; 5],
     gb_maps_page_limit: Option<u32>,
+    gb_addons_page_limit: Option<u32>,
     request_spacing: Duration,
     retry_backoff: Duration,
     size_caps: [u64; 5],
@@ -347,6 +351,7 @@ impl Default for StoreConfig {
         Self {
             page_limits: [None; 5],
             gb_maps_page_limit: None,
+            gb_addons_page_limit: None,
             request_spacing: Duration::from_millis(200),
             retry_backoff: Duration::from_secs(2),
             size_caps: [200 * MB, 200 * MB, 100 * MB, 50 * MB, 50 * MB],
@@ -389,6 +394,13 @@ impl StoreConfig {
     pub fn gb_maps_page_limit(&self, record_count: u32) -> u32 {
         self.gb_maps_page_limit
             .unwrap_or_else(|| derived_limit(record_count, gb_maps::MAPS_PAGE_SIZE))
+    }
+
+    /// The last page a GameBanana add-on section walk fetches: every page of `record_count`
+    /// plus 10%, 500 when the count is missing, unless fixed.
+    pub fn gb_addons_page_limit(&self, record_count: u32) -> u32 {
+        self.gb_addons_page_limit
+            .unwrap_or_else(|| derived_limit(record_count, gb_addons::ADDONS_PAGE_SIZE))
     }
 
     /// The gap between API requests: the GameBanana pacer's base gap, measured start to start,
@@ -462,6 +474,12 @@ impl StoreConfig {
     /// This config with a fixed page limit for the GameBanana maps sync.
     pub fn with_gb_maps_page_limit(mut self, pages: u32) -> Self {
         self.gb_maps_page_limit = Some(pages);
+        self
+    }
+
+    /// This config with a fixed page limit for every GameBanana add-on section walk.
+    pub fn with_gb_addons_page_limit(mut self, pages: u32) -> Self {
+        self.gb_addons_page_limit = Some(pages);
         self
     }
 
@@ -807,6 +825,36 @@ impl StoreClient {
             ),
             Ok(_) => {}
             Err(error) => tracing::warn!(%error, "gb maps sync failed"),
+        }
+        result
+    }
+
+    /// Syncs the GameBanana add-on catalogue: each section walk that is stale, forced or
+    /// checkpointed (Textures, Game files, Effects, GUIs, Skins, one after another), then the
+    /// newest-first top-up. Needs a tokio runtime; `progress` fires after each committed page.
+    pub async fn sync_gb_addons(
+        &self,
+        force: bool,
+        progress: &(dyn Fn(SyncProgress) + Send + Sync),
+    ) -> Result<SyncOutcome, SyncError> {
+        let (mut result, rate_limited) = http::RATE_LIMITS
+            .scope(Cell::new(0), async {
+                let result = gb_addons::sync(self, force, progress).await;
+                (result, http::RATE_LIMITS.with(Cell::get))
+            })
+            .await;
+        if let Ok(outcome) = &mut result {
+            outcome.rate_limited = rate_limited;
+        }
+        match &result {
+            Ok(outcome) if !outcome.fresh => tracing::info!(
+                fetched = outcome.fetched,
+                rows = outcome.rows,
+                rate_limited = outcome.rate_limited,
+                "gb add-ons sync finished"
+            ),
+            Ok(_) => {}
+            Err(error) => tracing::warn!(%error, "gb add-ons sync failed"),
         }
         result
     }

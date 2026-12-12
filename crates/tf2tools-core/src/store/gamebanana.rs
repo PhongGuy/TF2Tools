@@ -49,6 +49,7 @@ pub(crate) enum Records {
     Sounds(Vec<SoundRecord>),
     Mods(Vec<ModRecord>),
     Maps(Vec<super::gb_maps::MapRecord>),
+    Addons(Vec<super::gb_addons::AddonRow>),
 }
 
 impl Records {
@@ -57,6 +58,7 @@ impl Records {
             Records::Sounds(rows) => rows.len(),
             Records::Mods(rows) => rows.len(),
             Records::Maps(rows) => rows.len(),
+            Records::Addons(rows) => rows.len(),
         }
     }
 }

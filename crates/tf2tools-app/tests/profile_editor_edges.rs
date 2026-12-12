@@ -1,5 +1,5 @@
 //! The draft editor's edges: the rail's jumps and pin, the Graphics catalogue fallback and
-//! Copy, and the add-on and sound entries the library no longer has.
+//! Use current, and the add-on and sound entries the library no longer has.
 
 use crate::support;
 
@@ -126,7 +126,7 @@ fn without_a_managed_version_the_newest_cached_catalogue_shows(cx: &mut TestAppC
 }
 
 #[gpui_kit::test]
-fn copy_toasts_when_the_graphics_choices_cannot_be_read(cx: &mut TestAppContext) {
+fn use_current_toasts_when_what_is_installed_cannot_be_read(cx: &mut TestAppContext) {
     let env = support::env();
     let s = support::shell_window(cx, &env, found(&env));
     support::seed_managed_mastercomfig(&env, "9.100.1", "medium");
@@ -141,23 +141,27 @@ fn copy_toasts_when_the_graphics_choices_cannot_be_read(cx: &mut TestAppContext)
     let page = page(cx, &s);
     let before = game_files(&env);
     let e = edit(cx, &s, &page, p.id());
-    support::wait_real(cx, "Copy", |cx| {
-        support::present(cx, s.win, ids::PROFILE_GFX_COPY)
-            && !support::disabled_of(cx, s.win, ids::PROFILE_GFX_COPY)
+    let use_current = ids::profile_slot_use_current("graphics");
+    support::wait_real(cx, "Use current", |cx| {
+        support::present(cx, s.win, use_current.clone())
+            && !support::disabled_of(cx, s.win, use_current.clone())
     });
-    support::click_id(cx, s.win, ids::PROFILE_GFX_COPY);
+    support::click_id(cx, s.win, use_current);
+    support::wait_real(cx, "the toast", |cx| {
+        !support::toast_labels(cx, s.win).is_empty()
+    });
     let toasts = support::toast_labels(cx, s.win);
     assert_eq!(toasts.len(), 1, "{toasts:?}");
     support::assert_plain(&toasts[0]);
     assert!(
         !cx.update(|cx| e.read(cx).is_dirty()),
-        "a failed Copy changes nothing"
+        "a failed read changes nothing"
     );
     assert_eq!(game_files(&env), before);
 }
 
 #[gpui_kit::test]
-fn copy_is_off_without_tf2(cx: &mut TestAppContext) {
+fn use_current_is_off_without_tf2(cx: &mut TestAppContext) {
     let env = support::env();
     let s = support::shell_window(cx, &env, Tf2State::Missing { saved: None });
     support::seed_managed_mastercomfig(&env, "9.100.1", "ultra");
@@ -167,11 +171,21 @@ fn copy_is_off_without_tf2(cx: &mut TestAppContext) {
     cx.simulate_window_resize(s.win, size(px(1280.), px(4000.)));
     let page = page(cx, &s);
     let e = edit(cx, &s, &page, p.id());
-    // The catalogue lands with the saved choices, so Copy has its answer by then.
     support::wait_real(cx, "the Graphics read", |cx| {
         cx.update(|cx| e.read(cx).graphics().read(cx).catalog().is_some())
     });
-    assert!(support::disabled_of(cx, s.win, ids::PROFILE_GFX_COPY));
+    for slot in ["hud", "sounds", "crosshairs", "graphics", "addons"] {
+        let use_current = ids::profile_slot_use_current(slot);
+        assert!(
+            support::disabled_of(cx, s.win, use_current.clone()),
+            "{slot}"
+        );
+        assert_eq!(
+            support::description_of(cx, s.win, use_current).as_deref(),
+            Some("Set the TF2 folder in Settings first"),
+            "{slot}"
+        );
+    }
 }
 
 #[gpui_kit::test]
