@@ -246,3 +246,41 @@ async fn a_plain_download_after_a_pick_imports_only_the_rest_from_the_open_pack(
     assert_eq!(count(&env), 3);
     env.server.verify().await;
 }
+
+/// A 512 px crosshair VTF: clear, with a 40 px cross two pixels thick in the middle.
+fn large_vtf() -> Vec<u8> {
+    let mut pixels = vec![0u8; 512 * 512 * 4];
+    for t in 236..=275usize {
+        for k in 255..=256usize {
+            for (x, y) in [(t, k), (k, t)] {
+                let i = (y * 512 + x) * 4;
+                pixels[i..i + 4].copy_from_slice(&[255, 255, 255, 255]);
+            }
+        }
+    }
+    rgba_to_vtf(&RgbaImage::from_pixels(512, 512, pixels).unwrap()).unwrap()
+}
+
+#[tokio::test]
+async fn a_large_clear_crosshair_thumbnail_is_cropped_not_shrunk() {
+    let env = store_env().await;
+    let (small, big) = (vtf(), large_vtf());
+    let body = zip_bytes(&[
+        ("readme.txt", b"x".as_slice()),
+        ("x/a.vtf", small.as_slice()),
+        ("x/big.vtf", big.as_slice()),
+    ]);
+    let file = pack_file(&env, body, 1).await;
+    let listing = env.client.open_pack(&file, &|_| {}).await.unwrap();
+    let member = listing
+        .members()
+        .iter()
+        .find(|m| m.key() == "x/big.vtf")
+        .unwrap();
+    let thumb = member.thumbnail().unwrap();
+    assert_eq!((thumb.width(), thumb.height()), (64, 64));
+    // Shrunk eight times, the two pixel lines would blur to partial alpha; cropped, all
+    // 4 * 40 - 4 = 156 cross pixels stay solid.
+    let solid = thumb.pixels().chunks(4).filter(|p| p[3] == 255).count();
+    assert_eq!(solid, 156);
+}

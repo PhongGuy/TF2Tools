@@ -245,7 +245,7 @@ impl LoadoutBoard<'_> {
         };
         let drawing = match &state {
             CellState::Single(crosshair) => {
-                let preview = self.previews.read(cx).preview(crosshair, cx);
+                let preview = self.previews.read(cx).tile_preview(crosshair, cx);
                 preview_image(preview, px(32.)).map(IntoElement::into_any_element)
             }
             CellState::Mixed => Some(

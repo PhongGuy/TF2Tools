@@ -387,7 +387,7 @@ impl WeaponAssigner {
         let preview = cell
             .and_then(|c| c.crosshair.as_ref())
             .filter(|_| !self.compact)
-            .and_then(|c| preview_image(self.previews.read(cx).preview(c, cx), px(16.)));
+            .and_then(|c| preview_image(self.previews.read(cx).tile_preview(c, cx), px(16.)));
         let dot = slot_colour(weapon.slot(), primary);
         let check = if self.state.running == Some(AssignTarget::Weapon(script)) {
             div()

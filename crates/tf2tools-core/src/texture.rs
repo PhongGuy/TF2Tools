@@ -457,6 +457,49 @@ pub fn fit_to_maker(image: RgbaImage) -> (RgbaImage, FitChange) {
     (fitted, change)
 }
 
+/// A square crop of `image` around its centre, just big enough for every pixel with alpha 32
+/// or more plus a margin, and never smaller than `floor` (or the image's longer side, if
+/// shorter). Parts of the square outside the image are clear. An image with nothing to cut,
+/// including a fully clear one, comes back unchanged.
+pub fn crop_to_visible(image: &RgbaImage, floor: u32) -> RgbaImage {
+    let (w, h) = (i64::from(image.width), i64::from(image.height));
+    // Reach of the farthest visible pixel from the centre, in half pixels so odd sides stay exact.
+    let reach = image
+        .pixels
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .zip(0i64..)
+        .filter(|(p, _)| p[3] >= 32)
+        .map(|(_, i)| {
+            let (x, y) = (i % w, i / w);
+            (2 * x + 1 - w).abs().max((2 * y + 1 - h).abs())
+        })
+        .max();
+    let Some(reach) = reach else {
+        return image.clone();
+    };
+    // Twice the reach in half pixels is the visible span; add 10% plus 2 px each side. The
+    // reach is never negative, so `+ 19` then `/ 20` rounds up (signed `div_ceil` is unstable).
+    let longest = w.max(h);
+    let side = ((reach * 11 + 19) / 20 * 2 + 4).clamp(i64::from(floor).min(longest), longest);
+    if side == longest {
+        return image.clone();
+    }
+    // Copy each row's overlap with the source into a clear square; floor offsets put an odd
+    // leftover pixel on the right or bottom.
+    let (ox, oy) = ((w - side).div_euclid(2), (h - side).div_euclid(2));
+    let (x0, x1) = (ox.max(0), (ox + side).min(w));
+    let mut pixels = vec![0u8; (side * side * 4) as usize];
+    for y in oy.max(0)..(oy + side).min(h) {
+        let src = ((y * w + x0) * 4) as usize..((y * w + x1) * 4) as usize;
+        let dst = (((y - oy) * side + (x0 - ox)) * 4) as usize;
+        pixels[dst..dst + src.len()].copy_from_slice(&image.pixels[src]);
+    }
+    // The buffer is exactly side * side * 4 bytes, so `None` cannot happen.
+    RgbaImage::from_pixels(side as u32, side as u32, pixels).unwrap_or_else(|| image.clone())
+}
+
 /// Scales the image to fit the canvas without stretching (never `resize_exact`)
 /// and centres it on transparency; an exact 64x64 image is kept as is.
 fn fit_to_canvas(rgba: image::RgbaImage) -> image::RgbaImage {
