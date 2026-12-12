@@ -107,3 +107,32 @@ pub fn shown(cx: &mut TestAppContext, tab: &Entity<CatalogueTab>) -> Vec<u64> {
             .collect()
     })
 }
+
+use tf2tools_app::ids;
+
+/// An Add-on Store window with TF2 found, `seed` run before the page opens.
+pub fn window(
+    cx: &mut TestAppContext,
+    env: &super::Env,
+    server: &super::StoreServer,
+    seed: impl FnOnce(&super::Env),
+) -> super::AddonStoreWindow {
+    let state = Tf2State::Found(Tf2Install::from_path(&env.game).unwrap());
+    super::addon_store_window(cx, env, server, state, |env, _| seed(env))
+}
+
+/// Shows GameBanana section `key` and returns its tab once its first page landed.
+pub fn open_section(
+    cx: &mut TestAppContext,
+    w: &super::AddonStoreWindow,
+    key: &str,
+) -> Entity<CatalogueTab> {
+    super::click_id(cx, w.win, ids::addon_store_tab(key));
+    let section = AddonSection::by_key(key).unwrap();
+    let tab = cx
+        .update(|cx| w.page.read(cx).gamebanana(section))
+        .expect("the tab is built on first show");
+    settled(cx, &tab);
+    super::settle(cx, w.win);
+    tab
+}

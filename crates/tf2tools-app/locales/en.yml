@@ -307,7 +307,6 @@ addon_store:
   unloaded: "Could not load add-ons"
   empty: "No add-ons found"
   empty_tag: "No add-ons with this tag"
-  tag_partial: "GameBanana can't filter by tag, so TF2Tools checks a few pages at a time."
   button:
     refresh: "Refresh"
     syncing: "Syncing..."

@@ -861,10 +861,6 @@ pub const ADDON_GRID: &str = "addon-grid";
 pub const ADDON_LOADING: &str = "addon-loading";
 /// A GameBanana add-on tab's "no add-ons found" line.
 pub const ADDON_EMPTY: &str = "addon-empty";
-/// The "Load more" button shown after steps keep adding no cards.
-pub const ADDON_LOAD_MORE: &str = "addon-load-more";
-/// The note under "Load more" while a tag filters an add-on tab.
-pub const ADDON_TAG_PARTIAL: &str = "addon-tag-partial";
 /// The GameBanana add-on detail dialog.
 pub const ADDON_DETAIL: &str = "addon-detail";
 /// The add-on detail's name, labelled with it.

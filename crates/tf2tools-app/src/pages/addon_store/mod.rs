@@ -44,7 +44,7 @@ use crate::sync::sync_hub;
 use crate::widgets::card_grid::{SHELL_CHROME_WIDTH, columns_for, stretch_rows};
 use crate::widgets::scroll::scroll_beside;
 use crate::widgets::store_error::store_error_line;
-use gamebanana_tab::AddonTab;
+use catalogue_tab::CatalogueTab;
 use model::{AddonState, addon_state, downloads_label, ordered, store_release};
 
 const KIND: StoreKind = StoreKind::Addons;
@@ -157,7 +157,7 @@ pub struct AddonStorePage {
     hidden: bool,
     tab: AddonStoreTab,
     /// The GameBanana tabs by section key, each built on first show and kept with its feed.
-    gamebanana: HashMap<&'static str, Entity<AddonTab>>,
+    gamebanana: HashMap<&'static str, Entity<CatalogueTab>>,
     favorites_only: bool,
     /// The starred add-ons the Favorites view draws, frozen when it turns on or the page
     /// reloads, so an unstarred card stays put until then.
@@ -342,13 +342,13 @@ impl AddonStorePage {
         self.tab
     }
 
-    /// Shows `tab`, building a GameBanana tab the first time, which starts its first step.
+    /// Shows `tab`, building a GameBanana tab the first time, which reads its first page.
     pub fn select(&mut self, tab: AddonStoreTab, window: &mut Window, cx: &mut Context<Self>) {
         self.tab = tab;
         if let AddonStoreTab::GameBanana(section) = tab
             && !self.gamebanana.contains_key(section.key())
         {
-            let built = cx.new(|cx| AddonTab::new(section, window, cx));
+            let built = cx.new(|cx| CatalogueTab::new(Some(section), window, cx));
             self.gamebanana.insert(section.key(), built);
         }
         self.wake_only(Some(tab), cx);
@@ -356,7 +356,7 @@ impl AddonStorePage {
     }
 
     /// `section`'s tab, once built.
-    pub fn gamebanana(&self, section: AddonSection) -> Option<Entity<AddonTab>> {
+    pub fn gamebanana(&self, section: AddonSection) -> Option<Entity<CatalogueTab>> {
         self.gamebanana.get(section.key()).cloned()
     }
 
