@@ -291,6 +291,7 @@ mod store_pack;
 mod store_pack_crosshairs;
 mod store_sync;
 mod store_types;
+mod texture_crop;
 mod tf2_install;
 mod update_apply;
 mod update_check;
