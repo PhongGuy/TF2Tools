@@ -724,7 +724,7 @@ impl CrosshairPicker {
     fn swatch(&self, size: Pixels, cx: &App) -> Option<impl IntoElement + use<>> {
         let selected = self.selected.as_ref()?;
         let name = self.name_of(selected)?;
-        let preview = self.previews.read(cx).preview(selected, cx);
+        let preview = self.previews.read(cx).tile_preview(selected, cx);
         Some(
             div()
                 .id(self.scope.id(ids::CROSSHAIRS_SWATCH))
@@ -846,7 +846,7 @@ fn option(
 ) -> AnyElement {
     let theme = cx.theme();
     let is_selected = selected == Some(&crosshair);
-    let preview = previews.read(cx).preview(&crosshair, cx);
+    let preview = previews.read(cx).tile_preview(&crosshair, cx);
     let (bg, fg) = if is_selected {
         (theme.primary, theme.primary_foreground)
     } else {
@@ -945,7 +945,7 @@ fn tile_element(
 ) -> AnyElement {
     let theme = cx.theme();
     let is_selected = selected == Some(&crosshair);
-    let preview = previews.read(cx).preview(&crosshair, cx);
+    let preview = previews.read(cx).tile_preview(&crosshair, cx);
     let image = match &preview {
         Preview::Ready(source) => Some(source.clone()),
         Preview::Pending | Preview::Missing => None,
