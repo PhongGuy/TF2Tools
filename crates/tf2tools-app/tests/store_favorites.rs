@@ -612,7 +612,7 @@ fn mastercomfig_stars_filter_and_list_the_vanished_addon(cx: &mut TestAppContext
     );
     support::click_id(cx, w.win, ids::store_favorites_filter(a));
     support::wait_real(cx, "the starred add-ons", |cx| {
-        cx.update(|cx| w.page.read(cx).shown_items()) == [addon(LOW)]
+        cx.update(|cx| w.page.read(cx).shown_items(cx)) == [addon(LOW)]
     });
     support::wait_real(cx, "the vanished add-on", |cx| {
         support::present(cx, w.win, ids::store_missing_card(a, &addon(GONE)))
@@ -620,13 +620,13 @@ fn mastercomfig_stars_filter_and_list_the_vanished_addon(cx: &mut TestAppContext
     support::click_id(cx, w.win, ids::store_favorite(a, &addon(LOW)));
     wait_saved(cx, &env, "addons", &[GONE]);
     assert_eq!(
-        cx.update(|cx| w.page.read(cx).shown_items()),
+        cx.update(|cx| w.page.read(cx).shown_items(cx)),
         [addon(LOW)],
         "an unstarred card stays until the view is rebuilt"
     );
     support::click_id(cx, w.win, ids::store_favorites_filter(a));
     support::wait_real(cx, "every add-on", |cx| {
-        cx.update(|cx| w.page.read(cx).shown_items()).len() == 2
+        cx.update(|cx| w.page.read(cx).shown_items(cx)).len() == 2
     });
 }
 

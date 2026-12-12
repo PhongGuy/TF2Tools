@@ -1775,7 +1775,7 @@ pub fn addon_store_window(
         .opened(cx)
         .unwrap();
     wait_real(cx, "the Add-on Store", |cx| {
-        cx.update(|cx| page.read(cx).is_loaded())
+        cx.update(|cx| page.read(cx).is_loaded(cx))
     });
     settle(cx, win);
     AddonStoreWindow {

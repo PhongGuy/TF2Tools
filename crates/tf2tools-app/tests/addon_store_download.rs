@@ -178,7 +178,7 @@ fn an_update_reinstalls_after_the_page_is_left(cx: &mut TestAppContext) {
         .update(|cx| s.shell.read(cx).addon_store_page())
         .expect("the page");
     support::wait_real(cx, "the page", |cx| {
-        cx.update(|cx| page.read(cx).is_loaded())
+        cx.update(|cx| page.read(cx).is_loaded(cx))
     });
     support::click_id(
         cx,
@@ -208,7 +208,7 @@ fn an_update_reinstalls_after_the_page_is_left(cx: &mut TestAppContext) {
         .update(|cx| s.shell.read(cx).addon_store_page())
         .expect("the page again");
     support::wait_real(cx, "the page", |cx| {
-        cx.update(|cx| page.read(cx).is_loaded())
+        cx.update(|cx| page.read(cx).is_loaded(cx))
     });
     assert_eq!(
         support::label_of(cx, s.win, ids::store_state(A, &StoreItemId::Addon(foot()))).as_deref(),

@@ -1661,6 +1661,7 @@ mod tests {
         "pages/addon_store/model.rs",
         "pages/addon_store/gamebanana_tab.rs",
         "pages/addon_store/catalogue_tab.rs",
+        "pages/addon_store/mastercomfig_tab.rs",
         "gb_addon_installs.rs",
         "./store_detail.rs",
         "./store_download.rs",

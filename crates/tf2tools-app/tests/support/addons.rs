@@ -218,3 +218,36 @@ pub fn fake_addons_sync(
     let sync = cx.update(|cx| AddonsSync::install(cx, runner));
     (sync, rx)
 }
+
+use tf2tools_app::pages::addon_store::mastercomfig_tab::MastercomfigTab;
+
+/// Draws `tab`'s first card through `MastercomfigTab::card_cell` in a 320 px column.
+pub struct McCellHost {
+    tab: Entity<MastercomfigTab>,
+    _observe: gpui_kit::Subscription,
+}
+
+impl McCellHost {
+    pub fn new(tab: Entity<MastercomfigTab>, cx: &mut gpui_kit::Context<Self>) -> Self {
+        let _observe = cx.observe(&tab, |_, _, cx| cx.notify());
+        Self { tab, _observe }
+    }
+
+    pub fn tab(&self) -> &Entity<MastercomfigTab> {
+        &self.tab
+    }
+}
+
+impl gpui_kit::Render for McCellHost {
+    fn render(
+        &mut self,
+        _: &mut gpui_kit::Window,
+        cx: &mut gpui_kit::Context<Self>,
+    ) -> impl gpui_kit::IntoElement {
+        use gpui_kit::{ParentElement as _, Styled as _};
+        let loaded = !self.tab.read(cx).items().is_empty();
+        gpui_kit::div()
+            .w(gpui_kit::px(320.))
+            .children(loaded.then(|| MastercomfigTab::card_cell(&self.tab, 0, cx)))
+    }
+}
