@@ -346,6 +346,9 @@ addon_store:
     title: "分类："
     all: "全部"
     all_weapons: "全部武器"
+  section:
+    title: "分区："
+    all: "全部分区"
   hint:
     category: "试试其他分类。"
     search: "试试其他搜索词。"

@@ -845,6 +845,10 @@ pub const ADDON_STORE_SECTION_TABS: &str = "addon-store-section-tabs";
 pub const ADDON_SEARCH: &str = "addon-search";
 /// The x inside a GameBanana add-on tab's search box that empties it; present only while it holds text.
 pub const ADDON_SEARCH_CLEAR: &str = "addon-search-clear";
+/// Wraps a GameBanana add-on tab's section select; its rows are keyed "all" or a section key.
+pub const ADDON_SECTION: &str = "addon-section";
+/// The "Section:" label before a GameBanana add-on tab's section select.
+pub const ADDON_SECTION_LABEL: &str = "addon-section-label";
 /// Wraps a GameBanana add-on tab's sort select.
 pub const ADDON_SORT: &str = "addon-sort";
 /// The "Sort:" label before a GameBanana add-on tab's sort select.

@@ -136,3 +136,35 @@ pub fn open_section(
     super::settle(cx, w.win);
     tab
 }
+
+/// A view that draws one card of `tab` through `CatalogueTab::card_cell`, as All draws them.
+pub struct CellHost {
+    tab: Entity<CatalogueTab>,
+    ix: usize,
+    _observe: gpui_kit::Subscription,
+}
+
+impl CellHost {
+    pub fn new(tab: Entity<CatalogueTab>, ix: usize, cx: &mut gpui_kit::Context<Self>) -> Self {
+        let _observe = cx.observe(&tab, |_, _, cx| cx.notify());
+        Self { tab, ix, _observe }
+    }
+
+    pub fn tab(&self) -> &Entity<CatalogueTab> {
+        &self.tab
+    }
+}
+
+impl gpui_kit::Render for CellHost {
+    fn render(
+        &mut self,
+        window: &mut gpui_kit::Window,
+        cx: &mut gpui_kit::Context<Self>,
+    ) -> impl gpui_kit::IntoElement {
+        use gpui_kit::{ParentElement as _, Styled as _};
+        let drawn = self.tab.read(cx).cards().len() > self.ix;
+        gpui_kit::div()
+            .w(gpui_kit::px(320.))
+            .children(drawn.then(|| CatalogueTab::card_cell(&self.tab, self.ix, window, cx)))
+    }
+}

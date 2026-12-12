@@ -2,13 +2,17 @@
 
 use crate::support;
 use crate::support::addons::{
-    mark_synced, seed_gb_addon_categories, seed_gb_addons, shown, sql, tab_window,
+    mark_synced, seed_gb_addon_categories, seed_gb_addons, settled, shown, sql, tab_window,
 };
 
+use gpui_kit::AppContext as _;
 use gpui_kit::TestAppContext;
+use std::rc::Rc;
 use tf2tools_app::favorites::Favorites;
 use tf2tools_app::ids;
+use tf2tools_app::pages::addon_store::catalogue_tab::CatalogueTab;
 use tf2tools_app::store_grid::SEARCH_DEBOUNCE;
+use tf2tools_core::AddonSection;
 use tf2tools_core::{GbAddonSort, GbId, StoreItemId, StoreKind};
 
 #[gpui_kit::test]
@@ -295,4 +299,110 @@ fn a_row_the_reader_drops_does_not_end_the_feed_early(cx: &mut TestAppContext) {
     let ids = shown(cx, &tab);
     assert_eq!(ids.len(), 65);
     assert_eq!(ids.last(), Some(&65));
+}
+
+#[gpui_kit::test]
+fn every_section_merges_by_rank_and_the_section_select_narrows(cx: &mut TestAppContext) {
+    let (env, server) = (support::env(), support::StoreServer::start());
+    let (win, tab) = tab_window(cx, &env, &server, None, |env| {
+        seed_gb_addons(
+            env,
+            &[
+                (1, "skins", None, 1),
+                (2, "effects", None, 1),
+                (3, "skins", None, 2),
+                (4, "guis", None, 3),
+            ],
+        );
+        mark_synced(env, &["skins", "effects", "guis"]);
+    });
+    let merged = shown(cx, &tab);
+    assert_eq!(merged.len(), 4);
+    assert_eq!(merged[2..], [3, 4], "rank 1 of each section comes first");
+    assert_eq!(cx.update(|cx| tab.read(cx).total()), Some(4));
+    assert_eq!(cx.update(|cx| tab.read(cx).synced_sections().len()), 3);
+    assert!(support::present(
+        cx,
+        win,
+        ids::addon_gb_card("effects", GbId::new(2))
+    ));
+    assert!(support::present(
+        cx,
+        win,
+        ids::addon_gb_card("skins", GbId::new(1))
+    ));
+    assert!(
+        !support::present(cx, win, ids::ADDON_CATEGORY),
+        "no category without a section"
+    );
+    support::click_id(cx, win, ids::ADDON_SECTION);
+    support::click_id(cx, win, ids::select_option(ids::ADDON_SECTION, "skins"));
+    support::wait_real(cx, "skins only", |cx| shown(cx, &tab) == [1, 3]);
+    assert_eq!(cx.update(|cx| tab.read(cx).total()), Some(2));
+    assert!(support::present(cx, win, ids::ADDON_CATEGORY));
+    support::click_id(cx, win, ids::ADDON_SECTION);
+    support::click_id(cx, win, ids::select_option(ids::ADDON_SECTION, "all"));
+    support::wait_real(cx, "every section", |cx| shown(cx, &tab).len() == 4);
+}
+
+#[gpui_kit::test]
+fn a_section_change_clears_the_category(cx: &mut TestAppContext) {
+    let (env, server) = (support::env(), support::StoreServer::start());
+    let (win, tab) = tab_window(cx, &env, &server, None, |env| {
+        seed_gb_addon_categories(env, &[(1648, "Icons", 1644, "guis")]);
+        seed_gb_addons(env, &[(1, "guis", Some(1648), 1), (2, "effects", None, 1)]);
+        mark_synced(env, &["guis", "effects"]);
+    });
+    support::click_id(cx, win, ids::ADDON_SECTION);
+    support::click_id(cx, win, ids::select_option(ids::ADDON_SECTION, "guis"));
+    support::wait_real(cx, "the guis categories", |cx| {
+        cx.update(|cx| tab.read(cx).categories().len() == 1)
+    });
+    support::click_id(cx, win, ids::ADDON_CATEGORY);
+    support::click_id(cx, win, ids::select_option(ids::ADDON_CATEGORY, "1648"));
+    support::wait_real(cx, "icons", |cx| shown(cx, &tab) == [1]);
+    support::click_id(cx, win, ids::ADDON_SECTION);
+    support::click_id(cx, win, ids::select_option(ids::ADDON_SECTION, "effects"));
+    support::wait_real(cx, "effects", |cx| shown(cx, &tab) == [2]);
+    assert_eq!(cx.update(|cx| tab.read(cx).category()), None);
+    assert_eq!(
+        cx.update(|cx| tab.read(cx).section()),
+        AddonSection::by_key("effects")
+    );
+}
+
+#[gpui_kit::test]
+fn the_all_build_routes_tag_chips_to_its_handler(cx: &mut TestAppContext) {
+    let (env, server) = (support::env(), support::StoreServer::start());
+    let seen = Rc::new(std::cell::RefCell::new(Vec::<String>::new()));
+    let sink = Rc::clone(&seen);
+    let (win, host) = support::addons::addons_window(
+        cx,
+        &env,
+        &server,
+        |env| {
+            seed_gb_addons(env, &[(1, "skins", None, 1)]);
+            sql(env, "UPDATE store_gb_addons SET tags_json = '[\"Pack\"]'");
+            mark_synced(env, &["skins"]);
+        },
+        move |window, cx| {
+            let on_tag: tf2tools_app::store_detail::OnTag =
+                Rc::new(move |tag, _, _| sink.borrow_mut().push(tag.to_owned()));
+            let tab = cx.new(|cx| CatalogueTab::for_all(on_tag, window, cx));
+            support::addons::CellHost::new(tab, 0, cx)
+        },
+    );
+    let tab = cx.update(|cx| host.read(cx).tab().clone());
+    settled(cx, &tab);
+    support::settle(cx, win);
+    assert_eq!(cx.update(|cx| tab.read(cx).section()), None);
+    assert_eq!(
+        cx.update(|cx| tab.read(cx).sort()),
+        GbAddonSort::MostDownloaded
+    );
+    assert_eq!(shown(cx, &tab), [1]);
+    let item = StoreItemId::GameBanana(GbId::new(1));
+    support::click_id(cx, win, ids::store_card_tag(StoreKind::Addons, &item, 0));
+    assert_eq!(*seen.borrow(), ["Pack"]);
+    assert_eq!(cx.update(|cx| tab.read(cx).tag().map(str::to_owned)), None);
 }

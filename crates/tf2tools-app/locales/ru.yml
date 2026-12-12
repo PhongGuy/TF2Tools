@@ -322,6 +322,9 @@ addon_store:
     title: "Категория:"
     all: "Все"
     all_weapons: "Всё оружие"
+  section:
+    title: "Раздел:"
+    all: "Все разделы"
   hint:
     category: "Попробуйте другую категорию."
     search: "Попробуйте другой запрос."

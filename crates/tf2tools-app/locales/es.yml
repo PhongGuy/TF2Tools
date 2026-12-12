@@ -347,6 +347,9 @@ addon_store:
     title: "Categoría:"
     all: "Todas"
     all_weapons: "Todas las armas"
+  section:
+    title: "Sección:"
+    all: "Todas las secciones"
   hint:
     category: "Prueba otra categoría."
     search: "Prueba otra búsqueda."

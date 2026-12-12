@@ -27,6 +27,7 @@ use super::gamebanana_tab::{CategoryOption, category_rows, search_placeholder, w
 use crate::addon_detail::open_addon_detail;
 use crate::favorites::{Favorites, favorite_star, favorites_toggle};
 use crate::gb_addon_installs::{GbAddonInstalls, GbAddonOffer};
+use crate::i18n::names::addon_section_name;
 use crate::i18n::{self, Phrase, tr};
 use crate::ids;
 use crate::local_messages::describe_store_status;
@@ -71,6 +72,20 @@ fn sort_label(sort: GbAddonSort) -> SharedString {
     }
 }
 
+// The section Select's rows, "All sections" first, titled in the current language.
+fn section_rows() -> Vec<LabelOption> {
+    let all = std::iter::once(("all", tr!("addon_store.section.all")));
+    let sections = AddonSection::ALL
+        .into_iter()
+        .map(|section| (section.key(), addon_section_name(section)));
+    LabelOption::keyed(ids::ADDON_SECTION, all.chain(sections))
+}
+
+// The section Select's row for `section`, "all" for every section.
+fn section_value(section: Option<AddonSection>) -> &'static str {
+    section.map_or("all", AddonSection::key)
+}
+
 // The sort Select's rows, titled in the current language.
 fn sort_rows() -> Vec<LabelOption> {
     LabelOption::keyed(
@@ -112,7 +127,14 @@ pub struct CatalogueTab {
     categories: Vec<AddonCategory>,
     /// The chosen class's children, for the weapon Select; empty when none is chosen.
     weapons: Vec<AddonCategory>,
+    /// How many cards the current query lists; read with page one, `None` until it lands.
+    total: Option<u64>,
+    /// The sections whose walk has finished, read with each query's page one.
+    synced: Vec<AddonSection>,
+    /// All's tag handler; `None` narrows this tab to the clicked tag.
+    on_tag: Option<OnTag>,
     search_input: Entity<InputState>,
+    section_select: Entity<SelectState<Vec<LabelOption>>>,
     sort_select: Entity<SelectState<Vec<LabelOption>>>,
     category_select: Categories,
     weapon_select: Categories,
@@ -163,7 +185,7 @@ impl CatalogueTab {
         let mut grid = CardGrid::store(ids::ADDON_GRID, MAX_COLUMNS);
         let this = cx.entity().downgrade();
         grid.on_visible(move |range, cx| {
-            let _ = this.update(cx, |tab, cx| tab.visible_changed(range, cx));
+            let _ = this.update(cx, |tab, cx| tab.set_visible(range, cx));
         });
         let this = cx.entity().downgrade();
         grid.on_near_end(move |cx| {
@@ -174,6 +196,22 @@ impl CatalogueTab {
             InputState::new(window, cx)
                 .placeholder(placeholder)
                 .clean_on_escape()
+        });
+        // "All sections" is row 0, so a section sits one past its place in `ALL`.
+        let row = match section {
+            None => Some(0),
+            Some(s) => AddonSection::ALL
+                .iter()
+                .position(|a| *a == s)
+                .map(|i| i + 1),
+        };
+        let section_select = cx.new(|cx| {
+            SelectState::new(
+                section_rows(),
+                row.map(|row| IndexPath::default().row(row)),
+                window,
+                cx,
+            )
         });
         let sort_select =
             cx.new(|cx| SelectState::new(sort_rows(), Some(IndexPath::default()), window, cx));
@@ -189,6 +227,15 @@ impl CatalogueTab {
                     tab.search_typed(text, cx);
                 }
             }),
+            cx.subscribe_in(
+                &section_select,
+                window,
+                |tab, _, event: &SelectEvent<Vec<LabelOption>>, window, cx| {
+                    if let SelectEvent::Confirm(Some(value)) = event {
+                        tab.set_section(AddonSection::by_key(value), window, cx);
+                    }
+                },
+            ),
             cx.subscribe(
                 &sort_select,
                 |tab, _, event: &SelectEvent<Vec<LabelOption>>, cx| {
@@ -232,7 +279,11 @@ impl CatalogueTab {
             favorites_only: false,
             categories: Vec::new(),
             weapons: Vec::new(),
+            total: None,
+            synced: Vec::new(),
+            on_tag: None,
             search_input,
+            section_select,
             sort_select,
             category_select,
             weapon_select,
@@ -257,6 +308,82 @@ impl CatalogueTab {
             tab.next_page(cx);
         }
         tab
+    }
+
+    /// Built for All: every section, Most downloaded, never drawn itself; tag chips call
+    /// `on_tag` instead of narrowing the tab.
+    pub fn for_all(on_tag: OnTag, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let mut tab = Self::new(None, window, cx);
+        tab.on_tag = Some(on_tag);
+        tab
+    }
+
+    /// The section listed; `None` lists every section.
+    pub fn section(&self) -> Option<AddonSection> {
+        self.section
+    }
+
+    /// Lists `section`, or every section on `None`, from the first page. The category and
+    /// weapon go with the old section, and the new one's categories are read.
+    pub fn set_section(
+        &mut self,
+        section: Option<AddonSection>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if section == self.section {
+            return;
+        }
+        self.section = section;
+        self.category = None;
+        self.weapon = None;
+        self.categories.clear();
+        self.weapons.clear();
+        self.weapons_task = None;
+        let value = section_value(section);
+        self.section_select.update(cx, |select, cx| {
+            if select.selected_value() != Some(&value) {
+                select.set_selected_value(&value, window, cx);
+            }
+        });
+        self.category_select.update(cx, |select, cx| {
+            select.set_items(category_rows(&[]), window, cx);
+            select.set_selected_index(Some(IndexPath::default()), window, cx);
+        });
+        self.weapon_select.update(cx, |select, cx| {
+            select.set_items(weapon_rows(&[]), window, cx);
+            select.set_selected_index(None, window, cx);
+        });
+        let placeholder = placeholder(section);
+        self.search_input.update(cx, |input, cx| {
+            input.set_placeholder(placeholder, window, cx)
+        });
+        if let Some(section) = section {
+            self.load_categories(section.root_category(), window, cx)
+                .detach();
+        }
+        self.restart(cx);
+    }
+
+    /// How many cards the current query lists, read with its first page; `None` until then.
+    pub fn total(&self) -> Option<u64> {
+        self.total
+    }
+
+    /// The sections whose walk has finished at least once, read with each first page.
+    pub fn synced_sections(&self) -> &[AddonSection] {
+        &self.synced
+    }
+
+    /// The feed's generation, which moves on with every new query.
+    pub fn generation(&self) -> u64 {
+        self.feed.generation()
+    }
+
+    /// The cards drawn now, whose thumbnails the tab asks for.
+    pub fn set_visible(&mut self, range: Range<usize>, cx: &mut Context<Self>) {
+        self.visible = range;
+        self.want_thumbnails(cx);
     }
 
     /// The cards read so far for the current query.
@@ -502,6 +629,7 @@ impl CatalogueTab {
     fn restart(&mut self, cx: &mut Context<Self>) {
         self.feed.reset();
         self.loaded = false;
+        self.total = None;
         self.error = None;
         self.grid.rearm();
         self.grid
@@ -538,24 +666,40 @@ impl CatalogueTab {
         let Some((after, generation)) = self.feed.next_page() else {
             return;
         };
+        let first = after.is_none();
         let query = match after {
             Some(cursor) => self.query().with_after(cursor),
             None => self.query(),
         };
+        // Page one brings the query's count and the synced sections from the same read, so the
+        // header never counts another query.
         let reading = run_blocking(cx, move |s| {
-            s.store
-                .gb_addon_cards(&query)
+            let read = || {
+                let page = s.store.gb_addon_cards(&query)?;
+                let header = if first {
+                    let total = s.store.gb_addon_count(&query)?;
+                    Some((total, s.store.gb_addon_sections_synced()?))
+                } else {
+                    None
+                };
+                Ok((page, header))
+            };
+            read()
                 .map_err(|e| describe_store_status(&e).into_op(tr!("messages.action.load_addons")))
         });
         cx.spawn(async move |tab, cx| {
             let page = reading.await;
             let _ = tab.update(cx, |tab, cx| {
                 match page {
-                    Ok(page) => {
+                    Ok((page, header)) => {
                         // Only an empty page ends the feed, since the reader can drop rows
                         // inside a page; a short one reads on at once to find out.
                         let short = !page.is_empty() && page.len() < PAGE as usize;
                         if tab.feed.page_loaded(generation, page) {
+                            if let Some((total, synced)) = header {
+                                tab.total = Some(total);
+                                tab.synced = synced;
+                            }
                             tab.loaded = true;
                             tab.error = None;
                             tab.want_thumbnails(cx);
@@ -575,11 +719,6 @@ impl CatalogueTab {
             });
         })
         .detach();
-    }
-
-    fn visible_changed(&mut self, range: Range<usize>, cx: &mut Context<Self>) {
-        self.visible = range;
-        self.want_thumbnails(cx);
     }
 
     // A mature card stays blurred until the player reveals it.
@@ -624,6 +763,9 @@ impl CatalogueTab {
         self.search_input.update(cx, |input, cx| {
             input.set_placeholder(placeholder, window, cx)
         });
+        self.section_select.update(cx, |select, cx| {
+            select.set_items(section_rows(), window, cx)
+        });
         self.sort_select
             .update(cx, |select, cx| select.set_items(sort_rows(), window, cx));
         let rows = category_rows(&self.categories);
@@ -651,7 +793,7 @@ impl CatalogueTab {
     }
 
     // Two rows, so neither the tag chip nor the weapon Select moves the grid: search, Favorites
-    // and the chip, then the sort, the category Select with a section chosen, and the weapon
+    // and the chip, then the section, the sort, the category Select with a section chosen, and the weapon
     // Select once a class has weapons, so it never opens empty.
     fn toolbar(&self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let muted = cx.theme().muted_foreground;
@@ -690,6 +832,20 @@ impl CatalogueTab {
             .flex_wrap()
             .items_center()
             .gap_4()
+            .child(
+                h_flex()
+                    .gap_2()
+                    .items_center()
+                    .child(label(
+                        ids::ADDON_SECTION_LABEL,
+                        tr!("addon_store.section.title"),
+                    ))
+                    .child(select(
+                        ids::ADDON_SECTION,
+                        192.,
+                        Select::new(&self.section_select).h_9().into_any_element(),
+                    )),
+            )
             .child(
                 h_flex()
                     .gap_2()
@@ -809,73 +965,85 @@ impl CatalogueTab {
     }
 
     // Each card reads its row from the entity while the list lays out, so a frame clones only
-    // the drawn cards. A card draws under its own section, which differs per card in All.
+    // the drawn cards.
     fn cards_grid(&self, cx: &mut Context<Self>) -> AnyElement {
         let this = cx.entity().downgrade();
-        let installs = GbAddonInstalls::global(cx).downgrade();
         self.grid.render_sized(
             self.feed.items().len(),
             |w| card_height(w, true),
-            move |ix, window, cx| {
-                let card = this.upgrade().and_then(|tab| {
-                    let tab = tab.read(cx);
-                    let card = tab.feed.items().get(ix)?;
-                    Some((card.card.clone(), card.section, tab.blurred(card)))
-                });
-                let Some((card, section, blurred)) = card else {
-                    return div().into_any_element();
-                };
-                let image = card.thumbnail_url.as_deref().and_then(|url| {
-                    let key = if blurred {
-                        ImageKey::card_blurred(url)
-                    } else {
-                        ImageKey::card(url)
-                    };
-                    RemoteImages::global(cx).map(|images| images.read(cx).image(&key))
-                });
-                let id = card.id;
-                let badge = installs
-                    .upgrade()
-                    .and_then(|i| CardBadge::of_offer(GbAddonOffer::of(i.read(cx).entry(id))));
-                let opened = card.clone();
-                let on_tag = tag_handler(this.clone());
-                let detail_tag = Rc::clone(&on_tag);
-                let open: OpenAddon = Rc::new(move |window, cx: &mut App| {
-                    let on_tag = Some(Rc::clone(&detail_tag));
-                    open_addon_detail(section, &opened, on_tag, window, cx);
-                });
-                let tab = this.clone();
-                let reveal = blurred.then(|| -> OpenAddon {
-                    Rc::new(move |_, cx: &mut App| {
-                        let _ = tab.update(cx, |tab, cx| tab.reveal(id, cx));
-                    })
-                });
-                let star = favorite_star(
-                    ids::store_favorite(StoreKind::Addons, &StoreItemId::GameBanana(id)),
-                    Favorite::gb_addon(
-                        section,
-                        id,
-                        &card.name,
-                        &card.author,
-                        card.thumbnail_url.clone(),
-                        &card.profile_url,
-                        card.mature,
-                    ),
-                    cx,
-                );
-                gb_addon_card(
-                    section.key(),
-                    &card,
-                    image,
-                    badge,
-                    open,
-                    reveal,
-                    Some(star),
-                    Some(on_tag),
-                    window,
-                    cx,
-                )
+            move |ix, window, cx| match this.upgrade() {
+                Some(tab) => Self::card_cell(&tab, ix, window, cx),
+                None => div().into_any_element(),
             },
+        )
+    }
+
+    /// Card `ix` of `this`, drawn under its own section since that differs per card with every
+    /// section listed; an empty cell past the loaded cards. All draws its cells through this.
+    pub fn card_cell(
+        this: &Entity<Self>,
+        ix: usize,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> AnyElement {
+        let card = {
+            let tab = this.read(cx);
+            tab.feed.items().get(ix).map(|card| {
+                let on_tag = tab.on_tag.clone();
+                (card.card.clone(), card.section, tab.blurred(card), on_tag)
+            })
+        };
+        let Some((card, section, blurred, on_tag)) = card else {
+            return div().into_any_element();
+        };
+        let weak = this.downgrade();
+        let image = card.thumbnail_url.as_deref().and_then(|url| {
+            let key = if blurred {
+                ImageKey::card_blurred(url)
+            } else {
+                ImageKey::card(url)
+            };
+            RemoteImages::global(cx).map(|images| images.read(cx).image(&key))
+        });
+        let id = card.id;
+        let installs = GbAddonInstalls::global(cx);
+        let badge = CardBadge::of_offer(GbAddonOffer::of(installs.read(cx).entry(id)));
+        let opened = card.clone();
+        let on_tag = on_tag.unwrap_or_else(|| tag_handler(weak.clone()));
+        let detail_tag = Rc::clone(&on_tag);
+        let open: OpenAddon = Rc::new(move |window, cx: &mut App| {
+            let on_tag = Some(Rc::clone(&detail_tag));
+            open_addon_detail(section, &opened, on_tag, window, cx);
+        });
+        let reveal = blurred.then(|| -> OpenAddon {
+            Rc::new(move |_, cx: &mut App| {
+                let _ = weak.update(cx, |tab, cx| tab.reveal(id, cx));
+            })
+        });
+        let star = favorite_star(
+            ids::store_favorite(StoreKind::Addons, &StoreItemId::GameBanana(id)),
+            Favorite::gb_addon(
+                section,
+                id,
+                &card.name,
+                &card.author,
+                card.thumbnail_url.clone(),
+                &card.profile_url,
+                card.mature,
+            ),
+            cx,
+        );
+        gb_addon_card(
+            section.key(),
+            &card,
+            image,
+            badge,
+            open,
+            reveal,
+            Some(star),
+            Some(on_tag),
+            window,
+            cx,
         )
     }
 }
