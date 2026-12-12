@@ -563,6 +563,8 @@ impl CatalogueTab {
             return;
         }
         if hidden {
+            // An undrawn grid never reports the pointer leaving, so hiding releases the hold.
+            self.pointer_over = false;
             self.stale |= self.trailing.take().is_some();
             if let Some(images) = RemoteImages::global(cx) {
                 images.update(cx, |images, cx| images.want(&self.viewer, Vec::new(), cx));

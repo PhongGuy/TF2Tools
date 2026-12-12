@@ -124,3 +124,50 @@ fn a_hidden_tab_re_reads_once_when_shown(cx: &mut TestAppContext) {
     support::wait_hub(cx, "the owed re-read", |cx| shown(cx, &tab) == [9, 1]);
     run.finish(Ok(DONE));
 }
+
+#[gpui_kit::test]
+fn a_tab_hidden_under_the_pointer_re_reads_when_shown(cx: &mut TestAppContext) {
+    let (env, server) = (support::env(), support::StoreServer::start());
+    let w = window(cx, &env, &server, |env| {
+        seed_gb_addons(env, &[(1, "textures", None, 1)]);
+        mark_synced(env, &["textures"]);
+    });
+    let (sync, runs) = fake_addons_sync(cx);
+    let tab = open_section(cx, &w, "textures");
+    cx.update(|cx| tab.update(cx, |t, cx| t.set_pointer_over(true, cx)));
+    cx.update(|cx| tab.update(cx, |t, cx| t.set_hidden(true, cx)));
+    start(cx, &sync);
+    let run = runs.try_recv().unwrap();
+    seed_gb_addons(&env, &[(9, "textures", None, 0)]);
+    run.report(50, 600);
+    cx.executor()
+        .advance_clock(std::time::Duration::from_secs(3));
+    cx.run_until_parked();
+    assert_eq!(shown(cx, &tab), [1]);
+    cx.update(|cx| tab.update(cx, |t, cx| t.set_hidden(false, cx)));
+    support::wait_hub(cx, "the owed re-read", |cx| shown(cx, &tab) == [9, 1]);
+    run.finish(Ok(DONE));
+}
+
+#[gpui_kit::test]
+fn a_finished_sync_replaces_not_synced_with_the_rows(cx: &mut TestAppContext) {
+    let (env, server) = (support::env(), support::StoreServer::start());
+    let w = window(cx, &env, &server, |_| {});
+    let (sync, runs) = fake_addons_sync(cx);
+    let tab = open_section(cx, &w, "skins");
+    assert_eq!(
+        support::label_of(cx, w.win, ids::ADDON_EMPTY).as_deref(),
+        Some("Not synced yet")
+    );
+    start(cx, &sync);
+    let run = runs.try_recv().unwrap();
+    seed_gb_addons(&env, &[(4, "skins", None, 1)]);
+    mark_synced(&env, &["skins"]);
+    run.finish(Ok(DONE));
+    support::wait_hub(cx, "the synced rows", |cx| shown(cx, &tab) == [4]);
+    support::settle(cx, w.win);
+    assert!(
+        !support::present(cx, w.win, ids::ADDON_EMPTY),
+        "the empty state goes"
+    );
+}
