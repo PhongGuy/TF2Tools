@@ -10,8 +10,8 @@ use gpui_kit::component::{ActiveTheme as _, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, Entity, EventEmitter, Hsla, InteractiveElement as _,
-    IntoElement, ParentElement as _, Pixels, Render, SharedString, Styled as _, Subscription,
-    TestSupportExt as _, Window, div, px,
+    IntoElement, ParentElement as _, Pixels, Render, SharedString, StatefulInteractiveElement as _,
+    Styled as _, Subscription, TestSupportExt as _, Window, div, px,
 };
 use tf2tools_core::{StoreItemId, StoreKind};
 
@@ -425,10 +425,17 @@ impl Render for AllView {
                 .into_any_element()
         };
 
+        // The pointer over the cards holds GameBanana's sync re-reads, as on the GameBanana tab,
+        // so no card moves under it.
         v_flex().size_full().gap_6().child(search).child(
             div()
+                .id(ids::STORE_GRID_AREA)
                 .flex_1()
                 .min_h_0()
+                .on_hover(cx.listener(|view, over: &bool, _, cx| {
+                    view.gamebanana
+                        .update(cx, |grid, cx| grid.set_pointer_over(*over, cx));
+                }))
                 .child(self.grid.render(item, empty)),
         )
     }

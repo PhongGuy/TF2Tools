@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use crate::support;
 
-use gpui_kit::{AnyWindowHandle, Entity, ListOffset, TestAppContext, px};
+use gpui_kit::{AnyWindowHandle, AppContext as _, Entity, ListOffset, TestAppContext, px};
 use tf2tools_app::ids;
 use tf2tools_app::pages::hud_store::all_view::{AllView, AllViewEvent};
 use tf2tools_app::pages::hud_store::curated::Facet;
@@ -282,4 +282,54 @@ fn showing_all_again_asks_for_the_drawn_cards_images(cx: &mut TestAppContext) {
         viewers(cx) > 0,
         "showing All again asks for the drawn cards' images"
     );
+}
+
+// Moves the pointer to `at`, as a player's mouse would.
+fn point_at(cx: &mut TestAppContext, win: AnyWindowHandle, at: gpui_kit::Point<gpui_kit::Pixels>) {
+    cx.update_window(win, |_, w, cx| {
+        let moved = gpui_kit::MouseMoveEvent {
+            position: at,
+            pressed_button: None,
+            modifiers: gpui_kit::Modifiers::default(),
+        };
+        let _ = w.dispatch_event(gpui_kit::InputEvent::to_platform_input(moved), cx);
+    })
+    .unwrap();
+    support::settle(cx, win);
+}
+
+#[gpui_kit::test]
+fn a_sync_leaves_the_gamebanana_cards_under_the_pointer_in_place_until_it_leaves(
+    cx: &mut TestAppContext,
+) {
+    let env = support::env();
+    let server = support::StoreServer::start();
+    let (hub, runs) = support::fake_hub(cx);
+    let (win, all) = open(cx, &env, &server, &[(7, "FlawHUD"), (8, "Rayon HUD")]);
+    support::settle(cx, win);
+    let grid = cx.update(|cx| all.read(cx).gamebanana().clone());
+    let over = support::bounds_of(cx, win, ids::store_card(GB, &gb(7)))
+        .unwrap()
+        .center();
+    point_at(cx, win, over);
+
+    cx.update(|cx| hub.update(cx, |h, cx| h.start(GB, false, cx)));
+    let run = runs.recv_timeout(Duration::from_secs(5)).unwrap();
+    support::seed_gb_huds(&env, &[(9, "ToonHUD")]);
+    run.report(1, 3);
+    // Well past the throttle's second: nothing re-reads while the player looks at the cards.
+    for _ in 0..15 {
+        support::next_repaint(cx);
+    }
+    assert_eq!(cx.update(|cx| grid.read(cx).requeries()), 0);
+
+    // The pointer leaves the cards for the search box: the owed re-read runs.
+    let away = support::bounds_of(cx, win, ids::STORE_SEARCH)
+        .unwrap()
+        .center();
+    point_at(cx, win, away);
+    support::wait_hub(cx, "the owed re-query", |cx| {
+        cx.update(|cx| grid.read(cx).requeries() == 1)
+    });
+    run.finish(Ok(tf2tools_app::sync::SyncSummary::default()));
 }
