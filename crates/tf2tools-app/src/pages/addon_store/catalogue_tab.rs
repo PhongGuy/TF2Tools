@@ -552,16 +552,14 @@ impl CatalogueTab {
             let _ = tab.update(cx, |tab, cx| {
                 match page {
                     Ok(page) => {
-                        // A short page is the last, so the end is known without one more read.
-                        let short = page.len() < PAGE as usize;
+                        // Only an empty page ends the feed, since the reader can drop rows
+                        // inside a page; a short one reads on at once to find out.
+                        let short = !page.is_empty() && page.len() < PAGE as usize;
                         if tab.feed.page_loaded(generation, page) {
-                            if short {
-                                tab.feed.page_loaded(generation, Vec::new());
-                            }
                             tab.loaded = true;
                             tab.error = None;
                             tab.want_thumbnails(cx);
-                            if tab.feed.take_more_wanted() {
+                            if tab.feed.take_more_wanted() || short {
                                 tab.next_page(cx);
                             }
                         }

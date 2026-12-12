@@ -275,3 +275,24 @@ fn a_failed_read_shows_retry_and_retry_reads_again(cx: &mut TestAppContext) {
     support::wait_real(cx, "the retried read", |cx| shown(cx, &tab) == [1]);
     assert!(cx.update(|cx| tab.read(cx).error().is_none()));
 }
+
+#[gpui_kit::test]
+fn a_row_the_reader_drops_does_not_end_the_feed_early(cx: &mut TestAppContext) {
+    let (env, server) = (support::env(), support::StoreServer::start());
+    let mut rows: Vec<(i64, &str, Option<u32>, i64)> =
+        (1..=65).map(|id| (id, "textures", None, id)).collect();
+    // A section key the reader does not know is dropped after the SQL limit, so page one
+    // comes back one card short of a full page.
+    rows.push((1000, "bogus", None, 30));
+    let (win, tab) = tab_window(cx, &env, &server, None, |env| {
+        seed_gb_addons(env, &rows);
+        mark_synced(env, &["textures"]);
+    });
+    // Paging on past the short page needs no scroll, so the tab reaches the end alone.
+    support::wait_real(cx, "the end", |cx| cx.update(|cx| tab.read(cx).is_end()));
+    cx.update(|cx| tab.update(cx, |t, cx| t.load_more(cx)));
+    support::settle(cx, win);
+    let ids = shown(cx, &tab);
+    assert_eq!(ids.len(), 65);
+    assert_eq!(ids.last(), Some(&65));
+}
