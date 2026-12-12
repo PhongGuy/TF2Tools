@@ -200,6 +200,7 @@ mod logs_tf_weapons;
 mod logs_trim;
 mod maps;
 mod maps_gamebanana;
+mod maps_gamebanana_hooks;
 mod maps_gamebanana_installs;
 mod maps_gamebanana_sync;
 mod maps_model;

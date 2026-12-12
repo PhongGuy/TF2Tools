@@ -166,6 +166,26 @@ pub fn seed_maps(env: &super::Env) {
         .unwrap();
 }
 
+/// `n` more synced maps after `seed_maps`'s three: ids 1000 up, ranked 10 up, no gamemode.
+pub fn seed_many_maps(env: &super::Env, n: usize) {
+    let rows: Vec<String> = (0..n)
+        .map(|i| {
+            let id = 1000 + i;
+            format!(
+                "({id}, 'many_{i:03}', 'bulk', {i}, {}, 'https://gamebanana.com/mods/{id}', 'x')",
+                10 + i
+            )
+        })
+        .collect();
+    super::sql(env)
+        .execute_batch(&format!(
+            "INSERT INTO store_gb_maps (gb_id, name, author, date_added, download_rank,
+                profile_url, fetched_at) VALUES {};",
+            rows.join(", ")
+        ))
+        .unwrap();
+}
+
 /// The GameBanana ids of the tab's cards, in order.
 pub fn shown(cx: &mut TestAppContext, tab: &Entity<GbMapsTab>) -> Vec<u64> {
     cx.update(|cx| {

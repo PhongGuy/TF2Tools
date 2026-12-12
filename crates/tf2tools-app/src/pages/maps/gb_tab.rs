@@ -168,6 +168,8 @@ pub struct GbMapsTab {
     revealed: HashSet<GbId>,
     /// The first page of the current query landed.
     loaded: bool,
+    /// The current query's count, read with its first page; None until then.
+    shown: Option<u64>,
     error: Option<Phrase>,
     /// Limits sync re-reads to one per `REQUERY_INTERVAL`, with one trailing run.
     throttle: Throttle,
@@ -181,6 +183,8 @@ pub struct GbMapsTab {
     viewer: String,
     visible: Range<usize>,
     hidden: bool,
+    /// The pointer is over the cards, wherever they are drawn.
+    pointer_over: bool,
     /// The language the search box and Selects were titled in.
     language: &'static str,
     _subscriptions: Vec<Subscription>,
@@ -312,6 +316,7 @@ impl GbMapsTab {
             mature_known,
             revealed: HashSet::new(),
             loaded: false,
+            shown: None,
             error: None,
             throttle: Throttle::new(REQUERY_INTERVAL),
             trailing: None,
@@ -321,6 +326,7 @@ impl GbMapsTab {
             viewer,
             visible: 0..0,
             hidden: false,
+            pointer_over: false,
             language: i18n::current(),
             _subscriptions: subscriptions,
         };
@@ -334,6 +340,103 @@ impl GbMapsTab {
     /// The cards read so far for the current query.
     pub fn cards(&self) -> &[GbMapCard] {
         self.feed.items()
+    }
+
+    /// The current query's count once its first page landed; None after a new query until counted.
+    pub fn shown(&self) -> Option<u64> {
+        self.shown
+    }
+
+    /// The current query's feed generation; a new query bumps it.
+    pub fn generation(&self) -> u64 {
+        self.feed.generation()
+    }
+
+    /// True once an empty page has ended the current query.
+    pub fn is_end(&self) -> bool {
+        self.feed.is_end()
+    }
+
+    /// Reads the next page unless one is in flight or the query ended; for a grid drawn elsewhere.
+    pub fn load_more(&mut self, cx: &mut Context<Self>) {
+        if !self.is_end() {
+            self.next_page(cx);
+        }
+    }
+
+    /// The card indices drawn elsewhere; asks for their thumbnails.
+    pub fn set_visible(&mut self, range: Range<usize>, cx: &mut Context<Self>) {
+        self.visible_changed(range, cx);
+    }
+
+    /// Card `ix` as the tab's own grid draws it: a map card with its library badge, opening
+    /// the detail dialog, blurred until revealed when mature. An index past the cards is empty.
+    pub fn card_cell(
+        tab: &Entity<GbMapsTab>,
+        ix: usize,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> AnyElement {
+        let (card, blurred, installs) = {
+            let tab = tab.read(cx);
+            let Some(card) = tab.feed.items().get(ix) else {
+                return div().into_any_element();
+            };
+            (card.card.clone(), tab.blurred(card), tab.installs.clone())
+        };
+        let image = card.thumbnail_url.as_deref().and_then(|url| {
+            let key = if blurred {
+                ImageKey::card_blurred(url)
+            } else {
+                ImageKey::card(url)
+            };
+            RemoteImages::global(cx).map(|images| images.read(cx).image(&key))
+        });
+        let id = card.id;
+        let badge = installs
+            .upgrade()
+            .and_then(|i| map_badge(i.read(cx).entry(id)));
+        let opened = card.clone();
+        let open: OpenAddon = Rc::new(move |window, cx: &mut App| {
+            open_addon_detail(AddonSection::MAPS, &opened, None, window, cx);
+        });
+        let weak = tab.downgrade();
+        let reveal = blurred.then(|| -> OpenAddon {
+            Rc::new(move |_, cx: &mut App| {
+                let _ = weak.update(cx, |tab, cx| tab.reveal(id, cx));
+            })
+        });
+        gb_addon_card(
+            AddonSection::MAPS.key(),
+            &card,
+            image,
+            badge,
+            open,
+            reveal,
+            None,
+            None,
+            window,
+            cx,
+        )
+    }
+
+    /// Notes the pointer entering or leaving the cards. While it is over them a sync's
+    /// re-reads are owed instead of run, so no card moves under it; leaving runs the owed one.
+    pub fn set_pointer_over(&mut self, over: bool, cx: &mut Context<Self>) {
+        if over == std::mem::replace(&mut self.pointer_over, over) {
+            return;
+        }
+        if over {
+            self.stale |= self.trailing.take().is_some();
+        } else if !self.hidden && std::mem::take(&mut self.stale) {
+            self.requery(cx);
+        }
+    }
+
+    // Whether a re-read must wait: the tab is away, or the player looks at its cards. An
+    // empty tab has nothing to move, so it fills as rows arrive.
+    fn holds_requeries(&self) -> bool {
+        self.hidden || (self.pointer_over && !self.feed.items().is_empty())
     }
 
     /// The order the catalogue is listed in.
@@ -484,6 +587,7 @@ impl GbMapsTab {
     fn restart(&mut self, cx: &mut Context<Self>) {
         self.feed.reset();
         self.loaded = false;
+        self.shown = None;
         self.error = None;
         self.grid.rearm();
         self.grid
@@ -513,20 +617,26 @@ impl GbMapsTab {
         let Some((after, generation)) = self.feed.next_page() else {
             return;
         };
+        // The first page of a query is counted in the same read, for a header drawn elsewhere.
+        let first = after.is_none();
         let query = match after {
             Some(cursor) => self.query().with_after(cursor),
             None => self.query(),
         };
         let reading = run_blocking(cx, move |s| {
-            s.store
+            let count = first.then(|| s.store.gb_map_count(&query));
+            let page = s
+                .store
                 .gb_map_cards(&query)
-                .map_err(|e| describe_store_status(&e).into_op(tr!("messages.action.load_maps")))
+                .map_err(|e| describe_store_status(&e).into_op(tr!("messages.action.load_maps")))?;
+            Ok((page, count))
         });
         cx.spawn(async move |tab, cx| {
             let page = reading.await;
             let _ = tab.update(cx, |tab, cx| {
                 match page {
-                    Ok(page) => {
+                    Ok((page, count)) => {
+                        tab.counted(generation, count);
                         if tab.feed.page_loaded(generation, page) {
                             tab.loaded = true;
                             tab.error = None;
@@ -550,6 +660,19 @@ impl GbMapsTab {
         .detach();
     }
 
+    // Keeps a count read for the current query; an older query's is dropped, and a failed
+    // one leaves the count unknown.
+    fn counted<E: std::fmt::Display>(&mut self, generation: u64, count: Option<Result<u64, E>>) {
+        if generation != self.feed.generation() {
+            return;
+        }
+        match count {
+            Some(Ok(n)) => self.shown = Some(n),
+            Some(Err(err)) => tracing::warn!(%err, "could not count the GameBanana maps"),
+            None => {}
+        }
+    }
+
     // Runs what waited on a landed page or reload: a held-back re-read, then a near-end the
     // in-flight request swallowed.
     fn after_landing(&mut self, cx: &mut Context<Self>) {
@@ -569,7 +692,7 @@ impl GbMapsTab {
         if fetched == std::mem::replace(&mut self.sync_fetched, fetched) || fetched == 0 {
             return;
         }
-        if self.hidden {
+        if self.holds_requeries() {
             self.stale = true;
             return;
         }
@@ -586,9 +709,10 @@ impl GbMapsTab {
         }
     }
 
-    // A re-read now, marking the throttle's run; a hidden tab only notes that one is owed.
+    // A re-read now, marking the throttle's run; a hidden or pointed-at tab only notes that
+    // one is owed.
     fn requery(&mut self, cx: &mut Context<Self>) {
-        if self.hidden {
+        if self.holds_requeries() {
             self.stale = true;
             return;
         }
@@ -613,7 +737,8 @@ impl GbMapsTab {
         let query = self.query();
         let loaded = self.feed.items().len();
         let reading = run_blocking(cx, move |s| {
-            reload(loaded, anchor.as_ref(), |after, limit| {
+            let count = s.store.gb_map_count(&query);
+            let reloaded = reload(loaded, anchor.as_ref(), |after, limit| {
                 let mut page = query.clone();
                 page.limit = limit;
                 let page = match after {
@@ -623,14 +748,18 @@ impl GbMapsTab {
                 s.store.gb_map_cards(&page).map_err(|e| {
                     describe_store_status(&e).into_op(tr!("messages.action.load_maps"))
                 })
-            })
+            })?;
+            Ok((reloaded, count))
         });
         cx.spawn(async move |tab, cx| {
             let reloaded = reading.await;
             let _ = tab.update(cx, |tab, cx| {
                 tab.requeries += 1;
                 match reloaded {
-                    Ok((items, end)) => tab.apply_reload(generation, items, end, cx),
+                    Ok(((items, end), count)) => {
+                        tab.counted(generation, Some(count));
+                        tab.apply_reload(generation, items, end, cx);
+                    }
                     Err(_) => tab.feed.reload_failed(generation),
                 }
                 if generation == tab.feed.generation() {
@@ -918,53 +1047,12 @@ impl GbMapsTab {
     // the drawn cards.
     fn cards_grid(&self, cx: &mut Context<Self>) -> AnyElement {
         let this = cx.entity().downgrade();
-        let installs = self.installs.clone();
         self.grid.render_sized(
             self.feed.items().len(),
             |w| card_height(w, false),
-            move |ix, window, cx| {
-                let card = this.upgrade().and_then(|tab| {
-                    let tab = tab.read(cx);
-                    let card = tab.feed.items().get(ix)?;
-                    Some((card.card.clone(), tab.blurred(card)))
-                });
-                let Some((card, blurred)) = card else {
-                    return div().into_any_element();
-                };
-                let image = card.thumbnail_url.as_deref().and_then(|url| {
-                    let key = if blurred {
-                        ImageKey::card_blurred(url)
-                    } else {
-                        ImageKey::card(url)
-                    };
-                    RemoteImages::global(cx).map(|images| images.read(cx).image(&key))
-                });
-                let id = card.id;
-                let badge = installs
-                    .upgrade()
-                    .and_then(|i| map_badge(i.read(cx).entry(id)));
-                let opened = card.clone();
-                let open: OpenAddon = Rc::new(move |window, cx: &mut App| {
-                    open_addon_detail(AddonSection::MAPS, &opened, None, window, cx);
-                });
-                let tab = this.clone();
-                let reveal = blurred.then(|| -> OpenAddon {
-                    Rc::new(move |_, cx: &mut App| {
-                        let _ = tab.update(cx, |tab, cx| tab.reveal(id, cx));
-                    })
-                });
-                gb_addon_card(
-                    AddonSection::MAPS.key(),
-                    &card,
-                    image,
-                    badge,
-                    open,
-                    reveal,
-                    None,
-                    None,
-                    window,
-                    cx,
-                )
+            move |ix, window, cx| match this.upgrade() {
+                Some(tab) => Self::card_cell(&tab, ix, window, cx),
+                None => div().into_any_element(),
             },
         )
     }
