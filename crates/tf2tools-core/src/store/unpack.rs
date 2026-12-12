@@ -16,7 +16,7 @@ use crate::archive::{
     extract_nested,
 };
 use crate::error::{ArchiveError, DownloadError, PngReadError, WavError};
-use crate::texture::{PNG_MAX_SIDE, RgbaImage, as_buffer, decode_vtf, read_png};
+use crate::texture::{PNG_MAX_SIDE, RgbaImage, as_buffer, crop_to_visible, decode_vtf, read_png};
 use crate::wav::{check_convertible, inspect_wav};
 
 /// How many refusals a NoUsableFiles reason lists before "and N more".
@@ -356,7 +356,9 @@ pub(super) fn crosshair_members(saved: &Path, work: &Path) -> Result<MemberListi
             }
         };
         let mut member = listed(file, label, verdict)?;
-        member.thumbnail = thumbnail.map(|image| Arc::new(fit_thumbnail(image)));
+        // Crop to the drawn part first, so a large mostly clear crosshair fills its tile.
+        member.thumbnail =
+            thumbnail.map(|image| Arc::new(fit_thumbnail(crop_to_visible(&image, THUMBNAIL_SIDE))));
         members.push(member);
     }
     members.sort_by(|a, b| a.key.cmp(&b.key));
