@@ -1833,6 +1833,16 @@ mod tests {
             "GameBanana",
             "a proper noun, the source button",
         ),
+        (
+            "pages/maps/all_view.rs",
+            "GameBanana",
+            "a proper noun, the section title",
+        ),
+        (
+            "pages/hud_store/all_view.rs",
+            "GameBanana",
+            "a proper noun, the section title",
+        ),
         ("pages/hud_store/curated.rs", "Windows", OS_NAME),
         ("pages/hud_store/curated.rs", "Mac", OS_NAME),
         ("pages/hud_store/curated.rs", "Linux", OS_NAME),
