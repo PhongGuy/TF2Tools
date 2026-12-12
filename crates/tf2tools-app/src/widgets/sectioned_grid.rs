@@ -5,7 +5,7 @@ use std::cell::{Cell, RefCell};
 use std::ops::Range;
 use std::rc::Rc;
 
-use gpui_kit::component::{ActiveTheme as _, h_flex};
+use gpui_kit::component::{ActiveTheme as _, h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::{
     AnyElement, App, FontWeight, ListAlignment, ListOffset, ListState, Pixels, SharedString,
@@ -43,6 +43,9 @@ impl SectionLayout {
     }
 }
 
+/// Draws extra content under a section's title, inside its header row.
+pub type Caption = Rc<dyn Fn(&App) -> AnyElement>;
+
 /// One titled section: `len` items so far, `total` shown beside the title, and `more` when
 /// further pages can follow (only the last section pages).
 #[derive(Clone)]
@@ -53,6 +56,7 @@ pub struct SectionSpec {
     pub layout: SectionLayout,
     pub len: usize,
     pub more: bool,
+    pub caption: Option<Caption>,
 }
 
 impl SectionSpec {
@@ -69,6 +73,7 @@ impl SectionSpec {
             layout,
             len,
             more: false,
+            caption: None,
         }
     }
 
@@ -78,6 +83,14 @@ impl SectionSpec {
 
     pub fn more(self, more: bool) -> Self {
         Self { more, ..self }
+    }
+
+    /// Draws `f` under the section's title, inside its header row (a table's column titles).
+    pub fn caption(self, f: impl Fn(&App) -> AnyElement + 'static) -> Self {
+        Self {
+            caption: Some(Rc::new(f)),
+            ..self
+        }
     }
 }
 
@@ -500,12 +513,10 @@ fn row_section(row: &SectionRow) -> usize {
 // A section's title with its count beside it, as v5's store section headers.
 fn header(store: Page, spec: &SectionSpec, first: bool, cx: &App) -> impl IntoElement {
     let muted = cx.theme().muted_foreground;
-    h_flex()
+    let title = h_flex()
         .w_full()
         .items_baseline()
         .gap_2()
-        .when(!first, |row| row.pt_6())
-        .pb_4()
         .child(labelled(
             div().text_lg().font_weight(FontWeight::SEMIBOLD),
             ids::store_section(store, &spec.key),
@@ -517,5 +528,11 @@ fn header(store: Page, spec: &SectionSpec, first: bool, cx: &App) -> impl IntoEl
                 ids::store_section_count(store, &spec.key),
                 total.to_string(),
             ))
-        })
+        });
+    v_flex()
+        .w_full()
+        .when(!first, |col| col.pt_6())
+        .pb_4()
+        .child(title)
+        .when_some(spec.caption.as_ref(), |col, caption| col.child(caption(cx)))
 }

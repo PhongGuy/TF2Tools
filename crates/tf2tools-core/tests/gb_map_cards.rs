@@ -197,3 +197,33 @@ async fn installed_search_matches_catalogue_and_library_only_rows() {
     assert_eq!(search("old"), [99]);
     assert!(search("cp_alpha").is_empty());
 }
+
+#[tokio::test]
+async fn the_count_ignores_paging_and_follows_every_filter() {
+    let env = store_env().await;
+    seed(&env);
+    let count = |q: &GbMapQuery| env.client.gb_map_count(q).unwrap();
+    assert_eq!(count(&GbMapQuery::new(MD, 2)), 6, "the limit is ignored");
+    let first = env.client.gb_map_cards(&GbMapQuery::new(MD, 2)).unwrap();
+    let after = GbMapQuery::new(MD, 2).with_after(first[1].cursor.clone());
+    assert_eq!(count(&after), 6, "the cursor is ignored");
+    assert_eq!(count(&GbMapQuery::new(MD, 60).with_mature(true)), 7);
+    assert_eq!(count(&GbMapQuery::new(MD, 60).with_gamemode(Some(5373))), 3);
+    assert_eq!(count(&GbMapQuery::new(MD, 60).with_search("vex")), 2);
+    assert_eq!(count(&GbMapQuery::new(MD, 60).with_search("zzzq")), 0);
+}
+
+#[tokio::test]
+async fn the_count_matches_the_pages_in_both_shows() {
+    let env = store_env().await;
+    seed(&env);
+    for show in [GbMapShow::All, GbMapShow::Installed] {
+        let q = GbMapQuery::new(MD, 2).with_show(show);
+        let listed: usize = pages(&env, q.clone()).iter().map(Vec::len).sum();
+        assert_eq!(
+            env.client.gb_map_count(&q).unwrap(),
+            listed as u64,
+            "{show:?}"
+        );
+    }
+}

@@ -1,9 +1,14 @@
 //! The Maps page: serveme.tf's community maps in a searchable, sortable list, each one
 //! downloadable into `tf/maps`, and removable when TF2Tools put it there. A source strip
-//! switches to GameBanana's maps, browsed from the synced catalogue.
+//! switches between All (both sources in one view), serveme.tf and GameBanana's maps, the
+//! latter browsed from the synced catalogue.
 
+pub mod all_view;
 pub mod gb_tab;
 pub mod model;
+
+use std::cell::Cell;
+use std::rc::Rc;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonGroup, ButtonVariants as _};
@@ -43,6 +48,7 @@ use crate::widgets::scroll::{scroll_area, scroll_beside};
 use crate::widgets::search::search_input;
 use crate::widgets::store_error::error_line;
 use crate::widgets::{Named as _, labelled};
+use all_view::MapsAll;
 use gb_tab::GbMapsTab;
 use model::{MapRow, MapSort, SORTS, count_label, last_played_label, sort_label, visible};
 
@@ -79,26 +85,31 @@ type Labels = Entity<SelectState<Vec<LabelOption>>>;
 /// Where the Maps page lists maps from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MapsSource {
+    All,
     Serveme,
     GameBanana,
 }
 
 impl MapsSource {
-    pub const ALL: [MapsSource; 2] = [MapsSource::Serveme, MapsSource::GameBanana];
+    /// The chips' order in the source strip.
+    pub const ORDER: [MapsSource; 3] =
+        [MapsSource::All, MapsSource::Serveme, MapsSource::GameBanana];
 
-    /// The key in the source button's id.
+    /// The key in the source chip's id.
     pub fn key(self) -> &'static str {
         match self {
+            MapsSource::All => "all",
             MapsSource::Serveme => "serveme",
             MapsSource::GameBanana => "gamebanana",
         }
     }
 
-    /// The source button's label.
-    pub fn title(self) -> &'static str {
+    /// The source chip's label; the two sites are proper nouns and stay untranslated.
+    pub fn title(self) -> SharedString {
         match self {
-            MapsSource::Serveme => "serveme.tf",
-            MapsSource::GameBanana => "GameBanana",
+            MapsSource::All => tr!("maps.source.all"),
+            MapsSource::Serveme => "serveme.tf".into(),
+            MapsSource::GameBanana => "GameBanana".into(),
         }
     }
 }
@@ -107,6 +118,8 @@ impl MapsSource {
 /// is kept while hidden, so search, sort and scroll survive a trip to another page.
 pub struct MapsPage {
     rows: Vec<MapRow>,
+    /// Bumped whenever `rows` is replaced, so All re-sorts only for a new list.
+    rows_version: u64,
     /// Indexes into `rows` that pass the search, in sort order.
     shown: Vec<usize>,
     sort: MapSort,
@@ -116,8 +129,9 @@ pub struct MapsPage {
     syncing: bool,
     /// The page has asked for a fresh list, so a return does not fetch again.
     refreshed: bool,
-    // Whether the window is too narrow for the play columns; set each render.
-    compact: bool,
+    // Whether the window is too narrow for the play columns; set each render, and shared
+    // with All's column titles.
+    compact: Rc<Cell<bool>>,
     error: Option<Phrase>,
     downloading: Option<Running>,
     /// Bumped by every load; a load that lands under an older generation is dropped.
@@ -130,7 +144,8 @@ pub struct MapsPage {
     source: MapsSource,
     /// GameBanana's map tab, built the first time that source shows.
     gamebanana: Option<Entity<GbMapsTab>>,
-    hidden: bool,
+    /// The All source, built the first time it shows.
+    all: Option<MapsAll>,
     /// The language the search box and sort Select were titled in.
     language: &'static str,
     _subscriptions: Vec<Subscription>,
@@ -187,13 +202,14 @@ impl MapsPage {
         ];
         let mut page = Self {
             rows: Vec::new(),
+            rows_version: 0,
             shown: Vec::new(),
             sort: MapSort::Name,
             query: String::new(),
             loaded: false,
             syncing: false,
             refreshed: false,
-            compact: false,
+            compact: Rc::default(),
             error: None,
             downloading: None,
             load_generation: 0,
@@ -201,12 +217,14 @@ impl MapsPage {
             gb_scroll: ScrollHandle::new(),
             search,
             sort_select,
-            source: MapsSource::Serveme,
+            source: MapsSource::All,
             gamebanana: None,
-            hidden: false,
+            all: None,
             language: i18n::current(),
             _subscriptions: subscriptions,
         };
+        // All is built at once, as the page opens on it; GameBanana's own tab waits for its chip.
+        page.select_source(MapsSource::All, window, cx);
         page.reload(cx);
         page
     }
@@ -264,13 +282,16 @@ impl MapsPage {
     }
 
     /// Re-reads the states on return, since the player may have changed `tf/maps` meanwhile.
-    /// The GameBanana tab hides with the page.
+    /// Hides every built source while the page is away; showing it wakes only the selected one.
     pub fn set_hidden(&mut self, hidden: bool, cx: &mut Context<Self>) {
-        self.hidden = hidden;
-        if !hidden {
+        if hidden {
+            for source in MapsSource::ORDER {
+                self.set_source_hidden(source, true, cx);
+            }
+        } else {
             self.reload(cx);
+            self.set_source_hidden(self.source, false, cx);
         }
-        self.sync_tab_hidden(cx);
     }
 
     // The page is kept while other pages show, so a language switched meanwhile retitles the
@@ -285,25 +306,48 @@ impl MapsPage {
         });
         self.sort_select
             .update(cx, |select, cx| select.set_items(sort_rows(), window, cx));
+        if let Some(all) = &self.all {
+            all.search_input().update(cx, |input, cx| {
+                input.set_placeholder(tr!("maps.search"), window, cx)
+            });
+        }
     }
 
-    /// The source showing; serveme.tf when the page is made.
+    /// The source showing; All when the page is made.
     pub fn source(&self) -> MapsSource {
         self.source
     }
 
-    /// Shows `source`, building the GameBanana tab the first time, which reads its first page.
+    /// Shows `source`, building All or the GameBanana tab the first time it shows.
     pub fn select_source(
         &mut self,
         source: MapsSource,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.source = source;
+        // The source left behind sleeps as it would with the page away, so it drops its image
+        // wants and holds its re-reads until it shows again.
+        let left = std::mem::replace(&mut self.source, source);
+        if left != source {
+            self.set_source_hidden(left, true, cx);
+        }
         if source == MapsSource::GameBanana && self.gamebanana.is_none() {
             self.gamebanana = Some(cx.new(|cx| GbMapsTab::new(window, cx)));
         }
-        self.sync_tab_hidden(cx);
+        if source == MapsSource::All && self.all.is_none() {
+            let compact = Rc::clone(&self.compact);
+            let all = MapsAll::new(
+                &self.rows,
+                self.rows_version,
+                self.loaded,
+                compact,
+                window,
+                cx,
+            );
+            self.all = Some(all);
+        }
+        // A source the page hid when it went away wakes when the player picks it.
+        self.set_source_hidden(source, false, cx);
         cx.notify();
     }
 
@@ -312,19 +356,59 @@ impl MapsPage {
         self.gamebanana.clone()
     }
 
-    // Only a drawn tab holds image wants, so it shows only on a shown page under
-    // the GameBanana source.
-    fn sync_tab_hidden(&self, cx: &mut Context<Self>) {
-        let hidden = self.hidden || self.source != MapsSource::GameBanana;
-        if let Some(tab) = &self.gamebanana {
-            tab.update(cx, |tab, cx| tab.set_hidden(hidden, cx));
+    /// The All source, once built.
+    pub fn all(&self) -> Option<&MapsAll> {
+        self.all.as_ref()
+    }
+
+    /// The names All's serveme.tf section lists, in order; empty before All is built.
+    pub fn all_names(&self) -> Vec<String> {
+        self.all.as_ref().map_or_else(Vec::new, |all| {
+            all.shown()
+                .iter()
+                .map(|&i| self.rows[i].name.clone())
+                .collect()
+        })
+    }
+
+    /// Filters All's serveme section now and its GameBanana section after the search debounce.
+    pub fn set_all_search(&mut self, text: String, cx: &mut Context<Self>) {
+        if let Some(all) = self.all.as_mut() {
+            all.set_search(text, &self.rows, cx);
+        }
+        self.refresh_all(cx);
+        cx.notify();
+    }
+
+    // Brings All in line with the page's rows; All's search and a row load both come here.
+    fn refresh_all(&mut self, cx: &mut Context<Self>) {
+        if let Some(all) = self.all.as_mut() {
+            all.follow_serveme(&self.rows, self.rows_version, self.loaded, cx);
         }
     }
 
-    // As on the Add-on Store, a joined group of h-9 buttons.
+    // Only a drawn source holds image wants; serveme.tf's rows hold none, so it has nothing
+    // to hide.
+    fn set_source_hidden(&mut self, source: MapsSource, hidden: bool, cx: &mut Context<Self>) {
+        match source {
+            MapsSource::All => {
+                if let Some(all) = self.all.as_mut() {
+                    all.set_hidden(hidden, cx);
+                }
+            }
+            MapsSource::Serveme => {}
+            MapsSource::GameBanana => {
+                if let Some(tab) = &self.gamebanana {
+                    tab.update(cx, |tab, cx| tab.set_hidden(hidden, cx));
+                }
+            }
+        }
+    }
+
+    // As on the HUD Store, a joined group of h-9 chips.
     fn source_strip(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let buttons = MapsSource::ALL.map(|source| {
-            Button::new(ids::maps_source(source.key()))
+        let buttons = MapsSource::ORDER.map(|source| {
+            Button::new(ids::store_source_chip(Page::Maps, source.key()))
                 .label(source.title())
                 .h(px(36.))
                 .selected(self.source == source)
@@ -344,6 +428,7 @@ impl MapsPage {
         self.query = self.search.read(cx).value().to_string();
         self.shown = visible(&self.rows, &self.query, self.sort);
         self.list.reset(self.shown.len());
+        self.refresh_all(cx);
         cx.notify();
     }
 
@@ -369,7 +454,10 @@ impl MapsPage {
                     return;
                 }
                 match loaded {
-                    Ok(Some(rows)) => page.rows = rows,
+                    Ok(Some(rows)) => {
+                        page.rows = rows;
+                        page.rows_version += 1;
+                    }
                     Ok(None) => page.error = Some(Phrase::new(|| tr!("messages.maps.read"))),
                     Err(err) => page.error = Some(Phrase::new(move || err.description())),
                 }
@@ -618,11 +706,13 @@ impl MapsPage {
         ))
     }
 
-    fn column_titles(compact: bool, cx: &App) -> impl IntoElement {
+    fn column_titles(compact: bool, cx: &App) -> impl IntoElement + use<> {
         let cell = |width: f32, text: SharedString| {
             div().w(px(width)).flex_none().text_right().child(text)
         };
         h_flex()
+            .id(ids::MAPS_COLUMNS)
+            .test_support()
             .px_3()
             .pb_2()
             .gap_3()
@@ -640,14 +730,19 @@ impl MapsPage {
             .child(div().w(px(ACTION_WIDTH)).flex_none())
     }
 
-    fn empty_state(&self, cx: &App) -> impl IntoElement {
-        let text = if self.rows.is_empty() && (self.syncing || !self.loaded) {
+    // Why no serveme.tf row shows, first match wins: still loading, none at all, or the search.
+    fn empty_text(&self) -> SharedString {
+        if self.rows.is_empty() && (self.syncing || !self.loaded) {
             tr!("maps.empty.loading")
         } else if self.rows.is_empty() {
             tr!("maps.empty.none")
         } else {
             tr!("maps.empty.no_match")
-        };
+        }
+    }
+
+    fn empty_state(&self, cx: &App) -> impl IntoElement {
+        let text = self.empty_text();
         // A line longer than the column wraps, centred, rather than spilling past it.
         h_flex().justify_center().py_12().child(labelled(
             div()
@@ -786,7 +881,7 @@ fn map_row(
                 .font_weight(FontWeight::MEDIUM)
                 .child(map.name.clone()),
         )
-        .when(!shown_in.compact, |row| {
+        .when(!shown_in.compact.get(), |row| {
             row.child(cell(PLAYED_WIDTH, map.times_played.to_string()))
                 .child(cell(
                     LAST_WIDTH,
@@ -814,6 +909,7 @@ impl Render for MapsPage {
             .p(CONTENT_PADDING)
             .gap_4()
             .child(self.source_strip(cx));
+        self.compact.set(window.viewport_size().width < WIDE_WINDOW);
         // Only one source renders, so the tab's ids never meet the list's. The tab's toolbar
         // wraps in a short window, so the page scrolls to its Sync button or grid row, as the
         // Sound Store does; the grid keeps its own bar in the padding beside it.
@@ -835,12 +931,47 @@ impl Render for MapsPage {
                 .size_full()
                 .into_any_element();
         }
-        self.compact = window.viewport_size().width < WIDE_WINDOW;
         // The box can change without an event (a value set by code), so it is compared here.
         if self.search.read(cx).value().as_ref() != self.query {
             self.refilter(cx);
         }
         let missing = matches!(tf2_state(cx).read(cx), Tf2State::Missing { .. });
+        // Computed first because `self.all.as_mut()` below holds a mutable borrow of the page
+        // through `render_grid`; only All's serveme section reads it.
+        let serveme_empty = self.empty_text();
+        // All draws like the serveme.tf source, its search above, its grid scrolling itself.
+        if self.source == MapsSource::All
+            && let Some(all) = self.all.as_mut()
+        {
+            let muted = cx.theme().muted_foreground;
+            let search = div()
+                .id(ids::STORE_SEARCH)
+                .test_support()
+                .w(px(288.))
+                .child(search_input(all.search_input(), ids::STORE_SEARCH_CLEAR, muted, cx).h_9());
+            let banner = all.sync_banner(cx);
+            let grid = all.render_grid(!missing, serveme_empty, cx);
+            return page
+                .child(search)
+                .children(banner)
+                .when(missing, |page| {
+                    page.child(no_tf2_warning(ids::MAPS_NO_TF2, tr!("maps.no_tf2"), cx))
+                })
+                .children(self.error_line(cx))
+                .child(
+                    div()
+                        .id(ids::STORE_GRID_AREA)
+                        .flex_1()
+                        .min_h_0()
+                        .on_hover(cx.listener(|page, over: &bool, _, cx| {
+                            if let Some(all) = &page.all {
+                                all.set_pointer_over(*over, cx);
+                            }
+                        }))
+                        .child(grid),
+                )
+                .into_any_element();
+        }
         let body = if self.shown.is_empty() {
             self.empty_state(cx).into_any_element()
         } else {
@@ -861,7 +992,7 @@ impl Render for MapsPage {
                 v_flex()
                     .flex_1()
                     .min_h_0()
-                    .child(Self::column_titles(self.compact, cx))
+                    .child(Self::column_titles(self.compact.get(), cx))
                     .child(body),
             )
             .into_any_element()

@@ -679,6 +679,10 @@ maps:
   search: "搜索地图…"
   no_tf2: "请在设置中指定 TF2 文件夹以下载地图。"
   serveme_info: "由 serveme.tf 托管的社区地图。下载的地图会放入 TF2 的 maps 文件夹。"
+  all:
+    not_synced: "尚未同步"
+  source:
+    all: "全部"
   sort:
     title: "排序："
     name: "名称"

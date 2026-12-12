@@ -657,6 +657,10 @@ maps:
   search: "Search maps..."
   no_tf2: "Set the TF2 folder in Settings to download maps."
   serveme_info: "Community maps hosted by serveme.tf. Downloads go into TF2's maps folder."
+  all:
+    not_synced: "Not synced yet"
+  source:
+    all: "All"
   sort:
     title: "Sort:"
     name: "Name"

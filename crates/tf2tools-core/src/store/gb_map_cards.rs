@@ -194,6 +194,26 @@ impl StoreClient {
             })
             .map_err(database)
     }
+
+    /// How many cards `q` lists across all its pages; `after` and `limit` are ignored.
+    /// Blocking.
+    pub fn gb_map_count(&self, q: &GbMapQuery) -> Result<u64, QueryError> {
+        // Count the page query itself, rewound to the first page and unbounded, so the
+        // count can never drift from the filters the pages apply.
+        let mut whole = q.clone();
+        whole.after = None;
+        whole.limit = u32::MAX;
+        let (sql, params) = match whole.show {
+            GbMapShow::All => catalogue_sql(&whole),
+            GbMapShow::Installed => installed_sql(&whole),
+        };
+        let sql = format!("SELECT COUNT(*) FROM ({sql})");
+        let n: i64 = self
+            .db
+            .read(|conn| conn.query_row(&sql, rusqlite::params_from_iter(&params), |r| r.get(0)))
+            .map_err(database)?;
+        Ok(u64::try_from(n).unwrap_or(0))
+    }
 }
 
 /// The catalogue page query and its parameters. Browsing walks one of migration 20's
