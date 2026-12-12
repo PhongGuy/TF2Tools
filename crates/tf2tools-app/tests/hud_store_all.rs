@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use crate::support;
 
-use gpui_kit::{AnyWindowHandle, AppContext as _, Entity, ListOffset, TestAppContext, px};
+use gpui_kit::{AnyWindowHandle, Entity, ListOffset, TestAppContext, px};
 use tf2tools_app::ids;
 use tf2tools_app::pages::hud_store::all_view::{AllView, AllViewEvent};
 use tf2tools_app::pages::hud_store::curated::Facet;

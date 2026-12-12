@@ -405,8 +405,9 @@ impl Render for AllView {
             h_flex()
                 .gap_3()
                 .text_sm()
+                // The text takes the room left of Retry, so a long error wraps and Retry stays.
                 .child(labelled(
-                    div().text_color(line.color),
+                    div().flex_1().min_w_0().text_color(line.color),
                     ids::store_section_empty(STORE, key),
                     line.text.clone(),
                 ))

@@ -3,7 +3,7 @@ use crate::support;
 use std::collections::BTreeSet;
 use std::time::Duration;
 
-use gpui_kit::{AnyWindowHandle, AppContext as _, Entity, ListOffset, TestAppContext, px};
+use gpui_kit::{AnyWindowHandle, Entity, ListOffset, TestAppContext, px};
 use tf2tools_app::ids;
 use tf2tools_app::pages::hud_store::curated::{Facet, Os};
 use tf2tools_app::pages::hud_store::{HudStorePage, HudStoreSource};
