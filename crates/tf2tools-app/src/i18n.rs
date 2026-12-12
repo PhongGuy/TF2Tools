@@ -1831,6 +1831,11 @@ mod tests {
             "GameBanana",
             "a proper noun, the source button",
         ),
+        (
+            "pages/maps/mod.rs",
+            "All",
+            "the All source's title until its chip is drawn through the locale",
+        ),
         ("pages/hud_store/curated.rs", "Windows", OS_NAME),
         ("pages/hud_store/curated.rs", "Mac", OS_NAME),
         ("pages/hud_store/curated.rs", "Linux", OS_NAME),

@@ -8,7 +8,7 @@ use gpui_kit::{AppContext as _, ElementId, Entity, ScrollDelta, TestAppContext, 
 use tf2tools_app::ids;
 use tf2tools_app::maps_sync::{MapsRunner, MapsSync};
 use tf2tools_app::pages::maps::gb_tab::GbMapsTab;
-use tf2tools_app::pages::maps::{MapListSource, MapsPage};
+use tf2tools_app::pages::maps::{MapListSource, MapsPage, MapsSource};
 use tf2tools_app::pages::profiles::probe::Tf2Probe;
 use tf2tools_app::services::Tf2State;
 use tf2tools_app::shell::route::Page;
@@ -141,6 +141,26 @@ pub fn open_gamebanana(
         .expect("the tab is built on first show");
     super::wait_real(cx, "the first map page", |cx| {
         cx.update(|cx| tab.read(cx).is_loaded())
+    });
+    super::settle(cx, s.win);
+    tab
+}
+
+/// Shows the All source and returns its GameBanana tab once its first page is counted.
+pub fn open_all(
+    cx: &mut TestAppContext,
+    s: &super::ShellWindow,
+    page: &Entity<MapsPage>,
+) -> Entity<GbMapsTab> {
+    cx.update_window(s.win, |_, window, cx| {
+        page.update(cx, |p, cx| p.select_source(MapsSource::All, window, cx))
+    })
+    .unwrap();
+    let tab = cx
+        .update(|cx| page.read(cx).all().map(|all| all.gamebanana().clone()))
+        .expect("All is built on first show");
+    super::wait_real(cx, "All's GameBanana section", |cx| {
+        cx.update(|cx| tab.read(cx).is_loaded() && tab.read(cx).shown().is_some())
     });
     super::settle(cx, s.win);
     tab
