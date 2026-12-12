@@ -1,8 +1,9 @@
 use crate::support;
 
 use std::collections::BTreeSet;
+use std::time::Duration;
 
-use gpui_kit::{AnyWindowHandle, Entity, ListOffset, TestAppContext, px};
+use gpui_kit::{AnyWindowHandle, AppContext as _, Entity, ListOffset, TestAppContext, px};
 use tf2tools_app::ids;
 use tf2tools_app::pages::hud_store::curated::{Facet, Os};
 use tf2tools_app::pages::hud_store::{HudStorePage, HudStoreSource};
@@ -182,4 +183,46 @@ fn a_flag_in_all_opens_curated_with_it_selected(cx: &mut TestAppContext) {
         .update(|cx| page.read(cx).curated())
         .expect("the curated tab");
     assert!(cx.update(|cx| tab.read(cx).filter().is_selected(Facet::Flag, "menus")));
+}
+
+#[gpui_kit::test]
+fn leaving_all_by_a_card_chip_releases_its_pointer_hold(cx: &mut TestAppContext) {
+    let (hub, runs) = support::fake_hub(cx);
+    let (env, _server, win, page) = open(cx);
+    wait_all(cx, &page);
+    let all = cx.update(|cx| page.read(cx).all()).expect("the All view");
+    let grid = cx.update(|cx| all.read(cx).gamebanana().clone());
+    // Bring the GameBanana card into view, rest the pointer on it, then click its tag: the
+    // click leaves All under a still pointer, so All never sees the pointer go.
+    let state = cx.update(|cx| all.read(cx).grid().list_state().clone());
+    let rows = cx.update(|cx| all.read(cx).grid().rows().len());
+    state.scroll_to(ListOffset {
+        item_ix: rows - 1,
+        offset_in_item: px(0.),
+    });
+    support::settle(cx, win);
+    let id = StoreItemId::GameBanana(GbId::new(7));
+    let card = ids::store_card(StoreKind::GameBananaHuds, &id);
+    let over = support::bounds_of(cx, win, card).unwrap().center();
+    support::point_at(cx, win, over);
+    support::click_id(
+        cx,
+        win,
+        ids::store_card_tag(StoreKind::GameBananaHuds, &id, 0),
+    );
+    assert_eq!(source(cx, &page), HudStoreSource::GameBanana);
+
+    cx.update(|cx| hub.update(cx, |h, cx| h.start(StoreKind::GameBananaHuds, false, cx)));
+    let run = runs.recv_timeout(Duration::from_secs(5)).unwrap();
+    support::seed_gb_huds(&env, &[(9, "ToonHUD")]);
+    run.report(1, 2);
+    for _ in 0..15 {
+        support::next_repaint(cx);
+    }
+    // Back on All with the pointer on its chip, away from the cards: the held re-read runs.
+    support::click_id(cx, win, chip("all"));
+    support::wait_hub(cx, "All's owed re-query", |cx| {
+        cx.update(|cx| grid.read(cx).requeries() >= 1)
+    });
+    run.finish(Ok(tf2tools_app::sync::SyncSummary::default()));
 }

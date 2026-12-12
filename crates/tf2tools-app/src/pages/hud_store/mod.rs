@@ -86,7 +86,12 @@ impl HudStorePage {
 
     /// Shows `source`, building its body the first time.
     pub fn select(&mut self, source: HudStoreSource, window: &mut Window, cx: &mut Context<Self>) {
-        self.source = source;
+        // The source left behind sleeps as it would with the page away, so it drops its image
+        // wants and holds its re-reads until it shows again.
+        let left = std::mem::replace(&mut self.source, source);
+        if left != source {
+            self.set_source_hidden(left, true, cx);
+        }
         match source {
             HudStoreSource::All => {
                 if self.all.is_none() {

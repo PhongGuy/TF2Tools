@@ -306,6 +306,20 @@ pub fn click_id(cx: &mut TestAppContext, win: AnyWindowHandle, id: impl Into<Ele
     settle(cx, win);
 }
 
+/// Moves the pointer to `at`, as a player's mouse would, then settles.
+pub fn point_at(cx: &mut TestAppContext, win: AnyWindowHandle, at: gpui_kit::Point<Pixels>) {
+    cx.update_window(win, |_, w, cx| {
+        let moved = gpui_kit::MouseMoveEvent {
+            position: at,
+            pressed_button: None,
+            modifiers: gpui_kit::Modifiers::default(),
+        };
+        let _ = w.dispatch_event(gpui_kit::InputEvent::to_platform_input(moved), cx);
+    })
+    .unwrap();
+    settle(cx, win);
+}
+
 /// Clicks a card's Apply, waits for the summary, then confirms it.
 pub fn click_apply(cx: &mut TestAppContext, win: AnyWindowHandle, id: &tf2tools_core::ProfileId) {
     click_id(cx, win, tf2tools_app::ids::profile_card_apply(id));
