@@ -14,6 +14,7 @@ mod addon_feed;
 mod addon_store;
 mod addon_store_all;
 mod addon_store_catalogue;
+mod addon_store_chips;
 mod addon_store_download;
 mod addon_store_gamebanana;
 mod addon_store_model;

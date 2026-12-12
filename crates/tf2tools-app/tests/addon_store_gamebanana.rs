@@ -9,9 +9,10 @@ use gpui_kit::{Entity, TestAppContext};
 use tf2tools_app::favorites::Favorites;
 use tf2tools_app::ids;
 use tf2tools_app::mature::MatureAddons;
-use tf2tools_app::pages::addon_store::AddonStoreTab;
+use tf2tools_app::pages::addon_store::AddonStoreSource;
 use tf2tools_app::pages::addon_store::catalogue_tab::CatalogueTab;
 use tf2tools_app::pages::addon_store::gamebanana_tab::search_placeholder;
+use tf2tools_app::shell::route::Page;
 use tf2tools_app::store_grid::SEARCH_DEBOUNCE;
 use tf2tools_core::{AddonSection, GbId, StoreItemId, StoreKind};
 
@@ -40,23 +41,17 @@ fn set_tag(cx: &mut TestAppContext, tab: &Entity<CatalogueTab>, tag: Option<&str
 }
 
 #[gpui_kit::test]
-fn the_store_opens_on_mastercomfig_with_a_tab_per_section(cx: &mut TestAppContext) {
+fn the_store_opens_on_mastercomfig_with_three_chips(cx: &mut TestAppContext) {
     let (env, server) = (support::env(), support::StoreServer::start());
     let w = window(cx, &env, &server, |_| {});
     assert_eq!(
-        cx.update(|cx| w.page.read(cx).tab()),
-        AddonStoreTab::Mastercomfig
+        cx.update(|cx| w.page.read(cx).source()),
+        AddonStoreSource::Mastercomfig
     );
-    assert!(support::present(
-        cx,
-        w.win,
-        ids::addon_store_tab("mastercomfig")
-    ));
-    for section in AddonSection::ALL {
+    for key in ["all", "mastercomfig", "gamebanana"] {
         assert!(
-            support::present(cx, w.win, ids::addon_store_tab(section.key())),
-            "{}",
-            section.key()
+            support::present(cx, w.win, ids::store_source_chip(Page::AddonStore, key)),
+            "{key}"
         );
     }
     assert!(support::present(cx, w.win, ids::ADDON_STORE_INFO));
@@ -419,18 +414,18 @@ fn the_search_placeholder_names_the_tab_as_its_title_does() {
     assert_eq!(placeholder("gamefiles"), "Search Game files...");
 }
 
-// At the shell's content width in an 800 px window (the app's minimum), every tab shows whole
+// At the shell's content width in an 800 px window (the app's minimum), every chip shows whole
 // inside the page's padding instead of running past the grid.
 #[gpui_kit::test]
-fn every_tab_fits_a_narrow_page(cx: &mut TestAppContext) {
+fn every_chip_fits_a_narrow_page(cx: &mut TestAppContext) {
     let (env, server) = (support::env(), support::StoreServer::start());
     let w = window(cx, &env, &server, |_| {});
     let width = gpui_kit::px(544.);
     cx.simulate_window_resize(w.win, gpui_kit::size(width, gpui_kit::px(600.)));
     let padding = tf2tools_app::shell::CONTENT_PADDING;
-    let keys = std::iter::once("mastercomfig").chain(AddonSection::ALL.iter().map(|s| s.key()));
-    for key in keys {
-        let tab = support::bounds_of(cx, w.win, ids::addon_store_tab(key)).unwrap();
+    for key in ["all", "mastercomfig", "gamebanana"] {
+        let chip = ids::store_source_chip(Page::AddonStore, key);
+        let tab = support::bounds_of(cx, w.win, chip).unwrap();
         assert!(
             tab.left() >= padding && tab.right() <= width - padding,
             "tab {key} spans {:?}..{:?}",

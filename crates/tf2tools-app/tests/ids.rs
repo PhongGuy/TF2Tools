@@ -125,8 +125,8 @@ fn addon_store_ids_are_stable() {
     assert_eq!(ids::ADDON_STORE_TAG, "addon-store-tag");
     assert_eq!(ids::ADDON_STORE_INFO, "addon-store-info");
     assert_eq!(ids::ADDON_STORE_NO_TF2, "addon-store-no-tf2");
-    assert_eq!(ids::ADDON_STORE_TAB_GROUP, "addon-store-tab-group");
-    assert_eq!(ids::ADDON_STORE_SECTION_TABS, "addon-store-section-tabs");
+    assert_eq!(ids::ADDON_STORE_SOURCES, "addon-store-sources");
+    assert_eq!(ids::ADDON_SECTION, "addon-section");
     let flat = StoreItemId::Addon(AddonName::new("mastercomfig-addon-flat-mouse.vpk").unwrap());
     assert_eq!(
         name(ids::store_state(StoreKind::Addons, &flat)),
@@ -782,11 +782,10 @@ fn profile_editor_ids_are_stable() {
 }
 
 #[test]
-fn addon_store_tab_and_card_ids_are_keyed_by_section_and_item() {
-    assert_eq!(name(ids::addon_store_tab("skins")), "addon-store-tab:skins");
+fn addon_store_chip_and_card_ids_are_keyed_by_source_and_item() {
     assert_eq!(
-        name(ids::addon_store_tab("mastercomfig")),
-        "addon-store-tab:mastercomfig"
+        name(ids::store_source_chip(Page::AddonStore, "mastercomfig")),
+        "store-source-chip:addon-store:mastercomfig"
     );
     assert_eq!(
         name(ids::addon_gb_card("effects", GbId::new(12592))),

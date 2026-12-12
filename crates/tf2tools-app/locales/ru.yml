@@ -290,6 +290,8 @@ common:
     days_ago: { one: "%{count} день назад", few: "%{count} дня назад", many: "%{count} дней назад" }
 
 addon_store:
+  source:
+    all: "Все"
   downloads: { one: "%{count} загрузка", few: "%{count} загрузки", many: "%{count} загрузок" }
   card:
     by: "автор: %{author}"

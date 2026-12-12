@@ -583,6 +583,11 @@ impl CatalogueTab {
         self.requeries
     }
 
+    /// Whether the pointer rests on the drawn cards, holding a sync's re-reads.
+    pub fn pointer_over(&self) -> bool {
+        self.pointer_over
+    }
+
     /// Notes the pointer entering or leaving the drawn cards. While it is over them a sync's
     /// re-reads are owed instead of run, so no card moves under it; leaving runs the owed one.
     pub fn set_pointer_over(&mut self, over: bool, cx: &mut Context<Self>) {

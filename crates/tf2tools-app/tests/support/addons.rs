@@ -114,6 +114,7 @@ pub fn shown(cx: &mut TestAppContext, tab: &Entity<CatalogueTab>) -> Vec<u64> {
 }
 
 use tf2tools_app::ids;
+use tf2tools_app::shell::route::Page;
 
 /// An Add-on Store window with TF2 found, `seed` run before the page opens.
 pub fn window(
@@ -126,18 +127,31 @@ pub fn window(
     super::addon_store_window(cx, env, server, state, |env, _| seed(env))
 }
 
-/// Shows GameBanana section `key` and returns its tab once its first page landed.
+/// Shows the GameBanana chip narrowed to section `key` and returns its tab once that
+/// section's first page landed.
 pub fn open_section(
     cx: &mut TestAppContext,
     w: &super::AddonStoreWindow,
     key: &str,
 ) -> Entity<CatalogueTab> {
-    super::click_id(cx, w.win, ids::addon_store_tab(key));
-    let section = AddonSection::by_key(key).unwrap();
+    let chip = ids::store_source_chip(Page::AddonStore, "gamebanana");
+    super::click_id(cx, w.win, chip.clone());
     let tab = cx
-        .update(|cx| w.page.read(cx).gamebanana(section))
+        .update(|cx| w.page.read(cx).gamebanana())
         .expect("the tab is built on first show");
     settled(cx, &tab);
+    super::settle(cx, w.win);
+    super::click_id(cx, w.win, ids::ADDON_SECTION);
+    super::click_id(cx, w.win, ids::select_option(ids::ADDON_SECTION, key));
+    // The picked row closes over the cards; rest the pointer back on the chip, where a tab
+    // click used to leave it, so no test starts under a pointer hold.
+    let rest = super::bounds_of(cx, w.win, chip).unwrap().center();
+    super::point_at(cx, w.win, rest);
+    super::wait_real(cx, "the section", |cx| {
+        cx.update(|cx| {
+            tab.read(cx).section().map(|s| s.key()) == Some(key) && tab.read(cx).is_loaded()
+        })
+    });
     super::settle(cx, w.win);
     tab
 }

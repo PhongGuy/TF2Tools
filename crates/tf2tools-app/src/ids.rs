@@ -834,13 +834,8 @@ pub const ADDON_STORE_INFO: &str = "addon-store-info";
 pub const ADDON_STORE_INFO_TEXT: &str = "addon-store-info-text";
 /// The Add-on Store's "TF2 not found" warning, present only without a TF2 install.
 pub const ADDON_STORE_NO_TF2: &str = "addon-store-no-tf2";
-/// The Add-on Store's tab strip: mastercomfig, then one tab per GameBanana section. The
-/// sections wrap to a second line when the page is narrower than the strip.
-pub const ADDON_STORE_TABS: &str = "addon-store-tabs";
-/// The mastercomfig tab's group inside `ADDON_STORE_TABS`.
-pub const ADDON_STORE_TAB_GROUP: &str = "addon-store-tab-group";
-/// The GameBanana sections' joined group of tabs inside `ADDON_STORE_TABS`.
-pub const ADDON_STORE_SECTION_TABS: &str = "addon-store-section-tabs";
+/// The Add-on Store's source chips: All, mastercomfig and GameBanana.
+pub const ADDON_STORE_SOURCES: &str = "addon-store-sources";
 /// Wraps a GameBanana add-on tab's search input.
 pub const ADDON_SEARCH: &str = "addon-search";
 /// The x inside a GameBanana add-on tab's search box that empties it; present only while it holds text.
@@ -3675,11 +3670,6 @@ pub fn map_remove(name: &str) -> ElementId {
 /// A row's state, labelled "Downloaded" or "In game": "map-state:<name>".
 pub fn map_state(name: &str) -> ElementId {
     keyed("map-state", name)
-}
-
-/// An Add-on Store tab: "addon-store-tab:<key>", the key being "mastercomfig" or a section key.
-pub fn addon_store_tab(key: &str) -> ElementId {
-    keyed("addon-store-tab", key)
 }
 
 /// A GameBanana add-on tab's Favorites toggle: "addon-favorites-filter:<section>".

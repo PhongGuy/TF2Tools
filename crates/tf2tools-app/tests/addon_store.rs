@@ -70,7 +70,7 @@ fn the_page_shows_v5_s_header_and_card_states(cx: &mut TestAppContext) {
         cx,
         w.win,
         ids::page(Page::AddonStore),
-        ids::addon_store_tab("mastercomfig"),
+        ids::store_source_chip(Page::AddonStore, "mastercomfig"),
     );
     assert!(!support::present(cx, w.win, ids::ADDON_STORE_NO_TF2));
     assert_eq!(
@@ -550,7 +550,7 @@ fn a_fixed_height_card_keeps_its_footer_inside_its_cell(cx: &mut TestAppContext)
 }
 
 #[gpui_kit::test]
-fn a_card_cell_past_the_loaded_add_ons_draws_empty(cx: &mut TestAppContext) {
+fn a_card_cell_past_the_loaded_add_ons_does_not_panic(cx: &mut TestAppContext) {
     let (env, server) = (support::env(), support::StoreServer::start());
     let uri = server.uri();
     let (_win, host) = support::addons::addons_window(

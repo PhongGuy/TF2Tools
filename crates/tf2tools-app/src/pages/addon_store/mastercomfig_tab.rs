@@ -178,6 +178,11 @@ impl MastercomfigTab {
         }
     }
 
+    /// Whether the tab sleeps with its page or behind the GameBanana chip.
+    pub fn is_hidden(&self) -> bool {
+        self.hidden
+    }
+
     /// Whether the Favorites filter is on.
     pub fn favorites_only(&self) -> bool {
         self.favorites_only

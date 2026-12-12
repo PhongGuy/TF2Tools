@@ -315,6 +315,8 @@ common:
     days_ago: { one: "hace %{count} día", other: "hace %{count} días" }
 
 addon_store:
+  source:
+    all: "Todo"
   downloads: { one: "%{count} descarga", other: "%{count} descargas" }
   card:
     by: "por %{author}"

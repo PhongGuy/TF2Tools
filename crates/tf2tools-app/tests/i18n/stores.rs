@@ -263,14 +263,17 @@ fn a_kept_addon_gamebanana_error_follows_a_language_switch(cx: &mut TestAppConte
         "ALTER TABLE store_gb_addons RENAME TO store_gb_addons_hidden",
     );
     support::click_id(cx, s.win, ids::nav(Page::AddonStore));
-    support::click_id(cx, s.win, ids::addon_store_tab("textures"));
-    let section = AddonSection::by_key("textures").unwrap();
+    support::click_id(
+        cx,
+        s.win,
+        ids::store_source_chip(Page::AddonStore, "gamebanana"),
+    );
     let page = cx
         .update(|cx| s.shell.read(cx).addon_store_page())
         .expect("the Add-on Store");
     let tab = cx
-        .update(|cx| page.read(cx).gamebanana(section))
-        .expect("the textures tab");
+        .update(|cx| page.read(cx).gamebanana())
+        .expect("the GameBanana tab");
     support::wait_real(cx, "the failed read", |cx| {
         cx.update(|cx| tab.read(cx).error().is_some())
     });
@@ -509,15 +512,33 @@ fn addon_store_reads_in(cx: &mut TestAppContext, lang: &str) {
             Some("Обновить"),
             "the Russian store refresh",
         );
+        let chip = |key| ids::store_source_chip(Page::AddonStore, key);
         assert_eq!(
-            support::label_of(cx, w.win, ids::addon_store_tab("mastercomfig")).as_deref(),
-            Some("mastercomfig"),
-            "the Russian addon store tab mastercomfig",
+            support::label_of(cx, w.win, chip("all")).as_deref(),
+            Some("Все"),
+            "the Russian addon store chip all",
         );
         assert_eq!(
-            support::label_of(cx, w.win, ids::addon_store_tab("skins")).as_deref(),
+            support::label_of(cx, w.win, chip("mastercomfig")).as_deref(),
+            Some("mastercomfig"),
+            "the Russian addon store chip mastercomfig",
+        );
+        assert_eq!(
+            support::label_of(cx, w.win, chip("gamebanana")).as_deref(),
+            Some("GameBanana"),
+            "the Russian addon store chip gamebanana",
+        );
+        support::click_id(cx, w.win, chip("gamebanana"));
+        let tab = cx.update(|cx| w.page.read(cx).gamebanana()).unwrap();
+        addons::settled(cx, &tab);
+        support::settle(cx, w.win);
+        // The Skins row's title is what the Select shows once it is picked.
+        support::click_id(cx, w.win, ids::ADDON_SECTION);
+        support::click_id(cx, w.win, ids::select_option(ids::ADDON_SECTION, "skins"));
+        assert_eq!(
+            shown_text(cx, w.win, ids::ADDON_SECTION).as_deref(),
             Some("Скины"),
-            "the Russian addon store tab skins",
+            "the Russian addon store section skins",
         );
     }
 

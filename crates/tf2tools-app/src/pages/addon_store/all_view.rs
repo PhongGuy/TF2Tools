@@ -188,13 +188,9 @@ impl AllView {
     pub fn set_hidden(&mut self, hidden: bool, cx: &mut Context<Self>) {
         self.hidden = hidden;
         // A chip click leaves All under a still pointer, so the cards never report it gone;
-        // hiding lets go of the hold, and the owed re-read runs once All shows again.
-        self.gamebanana.update(cx, |tab, cx| {
-            if hidden {
-                tab.set_pointer_over(false, cx);
-            }
-            tab.set_hidden(hidden, cx);
-        });
+        // hiding the tab lets go of the hold, and the owed re-read runs once All shows again.
+        self.gamebanana
+            .update(cx, |tab, cx| tab.set_hidden(hidden, cx));
         // The grid keeps its drawn ranges, so nothing re-fires `on_visible` on return; ask
         // for the drawn cards' images here, including any scroll made while hidden.
         if !hidden {

@@ -1844,6 +1844,11 @@ mod tests {
             "a proper noun, the section title",
         ),
         (
+            "pages/addon_store/mod.rs",
+            "GameBanana",
+            "a proper noun, the source chip",
+        ),
+        (
             "pages/hud_store/bodies.rs",
             "GameBanana",
             "a proper noun, the link button",
