@@ -40,9 +40,10 @@ use crate::widgets::store_error::store_error_line;
 /// v5's placeholder cards while the store loads or a sync fills it.
 const SKELETON_CARDS: usize = 6;
 
-/// A card's height in All: py-6, the 16 px header and its pb-2, gap-6, two 20 px description
-/// lines with the 16 px size row (mt-2) and pb-2, gap-6, then the 32 px footer button.
-pub const MC_CARD_HEIGHT: Pixels = px(48. + 24. + 24. + 40. + 8. + 16. + 8. + 24. + 32.);
+/// A card's height in All: py-6 and the 1 px borders, the header (its 21 px release badge) and
+/// pb-2, gap-6, two 22.5 px description lines with the 16 px size row (mt-2) and pb-2, gap-6,
+/// then the 32 px footer button.
+pub const MC_CARD_HEIGHT: Pixels = px(50. + 29. + 24. + 45. + 8. + 16. + 8. + 24. + 32.);
 
 /// The mastercomfig source. It reloads when TF2's state changes or an addon sync ends.
 pub struct MastercomfigTab {
@@ -200,12 +201,16 @@ impl MastercomfigTab {
         self.error.is_some()
     }
 
-    /// One card at All's fixed height (description clamped to two lines), for `items()[ix]`.
+    /// One card at All's fixed height (description clamped to two lines), for `items()[ix]`;
+    /// an empty cell past the loaded items.
     pub fn card_cell(this: &Entity<Self>, ix: usize, cx: &mut App) -> AnyElement {
         let blocked = any_busy(cx);
         let updates = AddonUpdates::global(cx);
         let tab = this.read(cx);
-        let item = &tab.items[ix];
+        // A reload that shrank the list can land before All rebuilds its sections.
+        let Some(item) = tab.items.get(ix) else {
+            return div().into_any_element();
+        };
         let (state, installing) = tab.card_state(item, &updates, cx);
         addon_card(item, state, installing, blocked, this.downgrade(), true, cx)
     }

@@ -362,6 +362,10 @@ addon_store:
     textures: "搜索纹理…"
     gamefiles: "搜索游戏文件…"
     items: "搜索插件…"
+  all:
+    sections_synced: "已同步 %{synced}/%{total} 个分区"
+    not_synced: "尚未同步"
+    search: "搜索插件…"
 
 hud_store:
   added: "添加于 %{date}"

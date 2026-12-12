@@ -1662,6 +1662,7 @@ mod tests {
         "pages/addon_store/gamebanana_tab.rs",
         "pages/addon_store/catalogue_tab.rs",
         "pages/addon_store/mastercomfig_tab.rs",
+        "pages/addon_store/all_view.rs",
         "gb_addon_installs.rs",
         "./store_detail.rs",
         "./store_download.rs",
@@ -1836,6 +1837,11 @@ mod tests {
             "pages/hud_store/mod.rs",
             "GameBanana",
             "a proper noun, the source tab",
+        ),
+        (
+            "pages/addon_store/all_view.rs",
+            "GameBanana",
+            "a proper noun, the section title",
         ),
         (
             "pages/hud_store/bodies.rs",

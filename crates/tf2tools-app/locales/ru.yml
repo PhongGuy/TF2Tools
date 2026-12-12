@@ -338,6 +338,10 @@ addon_store:
     textures: "Поиск текстур..."
     gamefiles: "Поиск файлов игры..."
     items: "Поиск дополнений..."
+  all:
+    sections_synced: "Синхронизировано разделов: %{synced} из %{total}"
+    not_synced: "Ещё не синхронизировано"
+    search: "Поиск дополнений..."
 
 hud_store:
   added: "Добавлено %{date}"

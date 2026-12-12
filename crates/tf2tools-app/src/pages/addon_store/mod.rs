@@ -1,6 +1,7 @@
 //! The Add-on Store page: a mastercomfig tab of addons with Download, Update and Installed
 //! states, then one tab per GameBanana section.
 
+pub mod all_view;
 pub mod card;
 pub mod catalogue_tab;
 pub mod gamebanana_tab;

@@ -365,6 +365,10 @@ addon_store:
     textures: "Rechercher des textures..."
     gamefiles: "Rechercher des fichiers de jeu..."
     items: "Rechercher des add-ons..."
+  all:
+    sections_synced: "%{synced} sur %{total} sections synchronisées"
+    not_synced: "Pas encore synchronisé"
+    search: "Rechercher des add-ons..."
 
 hud_store:
   added: "Ajouté le %{date}"

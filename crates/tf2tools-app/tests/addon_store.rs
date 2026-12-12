@@ -532,5 +532,44 @@ fn a_fixed_height_card_keeps_its_footer_inside_its_cell(cx: &mut TestAppContext)
     let card = support::bounds_of(cx, win, ids::store_card(StoreKind::Addons, &id)).unwrap();
     let button = support::bounds_of(cx, win, ids::store_download(StoreKind::Addons, &id)).unwrap();
     assert!((card.size.height - MC_CARD_HEIGHT).abs() < gpui_kit::px(1.));
-    assert!(button.bottom() <= card.bottom());
+    // Pinned from both sides: the footer ends one bottom padding (py-6) above the card's edge,
+    // so nothing overflows, and the clamped description sits its fixed distance (size row,
+    // pb-2, gap-6) above the footer, so a too-tall constant leaves no slack between them.
+    let gap = card.bottom() - button.bottom();
+    assert!(
+        (gap - gpui_kit::px(24.)).abs() <= gpui_kit::px(1.),
+        "gap {gap:?}"
+    );
+    let description =
+        support::bounds_of(cx, win, ids::store_description(StoreKind::Addons, &id)).unwrap();
+    let slack = button.top() - description.bottom();
+    assert!(
+        (slack - gpui_kit::px(56.)).abs() <= gpui_kit::px(1.),
+        "slack {slack:?}"
+    );
+}
+
+#[gpui_kit::test]
+fn a_card_cell_past_the_loaded_add_ons_draws_empty(cx: &mut TestAppContext) {
+    let (env, server) = (support::env(), support::StoreServer::start());
+    let uri = server.uri();
+    let (_win, host) = support::addons::addons_window(
+        cx,
+        &env,
+        &server,
+        move |env| support::seed_addons(env, &uri, &[(FLAT, "Flat Mouse", "v1")]),
+        |window, cx| {
+            let tab = cx.new(|cx| MastercomfigTab::new(window, cx));
+            support::addons::McCellHost::new(tab, cx)
+        },
+    );
+    support::wait_real(cx, "the load", |cx| {
+        cx.update(|cx| host.read(cx).tab().read(cx).is_loaded())
+    });
+    // A reload that shrinks the list lands before All rebuilds its sections; the stale index
+    // must not panic.
+    cx.update(|cx| {
+        let tab = host.read(cx).tab().clone();
+        drop(MastercomfigTab::card_cell(&tab, 5, cx));
+    });
 }

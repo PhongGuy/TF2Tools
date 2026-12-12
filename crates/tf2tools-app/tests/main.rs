@@ -12,6 +12,7 @@ mod activity;
 mod add_to_profile;
 mod addon_feed;
 mod addon_store;
+mod addon_store_all;
 mod addon_store_catalogue;
 mod addon_store_download;
 mod addon_store_gamebanana;
