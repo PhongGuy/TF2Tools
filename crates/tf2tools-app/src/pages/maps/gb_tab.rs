@@ -561,7 +561,7 @@ impl GbMapsTab {
         }
         self.entry_states = states;
         if self.show == GbMapShow::Installed {
-            self.requery(cx);
+            self.relist(cx);
         }
     }
 
@@ -624,11 +624,11 @@ impl GbMapsTab {
             None => self.query(),
         };
         let reading = run_blocking(cx, move |s| {
-            let count = first.then(|| s.store.gb_map_count(&query));
             let page = s
                 .store
                 .gb_map_cards(&query)
                 .map_err(|e| describe_store_status(&e).into_op(tr!("messages.action.load_maps")))?;
+            let count = first.then(|| s.store.gb_map_count(&query));
             Ok((page, count))
         });
         cx.spawn(async move |tab, cx| {
@@ -709,13 +709,26 @@ impl GbMapsTab {
         }
     }
 
-    // A re-read now, marking the throttle's run; a hidden or pointed-at tab only notes that
-    // one is owed.
+    // A sync's re-read now; a hidden or pointed-at tab only notes that one is owed.
     fn requery(&mut self, cx: &mut Context<Self>) {
         if self.holds_requeries() {
             self.stale = true;
             return;
         }
+        self.reread(cx);
+    }
+
+    // A re-read for the player's own change, run under the pointer; a hidden tab owes it.
+    fn relist(&mut self, cx: &mut Context<Self>) {
+        if self.hidden {
+            self.stale = true;
+            return;
+        }
+        self.reread(cx);
+    }
+
+    // Marks the throttle run, which also covers a trailing run this replaces, and reloads.
+    fn reread(&mut self, cx: &mut Context<Self>) {
         self.trailing = None;
         self.throttle.ran(cx.background_executor().now());
         self.start_reload(cx);

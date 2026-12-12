@@ -3,13 +3,16 @@
 
 use crate::support;
 use crate::support::maps::{
-    fake_maps_sync, maps_shell, open_gamebanana, open_maps, seed_many_maps, seed_maps, shown,
+    fake_maps_sync, maps_shell, maps_shell_found, open_gamebanana, open_maps, seed_many_maps,
+    seed_map_library, seed_maps, shown,
 };
 
 use gpui_kit::{Entity, TestAppContext};
+use tf2tools_app::ids;
 use tf2tools_app::pages::maps::gb_tab::GbMapsTab;
 use tf2tools_app::store_grid::SEARCH_DEBOUNCE;
 use tf2tools_app::sync::SyncSummary;
+use tf2tools_core::{GbId, GbMapShow};
 
 fn wait(
     cx: &mut TestAppContext,
@@ -122,4 +125,36 @@ fn an_empty_tab_fills_under_the_pointer(cx: &mut TestAppContext) {
         cx.update(|cx| !tab.read(cx).cards().is_empty())
     });
     run.finish(Ok(SyncSummary::default()));
+}
+
+#[gpui_kit::test]
+fn the_installed_view_relists_after_a_removal_under_the_pointer(cx: &mut TestAppContext) {
+    let (env, server) = (support::env(), support::StoreServer::start());
+    let s = maps_shell_found(cx, &env, &server);
+    seed_maps(&env);
+    seed_map_library(&env);
+    let page = open_maps(cx, &s);
+    let tab = open_gamebanana(cx, &s, &page);
+    support::click_id(cx, s.win, ids::MAPS_GB_SHOW);
+    support::click_id(
+        cx,
+        s.win,
+        ids::select_option(ids::MAPS_GB_SHOW, "Installed"),
+    );
+    support::wait_real(cx, "the library", |cx| shown(cx, &tab).contains(&99));
+    assert_eq!(cx.update(|cx| tab.read(cx).show()), GbMapShow::Installed);
+    cx.update(|cx| tab.update(cx, |t, cx| t.set_pointer_over(true, cx)));
+    let before = cx.update(|cx| tab.read(cx).requeries());
+    // The player's own removal relists at once; only a sync's re-reads wait for the pointer.
+    support::click_id(cx, s.win, ids::addon_gb_card("maps", GbId::new(99)));
+    support::wait_real(cx, "Remove", |cx| {
+        support::present(cx, s.win, ids::ADDON_DETAIL_REMOVE)
+    });
+    support::click_id(cx, s.win, ids::ADDON_DETAIL_REMOVE);
+    support::wait_real(cx, "the confirm", |cx| {
+        support::present(cx, s.win, ids::CONFIRM_DIALOG)
+    });
+    support::click_id(cx, s.win, ids::CONFIRM_OK);
+    support::wait_real(cx, "the card gone", |cx| shown(cx, &tab) == [10, 11, 12]);
+    assert!(cx.update(|cx| tab.read(cx).requeries()) > before);
 }
