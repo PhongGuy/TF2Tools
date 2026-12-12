@@ -1,5 +1,6 @@
-//! v5's muted sync banner for a GameBanana store or the maps or add-on catalogue: "Syncing {noun} from
-//! GameBanana...", the "{fetched} / {total}" count and a bar, shown only while that sync runs.
+//! v5's muted sync banner for a GameBanana store or the maps or add-on catalogue: "Syncing
+//! {noun} from GameBanana...", the "{fetched} / {total}" count and a bar, shown only while that
+//! sync runs.
 
 use gpui_kit::component::progress::Progress;
 use gpui_kit::component::{ActiveTheme as _, h_flex, v_flex};

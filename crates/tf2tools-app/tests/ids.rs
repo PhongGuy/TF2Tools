@@ -316,6 +316,12 @@ fn the_addon_section_select_id_is_stable() {
 }
 
 #[test]
+fn the_addon_sync_button_id_is_stable() {
+    assert_eq!(ids::ADDON_SYNC, "addon-sync");
+    assert_eq!(ids::ADDON_GRID_AREA, "addon-grid-area");
+}
+
+#[test]
 fn store_card_badge_ids_are_keyed_by_store_item_and_position() {
     assert_eq!(
         name(ids::store_card_tag(

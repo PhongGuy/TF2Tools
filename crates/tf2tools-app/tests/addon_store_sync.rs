@@ -1,0 +1,126 @@
+//! The GameBanana add-ons while the add-ons sync runs, fails and commits pages.
+
+use crate::support;
+use crate::support::addons::{
+    fake_addons_sync, mark_synced, open_section, seed_gb_addons, shown, sql, window,
+};
+
+use gpui_kit::{Entity, TestAppContext};
+use tf2tools_app::addons_sync::AddonsSync;
+use tf2tools_app::ids;
+use tf2tools_app::sync::SyncSummary;
+
+const DONE: SyncSummary = SyncSummary {
+    fresh: false,
+    fetched: 3,
+    rows: 3,
+};
+
+fn start(cx: &mut TestAppContext, sync: &Entity<AddonsSync>) {
+    let started = cx.update(|cx| sync.update(cx, |s, cx| s.start(false, cx)));
+    assert!(started, "an idle sync starts");
+    cx.run_until_parked();
+}
+
+#[gpui_kit::test]
+fn an_unsynced_section_offers_a_sync_and_shows_the_banner_while_it_runs(cx: &mut TestAppContext) {
+    let (env, server) = (support::env(), support::StoreServer::start());
+    let w = window(cx, &env, &server, |_| {});
+    let (_sync, runs) = fake_addons_sync(cx);
+    let _tab = open_section(cx, &w, "skins");
+    assert_eq!(
+        support::label_of(cx, w.win, ids::ADDON_EMPTY).as_deref(),
+        Some("Not synced yet")
+    );
+    support::click_id(cx, w.win, ids::ADDON_SYNC);
+    cx.run_until_parked();
+    let run = runs.try_recv().expect("Sync starts a run");
+    assert!(!run.force);
+    run.report(10, 20170);
+    support::next_repaint(cx);
+    support::settle(cx, w.win);
+    assert_eq!(
+        support::label_of(cx, w.win, ids::SYNC_BANNER).as_deref(),
+        Some("Syncing add-ons from GameBanana...")
+    );
+    assert!(!support::present(cx, w.win, ids::ADDON_EMPTY));
+    run.finish(Ok(DONE));
+    support::wait_hub(cx, "the banner to go", |cx| {
+        support::settle(cx, w.win);
+        !support::present(cx, w.win, ids::SYNC_BANNER)
+    });
+}
+
+#[gpui_kit::test]
+fn a_committed_page_reloads_the_cards(cx: &mut TestAppContext) {
+    let (env, server) = (support::env(), support::StoreServer::start());
+    let w = window(cx, &env, &server, |env| {
+        seed_gb_addons(env, &[(1, "textures", None, 1)]);
+        mark_synced(env, &["textures"]);
+    });
+    let (sync, runs) = fake_addons_sync(cx);
+    let tab = open_section(cx, &w, "textures");
+    start(cx, &sync);
+    let run = runs.try_recv().unwrap();
+    sql(
+        &env,
+        "UPDATE store_gb_addons SET download_rank = 2 WHERE gb_id = 1",
+    );
+    seed_gb_addons(&env, &[(9, "textures", None, 1)]);
+    run.report(50, 600);
+    support::wait_hub(cx, "the new top add-on", |cx| shown(cx, &tab) == [9, 1]);
+    assert!(
+        cx.update(|cx| tab.read(cx).requeries()) >= 1,
+        "a re-read ran"
+    );
+    run.finish(Ok(DONE));
+}
+
+#[gpui_kit::test]
+fn the_pointer_over_the_cards_holds_a_re_read_until_it_leaves(cx: &mut TestAppContext) {
+    let (env, server) = (support::env(), support::StoreServer::start());
+    let w = window(cx, &env, &server, |env| {
+        seed_gb_addons(env, &[(1, "textures", None, 1)]);
+        mark_synced(env, &["textures"]);
+    });
+    let (sync, runs) = fake_addons_sync(cx);
+    let tab = open_section(cx, &w, "textures");
+    cx.update(|cx| tab.update(cx, |t, cx| t.set_pointer_over(true, cx)));
+    start(cx, &sync);
+    let run = runs.try_recv().unwrap();
+    seed_gb_addons(&env, &[(9, "textures", None, 0)]);
+    run.report(50, 600);
+    for _ in 0..5 {
+        support::next_repaint(cx);
+    }
+    cx.executor()
+        .advance_clock(std::time::Duration::from_secs(3));
+    cx.run_until_parked();
+    assert_eq!(shown(cx, &tab), [1], "no card moves under the pointer");
+    cx.update(|cx| tab.update(cx, |t, cx| t.set_pointer_over(false, cx)));
+    support::wait_hub(cx, "the owed re-read", |cx| shown(cx, &tab) == [9, 1]);
+    run.finish(Ok(DONE));
+}
+
+#[gpui_kit::test]
+fn a_hidden_tab_re_reads_once_when_shown(cx: &mut TestAppContext) {
+    let (env, server) = (support::env(), support::StoreServer::start());
+    let w = window(cx, &env, &server, |env| {
+        seed_gb_addons(env, &[(1, "textures", None, 1)]);
+        mark_synced(env, &["textures"]);
+    });
+    let (sync, runs) = fake_addons_sync(cx);
+    let tab = open_section(cx, &w, "textures");
+    cx.update(|cx| tab.update(cx, |t, cx| t.set_hidden(true, cx)));
+    start(cx, &sync);
+    let run = runs.try_recv().unwrap();
+    seed_gb_addons(&env, &[(9, "textures", None, 0)]);
+    run.report(50, 600);
+    cx.executor()
+        .advance_clock(std::time::Duration::from_secs(3));
+    cx.run_until_parked();
+    assert_eq!(shown(cx, &tab), [1]);
+    cx.update(|cx| tab.update(cx, |t, cx| t.set_hidden(false, cx)));
+    support::wait_hub(cx, "the owed re-read", |cx| shown(cx, &tab) == [9, 1]);
+    run.finish(Ok(DONE));
+}

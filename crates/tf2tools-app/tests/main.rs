@@ -16,6 +16,7 @@ mod addon_store_catalogue;
 mod addon_store_download;
 mod addon_store_gamebanana;
 mod addon_store_model;
+mod addon_store_sync;
 mod addon_updates;
 mod addons;
 mod addons_model;

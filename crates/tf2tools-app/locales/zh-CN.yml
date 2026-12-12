@@ -329,12 +329,14 @@ addon_store:
   unloaded: "无法加载插件"
   empty: "未找到插件"
   empty_tag: "没有带此标签的插件"
+  not_synced: "尚未同步"
   button:
     refresh: "刷新"
     syncing: "正在同步…"
     installing: "正在安装…"
     update: "更新"
     load_more: "加载更多"
+    sync: "立即同步"
   offer:
     install: "安装"
     install_again: "重新安装"
@@ -352,6 +354,7 @@ addon_store:
   hint:
     category: "试试其他分类。"
     search: "试试其他搜索词。"
+    sync: "插件会在 GameBanana 同步时显示在这里。"
   search:
     skins: "搜索皮肤…"
     effects: "搜索特效…"

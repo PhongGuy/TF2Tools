@@ -330,12 +330,14 @@ addon_store:
   unloaded: "No se pudieron cargar los add-ons"
   empty: "No se encontraron add-ons"
   empty_tag: "No hay add-ons con esta etiqueta"
+  not_synced: "Aún no sincronizado"
   button:
     refresh: "Recargar"
     syncing: "Sincronizando..."
     installing: "Instalando..."
     update: "Actualizar"
     load_more: "Cargar más"
+    sync: "Sincronizar ahora"
   offer:
     install: "Instalar"
     install_again: "Instalar de nuevo"
@@ -353,6 +355,7 @@ addon_store:
   hint:
     category: "Prueba otra categoría."
     search: "Prueba otra búsqueda."
+    sync: "Los add-ons aparecen aquí a medida que se sincroniza GameBanana."
   search:
     skins: "Buscar skins..."
     effects: "Buscar efectos..."

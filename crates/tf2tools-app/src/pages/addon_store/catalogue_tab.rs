@@ -25,6 +25,7 @@ use tf2tools_core::{
 use super::card::{CardBadge, OpenAddon, card_height, gb_addon_card};
 use super::gamebanana_tab::{CategoryOption, category_rows, search_placeholder, weapon_rows};
 use crate::addon_detail::open_addon_detail;
+use crate::addons_sync::{AddonsSync, AddonsSyncEvent, addons_sync};
 use crate::favorites::{Favorites, favorite_star, favorites_toggle};
 use crate::gb_addon_installs::{GbAddonInstalls, GbAddonOffer};
 use crate::i18n::names::addon_section_name;
@@ -38,7 +39,9 @@ use crate::pages::common::{
 use crate::remote_images::{ImageKey, RemoteImages};
 use crate::services::run_blocking;
 use crate::store_detail::OnTag;
-use crate::store_grid::feed::{Feed, FeedItem, PAGE};
+use crate::store_grid::feed::{
+    Feed, FeedItem, Gate, PAGE, REQUERY_INTERVAL, Throttle, anchored_scroll, first_visible, reload,
+};
 use crate::store_grid::{SEARCH_DEBOUNCE, same_search};
 use crate::store_messages::read_failed;
 use crate::widgets::card_grid::{CardGrid, SHELL_CHROME_WIDTH, columns_for_store};
@@ -46,6 +49,7 @@ use crate::widgets::label_option::LabelOption;
 use crate::widgets::labelled;
 use crate::widgets::search::search_input;
 use crate::widgets::store_error::store_error_line;
+use crate::widgets::sync_banner::addons_sync_banner;
 
 /// The most columns an add-on grid lays out.
 const MAX_COLUMNS: usize = 4;
@@ -152,6 +156,15 @@ pub struct CatalogueTab {
     viewer: String,
     visible: Range<usize>,
     hidden: bool,
+    /// Limits sync re-reads to one per `REQUERY_INTERVAL`, with one trailing run.
+    throttle: Throttle,
+    trailing: Option<Task<()>>,
+    /// The add-ons sync's last seen `fetched`, so only a new count asks for a re-read.
+    sync_fetched: u32,
+    /// A re-read is owed for when the tab shows again or the pointer leaves the cards.
+    stale: bool,
+    pointer_over: bool,
+    requeries: usize,
     /// The language the search box and Selects were titled in.
     language: &'static str,
     _subscriptions: Vec<Subscription>,
@@ -267,6 +280,24 @@ impl CatalogueTab {
                 },
             ),
         ]);
+        // Each committed page asks for a throttled re-read; the end of a run re-reads at once
+        // and refills the categories, which a first launch has none of until the sync stores them.
+        if let Some(sync) = addons_sync(cx) {
+            subscriptions.push(cx.observe(&sync, |tab, sync, cx| tab.sync_changed(&sync, cx)));
+            subscriptions.push(cx.subscribe_in(
+                &sync,
+                window,
+                |tab, _, event: &AddonsSyncEvent, window, cx| {
+                    if matches!(event, AddonsSyncEvent::Finished) {
+                        tab.requery(cx);
+                        if let Some(section) = tab.section {
+                            tab.load_categories(section.root_category(), window, cx)
+                                .detach();
+                        }
+                    }
+                },
+            ));
+        }
         let mut tab = Self {
             section,
             feed: Feed::new(),
@@ -297,6 +328,12 @@ impl CatalogueTab {
             viewer,
             visible: 0..0,
             hidden: false,
+            throttle: Throttle::new(REQUERY_INTERVAL),
+            trailing: None,
+            sync_fetched: 0,
+            stale: false,
+            pointer_over: false,
+            requeries: 0,
             language: i18n::current(),
             _subscriptions: subscriptions,
         };
@@ -519,20 +556,42 @@ impl CatalogueTab {
         self.hidden
     }
 
-    /// Hides or shows the tab. Hidden, it drops its image wants; shown again, it rearms the
-    /// grid's hooks so the drawn range and the near end are reported afresh.
+    /// Hides or shows the tab. Hidden, it drops its image wants and holds sync re-reads;
+    /// shown again, it rearms the grid's hooks and re-reads once if the sync committed meanwhile.
     pub fn set_hidden(&mut self, hidden: bool, cx: &mut Context<Self>) {
         if hidden == std::mem::replace(&mut self.hidden, hidden) {
             return;
         }
         if hidden {
+            self.stale |= self.trailing.take().is_some();
             if let Some(images) = RemoteImages::global(cx) {
                 images.update(cx, |images, cx| images.want(&self.viewer, Vec::new(), cx));
             }
             return;
         }
         self.grid.rearm();
+        if !self.holds_requeries() && std::mem::take(&mut self.stale) {
+            self.requery(cx);
+        }
         cx.notify();
+    }
+
+    /// How many sync re-reads have landed, for tests.
+    pub fn requeries(&self) -> usize {
+        self.requeries
+    }
+
+    /// Notes the pointer entering or leaving the drawn cards. While it is over them a sync's
+    /// re-reads are owed instead of run, so no card moves under it; leaving runs the owed one.
+    pub fn set_pointer_over(&mut self, over: bool, cx: &mut Context<Self>) {
+        if over == std::mem::replace(&mut self.pointer_over, over) {
+            return;
+        }
+        if over {
+            self.stale |= self.trailing.take().is_some();
+        } else if !self.hidden && std::mem::take(&mut self.stale) {
+            self.requery(cx);
+        }
     }
 
     /// The store search box.
@@ -703,15 +762,16 @@ impl CatalogueTab {
                             tab.loaded = true;
                             tab.error = None;
                             tab.want_thumbnails(cx);
-                            if tab.feed.take_more_wanted() || short {
-                                tab.next_page(cx);
-                            }
+                            tab.after_landing(short, cx);
                         }
                     }
                     Err(err) if generation == tab.feed.generation() => {
                         tab.feed.page_failed(generation);
                         tab.loaded = true;
                         tab.error = Some(read_failed(&err));
+                        if tab.feed.take_reload_wanted() {
+                            tab.start_reload(cx);
+                        }
                     }
                     Err(_) => {}
                 }
@@ -719,6 +779,174 @@ impl CatalogueTab {
             });
         })
         .detach();
+    }
+
+    // Runs what waited on a landed page or reload: a held-back re-read, then a near-end the
+    // in-flight request swallowed or a short page's follow-up.
+    fn after_landing(&mut self, short: bool, cx: &mut Context<Self>) {
+        if self.feed.take_reload_wanted() {
+            self.start_reload(cx);
+        }
+        if self.feed.take_more_wanted() || short {
+            self.next_page(cx);
+        }
+    }
+
+    // A tick of the add-ons sync: repaints the banner, and a new nonzero `fetched` asks the
+    // throttle for a re-read.
+    fn sync_changed(&mut self, sync: &Entity<AddonsSync>, cx: &mut Context<Self>) {
+        cx.notify();
+        let fetched = sync.read(cx).progress().map_or(0, |t| t.fetched);
+        if fetched == std::mem::replace(&mut self.sync_fetched, fetched) || fetched == 0 {
+            return;
+        }
+        if self.holds_requeries() {
+            self.stale = true;
+            return;
+        }
+        match self.throttle.request(cx.background_executor().now()) {
+            Gate::Now => self.requery(cx),
+            Gate::After(delay) => {
+                let timer = cx.background_executor().timer(delay);
+                self.trailing = Some(cx.spawn(async move |tab, cx| {
+                    timer.await;
+                    let _ = tab.update(cx, |tab, cx| tab.requery(cx));
+                }));
+            }
+            Gate::Pending => {}
+        }
+    }
+
+    // Whether a sync's re-read must wait: the tab is away, or the player looks at its cards.
+    // An empty grid has nothing to move, so it fills as rows arrive.
+    fn holds_requeries(&self) -> bool {
+        self.hidden || (self.pointer_over && !self.feed.items().is_empty())
+    }
+
+    // A re-read now, marking the throttle's run; a held tab only notes that one is owed.
+    fn requery(&mut self, cx: &mut Context<Self>) {
+        if self.holds_requeries() {
+            self.stale = true;
+            return;
+        }
+        self.trailing = None;
+        self.throttle.ran(cx.background_executor().now());
+        self.start_reload(cx);
+    }
+
+    // Re-reads the loaded prefix from the top off the UI thread, paging on until the first
+    // visible card is back in it, then swaps it in with that card kept in place on screen. The
+    // count and the synced sections are read again with it, as a first page reads them.
+    fn start_reload(&mut self, cx: &mut Context<Self>) {
+        if !self.mature_known {
+            return;
+        }
+        let Some(generation) = self.feed.begin_reload() else {
+            return;
+        };
+        let anchor = self
+            .first_visible_index()
+            .and_then(|ix| self.feed.items().get(ix))
+            .map(FeedItem::feed_id);
+        let query = self.query();
+        let loaded = self.feed.items().len();
+        let reading = run_blocking(cx, move |s| {
+            let read = || {
+                let (items, end) = reload(loaded, anchor.as_ref(), |after, limit| {
+                    let mut page = query.clone();
+                    page.limit = limit;
+                    let page = match after {
+                        Some(cursor) => page.with_after(cursor),
+                        None => page,
+                    };
+                    s.store.gb_addon_cards(&page)
+                })?;
+                let total = s.store.gb_addon_count(&query)?;
+                Ok((items, end, total, s.store.gb_addon_sections_synced()?))
+            };
+            read()
+                .map_err(|e| describe_store_status(&e).into_op(tr!("messages.action.load_addons")))
+        });
+        cx.spawn(async move |tab, cx| {
+            let reloaded = reading.await;
+            let _ = tab.update(cx, |tab, cx| {
+                tab.requeries += 1;
+                let mut short = false;
+                match reloaded {
+                    Ok((items, end, total, synced)) => {
+                        short = !end && items.len() < loaded.max(PAGE as usize);
+                        if tab.apply_reload(generation, items, end, cx) {
+                            tab.total = Some(total);
+                            tab.synced = synced;
+                        }
+                    }
+                    Err(_) => tab.feed.reload_failed(generation),
+                }
+                if generation == tab.feed.generation() {
+                    tab.after_landing(short, cx);
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    // Swaps a reload of the current query in, scrolled so the first visible card stays put;
+    // false for an older query's.
+    fn apply_reload(
+        &mut self,
+        generation: u64,
+        items: Vec<GbAddonCard>,
+        end: bool,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if generation != self.feed.generation() {
+            return false;
+        }
+        let handle = self.grid.scroll_handle().0.borrow().base_handle.clone();
+        let offset = handle.offset();
+        let old: Vec<GbId> = self.feed.items().iter().map(FeedItem::feed_id).collect();
+        let new: Vec<GbId> = items.iter().map(FeedItem::feed_id).collect();
+        // Before the first paint there is no row height to anchor by, and nothing scrolled.
+        let scroll_y = self.grid.row_height().map(|row_height| {
+            anchored_scroll(
+                -f32::from(offset.y),
+                f32::from(row_height),
+                self.grid.columns(),
+                &old,
+                &new,
+            )
+        });
+        self.feed.reloaded(generation, items, end);
+        self.loaded = true;
+        if let Some(scroll_y) = scroll_y {
+            handle.set_offset(point(offset.x, px(-scroll_y)));
+        }
+        self.want_thumbnails(cx);
+        true
+    }
+
+    // The index of the first card of the first visible row, once the grid has laid out.
+    fn first_visible_index(&self) -> Option<usize> {
+        let scroll_y = -f32::from(self.grid.scroll_handle().0.borrow().base_handle.offset().y);
+        self.grid.row_height().and_then(|row_height| {
+            first_visible(scroll_y, f32::from(row_height), self.grid.columns())
+        })
+    }
+
+    // Whether the chosen section, or with every section listed any section, has yet to finish
+    // a walk, so an unfiltered empty grid means not synced rather than no add-ons.
+    fn unsynced(&self) -> bool {
+        let unfiltered = self.search.trim().is_empty()
+            && self.tag.is_none()
+            && self.category.is_none()
+            && self.weapon.is_none()
+            && !self.favorites_only;
+        let synced = match self.section {
+            Some(section) => self.synced.contains(&section),
+            None => !self.synced.is_empty(),
+        };
+        unfiltered && !synced
     }
 
     // A mature card stays blurred until the player reveals it.
@@ -793,8 +1021,8 @@ impl CatalogueTab {
     }
 
     // Two rows, so neither the tag chip nor the weapon Select moves the grid: search, Favorites
-    // and the chip, then the section, the sort, the category Select with a section chosen, and the weapon
-    // Select once a class has weapons, so it never opens empty.
+    // and the chip, then the section, the sort, the category Select with a section chosen, and
+    // the weapon Select once a class has weapons, so it never opens empty.
     fn toolbar(&self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let muted = cx.theme().muted_foreground;
         let select = |id: &'static str, width: f32, state: AnyElement| {
@@ -891,15 +1119,19 @@ impl CatalogueTab {
     }
 
     // Cards fill the grid; before the first card, a pending first page shows skeletons. An
-    // ended query with none says why: no starred add-on, a tag with a Clear button, or the
-    // filters.
+    // ended query with none says why: a section not synced yet (nothing under a running sync's
+    // banner), no starred add-on, a tag with a Clear button, or the filters.
     fn body(&self, window: &Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         if !self.feed.items().is_empty() {
             let row = self.grid.row_height_for(|w| card_height(w, true));
             return Some(
                 div()
+                    .id(ids::ADDON_GRID_AREA)
                     .flex_1()
                     .min_h(row)
+                    .on_hover(
+                        cx.listener(|tab, over: &bool, _, cx| tab.set_pointer_over(*over, cx)),
+                    )
                     .child(self.cards_grid(cx))
                     .into_any_element(),
             );
@@ -920,6 +1152,28 @@ impl CatalogueTab {
         }
         if self.error.is_some() || !self.feed.is_end() {
             return None;
+        }
+        if self.unsynced() {
+            let sync = addons_sync(cx);
+            if sync.as_ref().is_some_and(|s| s.read(cx).is_running()) {
+                return None;
+            }
+            let button = sync.map(|_| {
+                Button::new(ids::ADDON_SYNC)
+                    .outline()
+                    .label(tr!("addon_store.button.sync"))
+                    .on_click(|_, _, cx| start_addons_sync(cx))
+                    .into_any_element()
+            });
+            return Some(empty_state_with_action(
+                ids::ADDON_EMPTY,
+                IconName::Store,
+                tr!("addon_store.not_synced"),
+                Some(ids::STORE_EMPTY_HINT),
+                tr!("addon_store.hint.sync"),
+                button,
+                cx,
+            ));
         }
         if self.favorites_only
             && Favorites::global(cx).is_some_and(|f| f.read(cx).none_of_kind(StoreKind::Addons))
@@ -1053,6 +1307,13 @@ fn placeholder(section: Option<AddonSection>) -> SharedString {
     section.map_or_else(|| tr!("addon_store.search.items"), search_placeholder)
 }
 
+// Starts an add-ons sync that is not forced; a no-op without the app's sync or while one runs.
+fn start_addons_sync(cx: &mut App) {
+    if let Some(sync) = addons_sync(cx) {
+        sync.update(cx, |sync, cx| sync.start(false, cx));
+    }
+}
+
 // A tag chip handler that narrows `tab` to the clicked tag; a dropped tab ignores the click.
 fn tag_handler(tab: WeakEntity<CatalogueTab>) -> OnTag {
     Rc::new(move |tag: &str, _: &mut Window, cx: &mut App| {
@@ -1075,10 +1336,12 @@ impl Render for CatalogueTab {
                 cx,
             )
         });
+        let banner = addons_sync_banner(!self.feed.items().is_empty(), cx);
         v_flex()
             .size_full()
             .gap_6()
             .child(toolbar)
+            .children(banner)
             .children(error)
             .children(self.body(window, cx))
     }

@@ -861,10 +861,14 @@ pub const ADDON_CATEGORY_LABEL: &str = "addon-category-label";
 pub const ADDON_WEAPON: &str = "addon-weapon";
 /// A GameBanana add-on tab's card grid.
 pub const ADDON_GRID: &str = "addon-grid";
+/// The area around `ADDON_GRID` that notes the pointer over the cards.
+pub const ADDON_GRID_AREA: &str = "addon-grid-area";
 /// A GameBanana add-on tab's loading line, present while a step runs.
 pub const ADDON_LOADING: &str = "addon-loading";
 /// A GameBanana add-on tab's "no add-ons found" line.
 pub const ADDON_EMPTY: &str = "addon-empty";
+/// The Sync button on a GameBanana add-on tab whose section has not synced yet.
+pub const ADDON_SYNC: &str = "addon-sync";
 /// The GameBanana add-on detail dialog.
 pub const ADDON_DETAIL: &str = "addon-detail";
 /// The add-on detail's name, labelled with it.
