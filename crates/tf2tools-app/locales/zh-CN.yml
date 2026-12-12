@@ -1373,6 +1373,7 @@ widgets:
     huds: "正在从 GameBanana 同步 HUD…"
     items: "正在从 GameBanana 同步物品…"
     maps: "正在从 GameBanana 同步地图…"
+    addons: "正在从 GameBanana 同步插件…"
     partial: "尚未加载全部物品。"
   store_error:
     retry: "重试"

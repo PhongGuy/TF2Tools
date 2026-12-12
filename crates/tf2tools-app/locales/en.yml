@@ -1351,6 +1351,7 @@ widgets:
     huds: "Syncing HUDs from GameBanana..."
     items: "Syncing items from GameBanana..."
     maps: "Syncing maps from GameBanana..."
+    addons: "Syncing add-ons from GameBanana..."
     partial: "Not all items loaded yet."
   store_error:
     retry: "Retry"

@@ -19,6 +19,7 @@ mod addon_store_model;
 mod addon_updates;
 mod addons;
 mod addons_model;
+mod addons_sync;
 mod addons_update;
 mod assets;
 mod audio;

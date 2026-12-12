@@ -8,6 +8,7 @@ pub mod activity;
 pub mod addon_detail;
 pub mod addon_feed;
 pub mod addon_updates;
+pub mod addons_sync;
 pub mod app;
 pub mod assets;
 pub mod audio;

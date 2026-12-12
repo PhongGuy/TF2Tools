@@ -1374,6 +1374,7 @@ widgets:
     huds: "HUDs werden von GameBanana synchronisiert..."
     items: "Einträge werden von GameBanana synchronisiert..."
     maps: "Karten werden von GameBanana synchronisiert..."
+    addons: "Add-ons werden von GameBanana synchronisiert..."
     partial: "Noch nicht alle Einträge geladen."
   store_error:
     retry: "Erneut versuchen"

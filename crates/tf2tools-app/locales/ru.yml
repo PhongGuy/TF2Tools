@@ -1349,6 +1349,7 @@ widgets:
     huds: "Синхронизация HUD с GameBanana..."
     items: "Синхронизация элементов с GameBanana..."
     maps: "Синхронизация карт с GameBanana..."
+    addons: "Синхронизация дополнений с GameBanana..."
     partial: "Загружены ещё не все элементы."
   store_error:
     retry: "Повторить"

@@ -1374,6 +1374,7 @@ widgets:
     huds: "Sincronizando HUDs de GameBanana..."
     items: "Sincronizando objetos de GameBanana..."
     maps: "Sincronizando mapas de GameBanana..."
+    addons: "Sincronizando add-ons de GameBanana..."
     partial: "Aún no se cargaron todos los objetos."
   store_error:
     retry: "Reintentar"

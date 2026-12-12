@@ -1,8 +1,13 @@
 //! Add-on Store helpers: a seeded GameBanana add-on catalogue and windows over it.
 
+use std::sync::{Arc, Mutex};
+
 use gpui_kit::{AnyWindowHandle, Context, Entity, Render, TestAppContext, Window};
+use tf2tools_app::addons_sync::{AddonsRunner, AddonsSync};
 use tf2tools_app::pages::addon_store::catalogue_tab::CatalogueTab;
 use tf2tools_app::services::{Tf2State, install_tf2_state};
+use tf2tools_app::sync::{ProgressSink, SyncSummary};
+use tf2tools_app::sync_messages::{SyncFailure, sync_stopped};
 use tf2tools_core::{AddonSection, Tf2Install};
 
 /// Synced add-ons (id, section key, category, download rank): named "Addon {id}" by "vex",
@@ -167,4 +172,49 @@ impl gpui_kit::Render for CellHost {
             .w(gpui_kit::px(320.))
             .children(drawn.then(|| CatalogueTab::card_cell(&self.tab, self.ix, window, cx)))
     }
+}
+
+/// One add-ons sync the fake runner was asked for; the test reports progress and ends it.
+pub struct FakeAddonsRun {
+    pub force: bool,
+    sink: Option<ProgressSink>,
+    finish: Option<tokio::sync::oneshot::Sender<Result<SyncSummary, SyncFailure>>>,
+}
+
+impl FakeAddonsRun {
+    pub fn report(&self, fetched: u32, total: u32) {
+        self.sink
+            .as_ref()
+            .expect("a live run")
+            .report(fetched, total);
+    }
+
+    /// Drops the progress sink first, as a finished sync future does, then answers.
+    pub fn finish(mut self, result: Result<SyncSummary, SyncFailure>) {
+        self.sink.take();
+        let _ = self.finish.take().expect("a live run").send(result);
+    }
+}
+
+/// Installs an add-ons sync whose runs the test drives; runs cross tokio, so parking is allowed.
+pub fn fake_addons_sync(
+    cx: &mut TestAppContext,
+) -> (Entity<AddonsSync>, std::sync::mpsc::Receiver<FakeAddonsRun>) {
+    cx.executor().allow_parking();
+    let (tx, rx) = std::sync::mpsc::channel();
+    let tx = Mutex::new(tx);
+    let runner: AddonsRunner = Arc::new(move |force, sink| {
+        let (finish, done) = tokio::sync::oneshot::channel();
+        let _ = tx.lock().unwrap().send(FakeAddonsRun {
+            force,
+            sink: Some(sink),
+            finish: Some(finish),
+        });
+        Box::pin(async move {
+            done.await
+                .unwrap_or_else(|_| Err(sync_stopped("the test dropped the run".to_owned())))
+        })
+    });
+    let sync = cx.update(|cx| AddonsSync::install(cx, runner));
+    (sync, rx)
 }
