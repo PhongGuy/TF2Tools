@@ -16,7 +16,7 @@ use gpui_kit::{
 use tf2tools_core::{AddonSection, GbId, StoreItem, StoreItemId};
 
 use super::card::card_height;
-use super::catalogue_tab::CatalogueTab;
+use super::catalogue_tab::{CatalogueTab, start_addons_sync};
 use super::mastercomfig_tab::{MC_CARD_HEIGHT, MastercomfigTab};
 use crate::addons_sync::addons_sync;
 use crate::i18n::tr;
@@ -436,11 +436,7 @@ impl Render for AllView {
                             .label(tr!("widgets.store_error.retry"))
                             .on_click(move |_, _, cx| match retry {
                                 Retry::Query => gamebanana.update(cx, |tab, cx| tab.retry(cx)),
-                                Retry::Sync => {
-                                    if let Some(sync) = addons_sync(cx) {
-                                        sync.update(cx, |sync, cx| sync.start(false, cx));
-                                    }
-                                }
+                                Retry::Sync => start_addons_sync(cx),
                             }),
                     )
                 })

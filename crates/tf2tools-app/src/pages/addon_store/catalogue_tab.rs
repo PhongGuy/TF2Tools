@@ -1315,7 +1315,7 @@ fn placeholder(section: Option<AddonSection>) -> SharedString {
 }
 
 // Starts an add-ons sync that is not forced; a no-op without the app's sync or while one runs.
-fn start_addons_sync(cx: &mut App) {
+pub(super) fn start_addons_sync(cx: &mut App) {
     if let Some(sync) = addons_sync(cx) {
         sync.update(cx, |sync, cx| sync.start(false, cx));
     }
