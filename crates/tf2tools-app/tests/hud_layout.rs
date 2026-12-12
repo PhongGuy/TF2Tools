@@ -13,7 +13,7 @@ use gpui_kit::{AnyWindowHandle, AppContext as _, Entity, ScrollDelta, TestAppCon
 use image::{DynamicImage, ImageFormat, Rgba, RgbaImage};
 use tf2tools_app::ids;
 use tf2tools_app::pages::hud_store::curated_tab::CuratedTab;
-use tf2tools_app::pages::hud_store::{HudStorePage, HudStoreTab};
+use tf2tools_app::pages::hud_store::{HudStorePage, HudStoreSource};
 use tf2tools_app::pages::huds::HudsPage;
 use tf2tools_app::picker::ScriptedPicker;
 use tf2tools_app::remote_images::{ImageFetch, RemoteImages};
@@ -94,7 +94,7 @@ fn store(
                 library.import_hud(&archive, provenance).unwrap();
             }
         },
-        HudStorePage::new,
+        |w, cx| HudStorePage::showing(HudStoreSource::Curated, w, cx),
     );
     let tab = cx
         .update(|cx| page.read(cx).curated())
@@ -106,7 +106,11 @@ fn store(
 }
 
 fn show_gamebanana(cx: &mut TestAppContext, win: AnyWindowHandle, page: &Entity<HudStorePage>) {
-    support::click_id(cx, win, ids::HUD_STORE_TAB_GAMEBANANA);
+    support::click_id(
+        cx,
+        win,
+        ids::store_source_chip(Page::HudStore, "gamebanana"),
+    );
     let tab = cx
         .update(|cx| page.read(cx).gamebanana())
         .expect("the GameBanana tab");
@@ -114,8 +118,8 @@ fn show_gamebanana(cx: &mut TestAppContext, win: AnyWindowHandle, page: &Entity<
         cx.update(|cx| tab.read(cx).grid().read(cx).is_loaded())
     });
     assert_eq!(
-        cx.update(|cx| page.read(cx).tab()),
-        HudStoreTab::GameBanana,
+        cx.update(|cx| page.read(cx).source()),
+        HudStoreSource::GameBanana,
         "the GameBanana tab shows"
     );
 }
@@ -242,7 +246,7 @@ fn with_more_filters_open_the_last_card_is_reachable(cx: &mut TestAppContext) {
                 );
             }
         },
-        HudStorePage::new,
+        |w, cx| HudStorePage::showing(HudStoreSource::Curated, w, cx),
     );
     let tab = cx.update(|cx| page.read(cx).curated()).unwrap();
     support::wait_real(cx, "the curated list", |cx| {

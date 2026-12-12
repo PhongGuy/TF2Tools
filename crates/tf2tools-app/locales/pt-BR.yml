@@ -361,7 +361,10 @@ addon_store:
 
 hud_store:
   added: "Adicionado em %{date}"
-  tab:
+  all:
+    not_synced: "Ainda não sincronizado"
+  source:
+    all: "Tudo"
     curated: "Selecionados"
   curated:
     source: "HUDs selecionados do hud-db."

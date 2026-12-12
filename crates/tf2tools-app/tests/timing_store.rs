@@ -1,7 +1,7 @@
 use crate::support;
 
 use gpui_kit::TestAppContext;
-use tf2tools_app::pages::hud_store::HudStoreTab;
+use tf2tools_app::pages::hud_store::HudStoreSource;
 use tf2tools_app::remote_images::decode::decode_image;
 use tf2tools_app::remote_images::queue::IMAGE_BUDGET;
 use tf2tools_app::remote_images::{ImageKey, RemoteImages};
@@ -49,7 +49,10 @@ fn gamebanana_scroll_runs_on_the_gamebanana_tab(cx: &mut TestAppContext) {
     assert!(report.max_scroll_px > 0.0, "{report:?}");
     assert_image_notes(&report);
     let page = cx.update(|cx| s.shell.read(cx).hud_store_page()).unwrap();
-    assert_eq!(cx.update(|cx| page.read(cx).tab()), HudStoreTab::GameBanana);
+    assert_eq!(
+        cx.update(|cx| page.read(cx).source()),
+        HudStoreSource::GameBanana
+    );
 }
 
 #[gpui_kit::test]

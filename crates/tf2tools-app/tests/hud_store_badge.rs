@@ -5,7 +5,7 @@ use crate::support;
 
 use gpui_kit::TestAppContext;
 use tf2tools_app::ids;
-use tf2tools_app::pages::hud_store::HudStoreTab;
+use tf2tools_app::pages::hud_store::HudStoreSource;
 use tf2tools_app::services::Tf2State;
 use tf2tools_app::shell::route::Page;
 use tf2tools_core::{GbId, HudEntry, Provenance, Tf2Install};
@@ -161,17 +161,17 @@ fn local_badge_stays_on_the_huds_page(cx: &mut TestAppContext) {
     assert!(!support::present(cx, s.win, ids::STORE_DETAIL));
 }
 
-// The HUD Store's shown tab, once the store has been built.
-fn store_tab(cx: &mut TestAppContext, s: &support::ShellWindow) -> Option<HudStoreTab> {
+// The HUD Store's shown source, once the store has been built.
+fn store_source(cx: &mut TestAppContext, s: &support::ShellWindow) -> Option<HudStoreSource> {
     support::settle(cx, s.win);
     cx.update(|cx| {
         let page = s.shell.read(cx).hud_store_page()?;
-        Some(page.read(cx).tab())
+        Some(page.read(cx).source())
     })
 }
 
-// The store opens on Curated, so a GameBanana HUD's badge must switch it, and closing the
-// detail leaves the store on GameBanana.
+// With the store left on Curated, a GameBanana HUD's badge must switch it to GameBanana,
+// and closing the detail leaves the store there.
 #[gpui_kit::test]
 fn store_badge_of_a_gamebanana_hud_shows_the_gamebanana_tab(cx: &mut TestAppContext) {
     let env = support::env();
@@ -187,17 +187,18 @@ fn store_badge_of_a_gamebanana_hud_shows_the_gamebanana_tab(cx: &mut TestAppCont
         },
     );
     support::click_id(cx, s.win, ids::nav(Page::HudStore));
-    assert_eq!(store_tab(cx, &s), Some(HudStoreTab::Curated));
+    support::click_id(cx, s.win, ids::store_source_chip(Page::HudStore, "curated"));
+    assert_eq!(store_source(cx, &s), Some(HudStoreSource::Curated));
     revisit_huds(cx, &s);
     click_badge(cx, &s, &gb, &gb);
     support::wait_real(cx, "the store detail", |cx| {
         support::present(cx, s.win, ids::STORE_DETAIL)
     });
-    assert_eq!(store_tab(cx, &s), Some(HudStoreTab::GameBanana));
+    assert_eq!(store_source(cx, &s), Some(HudStoreSource::GameBanana));
     support::click_dialog_x(cx, s.win);
     assert!(!support::present(cx, s.win, ids::STORE_DETAIL));
     assert!(support::present(cx, s.win, ids::page(Page::HudStore)));
-    assert_eq!(store_tab(cx, &s), Some(HudStoreTab::GameBanana));
+    assert_eq!(store_source(cx, &s), Some(HudStoreSource::GameBanana));
 }
 
 #[gpui_kit::test]
@@ -224,15 +225,19 @@ fn store_badge_of_a_curated_hud_shows_the_curated_tab(cx: &mut TestAppContext) {
         },
     );
     support::click_id(cx, s.win, ids::nav(Page::HudStore));
-    support::click_id(cx, s.win, ids::HUD_STORE_TAB_GAMEBANANA);
-    assert_eq!(store_tab(cx, &s), Some(HudStoreTab::GameBanana));
+    support::click_id(
+        cx,
+        s.win,
+        ids::store_source_chip(Page::HudStore, "gamebanana"),
+    );
+    assert_eq!(store_source(cx, &s), Some(HudStoreSource::GameBanana));
     revisit_huds(cx, &s);
     click_badge(cx, &s, &curated, &gb);
     support::wait_real(cx, "the store detail", |cx| {
         support::present(cx, s.win, ids::STORE_DETAIL)
     });
-    assert_eq!(store_tab(cx, &s), Some(HudStoreTab::Curated));
+    assert_eq!(store_source(cx, &s), Some(HudStoreSource::Curated));
     support::click_dialog_x(cx, s.win);
     assert!(!support::present(cx, s.win, ids::STORE_DETAIL));
-    assert_eq!(store_tab(cx, &s), Some(HudStoreTab::Curated));
+    assert_eq!(store_source(cx, &s), Some(HudStoreSource::Curated));
 }

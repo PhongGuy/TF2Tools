@@ -37,8 +37,8 @@ use crate::pages::crosshairs::{AddToProfile, CopyToMaker, CrosshairsPage, EditPa
 use crate::pages::demos_tf::DemosTfPage;
 use crate::pages::graphics::GraphicsPage;
 use crate::pages::hud_maker::HudMakerPage;
-use crate::pages::hud_store::{HudStorePage, HudStoreTab};
-use crate::pages::huds::{EditInHudMaker, HudsPage, OpenHudStoreTab};
+use crate::pages::hud_store::{HudStorePage, HudStoreSource};
+use crate::pages::huds::{EditInHudMaker, HudsPage, OpenHudStoreSource};
 use crate::pages::logs::LogsPage;
 use crate::pages::logs_tf::LogsTfPage;
 use crate::pages::maps::MapsPage;
@@ -95,8 +95,8 @@ pub struct Shell {
     hud_maker: Option<Entity<HudMakerPage>>,
     settings: Option<Entity<SettingsPage>>,
     hud_store: Option<Entity<HudStorePage>>,
-    /// The tab the HUD Store shows on its next draw, set by `open_hud_store`.
-    pending_store_tab: Option<HudStoreTab>,
+    /// The source the HUD Store shows on its next draw, set by `open_hud_store`.
+    pending_store_source: Option<HudStoreSource>,
     sound_store: Option<Entity<SoundStorePage>>,
     addon_store: Option<Entity<AddonStorePage>>,
     crosshair_store: Option<Entity<CrosshairStorePage>>,
@@ -211,7 +211,7 @@ impl Shell {
             crosshair_maker: None,
             pending_edit: None,
             pending_hud: None,
-            pending_store_tab: None,
+            pending_store_source: None,
             pending_copy: None,
             pending_profile: None,
             hud_maker: None,
@@ -362,10 +362,10 @@ impl Shell {
         cx.notify();
     }
 
-    /// Shows the HUD Store on `tab`, whether or not the store is built yet.
-    pub fn open_hud_store(&mut self, tab: HudStoreTab, cx: &mut Context<Self>) {
+    /// Shows the HUD Store on `source`, whether or not the store is built yet.
+    pub fn open_hud_store(&mut self, source: HudStoreSource, cx: &mut Context<Self>) {
         self.navigate(Page::HudStore, cx);
-        self.pending_store_tab = Some(tab);
+        self.pending_store_source = Some(source);
         cx.notify();
     }
 
@@ -536,7 +536,7 @@ impl Render for Shell {
                             shell.navigate(nav.0, cx)
                         })
                         .detach();
-                        cx.subscribe(&page, |shell, _, open: &OpenHudStoreTab, cx| {
+                        cx.subscribe(&page, |shell, _, open: &OpenHudStoreSource, cx| {
                             shell.open_hud_store(open.0, cx)
                         })
                         .detach();
@@ -643,14 +643,14 @@ impl Render for Shell {
                 .get_or_insert_with(|| cx.new(|cx| SettingsPage::new(window, cx)))
                 .clone()
                 .into_any_element(),
-            // A Store badge's tab request goes through the page's own tab switch.
+            // A Store badge's source request goes through the page's own source switch.
             Page::HudStore => {
                 let page = self
                     .hud_store
                     .get_or_insert_with(|| cx.new(|cx| HudStorePage::new(window, cx)))
                     .clone();
-                if let Some(tab) = self.pending_store_tab.take() {
-                    page.update(cx, |page, cx| page.select(tab, window, cx));
+                if let Some(source) = self.pending_store_source.take() {
+                    page.update(cx, |page, cx| page.select(source, window, cx));
                 }
                 page.into_any_element()
             }

@@ -360,7 +360,10 @@ addon_store:
 
 hud_store:
   added: "Hinzugefügt am %{date}"
-  tab:
+  all:
+    not_synced: "Noch nicht synchronisiert"
+  source:
+    all: "Alle"
     curated: "Kuratiert"
   curated:
     source: "Kuratierte HUDs von hud-db."

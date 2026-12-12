@@ -110,6 +110,17 @@ pub struct CuratedTab {
 impl CuratedTab {
     /// Needs the `Services` global. Presets the OS filter to the running OS, then loads.
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+        Self::with_filter(CuratedFilter::new(Os::current()), window, cx)
+    }
+
+    /// Like `new`, with no OS preset (the cleared filter: prereleases hidden), for the All view.
+    pub fn for_all(window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let mut filter = CuratedFilter::new(Os::current());
+        filter.clear();
+        Self::with_filter(filter, window, cx)
+    }
+
+    fn with_filter(filter: CuratedFilter, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let search = cx.new(|cx| {
             InputState::new(window, cx)
                 .placeholder(tr!("store_grid.search.huds"))
@@ -175,7 +186,7 @@ impl CuratedTab {
             huds: Rc::from(Vec::new()),
             snapshots: Rc::from(Vec::new()),
             facet_values: Vec::new(),
-            filter: CuratedFilter::new(Os::current()),
+            filter,
             favorites_only: false,
             missing: Vec::new(),
             missing_load: None,
@@ -249,6 +260,16 @@ impl CuratedTab {
         self.loaded
     }
 
+    /// The last load's failure, until a load succeeds.
+    pub fn load_error(&self) -> Option<SharedString> {
+        self.error.as_ref().map(Phrase::text)
+    }
+
+    /// True when the store holds no curated HUDs at all, before any filter.
+    pub fn is_store_empty(&self) -> bool {
+        self.huds.is_empty()
+    }
+
     /// True while a curated sync runs and until the reload after it lands, as v5 holds `syncing`.
     pub fn is_syncing(&self, cx: &App) -> bool {
         self.sync_reload_pending || sync_hub(cx).is_some_and(|hub| hub.read(cx).is_running(KIND))
@@ -313,6 +334,22 @@ impl CuratedTab {
             return;
         }
         self.reload(cx);
+    }
+
+    /// The shown HUDs as drawable cards, detached from the tab.
+    pub fn cards(&self) -> CuratedCards {
+        CuratedCards {
+            huds: Rc::clone(&self.huds),
+            snapshots: Rc::clone(&self.snapshots),
+            shown: Rc::clone(&self.shown),
+            downloaded: Rc::clone(&self.downloaded),
+        }
+    }
+
+    /// The shown indices the All view drew; asks for their screenshots.
+    pub fn set_visible(&mut self, range: Range<usize>, cx: &mut Context<Self>) {
+        self.visible = range;
+        self.want_images(cx);
     }
 
     /// Whether the library holds the curated HUD `hud_id`.
@@ -419,9 +456,9 @@ impl CuratedTab {
         self.refilter(cx);
     }
 
-    // A chip's click: selects `value` on `facet`, never deselecting it, and opens the facet rows
-    // so the selection shows.
-    fn select_facet(&mut self, facet: Facet, value: &str, cx: &mut Context<Self>) {
+    /// A chip's click: selects `value` on `facet`, never deselecting it, and opens the facet rows
+    /// so the selection shows.
+    pub fn select_facet(&mut self, facet: Facet, value: &str, cx: &mut Context<Self>) {
         if !self.filter.is_selected(facet, value) {
             self.edit_filter(|f| f.toggle(facet, value), cx);
         }
@@ -707,27 +744,51 @@ impl CuratedTab {
                 cx,
             ));
         }
-        let (huds, snapshots, shown, downloaded, on_facet) = (
-            Rc::clone(&self.huds),
-            Rc::clone(&self.snapshots),
-            Rc::clone(&self.shown),
-            Rc::clone(&self.downloaded),
-            Rc::clone(&self.on_facet),
-        );
+        let (cards, on_facet) = (self.cards(), Rc::clone(&self.on_facet));
         Some(
             self.grid
-                .render_sized(shown.len(), card_height, move |ix, window, cx| {
-                    let hud = &huds[shown[ix]];
-                    let downloaded = downloaded.contains(&hud.hud_id);
-                    curated_card(
-                        hud,
-                        &snapshots[shown[ix]],
-                        downloaded,
-                        &on_facet,
-                        window,
-                        cx,
-                    )
+                .render_sized(cards.len(), card_height, move |ix, window, cx| {
+                    cards.render(ix, &on_facet, window, cx)
                 }),
+        )
+    }
+}
+
+/// The curated tab's shown HUDs at one moment, drawable without the tab.
+#[derive(Clone)]
+pub struct CuratedCards {
+    huds: Rc<[CuratedHud]>,
+    snapshots: Rc<[Favorite]>,
+    shown: Rc<[usize]>,
+    downloaded: Rc<HashSet<String>>,
+}
+
+impl CuratedCards {
+    pub fn len(&self) -> usize {
+        self.shown.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.shown.is_empty()
+    }
+
+    /// The curated card for shown index `ix`; its flag chips call `on_facet`.
+    pub fn render(
+        &self,
+        ix: usize,
+        on_facet: &OnFacet,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> AnyElement {
+        let hud = &self.huds[self.shown[ix]];
+        let downloaded = self.downloaded.contains(&hud.hud_id);
+        curated_card(
+            hud,
+            &self.snapshots[self.shown[ix]],
+            downloaded,
+            on_facet,
+            window,
+            cx,
         )
     }
 }
@@ -746,8 +807,8 @@ fn untouched_beyond_search(filter: &CuratedFilter) -> bool {
     os_untouched && rest == cleared
 }
 
-// A card's 16:9 screenshot over its text, in a cell `width` wide.
-fn card_height(width: Pixels) -> Pixels {
+/// A curated card's height in a cell `width` wide: its 16:9 screenshot over its text.
+pub fn card_height(width: Pixels) -> Pixels {
     width * (9. / 16.) + CARD_TEXT_HEIGHT
 }
 

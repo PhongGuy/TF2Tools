@@ -13,7 +13,7 @@ use tf2tools_app::ids;
 use tf2tools_app::library_events::LibraryEvents;
 use tf2tools_app::pages::hud_store::curated::{Facet, Os};
 use tf2tools_app::pages::hud_store::gamebanana_tab::GameBananaTab;
-use tf2tools_app::pages::hud_store::{HudStorePage, HudStoreTab};
+use tf2tools_app::pages::hud_store::{HudStorePage, HudStoreSource};
 use tf2tools_app::pages::settings::SettingsPage;
 use tf2tools_app::pages::sound_store::model::Category;
 use tf2tools_app::services::Tf2State;
@@ -103,6 +103,7 @@ fn the_hud_store_keeps_its_tab_search_sort_and_curated_filters(cx: &mut TestAppC
     );
     support::click_id(cx, s.win, ids::nav(Page::HudStore));
     let page = hud_store(cx, &s);
+    support::click_id(cx, s.win, ids::store_source_chip(Page::HudStore, "curated"));
     let curated = cx.update(|cx| page.read(cx).curated()).expect("Curated");
     support::wait_real(cx, "the curated HUDs", |cx| {
         cx.update(|cx| curated.read(cx).is_loaded())
@@ -113,7 +114,11 @@ fn the_hud_store_keeps_its_tab_search_sort_and_curated_filters(cx: &mut TestAppC
     cx.update(|cx| curated.update(cx, |t, cx| t.set_search("rays".into(), cx)));
     let filter = cx.update(|cx| curated.read(cx).filter().clone());
 
-    support::click_id(cx, s.win, ids::HUD_STORE_TAB_GAMEBANANA);
+    support::click_id(
+        cx,
+        s.win,
+        ids::store_source_chip(Page::HudStore, "gamebanana"),
+    );
     let tab = gamebanana(cx, &page);
     let grid = cx.update(|cx| tab.read(cx).grid().clone());
     cx.update(|cx| grid.update(cx, |g, cx| g.set_sort(StoreSort::Newest, cx)));
@@ -127,14 +132,14 @@ fn the_hud_store_keeps_its_tab_search_sort_and_curated_filters(cx: &mut TestAppC
     let again = hud_store(cx, &s);
     assert_eq!(again.entity_id(), page.entity_id(), "the same page");
     assert_eq!(
-        cx.update(|cx| again.read(cx).tab()),
-        HudStoreTab::GameBanana
+        cx.update(|cx| again.read(cx).source()),
+        HudStoreSource::GameBanana
     );
     assert!(support::present(cx, s.win, ids::store_card(GB, &gb(7))));
     assert_eq!(cx.update(|cx| grid.read(cx).sort()), StoreSort::Newest);
     assert_eq!(cx.update(|cx| grid.read(cx).search().to_owned()), "Flaw");
     assert_eq!(card_names(cx, &tab), ["FlawHUD", "FlawHUD Lite"]);
-    support::click_id(cx, s.win, ids::HUD_STORE_TAB_CURATED);
+    support::click_id(cx, s.win, ids::store_source_chip(Page::HudStore, "curated"));
     assert_eq!(cx.update(|cx| curated.read(cx).filter().clone()), filter);
     assert_eq!(
         support::checked_of(cx, s.win, ids::store_filter_os(Os::Mac.key())),
@@ -274,7 +279,11 @@ fn the_gamebanana_grid_keeps_its_scroll(cx: &mut TestAppContext) {
     support::seed_gb_huds(&env, &rows);
     support::click_id(cx, s.win, ids::nav(Page::HudStore));
     let page = hud_store(cx, &s);
-    support::click_id(cx, s.win, ids::HUD_STORE_TAB_GAMEBANANA);
+    support::click_id(
+        cx,
+        s.win,
+        ids::store_source_chip(Page::HudStore, "gamebanana"),
+    );
     let tab = gamebanana(cx, &page);
     support::settle(cx, s.win);
     let handle = |cx: &mut TestAppContext, tab: &Entity<GameBananaTab>| {
@@ -322,7 +331,11 @@ fn a_library_change_while_away_shows_on_the_store_cards(cx: &mut TestAppContext)
     import(&env, &s, "toonhud", from_gb(8));
     support::click_id(cx, s.win, ids::nav(Page::HudStore));
     let page = hud_store(cx, &s);
-    support::click_id(cx, s.win, ids::HUD_STORE_TAB_GAMEBANANA);
+    support::click_id(
+        cx,
+        s.win,
+        ids::store_source_chip(Page::HudStore, "gamebanana"),
+    );
     gamebanana(cx, &page);
     assert_eq!(
         support::label_of(cx, s.win, ids::store_download(GB, &gb(8))).as_deref(),
@@ -363,7 +376,11 @@ fn a_download_deleted_while_away_reads_download_again(cx: &mut TestAppContext) {
     support::seed_gb_huds(&env, &[(7, "FlawHUD")]);
     support::click_id(cx, s.win, ids::nav(Page::HudStore));
     let page = hud_store(cx, &s);
-    support::click_id(cx, s.win, ids::HUD_STORE_TAB_GAMEBANANA);
+    support::click_id(
+        cx,
+        s.win,
+        ids::store_source_chip(Page::HudStore, "gamebanana"),
+    );
     gamebanana(cx, &page);
     support::click_id(cx, s.win, ids::store_download(GB, &gb(7)));
     support::wait_real(cx, "the file row", |cx| {

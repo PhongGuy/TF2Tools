@@ -16,7 +16,7 @@ use crate::gb_card::gamebanana_card;
 use crate::i18n::tr;
 use crate::ids;
 use crate::library_mark::LibraryMark;
-use crate::store_detail::{DetailItem, open_detail};
+use crate::store_detail::{DetailItem, OnTag, open_detail};
 use crate::store_download::SessionDownloads;
 use crate::store_grid::{CardRenderer, StoreGrid, StoreGridConfig, tag_handler};
 use crate::sync::sync_hub;
@@ -36,36 +36,9 @@ impl GameBananaTab {
     /// Needs the `Services` global. The grid starts loading at once.
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let downloaded = SessionDownloads::new(KIND);
-        let render: CardRenderer = {
-            let downloaded = downloaded.clone();
-            // A tag chip narrows this tab's grid to that tag, replacing any tag already set.
-            let on_tag = tag_handler(cx.entity().downgrade(), |tab: &Self| &tab.grid);
-            Rc::new(move |card, image, window, cx| {
-                let in_library = downloaded.in_library(card);
-                let item = DetailItem {
-                    kind: KIND,
-                    id: card.id.clone(),
-                    name: card.name.clone(),
-                    in_library,
-                };
-                let body_tag = Rc::clone(&on_tag);
-                let open = Rc::new(move |window: &mut Window, cx: &mut App| {
-                    let body = gamebanana_body(Some(Rc::clone(&body_tag)));
-                    open_detail(item.clone(), body, window, cx);
-                });
-                gamebanana_card(
-                    KIND,
-                    card,
-                    image,
-                    LibraryMark::of(in_library, None),
-                    IconName::Paintbrush,
-                    open,
-                    Rc::clone(&on_tag),
-                    window,
-                    cx,
-                )
-            })
-        };
+        // A tag chip narrows this tab's grid to that tag, replacing any tag already set.
+        let on_tag = tag_handler(cx.entity().downgrade(), |tab: &Self| &tab.grid);
+        let render = hud_card_renderer(downloaded.clone(), on_tag);
         let config = StoreGridConfig::new(KIND).image_card(px(317.));
         let grid = cx.new(|cx| StoreGrid::new(config, render, window, cx));
         // The banner follows the hub's progress for this store and the grid's rows for its
@@ -97,6 +70,35 @@ impl GameBananaTab {
     pub fn is_in_library(&self, card: &StoreCard) -> bool {
         self.downloaded.in_library(card)
     }
+}
+
+/// The GameBanana HUD card: opens the detail; tag chips call `on_tag`.
+pub fn hud_card_renderer(downloaded: SessionDownloads, on_tag: OnTag) -> CardRenderer {
+    Rc::new(move |card, image, window, cx| {
+        let in_library = downloaded.in_library(card);
+        let item = DetailItem {
+            kind: KIND,
+            id: card.id.clone(),
+            name: card.name.clone(),
+            in_library,
+        };
+        let body_tag = Rc::clone(&on_tag);
+        let open = Rc::new(move |window: &mut Window, cx: &mut App| {
+            let body = gamebanana_body(Some(Rc::clone(&body_tag)));
+            open_detail(item.clone(), body, window, cx);
+        });
+        gamebanana_card(
+            KIND,
+            card,
+            image,
+            LibraryMark::of(in_library, None),
+            IconName::Paintbrush,
+            open,
+            Rc::clone(&on_tag),
+            window,
+            cx,
+        )
+    })
 }
 
 impl Render for GameBananaTab {

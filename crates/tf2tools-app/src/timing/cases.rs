@@ -9,7 +9,7 @@ use gpui_kit::{App, Entity, ListState, ScrollHandle, Window, point, px};
 use tf2tools_core::{ProfileId, StoreKind, TfClass};
 
 use super::{Case, FrameStats, memory};
-use crate::pages::hud_store::HudStoreTab;
+use crate::pages::hud_store::HudStoreSource;
 use crate::pages::profiles::probe::Tf2Probe;
 use crate::remote_images::RemoteImages;
 use crate::services::Services;
@@ -309,8 +309,10 @@ impl Runner {
             }
             Phase::Loading => {
                 self.shell.update(cx, |shell, cx| shell.navigate(home, cx));
-                if self.case == Case::GameBananaScroll {
-                    select_gamebanana(&self.shell, window, cx);
+                if self.case == Case::CuratedScroll {
+                    select_source(&self.shell, HudStoreSource::Curated, window, cx);
+                } else if self.case == Case::GameBananaScroll {
+                    select_source(&self.shell, HudStoreSource::GameBanana, window, cx);
                 }
                 if self.page_ready(home, cx) {
                     self.phase = if self.case == Case::SoundStoreSyncScroll {
@@ -985,16 +987,14 @@ fn sound_sync_running(cx: &App) -> bool {
     sync_hub(cx).is_some_and(|hub| hub.read(cx).is_running(StoreKind::Sounds))
 }
 
-// The HUD Store opens on its Curated tab, and navigating rebuilds the page, so the GameBanana
-// case reselects its tab whenever the page shows another.
-fn select_gamebanana(shell: &Entity<Shell>, window: &mut Window, cx: &mut App) {
+// The HUD Store opens on All, and navigating rebuilds the page, so a HUD Store case reselects
+// its own source whenever the page shows another.
+fn select_source(shell: &Entity<Shell>, source: HudStoreSource, window: &mut Window, cx: &mut App) {
     let Some(page) = shell.read(cx).hud_store_page() else {
         return;
     };
-    if page.read(cx).tab() != HudStoreTab::GameBanana {
-        page.update(cx, |page, cx| {
-            page.select(HudStoreTab::GameBanana, window, cx)
-        });
+    if page.read(cx).source() != source {
+        page.update(cx, |page, cx| page.select(source, window, cx));
     }
 }
 

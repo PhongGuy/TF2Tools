@@ -10,10 +10,11 @@ use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{AnyWindowHandle, ElementId, Entity, TestAppContext};
 use tf2tools_app::favorites::Favorites;
 use tf2tools_app::ids;
-use tf2tools_app::pages::hud_store::HudStorePage;
 use tf2tools_app::pages::hud_store::curated::Os;
 use tf2tools_app::pages::hud_store::curated_tab::CuratedTab;
+use tf2tools_app::pages::hud_store::{HudStorePage, HudStoreSource};
 use tf2tools_app::services::Tf2State;
+use tf2tools_app::shell::route::Page;
 use tf2tools_app::store_grid::{CardRenderer, StoreGrid, StoreGridConfig};
 use tf2tools_core::{AddonName, GbId, StoreItemId, StoreKind, Tf2Install};
 
@@ -73,7 +74,11 @@ fn gb_huds(
         },
         HudStorePage::new,
     );
-    support::click_id(cx, win, ids::HUD_STORE_TAB_GAMEBANANA);
+    support::click_id(
+        cx,
+        win,
+        ids::store_source_chip(Page::HudStore, "gamebanana"),
+    );
     let tab = cx
         .update(|cx| page.read(cx).gamebanana())
         .expect("the GameBanana tab");
@@ -467,7 +472,7 @@ fn curated(
                 )
                 .unwrap();
         },
-        HudStorePage::new,
+        |w, cx| HudStorePage::showing(HudStoreSource::Curated, w, cx),
     );
     let tab = cx
         .update(|cx| page.read(cx).curated())

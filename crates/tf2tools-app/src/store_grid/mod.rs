@@ -423,6 +423,57 @@ impl StoreGrid {
         self.feed.is_end()
     }
 
+    /// The current query's feed generation; a new query bumps it.
+    pub fn generation(&self) -> u64 {
+        self.feed.generation()
+    }
+
+    /// Reads the next page unless one is in flight or the query ended; for a grid drawn elsewhere.
+    pub fn load_more(&mut self, cx: &mut Context<Self>) {
+        if !self.is_end() {
+            self.next_page(cx);
+        }
+    }
+
+    /// The card indices drawn elsewhere; asks for their thumbnails.
+    pub fn set_visible(&mut self, range: Range<usize>, cx: &mut Context<Self>) {
+        self.visible_changed(range, cx);
+    }
+
+    /// Card `ix` wrapped in its `store_card` id, as the grid's own cells draw it.
+    pub fn card_cell(
+        grid: &Entity<StoreGrid>,
+        ix: usize,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> AnyElement {
+        let (card, kind, card_size, render) = {
+            let grid = grid.read(cx);
+            let Some(card) = grid.feed.items().get(ix).cloned() else {
+                return div().into_any_element();
+            };
+            (
+                card,
+                grid.config.kind,
+                grid.config.card,
+                Rc::clone(&grid.render),
+            )
+        };
+        let image = match (card_size, &card.thumbnail_url) {
+            (CardSize::Image { .. }, Some(url)) => {
+                RemoteImages::global(cx).map(|images| images.read(cx).image(&ImageKey::card(url)))
+            }
+            _ => None,
+        };
+        div()
+            .id(ids::store_card(kind, &card.id))
+            .accessibility_id(ids::store_card(kind, &card.id).to_string())
+            .test_support()
+            .size_full()
+            .child(render(&card, image, window, cx))
+            .into_any_element()
+    }
+
     /// The last failed query's message, until Retry or a new query.
     pub fn error(&self) -> Option<SharedString> {
         self.error.as_ref().map(Phrase::text)
@@ -1206,33 +1257,20 @@ impl StoreGrid {
     // Each card reads its row from the entity while the list lays out, so a frame clones
     // only the visible cards, never the loaded prefix.
     fn cards_grid(&self, cx: &mut Context<Self>) -> AnyElement {
-        let (kind, card_size) = (self.config.kind, self.config.card);
-        let (render, this) = (Rc::clone(&self.render), cx.entity().downgrade());
+        let card_size = self.config.card;
+        let this = cx.entity().downgrade();
         let height = move |width: Pixels| match card_size {
             CardSize::Fixed(height) => height,
             CardSize::Image { text_height } => width * (9. / 16.) + text_height,
         };
-        self.grid
-            .render_sized(self.feed.items().len(), height, move |ix, window, cx| {
-                let card = this
-                    .upgrade()
-                    .and_then(|grid| grid.read(cx).feed.items().get(ix).cloned());
-                let Some(card) = card else {
-                    return div().into_any_element();
-                };
-                let image = match (card_size, &card.thumbnail_url) {
-                    (CardSize::Image { .. }, Some(url)) => RemoteImages::global(cx)
-                        .map(|images| images.read(cx).image(&ImageKey::card(url))),
-                    _ => None,
-                };
-                div()
-                    .id(ids::store_card(kind, &card.id))
-                    .accessibility_id(ids::store_card(kind, &card.id).to_string())
-                    .test_support()
-                    .size_full()
-                    .child(render(&card, image, window, cx))
-                    .into_any_element()
-            })
+        self.grid.render_sized(
+            self.feed.items().len(),
+            height,
+            move |ix, window, cx| match this.upgrade() {
+                Some(grid) => StoreGrid::card_cell(&grid, ix, window, cx),
+                None => div().into_any_element(),
+            },
+        )
     }
 }
 

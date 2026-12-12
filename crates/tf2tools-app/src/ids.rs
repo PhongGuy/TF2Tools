@@ -784,12 +784,8 @@ pub const STORE_DETAIL_CHECK: &str = "store-detail-check";
 pub const STORE_FILES_ERROR: &str = "store-files-error";
 /// The detail dialog's Retry button after a failed file listing.
 pub const STORE_FILES_RETRY: &str = "store-files-retry";
-/// The HUD Store's tab button group.
-pub const HUD_STORE_TABS: &str = "hud-store-tabs";
-/// The HUD Store's "Curated" tab button.
-pub const HUD_STORE_TAB_CURATED: &str = "hud-store-tab-curated";
-/// The HUD Store's "GameBanana" tab button.
-pub const HUD_STORE_TAB_GAMEBANANA: &str = "hud-store-tab-gamebanana";
+/// The HUD Store's source chip group.
+pub const HUD_STORE_SOURCES: &str = "hud-store-sources";
 /// The Curated tab's line naming hud-db as its source.
 pub const HUD_STORE_CURATED_SOURCE: &str = "hud-store-curated-source";
 /// The GameBanana tab's source line, as the curated tab names hud-db.
@@ -1969,6 +1965,31 @@ pub fn weapon_clear(script: &str) -> ElementId {
 /// A weapon row's spinner, present only while that weapon is being assigned.
 pub fn weapon_spinner(script: &str) -> ElementId {
     keyed("weapon-spinner", script)
+}
+
+/// A section header in a store's All view: "store-section:<page slug>:<source>".
+pub fn store_section(store: Page, source: &str) -> ElementId {
+    keyed(&format!("store-section:{}", store.slug()), source)
+}
+
+/// The count beside that header: "store-section-count:<page slug>:<source>".
+pub fn store_section_count(store: Page, source: &str) -> ElementId {
+    keyed(&format!("store-section-count:{}", store.slug()), source)
+}
+
+/// The empty-state line under a section header: "store-section-empty:<page slug>:<source>".
+pub fn store_section_empty(store: Page, source: &str) -> ElementId {
+    keyed(&format!("store-section-empty:{}", store.slug()), source)
+}
+
+/// A store's source chip: "store-source-chip:<page slug>:<key>".
+pub fn store_source_chip(store: Page, key: &str) -> ElementId {
+    keyed(&format!("store-source-chip:{}", store.slug()), key)
+}
+
+/// The Retry button on a section's empty line: "store-section-retry:<page slug>:<source>".
+pub fn store_section_retry(store: Page, source: &str) -> ElementId {
+    keyed(&format!("store-section-retry:{}", store.slug()), source)
 }
 
 /// A store card, keyed by store and item: "store-card:<slug>:<id>", the id being the GameBanana

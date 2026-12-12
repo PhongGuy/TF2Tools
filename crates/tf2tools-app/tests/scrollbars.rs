@@ -533,6 +533,7 @@ fn seed_curated_huds(env: &support::Env) -> Vec<ElementId> {
 /// Opens the HUD Store's curated tab and waits for its HUDs.
 fn open_curated(cx: &mut TestAppContext, s: &support::ShellWindow) -> ScrollHandle {
     open(cx, s, Page::HudStore);
+    support::click_id(cx, s.win, ids::store_source_chip(Page::HudStore, "curated"));
     let page = cx.update(|cx| s.shell.read(cx).hud_store_page()).unwrap();
     let tab = cx.update(|cx| page.read(cx).curated()).unwrap();
     support::wait_real(cx, "the curated HUDs", |cx| {

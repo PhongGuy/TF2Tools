@@ -359,7 +359,10 @@ addon_store:
 
 hud_store:
   added: "添加于 %{date}"
-  tab:
+  all:
+    not_synced: "尚未同步"
+  source:
+    all: "全部"
     curated: "精选"
   curated:
     source: "来自 hud-db 的精选 HUD。"
