@@ -359,7 +359,16 @@ impl MapsPage {
         })
     }
 
-    // Brings All's serveme section in line with its search and the page's rows.
+    /// Filters All's serveme section now and its GameBanana section after the search debounce.
+    pub fn set_all_search(&mut self, text: String, cx: &mut Context<Self>) {
+        if let Some(all) = self.all.as_mut() {
+            all.set_search(text, &self.rows, cx);
+        }
+        self.refresh_all(cx);
+        cx.notify();
+    }
+
+    // Brings All in line with the page's rows; All's search and a row load both come here.
     fn refresh_all(&mut self, cx: &mut Context<Self>) {
         if let Some(all) = self.all.as_mut() {
             all.follow_serveme(&self.rows, self.rows_version, self.loaded, cx);
@@ -902,9 +911,6 @@ impl Render for MapsPage {
         }
         let missing = matches!(tf2_state(cx).read(cx), Tf2State::Missing { .. });
         // All draws like the serveme.tf source, its search above, its grid scrolling itself.
-        if self.source == MapsSource::All {
-            self.refresh_all(cx);
-        }
         if self.source == MapsSource::All
             && let Some(all) = self.all.as_mut()
         {

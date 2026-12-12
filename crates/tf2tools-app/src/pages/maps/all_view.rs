@@ -12,6 +12,8 @@ use gpui_kit::{
     Styled as _, Subscription, Window, div, px,
 };
 
+use tf2tools_core::GbId;
+
 use super::gb_tab::GbMapsTab;
 use super::model::{MapRow, MapSort, visible};
 use super::{MapsPage, ROW_HEIGHT};
@@ -27,14 +29,15 @@ const STORE: Page = Page::Maps;
 const KEYS: [&str; 2] = ["serveme", "gamebanana"];
 
 /// What the sections were last built from, so a notify rebuilds only on a real change.
-#[derive(Default, PartialEq)]
+#[derive(Default)]
 struct Built {
+    query: String,
     serveme_total: Option<u64>,
     serveme_len: usize,
+    gb_search: String,
     gb_generation: u64,
     gb_len: usize,
-    gb_total: Option<u64>,
-    gb_more: bool,
+    gb_last: Option<GbId>,
 }
 
 /// The All source. It lives in the page rather than as an entity, since its serveme section
@@ -76,15 +79,16 @@ impl MapsAll {
         });
         let gamebanana = cx.new(|cx| GbMapsTab::new(window, cx));
         let subscriptions = vec![
-            cx.subscribe(&search, |page, _, event: &InputEvent, cx| {
+            cx.subscribe(&search, |page, input, event: &InputEvent, cx| {
                 if matches!(event, InputEvent::Change) {
-                    page.refresh_all(cx);
+                    let text = input.read(cx).value().to_string();
+                    page.set_all_search(text, cx);
                 }
             }),
             // An image landing notifies too; only a changed query, page or count rebuilds.
             cx.observe(&gamebanana, |page, _, cx| {
                 if let Some(all) = page.all.as_mut() {
-                    all.rebuild_if_changed(cx);
+                    all.refresh(cx);
                 }
                 cx.notify();
             }),
@@ -145,8 +149,17 @@ impl MapsAll {
         &self.shown
     }
 
-    /// Re-sorts the serveme section only when All's search or the page's rows changed, since
-    /// sorting thousands of rows on every GameBanana notify would stall the frame.
+    /// Filters the serveme section by `text` now and hands it to GameBanana, which searches
+    /// once typing pauses. The sections follow on the next `follow_serveme` or tab notify.
+    pub(super) fn set_search(&mut self, text: String, rows: &[MapRow], cx: &mut Context<MapsPage>) {
+        self.shown = visible(rows, &text, MapSort::MostPlayed);
+        self.query = text.clone();
+        self.gamebanana
+            .update(cx, |tab, cx| tab.search_typed(text, cx));
+    }
+
+    /// Re-sorts the serveme section only when the page's rows changed, since sorting thousands
+    /// of rows on every frame would stall it, then brings the sections in line.
     pub(super) fn follow_serveme(
         &mut self,
         rows: &[MapRow],
@@ -154,39 +167,58 @@ impl MapsAll {
         loaded: bool,
         cx: &mut Context<MapsPage>,
     ) {
-        let query = self.search.read(cx).value().to_string();
-        if query != self.query || rows_version != self.rows_version {
-            self.shown = visible(rows, &query, MapSort::MostPlayed);
-            self.query = query;
+        if rows_version != self.rows_version {
+            self.shown = visible(rows, &self.query, MapSort::MostPlayed);
             self.rows_version = rows_version;
         }
         self.serveme_total = loaded.then_some(self.shown.len() as u64);
-        self.rebuild_if_changed(cx);
+        self.refresh(cx);
     }
 
-    // Rebuilds where the player is when either section's contents moved.
-    fn rebuild_if_changed(&mut self, cx: &mut Context<MapsPage>) {
-        if self.snapshot(cx) != self.built {
-            self.rebuild(Scroll::Keep, cx);
-        }
-    }
-
-    fn snapshot(&self, cx: &App) -> Built {
+    // Brings the sections in line with both sources. A new search starts at the top; a
+    // GameBanana page that only adds cards after the old last one appends; anything else
+    // (a serveme change, a re-query that moved cards) rebuilds where the player is.
+    fn refresh(&mut self, cx: &mut Context<MapsPage>) {
         let tab = self.gamebanana.read(cx);
-        Built {
-            serveme_total: self.serveme_total,
-            serveme_len: self.shown.len(),
-            gb_generation: tab.generation(),
-            gb_len: tab.cards().len(),
-            gb_total: tab.shown(),
-            gb_more: has_more(tab),
+        let (gb_search, generation, len) = (tab.search(), tab.generation(), tab.cards().len());
+        let (more, total) = (has_more(tab), tab.shown());
+        let built = &self.built;
+        let searched = self.query != built.query || gb_search != built.gb_search;
+        let serveme_changed =
+            self.shown.len() != built.serveme_len || self.serveme_total != built.serveme_total;
+        let appended = generation == built.gb_generation
+            && len >= built.gb_len
+            && (built.gb_len == 0
+                || tab.cards().get(built.gb_len - 1).map(|map| map.card.id) == built.gb_last);
+
+        if searched {
+            self.rebuild(Scroll::Top, cx);
+        } else if serveme_changed || !appended {
+            self.rebuild(Scroll::Keep, cx);
+        } else {
+            self.grid.extend_last(len, more, total);
+            self.note_gamebanana(cx);
         }
+    }
+
+    // Records the GameBanana query and cards the sections now hold.
+    fn note_gamebanana(&mut self, cx: &App) {
+        let tab = self.gamebanana.read(cx);
+        self.built.gb_search = tab.search().to_string();
+        self.built.gb_generation = tab.generation();
+        self.built.gb_len = tab.cards().len();
+        self.built.gb_last = tab.cards().last().map(|map| map.card.id);
     }
 
     // Rebuilds both sections, then asks again for the drawn cards' images, since identical
     // row ranges after a rebuild do not re-fire `on_visible`.
     fn rebuild(&mut self, scroll: Scroll, cx: &mut Context<MapsPage>) {
-        self.built = self.snapshot(cx);
+        self.built.query = self.query.clone();
+        self.built.serveme_total = self.serveme_total;
+        self.built.serveme_len = self.shown.len();
+        self.note_gamebanana(cx);
+        let tab = self.gamebanana.read(cx);
+        let (gb_len, gb_total, gb_more) = (tab.cards().len(), tab.shown(), has_more(tab));
         let compact = Rc::clone(&self.compact);
         let serveme = SectionSpec::new(
             KEYS[0],
@@ -194,18 +226,18 @@ impl MapsAll {
             SectionLayout::Table {
                 row_height: px(ROW_HEIGHT),
             },
-            self.built.serveme_len,
+            self.shown.len(),
         )
-        .total(self.built.serveme_total)
+        .total(self.serveme_total)
         .caption(move |cx| MapsPage::column_titles(compact.get(), cx).into_any_element());
         let gamebanana = SectionSpec::new(
             KEYS[1],
             "GameBanana",
             SectionLayout::cards(|width| card_height(width, false)),
-            self.built.gb_len,
+            gb_len,
         )
-        .total(self.built.gb_total)
-        .more(self.built.gb_more);
+        .total(gb_total)
+        .more(gb_more);
         self.grid.set_sections(vec![serveme, gamebanana], scroll);
         self.forward_visible(cx);
     }

@@ -2,12 +2,16 @@
 //! maps, in one list under one search.
 
 use crate::support;
-use crate::support::maps::{maps_shell, maps_shell_found, open_all, open_maps, seed_maps, shown};
+use crate::support::maps::{
+    maps_shell, maps_shell_found, open_all, open_maps, seed_many_maps, seed_maps, shown,
+};
 
 use gpui_kit::{AnyWindowHandle, Entity, ListOffset, TestAppContext, px};
 use tf2tools_app::ids;
 use tf2tools_app::pages::maps::MapsPage;
+use tf2tools_app::pages::maps::gb_tab::GbMapsTab;
 use tf2tools_app::shell::route::Page;
+use tf2tools_app::store_grid::SEARCH_DEBOUNCE;
 use tf2tools_app::widgets::sectioned_grid::SectionRow;
 use tf2tools_core::GbId;
 
@@ -107,4 +111,89 @@ fn a_serveme_row_in_all_downloads_once_tf2_is_found(cx: &mut TestAppContext) {
         s.win,
         ids::map_download("1cp_cage")
     ));
+}
+
+fn empty(cx: &mut TestAppContext, win: AnyWindowHandle, source: &str) -> Option<String> {
+    support::label_of(cx, win, ids::store_section_empty(STORE, source))
+}
+
+fn search(cx: &mut TestAppContext, page: &Entity<MapsPage>, tab: &Entity<GbMapsTab>, text: &str) {
+    cx.update(|cx| page.update(cx, |p, cx| p.set_all_search(text.into(), cx)));
+    cx.executor().advance_clock(SEARCH_DEBOUNCE);
+    support::wait_real(cx, "the GameBanana search", |cx| {
+        cx.update(|cx| {
+            let t = tab.read(cx);
+            t.search() == text && t.is_loaded() && t.shown().is_some()
+        })
+    });
+}
+
+#[gpui_kit::test]
+fn one_search_narrows_both_sections(cx: &mut TestAppContext) {
+    let (env, server) = (support::env(), support::StoreServer::start());
+    let s = maps_shell(cx, &env, &server);
+    seed_maps(&env);
+    let page = open_maps(cx, &s);
+    let tab = open_all(cx, &s, &page);
+    search(cx, &page, &tab, "cp");
+    assert_eq!(names(cx, &page), ["1cp_cage", "1cp_afkd"]);
+    assert_eq!(shown(cx, &tab), [10]);
+    assert_eq!(count(cx, s.win, "serveme").as_deref(), Some("2"));
+    assert_eq!(count(cx, s.win, "gamebanana").as_deref(), Some("1"));
+    assert!(!support::present(
+        cx,
+        s.win,
+        ids::map_row("123_okwtfisthis")
+    ));
+    assert_eq!(
+        cx.update(|cx| page.read(cx).shown_names().len()),
+        5,
+        "All's search leaves the serveme.tf source's own search alone"
+    );
+}
+
+#[gpui_kit::test]
+fn a_search_matching_nothing_leaves_each_header_over_its_empty_line(cx: &mut TestAppContext) {
+    let (env, server) = (support::env(), support::StoreServer::start());
+    let s = maps_shell(cx, &env, &server);
+    seed_maps(&env);
+    let page = open_maps(cx, &s);
+    let tab = open_all(cx, &s, &page);
+    search(cx, &page, &tab, "zzzq");
+    assert_eq!(count(cx, s.win, "serveme").as_deref(), Some("0"));
+    assert_eq!(count(cx, s.win, "gamebanana").as_deref(), Some("0"));
+    assert_eq!(
+        empty(cx, s.win, "serveme").as_deref(),
+        Some("No maps match your search")
+    );
+    assert_eq!(
+        empty(cx, s.win, "gamebanana").as_deref(),
+        Some("No maps found")
+    );
+}
+
+#[gpui_kit::test]
+fn scrolling_to_the_end_pages_gamebanana_without_a_jump(cx: &mut TestAppContext) {
+    let (env, server) = (support::env(), support::StoreServer::start());
+    let s = maps_shell(cx, &env, &server);
+    seed_maps(&env);
+    seed_many_maps(&env, 127);
+    let page = open_maps(cx, &s);
+    let tab = open_all(cx, &s, &page);
+    assert_eq!(count(cx, s.win, "gamebanana").as_deref(), Some("130"));
+    assert_eq!(cx.update(|cx| tab.read(cx).cards().len()), 60);
+    let rows_before = cx.update(|cx| page.read(cx).all().unwrap().grid().rows().len());
+    to_end(cx, &s, &page);
+    let last = cx.update(|cx| tab.read(cx).cards()[59].card.id);
+    let watched = support::bounds_of(cx, s.win, ids::addon_gb_card("maps", last))
+        .expect("the first page's last card is drawn");
+    support::wait_real(cx, "the second page", |cx| {
+        cx.update(|cx| tab.read(cx).cards().len() == 120)
+    });
+    support::settle(cx, s.win);
+    assert!(cx.update(|cx| page.read(cx).all().unwrap().grid().rows().len()) > rows_before);
+    assert_eq!(
+        support::bounds_of(cx, s.win, ids::addon_gb_card("maps", last)),
+        Some(watched)
+    );
 }
