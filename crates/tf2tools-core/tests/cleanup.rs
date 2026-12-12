@@ -568,3 +568,33 @@ fn an_empty_local_folder_that_is_a_parent_of_the_data_folder_stays() {
     assert_eq!(sweep(&nested), Freed::default());
     assert!(local.is_dir());
 }
+
+#[test]
+fn the_old_addon_listings_folder_goes_whole() {
+    let tmp = tempfile::tempdir().unwrap();
+    let listings = tmp.path().join("cache").join("addon-listings");
+    write(&listings.join("skins-md.json"), 40);
+    write(&listings.join("guis-new.json"), 10);
+    let roots = roots(tmp.path()).with_addon_listings(&listings);
+    let freed = sweep(&roots);
+    assert!(gone(&listings));
+    assert!(sorted(&freed).contains(&listings));
+}
+
+#[test]
+fn a_missing_listings_folder_frees_nothing() {
+    let tmp = tempfile::tempdir().unwrap();
+    let roots = roots(tmp.path()).with_addon_listings(tmp.path().join("nope"));
+    assert!(sweep(&roots).paths().is_empty());
+}
+
+#[test]
+fn the_data_dir_roots_name_the_old_listings_folder() {
+    let tmp = tempfile::tempdir().unwrap();
+    let data = tf2tools_core::DataDir::at(tmp.path());
+    let listings = data.addon_listing_dir();
+    write(&listings.join("x.json"), 5);
+    let freed = sweep(&CleanupRoots::for_data_dir(&data));
+    assert!(gone(&listings));
+    assert!(sorted(&freed).contains(&listings));
+}

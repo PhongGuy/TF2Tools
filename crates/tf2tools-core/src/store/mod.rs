@@ -3,7 +3,6 @@
 
 mod addon_api;
 mod addon_catalog;
-mod addon_listings;
 mod addon_sections;
 mod cards;
 mod download;
@@ -44,11 +43,9 @@ use crate::error::{BrowseError, FilesError, QueryError, SyncError};
 use crate::logstf::LogsEndpoints;
 use crate::paths::DataDir;
 pub use addon_catalog::{
-    AddonCard, AddonCatalog, AddonCategory, AddonCredit, AddonCreditGroup, AddonCursor, AddonFile,
-    AddonProfile, AddonQuery, AddonSort, AddonStep, INDEX_STEP_CALLS, SEARCH_STEP_CALLS,
-    STEP_CARDS,
+    AddonCard, AddonCatalog, AddonCategory, AddonCredit, AddonCreditGroup, AddonFile, AddonProfile,
+    AddonSort,
 };
-pub use addon_listings::{AddonListings, ListingSaveError, STORED_CARDS};
 pub use addon_sections::AddonSection;
 pub use cards::{PackShare, StoreCard, StoreCursor, StoreQuery, StoreSort};
 pub use download::{DownloadPhase, DownloadProgress};
@@ -621,8 +618,6 @@ pub struct StoreClient {
     pacer: pacer::Pacer,
     /// The on-disk image cache, shared by clones.
     images: Arc<images::DiskCache>,
-    /// The add-on browsing caches, shared by clones.
-    addon_caches: Arc<addon_catalog::Caches>,
     download_lock: Arc<tokio::sync::Mutex<()>>,
     /// The one open sound pack, shared by clones; never locked across an await.
     pack_slot: Arc<std::sync::Mutex<Option<Arc<pack::OpenPack>>>>,
@@ -642,7 +637,6 @@ impl StoreClient {
                 images::CACHE_HIGH,
                 images::CACHE_LOW,
             )),
-            addon_caches: Arc::default(),
             db,
             dir,
             endpoints,
