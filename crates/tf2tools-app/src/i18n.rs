@@ -1640,6 +1640,8 @@ mod tests {
         "pages/maps/mod.rs",
         "pages/maps/model.rs",
         "pages/maps/gb_tab.rs",
+        "pages/maps/all_view.rs",
+        "pages/hud_store/all_view.rs",
         "widgets/sync_banner.rs",
         "widgets/store_error.rs",
         "pages/addon_store/card.rs",

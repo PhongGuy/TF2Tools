@@ -1,6 +1,7 @@
 //! The Maps page: serveme.tf's community maps in a searchable, sortable list, each one
 //! downloadable into `tf/maps`, and removable when TF2Tools put it there. A source strip
-//! switches to GameBanana's maps, browsed from the synced catalogue.
+//! switches between All (both sources in one view), serveme.tf and GameBanana's maps, the
+//! latter browsed from the synced catalogue.
 
 pub mod all_view;
 pub mod gb_tab;
@@ -935,7 +936,8 @@ impl Render for MapsPage {
             self.refilter(cx);
         }
         let missing = matches!(tf2_state(cx).read(cx), Tf2State::Missing { .. });
-        // Worded before All borrows the page's slot for it; only All's serveme section reads it.
+        // Computed first because `self.all.as_mut()` below holds a mutable borrow of the page
+        // through `render_grid`; only All's serveme section reads it.
         let serveme_empty = self.empty_text();
         // All draws like the serveme.tf source, its search above, its grid scrolling itself.
         if self.source == MapsSource::All

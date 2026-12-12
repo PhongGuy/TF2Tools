@@ -3043,7 +3043,7 @@ pub const MAPS_RETRY: &str = "maps-retry";
 pub const MAPS_NO_TF2: &str = "maps-no-tf2";
 /// The serveme.tf table's column titles row.
 pub const MAPS_COLUMNS: &str = "maps-columns";
-/// The Maps page's source strip, serveme.tf or GameBanana.
+/// The Maps page's source strip: All, serveme.tf or GameBanana.
 pub const MAPS_SOURCE_TABS: &str = "maps-source-tabs";
 /// The joined button group inside the source strip.
 pub const MAPS_SOURCE_GROUP: &str = "maps-source-group";
