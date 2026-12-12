@@ -10,7 +10,7 @@ use gpui_kit::{
 };
 use tf2tools_app::previews::{CrosshairPreviews, DECODE_BATCH, Decoder, Preview, to_render_image};
 use tf2tools_app::services::Services;
-use tf2tools_core::{CrosshairId, CrosshairRef};
+use tf2tools_core::{CrosshairId, CrosshairRef, RgbaImage};
 
 fn previews(cx: &mut TestAppContext, env: &support::Env) -> (Services, Entity<CrosshairPreviews>) {
     support::init(cx);
@@ -190,7 +190,7 @@ fn a_panicking_decode_marks_only_itself_missing(cx: &mut TestAppContext) {
     // The middle crosshair panics as a corrupt VTF would inside the decoder.
     let decoder: Decoder = Arc::new(move |_: &Services, c: &CrosshairRef| {
         assert_ne!(c, &boom, "a corrupt VTF");
-        to_render_image(1, 1, vec![0, 0, 0, 255])
+        RgbaImage::from_pixels(1, 1, vec![0, 0, 0, 255])
     });
     previews.update(cx, |p, _| p.set_decoder(decoder));
     previews.update(cx, |p, cx| p.request(refs.clone(), cx));
@@ -208,4 +208,72 @@ fn a_panicking_decode_marks_only_itself_missing(cx: &mut TestAppContext) {
         Preview::Ready(_)
     ));
     assert_eq!(cx.update(|cx| previews.read(cx).decodes()), 3);
+}
+
+/// A clear `side` px crosshair with a two pixel thick cross whose arms span the middle 40 px.
+fn clear_cross(side: u32) -> RgbaImage {
+    let mut pixels = vec![0u8; (side * side * 4) as usize];
+    let mid = side / 2;
+    for t in mid - 20..mid + 20 {
+        for k in mid - 1..=mid {
+            for (x, y) in [(t, k), (k, t)] {
+                let i = ((y * side + x) * 4) as usize;
+                pixels[i..i + 4].copy_from_slice(&[255, 255, 255, 255]);
+            }
+        }
+    }
+    RgbaImage::from_pixels(side, side, pixels).unwrap()
+}
+
+fn size_of(preview: Preview) -> (i32, i32) {
+    match preview {
+        Preview::Ready(ImageSource::Render(image)) => {
+            let size = image.size(0);
+            (i32::from(size.width), i32::from(size.height))
+        }
+        _ => panic!("a decoded preview"),
+    }
+}
+
+fn tile_of(
+    cx: &mut TestAppContext,
+    previews: &Entity<CrosshairPreviews>,
+    crosshair: &CrosshairRef,
+) -> Preview {
+    cx.update(|cx| previews.read(cx).tile_preview(crosshair, cx))
+}
+
+#[gpui_kit::test]
+fn a_large_clear_crosshair_tiles_cropped_and_previews_true_size(cx: &mut TestAppContext) {
+    let env = support::env();
+    let (_, previews) = previews(cx, &env);
+    let big = CrosshairRef::Library(CrosshairId::new("big-00000001"));
+    let small = CrosshairRef::Library(CrosshairId::new("small-00000002"));
+    let wanted = big.clone();
+    let decoder: Decoder = Arc::new(move |_: &Services, c: &CrosshairRef| {
+        Some(clear_cross(if *c == wanted { 512 } else { 64 }))
+    });
+    previews.update(cx, |p, _| p.set_decoder(decoder));
+    assert!(matches!(tile_of(cx, &previews, &big), Preview::Pending));
+    previews.update(cx, |p, cx| p.request([big.clone(), small.clone()], cx));
+    drain(cx, &previews);
+    assert_eq!(size_of(preview_of(cx, &previews, &big)), (512, 512));
+    assert_eq!(size_of(tile_of(cx, &previews, &big)), (64, 64));
+    assert_eq!(size_of(preview_of(cx, &previews, &small)), (64, 64));
+    assert_eq!(size_of(tile_of(cx, &previews, &small)), (64, 64));
+}
+
+#[gpui_kit::test]
+fn tile_preview_matches_preview_for_builtins_and_missing(cx: &mut TestAppContext) {
+    let env = support::env();
+    let (services, previews) = previews(cx, &env);
+    let builtin = CrosshairRef::Builtin(services.builtins.all()[0].name().to_owned());
+    assert!(matches!(
+        tile_of(cx, &previews, &builtin),
+        Preview::Ready(ImageSource::Resource(_))
+    ));
+    let gone = CrosshairRef::Library(CrosshairId::new("gone-1a2b3c4d"));
+    previews.update(cx, |p, cx| p.request([gone.clone()], cx));
+    drain(cx, &previews);
+    assert!(matches!(tile_of(cx, &previews, &gone), Preview::Missing));
 }

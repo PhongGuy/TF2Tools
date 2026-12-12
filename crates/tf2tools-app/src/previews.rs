@@ -6,12 +6,15 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use gpui_kit::{App, AppContext as _, Context, Entity, Global, ImageSource, RenderImage};
-use tf2tools_core::CrosshairRef;
+use tf2tools_core::{CrosshairRef, RgbaImage, crop_to_visible};
 
 use crate::services::{Services, run_blocking};
 
 /// How many crosshairs one background decode takes.
 pub const DECODE_BATCH: usize = 32;
+
+/// The smallest side a tile crop keeps, matching the store's pack thumbnails.
+const TILE_FLOOR: u32 = 64;
 
 /// RGBA rows (core's `RgbaImage` layout) to the BGRA `RenderImage` gpui draws.
 /// None when `rgba` is shorter than `width * height * 4`.
@@ -30,14 +33,37 @@ pub fn to_render_image(width: u32, height: u32, mut rgba: Vec<u8>) -> Option<Arc
     Some(Arc::new(RenderImage::new([image::Frame::new(buffer)])))
 }
 
-/// Turns one crosshair into its preview on the background pool; None marks it Missing.
-pub type Decoder = Arc<dyn Fn(&Services, &CrosshairRef) -> Option<Arc<RenderImage>> + Send + Sync>;
+/// Turns one crosshair into its decoded pixels on the background pool; None marks it Missing.
+pub type Decoder = Arc<dyn Fn(&Services, &CrosshairRef) -> Option<RgbaImage> + Send + Sync>;
 
-// The production decoder: the core's VTF decode, converted to what gpui draws.
-fn decode_vtf(s: &Services, c: &CrosshairRef) -> Option<Arc<RenderImage>> {
-    let rgba = s.library.crosshair_preview(c, &s.builtins).ok()?;
+// The production decoder: the core's VTF decode.
+fn decode_vtf(s: &Services, c: &CrosshairRef) -> Option<RgbaImage> {
+    s.library.crosshair_preview(c, &s.builtins).ok()
+}
+
+fn render(rgba: RgbaImage) -> Option<Arc<RenderImage>> {
     let (w, h) = (rgba.width(), rgba.height());
     to_render_image(w, h, rgba.into_pixels())
+}
+
+/// One decoded crosshair: the true-size image, and a cropped one only when the crop is smaller.
+struct Decoded {
+    full: Arc<RenderImage>,
+    tile: Option<Arc<RenderImage>>,
+}
+
+// Crops before converting, so small tiles show what a mostly clear crosshair draws.
+fn decode(rgba: RgbaImage) -> Option<Decoded> {
+    let crop = crop_to_visible(&rgba, TILE_FLOOR);
+    let tile = if crop.width().max(crop.height()) < rgba.width().max(rgba.height()) {
+        Some(render(crop)?)
+    } else {
+        None
+    };
+    Some(Decoded {
+        full: render(rgba)?,
+        tile,
+    })
 }
 
 /// What to draw for one crosshair.
@@ -54,7 +80,7 @@ pub enum Preview {
 /// Decoded previews keyed by crosshair, filled one batch at a time on the background pool.
 pub struct CrosshairPreviews {
     /// A decode result; None marks a crosshair that could not be decoded.
-    decoded: HashMap<CrosshairRef, Option<Arc<RenderImage>>>,
+    decoded: HashMap<CrosshairRef, Option<Decoded>>,
     queue: VecDeque<CrosshairRef>,
     /// Queued or in flight, so a repeat request is a no-op.
     queued: HashSet<CrosshairRef>,
@@ -96,13 +122,28 @@ impl CrosshairPreviews {
         }
     }
 
-    /// What to draw for `crosshair` now. A builtin with a bundled PNG is always Ready.
+    /// What to draw for `crosshair` at true size now. A builtin with a bundled PNG is always Ready.
     pub fn preview(&self, crosshair: &CrosshairRef, cx: &App) -> Preview {
+        self.lookup(crosshair, cx, |d| &d.full)
+    }
+
+    /// What to draw for `crosshair` in a small tile: the cropped image when there is one,
+    /// else exactly what `preview` draws.
+    pub fn tile_preview(&self, crosshair: &CrosshairRef, cx: &App) -> Preview {
+        self.lookup(crosshair, cx, |d| d.tile.as_ref().unwrap_or(&d.full))
+    }
+
+    fn lookup(
+        &self,
+        crosshair: &CrosshairRef,
+        cx: &App,
+        pick: impl Fn(&Decoded) -> &Arc<RenderImage>,
+    ) -> Preview {
         if let Some(png) = Self::bundled_png(crosshair, cx) {
             return Preview::Ready(png.into());
         }
         match self.decoded.get(crosshair) {
-            Some(Some(image)) => Preview::Ready(Arc::clone(image).into()),
+            Some(Some(decoded)) => Preview::Ready(Arc::clone(pick(decoded)).into()),
             Some(None) => Preview::Missing,
             None => Preview::Pending,
         }
@@ -155,9 +196,10 @@ impl CrosshairPreviews {
         let decoding = run_blocking(cx, move |s| {
             Ok(batch
                 .into_iter()
-                // One corrupt VTF that panics the decoder marks only itself missing.
+                // One corrupt VTF that panics the decode or crop marks only itself missing.
                 .map(|c| {
-                    let image = crate::crash::catching(|| decoder(s, &c)).unwrap_or(None);
+                    let image =
+                        crate::crash::catching(|| decoder(s, &c).and_then(decode)).unwrap_or(None);
                     (c, image)
                 })
                 .collect::<Vec<_>>())
