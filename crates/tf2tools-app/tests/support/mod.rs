@@ -39,6 +39,7 @@ use tf2tools_core::{LogEntry, LogQuery};
 use wiremock::matchers::{method, path, query_param};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
+pub mod addons;
 pub mod demostf;
 pub mod file_drop;
 pub mod fonts;

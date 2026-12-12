@@ -318,6 +318,7 @@ addon_store:
   sort:
     most_downloaded: "Популярные"
     newest: "Новые"
+    most_liked: "Лайки"
   category:
     title: "Категория:"
     all: "Все"

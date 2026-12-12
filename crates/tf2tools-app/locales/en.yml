@@ -320,6 +320,7 @@ addon_store:
   sort:
     most_downloaded: "Most downloaded"
     newest: "Newest"
+    most_liked: "Most liked"
   category:
     title: "Category:"
     all: "All"

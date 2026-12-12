@@ -344,6 +344,7 @@ addon_store:
   sort:
     most_downloaded: "Mais baixados"
     newest: "Mais recentes"
+    most_liked: "Curtidas"
   category:
     title: "Categoria:"
     all: "Todos"

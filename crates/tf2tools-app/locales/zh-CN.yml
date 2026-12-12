@@ -342,6 +342,7 @@ addon_store:
   sort:
     most_downloaded: "下载最多"
     newest: "最新"
+    most_liked: "最多点赞"
   category:
     title: "分类："
     all: "全部"

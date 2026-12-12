@@ -345,6 +345,7 @@ addon_store:
   sort:
     most_downloaded: "Populaires"
     newest: "Plus récents"
+    most_liked: "Plus aimés"
   category:
     title: "Catégorie\u00A0:"
     all: "Toutes"

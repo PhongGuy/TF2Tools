@@ -149,7 +149,7 @@ impl SelectItem for CategoryOption {
 }
 
 // The subcategory Select's rows: "All" in the current language, then `children`.
-fn category_rows(children: &[AddonCategory]) -> Vec<CategoryOption> {
+pub(crate) fn category_rows(children: &[AddonCategory]) -> Vec<CategoryOption> {
     CategoryOption::rows(
         ids::ADDON_CATEGORY,
         tr!("addon_store.category.all"),
@@ -158,7 +158,7 @@ fn category_rows(children: &[AddonCategory]) -> Vec<CategoryOption> {
 }
 
 // The weapon Select's rows: "All weapons" in the current language, then `children`.
-fn weapon_rows(children: &[AddonCategory]) -> Vec<CategoryOption> {
+pub(crate) fn weapon_rows(children: &[AddonCategory]) -> Vec<CategoryOption> {
     CategoryOption::rows(
         ids::ADDON_WEAPON,
         tr!("addon_store.category.all_weapons"),

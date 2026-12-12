@@ -343,6 +343,7 @@ addon_store:
   sort:
     most_downloaded: "Downloads"
     newest: "Neueste"
+    most_liked: "Likes"
   category:
     title: "Kategorie:"
     all: "Alle"

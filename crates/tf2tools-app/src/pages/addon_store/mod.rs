@@ -2,6 +2,7 @@
 //! states, then one tab per GameBanana section.
 
 pub mod card;
+pub mod catalogue_tab;
 pub mod gamebanana_tab;
 pub mod model;
 

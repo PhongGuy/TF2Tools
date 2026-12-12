@@ -1,0 +1,109 @@
+//! Add-on Store helpers: a seeded GameBanana add-on catalogue and windows over it.
+
+use gpui_kit::{AnyWindowHandle, Context, Entity, Render, TestAppContext, Window};
+use tf2tools_app::pages::addon_store::catalogue_tab::CatalogueTab;
+use tf2tools_app::services::{Tf2State, install_tf2_state};
+use tf2tools_core::{AddonSection, Tf2Install};
+
+/// Synced add-ons (id, section key, category, download rank): named "Addon {id}" by "vex",
+/// `id` likes, added at `id`, a GameBanana thumbnail, no tags, neither mature nor obsolete.
+pub fn seed_gb_addons(env: &super::Env, rows: &[(i64, &str, Option<u32>, i64)]) {
+    let conn = rusqlite::Connection::open(env.data.db_path()).unwrap();
+    for (id, section, category, rank) in rows {
+        conn.execute(
+            "INSERT INTO store_gb_addons (gb_id, section, name, author, thumbnail_url, like_count,
+                date_added, category_id, category_name, download_rank, profile_url, tags_json, fetched_at)
+             VALUES (?1, ?2, 'Addon ' || ?1, 'vex',
+                'https://images.gamebanana.com/img/ss/mods/100-90_' || ?1 || '.jpg', ?1, ?1, ?3,
+                CASE WHEN ?3 IS NULL THEN NULL ELSE 'Cat ' || ?3 END, ?4,
+                'https://gamebanana.com/mods/' || ?1, '[]', 'x')",
+            rusqlite::params![id, section, category, rank],
+        )
+        .unwrap();
+    }
+}
+
+/// Category rows (id, name, parent id, section key).
+pub fn seed_gb_addon_categories(env: &super::Env, rows: &[(u32, &str, u32, &str)]) {
+    let conn = rusqlite::Connection::open(env.data.db_path()).unwrap();
+    for (id, name, parent, section) in rows {
+        conn.execute(
+            "INSERT INTO store_gb_addon_categories (category_id, name, parent_id, section)
+             VALUES (?1, ?2, ?3, ?4)",
+            rusqlite::params![id, name, parent, section],
+        )
+        .unwrap();
+    }
+}
+
+/// Marks each section key as having finished a full walk.
+pub fn mark_synced(env: &super::Env, sections: &[&str]) {
+    let conn = rusqlite::Connection::open(env.data.db_path()).unwrap();
+    for key in sections {
+        conn.execute(
+            "INSERT INTO store_cache_meta (key, value) VALUES (?1, '1700000000')",
+            [format!("gb_addons_{key}_last_synced")],
+        )
+        .unwrap();
+    }
+}
+
+/// Runs `sql` against the env's database.
+pub fn sql(env: &super::Env, sql: &str) {
+    rusqlite::Connection::open(env.data.db_path())
+        .unwrap()
+        .execute_batch(sql)
+        .unwrap();
+}
+
+/// Services over `env` pointed at `server` with TF2 found, then `seed`, then a 1200x900
+/// window on `build`: `store_window` plus the TF2 state the add-on views read.
+pub fn addons_window<V: Render>(
+    cx: &mut TestAppContext,
+    env: &super::Env,
+    server: &super::StoreServer,
+    seed: impl FnOnce(&super::Env),
+    build: impl FnOnce(&mut Window, &mut Context<V>) -> V + 'static,
+) -> (AnyWindowHandle, Entity<V>) {
+    let found = Tf2State::Found(Tf2Install::from_path(&env.game).unwrap());
+    super::store_window(cx, env, server, seed, move |window, cx| {
+        install_tf2_state(cx, found);
+        build(window, cx)
+    })
+}
+
+/// A `CatalogueTab` on `section` (a key, or `None` for every section) alone in a window,
+/// returned once its first page landed.
+pub fn tab_window(
+    cx: &mut TestAppContext,
+    env: &super::Env,
+    server: &super::StoreServer,
+    section: Option<&str>,
+    seed: impl FnOnce(&super::Env),
+) -> (AnyWindowHandle, Entity<CatalogueTab>) {
+    let section = section.map(|key| AddonSection::by_key(key).unwrap());
+    let (win, tab) = addons_window(cx, env, server, seed, move |window, cx| {
+        CatalogueTab::new(section, window, cx)
+    });
+    settled(cx, &tab);
+    super::settle(cx, win);
+    (win, tab)
+}
+
+/// Waits until `tab`'s current query has landed its first page.
+pub fn settled(cx: &mut TestAppContext, tab: &Entity<CatalogueTab>) {
+    super::wait_real(cx, "the add-on page", |cx| {
+        cx.update(|cx| tab.read(cx).is_loaded())
+    });
+}
+
+/// The GameBanana ids of `tab`'s cards, in order.
+pub fn shown(cx: &mut TestAppContext, tab: &Entity<CatalogueTab>) -> Vec<u64> {
+    cx.update(|cx| {
+        tab.read(cx)
+            .cards()
+            .iter()
+            .map(|c| c.card.id.get())
+            .collect()
+    })
+}
