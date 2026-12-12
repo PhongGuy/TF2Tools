@@ -438,8 +438,10 @@ fn the_page_opens_on_all_with_its_three_source_chips(cx: &mut TestAppContext) {
     assert!(support::present(cx, s.win, ids::STORE_SEARCH));
     assert!(!support::present(cx, s.win, ids::MAPS_SEARCH));
     assert!(!support::present(cx, s.win, ids::MAPS_GB_SEARCH));
+    assert!(!support::present(cx, s.win, ids::MAPS_GB_INFO));
     assert!(cx.update(|cx| page.read(cx).gamebanana()).is_none());
     assert!(cx.update(|cx| page.read(cx).all().is_some()));
+    assert_eq!(server.requests_where(|p| p.starts_with("/apiv11")), 0);
 }
 
 #[gpui_kit::test]
