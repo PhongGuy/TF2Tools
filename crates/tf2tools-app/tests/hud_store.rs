@@ -929,12 +929,13 @@ fn the_curated_card_caps_its_flags_at_two_rows(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-// v5's TabsList is h-9: the Curated and GameBanana tabs are 36 px tall.
+// v5's TabsList is h-9: the All, Curated and GameBanana chips are 36 px tall.
 fn the_tab_strip_is_v5_s_36_px(cx: &mut TestAppContext) {
     let env = support::env();
     let server = support::StoreServer::start();
     let (win, _page, _tab) = open(cx, &env, &server);
     for id in [
+        ids::store_source_chip(Page::HudStore, "all"),
         ids::store_source_chip(Page::HudStore, "curated"),
         ids::store_source_chip(Page::HudStore, "gamebanana"),
     ] {

@@ -456,9 +456,9 @@ impl CuratedTab {
         self.refilter(cx);
     }
 
-    // A chip's click: selects `value` on `facet`, never deselecting it, and opens the facet rows
-    // so the selection shows.
-    fn select_facet(&mut self, facet: Facet, value: &str, cx: &mut Context<Self>) {
+    /// A chip's click: selects `value` on `facet`, never deselecting it, and opens the facet rows
+    /// so the selection shows.
+    pub fn select_facet(&mut self, facet: Facet, value: &str, cx: &mut Context<Self>) {
         if !self.filter.is_selected(facet, value) {
             self.edit_filter(|f| f.toggle(facet, value), cx);
         }

@@ -10,8 +10,8 @@ use gpui_kit::component::button::{Button, ButtonGroup};
 use gpui_kit::component::{Selectable as _, v_flex};
 use gpui_kit::{
     AppContext as _, Context, Entity, InteractiveElement as _, IntoElement, ParentElement as _,
-    Render, ScrollHandle, StatefulInteractiveElement as _, Styled as _, TestSupportExt as _,
-    Window, px,
+    Render, ScrollHandle, StatefulInteractiveElement as _, Styled as _, Subscription,
+    TestSupportExt as _, Window, px,
 };
 
 use crate::i18n::tr;
@@ -19,7 +19,7 @@ use crate::ids;
 use crate::shell::CONTENT_PADDING;
 use crate::shell::route::Page;
 use crate::widgets::scroll::scroll_area;
-use all_view::AllView;
+use all_view::{AllView, AllViewEvent};
 use curated_tab::CuratedTab;
 use gamebanana_tab::GameBananaTab;
 
@@ -52,12 +52,13 @@ pub struct HudStorePage {
     curated: Option<Entity<CuratedTab>>,
     gamebanana: Option<Entity<GameBananaTab>>,
     scroll: ScrollHandle,
+    _subscriptions: Vec<Subscription>,
 }
 
 impl HudStorePage {
-    /// Needs the `Services` global. Opens on the Curated source, which starts loading at once.
+    /// Needs the `Services` global. Opens on the All source, whose two sources start loading at once.
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
-        Self::showing(HudStoreSource::Curated, window, cx)
+        Self::showing(HudStoreSource::All, window, cx)
     }
 
     /// Needs the `Services` global. Opens on `source`, building only that source's body.
@@ -68,6 +69,7 @@ impl HudStorePage {
             curated: None,
             gamebanana: None,
             scroll: ScrollHandle::new(),
+            _subscriptions: Vec::new(),
         };
         page.select(source, window, cx);
         page
@@ -88,7 +90,10 @@ impl HudStorePage {
         match source {
             HudStoreSource::All => {
                 if self.all.is_none() {
-                    self.all = Some(cx.new(|cx| AllView::new(window, cx)));
+                    let all = cx.new(|cx| AllView::new(window, cx));
+                    let routed = cx.subscribe_in(&all, window, Self::open_chip_source);
+                    self._subscriptions.push(routed);
+                    self.all = Some(all);
                 }
             }
             HudStoreSource::Curated => {
@@ -134,6 +139,32 @@ impl HudStorePage {
             HudStoreSource::GameBanana => {
                 if let Some(gamebanana) = &self.gamebanana {
                     gamebanana.update(cx, |tab, cx| tab.set_hidden(hidden, cx));
+                }
+            }
+        }
+    }
+
+    // A card chip clicked in All opens the chip's own source narrowed to it: a GameBanana tag
+    // filters the GameBanana tab, a curated flag or tag selects that facet on the Curated tab.
+    fn open_chip_source(
+        &mut self,
+        _: &Entity<AllView>,
+        event: &AllViewEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match event.clone() {
+            AllViewEvent::Tag(tag) => {
+                self.select(HudStoreSource::GameBanana, window, cx);
+                if let Some(tab) = &self.gamebanana {
+                    let grid = tab.read(cx).grid().clone();
+                    grid.update(cx, |grid, cx| grid.set_tag(Some(tag), cx));
+                }
+            }
+            AllViewEvent::Facet(facet, value) => {
+                self.select(HudStoreSource::Curated, window, cx);
+                if let Some(tab) = &self.curated {
+                    tab.update(cx, |tab, cx| tab.select_facet(facet, &value, cx));
                 }
             }
         }

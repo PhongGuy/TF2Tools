@@ -309,8 +309,10 @@ impl Runner {
             }
             Phase::Loading => {
                 self.shell.update(cx, |shell, cx| shell.navigate(home, cx));
-                if self.case == Case::GameBananaScroll {
-                    select_gamebanana(&self.shell, window, cx);
+                if self.case == Case::CuratedScroll {
+                    select_source(&self.shell, HudStoreSource::Curated, window, cx);
+                } else if self.case == Case::GameBananaScroll {
+                    select_source(&self.shell, HudStoreSource::GameBanana, window, cx);
                 }
                 if self.page_ready(home, cx) {
                     self.phase = if self.case == Case::SoundStoreSyncScroll {
@@ -985,16 +987,14 @@ fn sound_sync_running(cx: &App) -> bool {
     sync_hub(cx).is_some_and(|hub| hub.read(cx).is_running(StoreKind::Sounds))
 }
 
-// The HUD Store may open on another source, and navigating rebuilds the page, so the GameBanana
-// case reselects its source whenever the page shows another.
-fn select_gamebanana(shell: &Entity<Shell>, window: &mut Window, cx: &mut App) {
+// The HUD Store opens on All, and navigating rebuilds the page, so a HUD Store case reselects
+// its own source whenever the page shows another.
+fn select_source(shell: &Entity<Shell>, source: HudStoreSource, window: &mut Window, cx: &mut App) {
     let Some(page) = shell.read(cx).hud_store_page() else {
         return;
     };
-    if page.read(cx).source() != HudStoreSource::GameBanana {
-        page.update(cx, |page, cx| {
-            page.select(HudStoreSource::GameBanana, window, cx)
-        });
+    if page.read(cx).source() != source {
+        page.update(cx, |page, cx| page.select(source, window, cx));
     }
 }
 

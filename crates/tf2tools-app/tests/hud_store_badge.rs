@@ -170,7 +170,7 @@ fn store_tab(cx: &mut TestAppContext, s: &support::ShellWindow) -> Option<HudSto
     })
 }
 
-// The store opens on Curated, so a GameBanana HUD's badge must switch it, and closing the
+// The store opens on All, so a GameBanana HUD's badge must switch it, and closing the
 // detail leaves the store on GameBanana.
 #[gpui_kit::test]
 fn store_badge_of_a_gamebanana_hud_shows_the_gamebanana_tab(cx: &mut TestAppContext) {

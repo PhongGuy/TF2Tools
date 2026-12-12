@@ -2,11 +2,12 @@ use crate::support;
 
 use std::collections::BTreeSet;
 
-use gpui_kit::{AnyWindowHandle, Entity, TestAppContext};
+use gpui_kit::{AnyWindowHandle, Entity, ListOffset, TestAppContext, px};
 use tf2tools_app::ids;
-use tf2tools_app::pages::hud_store::curated::Os;
+use tf2tools_app::pages::hud_store::curated::{Facet, Os};
 use tf2tools_app::pages::hud_store::{HudStorePage, HudStoreSource};
 use tf2tools_app::shell::route::Page;
+use tf2tools_core::{GbId, StoreItemId, StoreKind};
 
 const STORE: Page = Page::HudStore;
 
@@ -109,4 +110,76 @@ fn a_single_chip_shows_what_its_old_tab_showed(cx: &mut TestAppContext) {
     ));
     assert!(!support::present(cx, win, ids::STORE_SORT));
     assert!(!support::present(cx, win, ids::HUD_STORE_CURATED_SOURCE));
+}
+
+fn wait_all(cx: &mut TestAppContext, page: &Entity<HudStorePage>) {
+    let all = cx.update(|cx| page.read(cx).all()).expect("the All view");
+    support::wait_real(cx, "the All view", |cx| {
+        cx.update(|cx| {
+            all.read(cx).curated().read(cx).is_loaded()
+                && all.read(cx).gamebanana().read(cx).is_loaded()
+        })
+    });
+}
+
+#[gpui_kit::test]
+fn the_store_opens_on_all(cx: &mut TestAppContext) {
+    let (_env, _server, win, page) = open(cx);
+    assert_eq!(source(cx, &page), HudStoreSource::All);
+    wait_all(cx, &page);
+    assert_eq!(support::checked_of(cx, win, chip("all")), Some(true));
+    assert_eq!(support::checked_of(cx, win, chip("curated")), Some(false));
+    assert!(support::present(
+        cx,
+        win,
+        ids::store_section(STORE, "curated")
+    ));
+    assert!(support::present(
+        cx,
+        win,
+        ids::store_section(STORE, "gamebanana")
+    ));
+    assert!(!support::present(cx, win, ids::HUD_STORE_CURATED_SOURCE));
+    assert!(!support::present(cx, win, ids::STORE_SORT));
+}
+
+#[gpui_kit::test]
+fn a_tag_in_all_opens_gamebanana_narrowed_to_it(cx: &mut TestAppContext) {
+    let (_env, _server, win, page) = open(cx);
+    wait_all(cx, &page);
+    let id = StoreItemId::GameBanana(GbId::new(7));
+    // The GameBanana card's chips sit below a 900 px window, so its row is brought to the top.
+    let all = cx.update(|cx| page.read(cx).all()).expect("the All view");
+    let state = cx.update(|cx| all.read(cx).grid().list_state().clone());
+    let rows = cx.update(|cx| all.read(cx).grid().rows().len());
+    state.scroll_to(ListOffset {
+        item_ix: rows - 1,
+        offset_in_item: px(0.),
+    });
+    support::click_id(
+        cx,
+        win,
+        ids::store_card_tag(StoreKind::GameBananaHuds, &id, 0),
+    );
+    assert_eq!(source(cx, &page), HudStoreSource::GameBanana);
+    let tab = cx
+        .update(|cx| page.read(cx).gamebanana())
+        .expect("the GameBanana tab");
+    assert_eq!(
+        cx.update(|cx| tab.read(cx).grid().read(cx).tag().map(str::to_owned)),
+        Some("Minimal".into())
+    );
+}
+
+#[gpui_kit::test]
+fn a_flag_in_all_opens_curated_with_it_selected(cx: &mut TestAppContext) {
+    let (_env, _server, win, page) = open(cx);
+    wait_all(cx, &page);
+    let id = StoreItemId::Curated("rayshud".into());
+    support::click_id(cx, win, ids::store_card_tag(StoreKind::CuratedHuds, &id, 0));
+    assert_eq!(source(cx, &page), HudStoreSource::Curated);
+    let tab = cx
+        .update(|cx| page.read(cx).curated())
+        .expect("the curated tab");
+    assert!(cx.update(|cx| tab.read(cx).filter().is_selected(Facet::Flag, "menus")));
 }
