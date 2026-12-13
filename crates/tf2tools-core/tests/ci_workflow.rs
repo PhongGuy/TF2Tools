@@ -185,3 +185,21 @@ fn the_dependency_audit_runs_daily_and_by_hand() {
     );
     assert!(on.contains("  workflow_dispatch:"), "{on}");
 }
+
+/// The QA pilot workspace sits outside the main one, so only its own job notices when a core
+/// change breaks it.
+#[test]
+fn a_pilot_job_checks_the_qa_pilot_workspace() {
+    let text = ci();
+    let pilot = job(&text, "pilot");
+    assert!(pilot.contains("run: make pilot-check"), "{pilot}");
+    assert_eq!(uses(&pilot), uses(&job(&text, "gate")));
+    let apt = pilot
+        .lines()
+        .find(|l| l.contains("apt-get install"))
+        .expect("the pilot job installs no system libraries");
+    assert!(
+        apt.split_whitespace().any(|w| w == "mesa-vulkan-drivers"),
+        "{apt}"
+    );
+}
