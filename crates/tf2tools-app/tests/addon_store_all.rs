@@ -4,11 +4,13 @@ use crate::support;
 use crate::support::addons::{fake_addons_sync, mark_synced, seed_gb_addons};
 
 use gpui_kit::{AnyWindowHandle, AppContext as _, Entity, ListOffset, TestAppContext, px};
+use tf2tools_app::i18n::Phrase;
 use tf2tools_app::ids;
 use tf2tools_app::pages::addon_store::all_view::AllView;
 use tf2tools_app::pages::addon_store::mastercomfig_tab::MastercomfigTab;
 use tf2tools_app::shell::route::Page;
 use tf2tools_app::store_grid::SEARCH_DEBOUNCE;
+use tf2tools_app::sync_messages::SyncFailure;
 use tf2tools_app::widgets::sectioned_grid::SectionRow;
 
 const STORE: Page = Page::AddonStore;
@@ -164,4 +166,35 @@ fn scrolling_to_the_end_pages_gamebanana(cx: &mut TestAppContext) {
         support::wait_real(cx, "the next page", |cx| len(cx) == page);
     }
     assert!(cx.update(|cx| view.read(cx).gamebanana().read(cx).is_end()));
+}
+
+#[gpui_kit::test]
+fn retry_shows_the_sync_running_then_why_it_failed(cx: &mut TestAppContext) {
+    let (env, server) = (support::env(), support::StoreServer::start());
+    let (sync, runs) = fake_addons_sync(cx);
+    let (win, _view) = open(cx, &env, &server, |_| {});
+    let empty = ids::store_section_empty(STORE, "gamebanana");
+    let retry = ids::store_section_retry(STORE, "gamebanana");
+
+    support::click_id(cx, win, retry.clone());
+    cx.run_until_parked();
+    let run = runs.try_recv().expect("Retry starts the add-ons sync");
+    assert_eq!(
+        support::label_of(cx, win, empty.clone()).as_deref(),
+        Some("Syncing add-ons...")
+    );
+    assert!(!support::present(cx, win, retry.clone()), "no Retry while it runs");
+
+    run.finish(Err(SyncFailure::new(
+        Phrase::new(|| "GameBanana did not answer".into()),
+        "connection refused",
+    )));
+    support::wait_hub(cx, "the failure in the section", |cx| {
+        support::label_of(cx, win, empty.clone()).as_deref() == Some("GameBanana did not answer")
+    });
+
+    support::click_id(cx, win, retry);
+    cx.run_until_parked();
+    runs.try_recv().expect("Retry after a failure starts another run");
+    assert!(cx.update(|cx| sync.read(cx).is_running()));
 }
