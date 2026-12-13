@@ -9,8 +9,9 @@ use anyhow::Context as _;
 use chrono::{SecondsFormat, TimeDelta, Utc};
 use image::{Rgba, RgbaImage};
 use tf2tools_core::{
-    AddonName, BuiltinCrosshairs, CrosshairRef, DataDir, Database, DraftItem, Library, LogsCache,
-    ProfileDraft, Provenance, SlotMode, SoundKind, SteamId, Tf2Install, TrackedPlayer,
+    AddonName, BuiltinCrosshairs, CrosshairRef, DataDir, Database, DraftItem, ForeignModules,
+    Library, LogsCache, ProfileDraft, Provenance, SlotMode, SoundKind, SteamId, Tf2Install,
+    TrackedPlayer,
 };
 
 const HUDS: [&str; 3] = ["budhud", "flawhud", "rayshud"];
@@ -281,7 +282,7 @@ pub fn seed_graphics(data: &Path, game: &Path) -> anyhow::Result<()> {
         lib.mastercomfig_status(&tf2)?,
         MastercomfigStatus::Managed { .. }
     ) {
-        lib.take_over_mastercomfig(&tf2)?;
+        lib.take_over_mastercomfig(&tf2, None)?;
     }
     lib.apply_preset(&tf2, Preset::High)?;
 
@@ -306,7 +307,12 @@ pub fn seed_graphics(data: &Path, game: &Path) -> anyhow::Result<()> {
     let store = StoreClient::new(db, dir, offline_endpoints()).with_config(offline_config());
     tokio::runtime::Builder::new_current_thread()
         .build()?
-        .block_on(store.apply_mastercomfig_modules(&tf2, &catalog, &choices, false))?;
+        .block_on(store.apply_mastercomfig_modules(
+            &tf2,
+            &catalog,
+            &choices,
+            ForeignModules::Refuse,
+        ))?;
 
     // Potato and Screenshots cover the Graphics and Add-ons modes the plain seed leaves out.
     let mut low = Choices::new(Preset::Low);
