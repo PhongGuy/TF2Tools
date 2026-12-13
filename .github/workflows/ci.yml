@@ -54,6 +54,29 @@ jobs:
         # Lint and test unify dev-dependency features into the app; release.yml builds without them.
         run: cargo check --locked -p tf2tools-app --bin tf2tools
 
+  # The QA pilot workspace sits outside the main one, so a core change can break it unseen.
+  pilot:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master
+        with:
+          toolchain: stable
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          prefix-key: v1-rust
+          workspaces: tools/tf2tools-pilot -> target
+      - name: Install system libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends pkg-config libfontconfig-dev libfreetype-dev libwayland-dev libx11-xcb-dev libxkbcommon-x11-dev libvulkan1 libegl1 libasound2-dev mesa-vulkan-drivers
+      - name: Pilot check
+        run: make pilot-check
+
   windows:
     runs-on: windows-2025
     # A cold cache runs past 40 minutes, and a cancelled job never saves its cache.

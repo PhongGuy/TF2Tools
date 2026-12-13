@@ -47,7 +47,7 @@ readme-shots:
 windows-check:
 	scripts/check-windows.sh lint
 
-# The local merge gate: CI runs only `check`, since the pilot crate needs its git host dependency.
+# The local merge gate: CI runs `check` in the gate job and `pilot-check` in its own job.
 gate: check pilot-check scripts-check
 
 # The install and demo scripts against temp dirs and a stub binary, the trailer check against a
@@ -70,7 +70,7 @@ lint:
 test:
 	env -u WAYLAND_DISPLAY -u DISPLAY $(CARGO) test --workspace
 
-# The pilot crate sits outside the workspace with its own git host dependency, so CI never builds it.
+# The pilot crate sits outside the workspace with its own git host dependency; CI checks it in its own job.
 PILOT := --manifest-path tools/tf2tools-pilot/Cargo.toml
 pilot-check:
 	$(CARGO) fmt --check $(PILOT)
