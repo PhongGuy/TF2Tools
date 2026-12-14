@@ -99,6 +99,7 @@ pub(crate) async fn curated(
     progress(SyncProgress {
         fetched,
         total: fetched,
+        part: None,
     });
     Ok(SyncOutcome {
         fresh: false,
@@ -218,6 +219,7 @@ pub(crate) async fn addons(
     progress(SyncProgress {
         fetched,
         total: fetched,
+        part: None,
     });
     Ok(SyncOutcome {
         fresh: false,

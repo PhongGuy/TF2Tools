@@ -96,7 +96,8 @@ fn progress_reaches_the_hub_at_most_once_per_repaint_interval(cx: &mut TestAppCo
         tick(cx),
         Some(SyncTick {
             fetched: 500,
-            total: 1000
+            total: 1000,
+            part: None,
         })
     );
     assert_eq!(notes.get(), 1, "a burst of 500 reports is one repaint");
@@ -107,7 +108,8 @@ fn progress_reaches_the_hub_at_most_once_per_repaint_interval(cx: &mut TestAppCo
         tick(cx),
         Some(SyncTick {
             fetched: 500,
-            total: 1000
+            total: 1000,
+            part: None,
         }),
         "held inside the interval"
     );
@@ -118,7 +120,8 @@ fn progress_reaches_the_hub_at_most_once_per_repaint_interval(cx: &mut TestAppCo
         tick(cx),
         Some(SyncTick {
             fetched: 600,
-            total: 1000
+            total: 1000,
+            part: None,
         })
     );
     assert_eq!(notes.get(), 2);
@@ -171,7 +174,8 @@ fn a_run_that_ends_inside_the_repaint_interval_finishes_without_waiting_it_out(
         read(cx, &hub, |h| h.progress(StoreKind::Sounds)),
         Some(SyncTick {
             fetched: 10,
-            total: 30
+            total: 30,
+            part: None,
         })
     );
     let summary = SyncSummary {

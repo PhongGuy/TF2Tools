@@ -144,7 +144,7 @@ pub fn gb_addons_runner(client: StoreClient) -> AddonsRunner {
         let client = client.clone();
         Box::pin(async move {
             client
-                .sync_gb_addons(force, &|p| sink.report(p.fetched(), p.total()))
+                .sync_gb_addons(force, &|p| sink.report_progress(p))
                 .await
                 .map(|o| SyncSummary {
                     fresh: o.is_fresh(),

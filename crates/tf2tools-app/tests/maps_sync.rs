@@ -63,7 +63,8 @@ fn progress_shows_while_running_and_a_finish_keeps_the_summary(cx: &mut TestAppC
         read(cx, &sync, |s| s.progress()),
         Some(SyncTick {
             fetched: 50,
-            total: 6802
+            total: 6802,
+            part: None,
         })
     );
     run.finish(Ok(SUMMARY));

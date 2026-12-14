@@ -9,6 +9,7 @@ use tf2tools_core::StoreKind;
 
 use super::labelled;
 use crate::addons_sync::addons_sync;
+use crate::i18n::names::addon_section_name;
 use crate::i18n::tr;
 use crate::ids;
 use crate::maps_sync::maps_sync;
@@ -74,11 +75,28 @@ pub fn maps_sync_banner(has_rows: bool, cx: &App) -> Option<AnyElement> {
     Some(banner_view(maps_banner_text(has_rows), tick, cx))
 }
 
+/// The add-ons banner text for a tick: it names the section and step its count belongs to
+/// when the tick has a part, since each section counts against its own total.
+pub fn addons_tick_text(tick: SyncTick, has_rows: bool) -> String {
+    match tick.part {
+        Some(part) => with_partial(
+            tr!(
+                "widgets.sync_banner.addons_part",
+                section = addon_section_name(part.section()),
+                step = part.step(),
+                steps = part.steps()
+            ),
+            has_rows,
+        ),
+        None => addons_banner_text(has_rows),
+    }
+}
+
 /// The add-ons banner while the add-ons sync runs; `None` without one or while it is idle.
 /// The page must observe the add-ons sync, as a store page observes the hub.
 pub fn addons_sync_banner(has_rows: bool, cx: &App) -> Option<AnyElement> {
     let tick = addons_sync(cx)?.read(cx).progress()?;
-    Some(banner_view(addons_banner_text(has_rows), tick, cx))
+    Some(banner_view(addons_tick_text(tick, has_rows), tick, cx))
 }
 
 /// The banner itself: `text`, the tick's count and its bar.

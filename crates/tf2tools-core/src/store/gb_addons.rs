@@ -11,7 +11,7 @@ use super::addon_sections::AddonSection;
 use super::gamebanana::{self, IndexPage, Records, TF2_GAME_ID, int};
 use super::gb_maps;
 use super::sync::{self, Confirm, Walk, database};
-use super::{StoreClient, SyncOutcome, SyncProgress};
+use super::{StoreClient, SyncOutcome, SyncPart, SyncProgress};
 use crate::error::SyncError;
 use crate::timestamp;
 
@@ -254,7 +254,8 @@ pub(crate) async fn sync(
 ) -> Result<SyncOutcome, SyncError> {
     let mut walked = false;
     let mut fetched = 0_u32;
-    for (section, key) in WALKS {
+    let steps = u32::try_from(WALKS.len()).unwrap_or(u32::MAX);
+    for (step, (section, key)) in (1..).zip(WALKS) {
         let walk = walk(section, key);
         let Some(start) = sync::begin(client, &walk, force, false)? else {
             continue;
@@ -262,7 +263,10 @@ pub(crate) async fn sync(
         if !start.resumed {
             refresh_categories(client, section).await?;
         }
-        let outcome = sync::run(client, &walk, start, progress).await?;
+        // Each walk counts against its own section's total, so its ticks name the section
+        // and its fixed place among the walks, fresh ones skipped or not.
+        let part = SyncPart::new(section, step, steps);
+        let outcome = sync::run(client, &walk, start, &|p| progress(p.in_part(part))).await?;
         walked = true;
         fetched = fetched.saturating_add(outcome.fetched);
     }
