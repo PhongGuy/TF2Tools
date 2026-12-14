@@ -75,6 +75,21 @@ fn tip_of(cx: &mut TestAppContext, s: &support::ShellWindow, id: &'static str) -
     support::label_of(cx, s.win, ids::HUD_MAKER_TIP)
 }
 
+// Types `text` into the HUD's name field, as the player would.
+fn set_name(
+    cx: &mut TestAppContext,
+    s: &support::ShellWindow,
+    page: &Entity<HudMakerPage>,
+    text: &str,
+) {
+    let input = cx.update(|cx| page.read(cx).name_input().clone());
+    cx.update_window(s.win, |_, window, cx| {
+        input.update(cx, |st, cx| st.set_value(text, window, cx))
+    })
+    .unwrap();
+    support::settle(cx, s.win);
+}
+
 #[gpui_kit::test]
 fn a_new_hud_offers_where_to_start(cx: &mut TestAppContext) {
     let env = support::env();
@@ -287,4 +302,18 @@ fn picking_a_part_puts_the_card_away(cx: &mut TestAppContext) {
     support::press(cx, s.win, "escape");
     assert_eq!(selection(cx, &page), None);
     assert!(!support::present(cx, s.win, ids::HUD_MAKER_START_CARD));
+}
+
+#[gpui_kit::test]
+fn save_says_it_needs_a_name(cx: &mut TestAppContext) {
+    let env = support::env();
+    let (s, page) = open(cx, &env);
+    assert_eq!(
+        tip_of(cx, &s, ids::HUD_MAKER_SAVE).as_deref(),
+        Some("Give the HUD a name first")
+    );
+    // Once named, Save is plain again, with no holder around it.
+    set_name(cx, &s, &page, "Mine");
+    let holder = ids::hud_maker_tip_for(&ids::HUD_MAKER_SAVE.into());
+    assert!(!support::present(cx, s.win, holder));
 }
