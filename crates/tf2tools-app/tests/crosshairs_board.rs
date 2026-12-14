@@ -502,6 +502,13 @@ fn undo_after_a_slot_header_restores_the_board(cx: &mut TestAppContext) {
     let name = select_first(cx, &s);
     support::click_id(cx, s.win, ids::loadout_slot(WeaponSlot::Melee));
     wait_saved(cx, &s);
+    let first = CrosshairRef::Builtin(s.services.builtins.all()[0].name().to_owned());
+    let melee = BoardTarget::Slot(WeaponSlot::Melee).scripts();
+    let on_melee: Vec<_> = pairs(&s)
+        .into_iter()
+        .filter(|(script, crosshair)| melee.contains(&script.as_str()) && *crosshair == first)
+        .collect();
+    assert_eq!(on_melee.len(), melee.len());
     support::wait_real(cx, "the undo toast", |cx| {
         support::present(cx, s.win, ids::CROSSHAIRS_UNDO)
     });
