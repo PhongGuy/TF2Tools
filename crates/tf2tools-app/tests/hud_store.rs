@@ -726,11 +726,10 @@ fn the_curated_card_spaces_its_sections_like_v5(cx: &mut TestAppContext) {
     );
 }
 
-// v5's HudStoreCard: a 36 px ghost ExternalLink button at the top right of the name block,
-// only for a HUD with a repository that is a web page; a click opens the repository and not the
-// detail.
+// v5's ghost ExternalLink button, moved onto the screenshot so the name keeps the header; only
+// for a HUD with a repository that is a web page, and a click opens the repository, not the detail.
 #[gpui_kit::test]
-fn a_curated_card_links_its_repository_beside_the_name_like_v5(cx: &mut TestAppContext) {
+fn a_curated_card_links_its_repository_on_its_screenshot(cx: &mut TestAppContext) {
     const BUD_REPO: &str = "https://github.com/rbjaxter/budhud";
     let env = support::env();
     let server = support::StoreServer::start();
@@ -777,15 +776,26 @@ fn a_curated_card_links_its_repository_beside_the_name_like_v5(cx: &mut TestAppC
     let card = support::bounds_of(cx, win, ids::store_card(CURATED, &bud)).unwrap();
     let name = support::bounds_of(cx, win, ids::store_card_name(CURATED, &bud)).unwrap();
     let repo = support::bounds_of(cx, win, ids::store_card_repo(CURATED, &bud)).unwrap();
-    assert_eq!(repo.size.width, gpui_kit::px(36.));
-    assert_eq!(repo.size.height, gpui_kit::px(36.));
-    assert_eq!(repo.top(), name.top(), "items-start: {name:?} {repo:?}");
-    assert!(name.right() <= repo.left(), "{name:?} {repo:?}");
-    // The card body's 24 px side padding inside the 1 px border.
+    let image = support::bounds_of(cx, win, ids::store_card_image(CURATED, &bud)).unwrap();
+    let star = support::bounds_of(cx, win, ids::store_favorite(CURATED, &bud)).unwrap();
+    // The link sits on the screenshot's top left, mirroring the star at its top right.
+    assert!(image.contains(&repo.origin), "{repo:?} on {image:?}");
     assert_eq!(
-        card.right() - repo.right(),
-        gpui_kit::px(25.),
-        "{repo:?} in {card:?}"
+        repo.top() - image.top(),
+        star.top() - image.top(),
+        "{repo:?} {star:?}"
+    );
+    assert_eq!(
+        repo.left() - image.left(),
+        image.right() - star.right(),
+        "{repo:?} {star:?}"
+    );
+    assert_eq!(repo.size, star.size, "the link matches the star");
+    // The header no longer holds it, so the name can run to the card's padding.
+    assert!(name.top() > repo.bottom(), "{name:?} {repo:?}");
+    assert!(
+        card.right() - name.right() >= px(25.),
+        "{name:?} in {card:?}"
     );
     support::click_id(cx, win, ids::store_card_repo(CURATED, &bud));
     let opened = cx
