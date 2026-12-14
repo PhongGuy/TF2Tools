@@ -152,7 +152,7 @@ pub use store::{
     GbMapQuery, GbMapSearchProgress, GbMapShow, GbMapSort, MastercomfigRelease, MemberRefusal,
     MemberVerdict, PackListing, PackMember, PackShare, PackSkip, StoreCard, StoreClient,
     StoreConfig, StoreCursor, StoreFile, StoreItem, StoreItemId, StoreKind, StoreQuery, StoreSort,
-    StoreSyncStatus, SyncOutcome, SyncProgress,
+    StoreSyncStatus, SyncOutcome, SyncPart, SyncProgress,
 };
 pub use store::{
     CommunityMap, MapEntry, MapSource, MapState, find_installed_map, parse_serveme_maps,

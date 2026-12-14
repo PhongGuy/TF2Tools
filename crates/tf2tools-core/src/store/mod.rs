@@ -596,6 +596,7 @@ impl CatalogueSyncStatus {
 pub struct SyncProgress {
     fetched: u32,
     total: u32,
+    part: Option<SyncPart>,
 }
 
 impl SyncProgress {
@@ -607,6 +608,55 @@ impl SyncProgress {
     /// The catalogue size the store reported on the first page this run fetched.
     pub fn total(self) -> u32 {
         self.total
+    }
+
+    /// The part of a multi-part sync this tick counts, when the sync walks parts in turn;
+    /// `fetched` and `total` then belong to that part alone.
+    pub fn part(self) -> Option<SyncPart> {
+        self.part
+    }
+
+    /// This tick, marked as belonging to `part`.
+    pub(crate) fn in_part(self, part: SyncPart) -> Self {
+        Self {
+            part: Some(part),
+            ..self
+        }
+    }
+}
+
+/// One add-on section walk of a multi-part sync, and its 1-based place among the walks.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct SyncPart {
+    section: AddonSection,
+    step: u32,
+    steps: u32,
+}
+
+impl SyncPart {
+    /// The walk of `section`, the `step`th (1-based) of `steps`.
+    pub fn new(section: AddonSection, step: u32, steps: u32) -> Self {
+        Self {
+            section,
+            step,
+            steps,
+        }
+    }
+
+    /// The section this walk syncs.
+    pub fn section(self) -> AddonSection {
+        self.section
+    }
+
+    /// The walk's 1-based place in the run.
+    pub fn step(self) -> u32 {
+        self.step
+    }
+
+    /// How many walks the run has, whether or not each one needs to fetch.
+    pub fn steps(self) -> u32 {
+        self.steps
     }
 }
 

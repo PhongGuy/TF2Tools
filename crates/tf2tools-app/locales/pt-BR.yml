@@ -810,21 +810,21 @@ profiles:
     apply: "Aplicar"
     edit: "Editar"
     new: "Novo perfil"
-  mode: { set: "Definir", none: "Nenhum", leave: "Deixar como está" }
+  mode: { set: "Definir", none: "Do TF2", leave: "Deixar como está" }
   slot:
     hud: { help: "O HUD que este perfil instala.", leave: "Aplicar este perfil não mexe no seu HUD.", none: "Usa o HUD do próprio TF2: qualquer HUD personalizado é removido." }
     sounds: { help: "Som de acerto e som de abate.", leave: "Aplicar este perfil não mexe nos seus sons.", none: "Usa os sons do próprio TF2: sons de acerto e de abate personalizados são removidos." }
-    crosshairs: { help: "Uma mira por arma, escolhida do mesmo jeito que na página Miras.", leave: "Aplicar este perfil não mexe nas suas miras.", none: "Usa a mira padrão do TF2 em todas as armas." }
+    crosshairs: { help: "Uma mira por arma, escolhida do mesmo jeito que na página Miras.", leave: "Aplicar este perfil não mexe nas suas miras.", none: "Usa a mira própria do TF2 em todas as armas." }
     graphics: { help: "Um preset do mastercomfig e suas mudanças nele.", leave: "Aplicar este perfil não mexe nos seus gráficos.", none: "Remove o mastercomfig, assim o TF2 usa as próprias configurações de vídeo." }
     addons: { help: "Quais add-ons ficam ligados.", leave: "Aplicar este perfil não mexe nos seus add-ons.", none: "Desliga todos os add-ons." }
   card:
     leave: "Fica como está"
     hud_none: "O HUD próprio do TF2"
     sounds: "Acerto: %{hit}, abate: %{kill}"
-    tf2_default: "Padrão do TF2"
-    sounds_none: "Sons padrão do TF2"
+    tf2_default: "O próprio do TF2"
+    sounds_none: "Os sons próprios do TF2"
     crosshairs: { one: "%{count} mira de arma", other: "%{count} miras de arma" }
-    crosshairs_none: "Miras padrão do TF2"
+    crosshairs_none: "As miras próprias do TF2"
     graphics: { one: "%{preset}, %{count} mudança", other: "%{preset}, %{count} mudanças" }
     graphics_as_is: "%{preset} como está"
     graphics_none: "mastercomfig desligado"
@@ -841,7 +841,7 @@ profiles:
     copied: "%{parts}. %{tail}"
   summary:
     other_hud: "Um HUD que o TF2Tools não instalou"
-    crosshairs_default: "As do TF2"
+    crosshairs_default: "As próprias do TF2"
     no_mastercomfig: "Sem mastercomfig"
     outside_mastercomfig: "Um mastercomfig que o TF2Tools não instalou"
     mastercomfig_removed: "mastercomfig removido"
@@ -1403,6 +1403,7 @@ widgets:
     items: "Sincronizando itens do GameBanana..."
     maps: "Sincronizando mapas do GameBanana..."
     addons: "Sincronizando add-ons do GameBanana..."
+    addons_part: "Sincronizando add-ons do GameBanana: %{section}, seção %{step} de %{steps}..."
     partial: "Nem todos os itens foram carregados ainda."
   store_error:
     retry: "Tentar de novo"

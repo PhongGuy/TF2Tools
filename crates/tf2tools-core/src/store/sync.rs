@@ -211,7 +211,11 @@ pub(crate) async fn run(
                 Ok(distinct)
             })
             .map_err(database)?;
-        progress(SyncProgress { fetched, total });
+        progress(SyncProgress {
+            fetched,
+            total,
+            part: None,
+        });
 
         // A confirmed end: every catalogue item seen this run or, where the walk trusts it, a
         // short last page. A full page that claims completeness is not trusted, so one bad

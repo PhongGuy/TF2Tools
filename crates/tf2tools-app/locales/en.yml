@@ -786,21 +786,21 @@ profiles:
     apply: "Apply"
     edit: "Edit"
     new: "New profile"
-  mode: { set: "Set", none: "None", leave: "Leave as is" }
+  mode: { set: "Set", none: "TF2's own", leave: "Leave as is" }
   slot:
     hud: { help: "The HUD this profile installs.", leave: "Applying this profile won't touch your HUD.", none: "Uses TF2's own HUD: any custom HUD is taken out." }
     sounds: { help: "Hitsound and killsound.", leave: "Applying this profile won't touch your sounds.", none: "Uses TF2's own sounds: custom hit and kill sounds are taken out." }
-    crosshairs: { help: "A crosshair per weapon, set the same way as on the Crosshairs page.", leave: "Applying this profile won't touch your crosshairs.", none: "Uses TF2's default crosshair on every weapon." }
+    crosshairs: { help: "A crosshair per weapon, set the same way as on the Crosshairs page.", leave: "Applying this profile won't touch your crosshairs.", none: "Uses TF2's own crosshair on every weapon." }
     graphics: { help: "A mastercomfig preset and your changes to it.", leave: "Applying this profile won't touch your graphics.", none: "Takes mastercomfig out, so TF2 uses its own video settings." }
     addons: { help: "Which add-ons are on.", leave: "Applying this profile won't touch your add-ons.", none: "Turns every add-on off." }
   card:
     leave: "Left as is"
     hud_none: "TF2's own HUD"
     sounds: "Hit: %{hit}, kill: %{kill}"
-    tf2_default: "TF2 default"
-    sounds_none: "TF2 default sounds"
+    tf2_default: "TF2's own"
+    sounds_none: "TF2's own sounds"
     crosshairs: { one: "%{count} weapon crosshair", other: "%{count} weapon crosshairs" }
-    crosshairs_none: "TF2's default crosshairs"
+    crosshairs_none: "TF2's own crosshairs"
     graphics: { one: "%{preset}, %{count} change", other: "%{preset}, %{count} changes" }
     graphics_as_is: "%{preset} as is"
     graphics_none: "mastercomfig off"
@@ -817,7 +817,7 @@ profiles:
     copied: "%{parts}. %{tail}"
   summary:
     other_hud: "A HUD TF2Tools didn't install"
-    crosshairs_default: "TF2's default"
+    crosshairs_default: "TF2's own"
     no_mastercomfig: "No mastercomfig"
     outside_mastercomfig: "A mastercomfig TF2Tools didn't install"
     mastercomfig_removed: "mastercomfig removed"
@@ -1379,6 +1379,7 @@ widgets:
     items: "Syncing items from GameBanana..."
     maps: "Syncing maps from GameBanana..."
     addons: "Syncing add-ons from GameBanana..."
+    addons_part: "Syncing add-ons from GameBanana: %{section}, section %{step} of %{steps}..."
     partial: "Not all items loaded yet."
   store_error:
     retry: "Retry"
