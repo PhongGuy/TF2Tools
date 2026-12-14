@@ -1917,6 +1917,8 @@ hud_maker:
     redo_named: "Redo %{name} (Ctrl+Y)"
   install_tip:
     save_first: "Save the HUD first"
+  save_tip:
+    name_first: "Give the HUD a name first"
   saved:
     title: "HUD saved"
     body: "%{name} is in your HUDs library."

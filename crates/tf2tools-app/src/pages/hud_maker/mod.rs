@@ -3251,8 +3251,19 @@ impl HudMakerPage {
             .loading(self.installing)
             .disabled(self.installing || !self.can_install(cx))
             .on_click(cx.listener(|page, _, window, cx| page.install(window, cx)));
+        // A missing name is the one reason Save waits on the player, so only it gets a tip; the
+        // holder shows it even though the button is disabled.
+        let save = if name.is_empty() {
+            tipped(
+                &ids::HUD_MAKER_SAVE.into(),
+                tr!("hud_maker.save_tip.name_first"),
+                save,
+            )
+        } else {
+            save.into_any_element()
+        };
         std::iter::once(name_field.into_any_element())
-            .chain(Some(save.into_any_element()))
+            .chain(Some(save))
             .chain(Some(install.into_any_element()))
             .collect()
     }

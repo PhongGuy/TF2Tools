@@ -1942,6 +1942,8 @@ hud_maker:
     redo_named: "Rétablir\u00A0: %{name} (Ctrl+Y)"
   install_tip:
     save_first: "Enregistrez d'abord le HUD"
+  save_tip:
+    name_first: "Donnez d'abord un nom au HUD"
   saved:
     title: "HUD enregistré"
     body: "%{name} est dans votre bibliothèque de HUD."

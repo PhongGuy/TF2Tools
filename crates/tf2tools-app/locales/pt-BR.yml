@@ -1941,6 +1941,8 @@ hud_maker:
     redo_named: "Refazer %{name} (Ctrl+Y)"
   install_tip:
     save_first: "Salve o HUD primeiro"
+  save_tip:
+    name_first: "Dê um nome ao HUD primeiro"
   saved:
     title: "HUD salvo"
     body: "%{name} está na sua biblioteca de HUDs."

@@ -1940,6 +1940,8 @@ hud_maker:
     redo_named: "%{name} wiederholen (Strg+Y)"
   install_tip:
     save_first: "Speichere das HUD zuerst"
+  save_tip:
+    name_first: "Gib dem HUD zuerst einen Namen"
   saved:
     title: "HUD gespeichert"
     body: "%{name} ist in deiner HUD-Bibliothek."
