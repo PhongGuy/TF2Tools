@@ -218,8 +218,8 @@ fn each_card_shows_its_five_slots(cx: &mut TestAppContext) {
         lines(cx, &s, vanilla.id()),
         [
             "TF2's own HUD",
-            "TF2 default sounds",
-            "TF2's default crosshairs",
+            "TF2's own sounds",
+            "TF2's own crosshairs",
             "Left as is",
             "Left as is"
         ]
@@ -603,15 +603,15 @@ fn apply_first_shows_what_changes_and_cancel_applies_nothing(cx: &mut TestAppCon
     );
     assert_eq!(
         row_label(cx, &s, "hitsound").as_deref(),
-        Some("Hitsound: TF2 default → Classic Ding")
+        Some("Hitsound: TF2's own → Classic Ding")
     );
     assert_eq!(
         row_label(cx, &s, "killsound").as_deref(),
-        Some("Killsound: TF2 default → Bell")
+        Some("Killsound: TF2's own → Bell")
     );
     assert_eq!(
         row_label(cx, &s, "crosshairs").as_deref(),
-        Some("Crosshairs: TF2's default → 1 weapon")
+        Some("Crosshairs: TF2's own → 1 weapon")
     );
     assert_eq!(
         support::label_of(cx, s.win, ids::PROFILE_APPLY_LEFT).as_deref(),
@@ -964,7 +964,7 @@ fn a_missing_item_shows_as_its_row_in_the_summary_and_touches_nothing(cx: &mut T
     );
     assert_eq!(
         row_label(cx, &s, "hitsound").as_deref(),
-        Some("Hitsound: TF2 default → Classic Ding")
+        Some("Hitsound: TF2's own → Classic Ding")
     );
     assert_eq!(
         support::label_of(cx, s.win, ids::profile_apply_local("hud")).as_deref(),

@@ -807,21 +807,21 @@ profiles:
     apply: "Anwenden"
     edit: "Bearbeiten"
     new: "Neues Profil"
-  mode: { set: "Festlegen", none: "Keine", leave: "So lassen" }
+  mode: { set: "Festlegen", none: "Von TF2", leave: "So lassen" }
   slot:
     hud: { help: "Das HUD, das dieses Profil installiert.", leave: "Dieses Profil lässt dein HUD beim Anwenden in Ruhe.", none: "Nutzt das HUD von TF2: ein eigenes HUD wird entfernt." }
     sounds: { help: "Treffer- und Kill-Sound.", leave: "Dieses Profil lässt deine Sounds beim Anwenden in Ruhe.", none: "Nutzt die Sounds von TF2: eigene Treffer- und Kill-Sounds werden entfernt." }
-    crosshairs: { help: "Ein Fadenkreuz pro Waffe, so festgelegt wie auf der Seite Fadenkreuze.", leave: "Dieses Profil lässt deine Fadenkreuze beim Anwenden in Ruhe.", none: "Nutzt auf jeder Waffe das Standard-Fadenkreuz von TF2." }
+    crosshairs: { help: "Ein Fadenkreuz pro Waffe, so festgelegt wie auf der Seite Fadenkreuze.", leave: "Dieses Profil lässt deine Fadenkreuze beim Anwenden in Ruhe.", none: "Nutzt auf jeder Waffe das eigene Fadenkreuz von TF2." }
     graphics: { help: "Ein mastercomfig-Preset und deine Änderungen daran.", leave: "Dieses Profil lässt deine Grafik beim Anwenden in Ruhe.", none: "Entfernt mastercomfig, sodass TF2 seine eigenen Videoeinstellungen nutzt." }
     addons: { help: "Welche Add-ons an sind.", leave: "Dieses Profil lässt deine Add-ons beim Anwenden in Ruhe.", none: "Schaltet alle Add-ons aus." }
   card:
     leave: "Bleibt, wie es ist"
     hud_none: "Das HUD von TF2"
     sounds: "Treffer: %{hit}, Kill: %{kill}"
-    tf2_default: "TF2-Standard"
-    sounds_none: "TF2-Standardsounds"
+    tf2_default: "Von TF2"
+    sounds_none: "Die Sounds von TF2"
     crosshairs: { one: "%{count} Waffenfadenkreuz", other: "%{count} Waffenfadenkreuze" }
-    crosshairs_none: "TF2-Standardfadenkreuze"
+    crosshairs_none: "Die Fadenkreuze von TF2"
     graphics: { one: "%{preset}, %{count} Änderung", other: "%{preset}, %{count} Änderungen" }
     graphics_as_is: "%{preset} unverändert"
     graphics_none: "mastercomfig aus"
@@ -838,7 +838,7 @@ profiles:
     copied: "%{parts}. %{tail}"
   summary:
     other_hud: "Ein HUD, das TF2Tools nicht installiert hat"
-    crosshairs_default: "TF2-Standard"
+    crosshairs_default: "Die von TF2"
     no_mastercomfig: "Kein mastercomfig"
     outside_mastercomfig: "Ein mastercomfig, das TF2Tools nicht installiert hat"
     mastercomfig_removed: "mastercomfig entfernt"

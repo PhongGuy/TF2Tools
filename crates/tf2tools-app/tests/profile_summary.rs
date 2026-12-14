@@ -70,8 +70,8 @@ fn none_and_leave_cards_read_their_mode() {
         texts(&card_lines(&f.every("Vanilla", true), &label)),
         [
             ("hud", "TF2's own HUD", false),
-            ("sounds", "TF2 default sounds", false),
-            ("crosshairs", "TF2's default crosshairs", false),
+            ("sounds", "TF2's own sounds", false),
+            ("crosshairs", "TF2's own crosshairs", false),
             ("graphics", "mastercomfig off", false),
             ("addons", "All add-ons off", false),
         ]
@@ -98,8 +98,8 @@ fn set_slots_with_little_in_them_still_read_plainly() {
             ))),
     );
     let lines = card_lines(&p, &label);
-    assert_eq!(lines[1].text, "Hit: Ding, kill: TF2 default");
-    assert_eq!(lines[2].text, "TF2's default crosshairs");
+    assert_eq!(lines[1].text, "Hit: Ding, kill: TF2's own");
+    assert_eq!(lines[2].text, "TF2's own crosshairs");
     assert_eq!(lines[3].text, "Ultra as is");
     assert_eq!(lines[4].text, "Turns on flat-mouse, no-pyroland");
     let only = f.create(ProfileDraft::new("Only").with_addons(SlotMode::Set((
@@ -164,7 +164,7 @@ fn a_switch_lists_each_part_that_differs() {
         [
             ("hud", "HUD".into(), "rayshud", "budhud"),
             ("hitsound", "Hitsound".into(), "Ding", "Bell"),
-            ("killsound", "Killsound".into(), "Bell", "TF2 default"),
+            ("killsound", "Killsound".into(), "Bell", "TF2's own"),
             ("graphics", "Graphics".into(), "Low, 1 change", "High as is"),
             (
                 "addons",
@@ -190,13 +190,8 @@ fn none_everywhere_takes_each_part_out() {
         rows(&s),
         [
             ("hud", "HUD".into(), "rayshud", "TF2's own HUD"),
-            ("sounds", "Sounds".into(), "Ding, Bell", "TF2 default"),
-            (
-                "crosshairs",
-                "Crosshairs".into(),
-                "1 weapon",
-                "TF2's default"
-            ),
+            ("sounds", "Sounds".into(), "Ding, Bell", "TF2's own"),
+            ("crosshairs", "Crosshairs".into(), "1 weapon", "TF2's own"),
             (
                 "graphics",
                 "Graphics".into(),
