@@ -434,6 +434,7 @@ store_download:
       addons: "Impossible de télécharger l'add-on"
       items: "Impossible de télécharger l'objet"
     added: "Ajouté à votre bibliothèque\u00A0: %{name}"
+    show_in_library: "Voir dans la bibliothèque"
   stayed: "%{message} Toujours dans votre bibliothèque\u00A0: %{items}."
   unknown_item: "un objet"
 

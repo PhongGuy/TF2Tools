@@ -433,6 +433,7 @@ store_download:
       addons: "Não foi possível baixar o add-on"
       items: "Não foi possível baixar o item"
     added: "%{name} agora está na sua biblioteca"
+    show_in_library: "Ver na biblioteca"
   stayed: "%{message} Ainda na sua biblioteca: %{items}."
   unknown_item: "um item"
 

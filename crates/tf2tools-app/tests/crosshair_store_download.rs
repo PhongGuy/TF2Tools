@@ -311,3 +311,55 @@ fn picking_part_of_a_crosshair_pack_marks_the_card_as_part(cx: &mut TestAppConte
             == Some("1 of 2 in library")
     });
 }
+
+#[gpui_kit::test]
+fn the_download_toast_opens_the_library(cx: &mut TestAppContext) {
+    let env = support::env();
+    let server = support::StoreServer::start();
+    server.mount_gb_files(
+        7,
+        &[("cross.zip", support::crosshair_zip_bytes())],
+        Duration::from_millis(800),
+    );
+    let s = support::shell_window(
+        cx,
+        &env,
+        Tf2State::Found(Tf2Install::from_path(&env.game).unwrap()),
+    );
+    support::store_ready(cx, &server);
+    support::seed_crosshairs(&env, [7], 0, false);
+    support::click_id(cx, s.win, ids::nav(Page::CrosshairStore));
+    let page = cx
+        .update(|cx| s.shell.read(cx).crosshair_store_page())
+        .expect("the page");
+    support::wait_real(cx, "the grid", |cx| {
+        cx.update(|cx| page.read(cx).grid().read(cx).is_loaded())
+    });
+    support::click_id(cx, s.win, ids::store_download(C, &gb(7)));
+    support::wait_real(cx, "the file row", |cx| {
+        support::present(cx, s.win, ids::store_file(0))
+    });
+    support::settle(cx, s.win);
+    cx.update_window(s.win, |_, win, cx| win.click(ids::store_file(0), cx))
+        .unwrap();
+    let dl = cx.update(|cx| StoreDownloads::global(cx)).unwrap();
+    support::wait_real(cx, "the download", |cx| {
+        cx.update(|cx| !dl.read(cx).is_busy())
+    });
+    support::wait_real(cx, "the toast", |cx| {
+        support::present(cx, s.win, ids::TOAST)
+    });
+    // The toast keeps its line and offers the next step.
+    assert_eq!(
+        support::label_of(cx, s.win, ids::TOAST).as_deref(),
+        Some("Crosshair downloaded. Cross 7 added to your library")
+    );
+    assert_eq!(
+        support::label_of(cx, s.win, ids::STORE_DOWNLOAD_SHOW).as_deref(),
+        Some("Show in library")
+    );
+    cx.update_window(s.win, |_, window, cx| window.close_dialog(cx))
+        .unwrap();
+    support::click_id(cx, s.win, ids::STORE_DOWNLOAD_SHOW);
+    assert_eq!(cx.update(|cx| s.shell.read(cx).page()), Page::Crosshairs);
+}

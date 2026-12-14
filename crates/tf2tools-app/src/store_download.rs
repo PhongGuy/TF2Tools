@@ -23,7 +23,8 @@ use crate::i18n::{format, plural, tr};
 use crate::ids;
 use crate::library_events::LibraryEvents;
 use crate::services::Services;
-use crate::shell::toast::{ToastKind, toast};
+use crate::shell::route::Page;
+use crate::shell::toast::{ToastAction, ToastKind, toast, toast_with_action};
 use crate::store_grid::StoreGrid;
 use crate::store_messages::{describe_download, download_stopped};
 use crate::tokio_bridge::{self, JoinError};
@@ -174,6 +175,24 @@ pub enum DownloadEvent {
     },
 }
 
+/// A toast's "Show in library" click: the shell of window `win` opens `page`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ShowInLibrary {
+    pub page: Page,
+    pub win: AnyWindowHandle,
+}
+
+/// The library page that lists what `kind`'s store downloads, if it has one.
+pub fn library_page(kind: StoreKind) -> Option<Page> {
+    match kind {
+        StoreKind::CuratedHuds | StoreKind::GameBananaHuds => Some(Page::Huds),
+        StoreKind::Sounds => Some(Page::Sounds),
+        StoreKind::Crosshairs => Some(Page::Crosshairs),
+        StoreKind::Addons => Some(Page::Addons),
+        _ => None,
+    }
+}
+
 /// GameBanana items of one kind downloaded this session. A grid re-queries only during a sync,
 /// so its cards' `in_library` lags a download; clones share one set.
 #[derive(Clone)]
@@ -285,6 +304,8 @@ struct DownloadsGlobal(Entity<StoreDownloads>);
 impl Global for DownloadsGlobal {}
 
 impl EventEmitter<DownloadEvent> for StoreDownloads {}
+
+impl EventEmitter<ShowInLibrary> for StoreDownloads {}
 
 impl StoreDownloads {
     /// Makes the app's download entity, once; later calls return the existing one.
@@ -430,8 +451,22 @@ impl StoreDownloads {
                 message.clone(),
             ),
         };
-        let _ = win.update(cx, |_, window, cx| {
-            toast(window, cx, kind, title, description)
+        // A success offers the way to the item's library page; the shell owning `win` hears it.
+        let show = library_page(target.kind).filter(|_| failure.is_none());
+        let _ = win.update(cx, |_, window, cx| match show {
+            Some(page) => {
+                let action = ToastAction {
+                    id: ids::STORE_DOWNLOAD_SHOW,
+                    label: tr!("store_download.toast.show_in_library"),
+                    on_click: Rc::new(move |_, cx| {
+                        if let Some(downloads) = StoreDownloads::global(cx) {
+                            downloads.update(cx, |_, cx| cx.emit(ShowInLibrary { page, win }));
+                        }
+                    }),
+                };
+                toast_with_action(window, cx, kind, title, description, action);
+            }
+            None => toast(window, cx, kind, title, description),
         });
         let finished = failure.is_none();
         cx.emit(match failure {

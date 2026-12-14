@@ -431,6 +431,7 @@ store_download:
       addons: "插件下载失败"
       items: "物品下载失败"
     added: "%{name} 已添加到库中"
+    show_in_library: "在库中查看"
   stayed: "%{message} 仍在库中：%{items}。"
   unknown_item: "一个物品"
 

@@ -407,6 +407,7 @@ store_download:
       addons: "Не удалось скачать дополнение"
       items: "Не удалось скачать элемент"
     added: "%{name}: добавлено в библиотеку"
+    show_in_library: "Показать в библиотеке"
   stayed: "%{message} Всё ещё в библиотеке: %{items}."
   unknown_item: "элемент"
 

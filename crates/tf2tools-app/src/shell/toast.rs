@@ -122,6 +122,7 @@ pub fn toast_with_action(
     cx: &mut App,
     kind: ToastKind,
     title: impl Into<SharedString>,
+    description: impl Into<SharedString>,
     action: ToastAction,
 ) {
     let ToastAction {
@@ -129,7 +130,7 @@ pub fn toast_with_action(
         label,
         on_click,
     } = action;
-    let toast = notification(kind, title.into(), SharedString::default())
+    let toast = notification(kind, title.into(), description.into())
         .action(move |_, _, cx| {
             let on_click = Rc::clone(&on_click);
             Button::new(id)

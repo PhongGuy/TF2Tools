@@ -432,6 +432,7 @@ store_download:
       addons: "No se pudo descargar el add-on"
       items: "No se pudo descargar el objeto"
     added: "%{name} se añadió a tu biblioteca"
+    show_in_library: "Ver en la biblioteca"
   stayed: "%{message} Aún en tu biblioteca: %{items}."
   unknown_item: "un objeto"
 
