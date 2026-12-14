@@ -34,9 +34,9 @@ use crate::store_download::{StoreDownloads, download_button, format_bytes};
 use crate::store_messages::read_failed;
 use crate::sync::sync_hub;
 use crate::widgets::card_grid::{SHELL_CHROME_WIDTH, columns_for, stretch_rows};
-use crate::widgets::{clamp_lines, labelled};
 use crate::widgets::scroll::scroll_beside;
 use crate::widgets::store_error::store_error_line;
+use crate::widgets::{clamp_lines, labelled};
 
 /// v5's placeholder cards while the store loads or a sync fills it.
 const SKELETON_CARDS: usize = 6;
