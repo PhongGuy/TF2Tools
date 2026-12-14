@@ -977,6 +977,12 @@ crosshairs_page:
   board:
     everything: "Tout"
     everything_tip: "Donne le viseur choisi à toutes les armes d'un coup"
+    class_tip: "Utiliser sur toutes les armes de %{class}"
+    slot_tip:
+      primary: "Utiliser sur les armes principales de chaque classe"
+      secondary: "Utiliser sur les armes secondaires de chaque classe"
+      melee: "Utiliser sur les armes de corps à corps de chaque classe"
+      named: "Utiliser sur les armes %{slot} de chaque classe"
     default: "Par défaut"
     mixed: "Mixte"
     not_in_tf2: "Pas dans TF2"
@@ -999,6 +1005,12 @@ crosshairs_page:
     deleted: "%{name} supprimé"
     pick_first: "Choisissez d'abord un viseur"
     everything: "%{name} est maintenant sur toutes les armes"
+    class: "%{name} est maintenant sur toutes les armes de %{class}"
+    slot:
+      primary: "%{name} est maintenant sur les armes principales de chaque classe"
+      secondary: "%{name} est maintenant sur les armes secondaires de chaque classe"
+      melee: "%{name} est maintenant sur les armes de corps à corps de chaque classe"
+      named: "%{name} est maintenant sur les armes %{slot} de chaque classe"
   activity:
     imported: "Viseur importé\u00A0: %{name}"
     uninstalled: "Viseurs retirés de TF2"

@@ -234,9 +234,11 @@ pub const CROSSHAIRS_BOARD: &str = "crosshairs-board";
 pub const CROSSHAIRS_BOARD_EVERYTHING: &str = "crosshairs-board-everything";
 /// The Everything button's tooltip content.
 pub const CROSSHAIRS_BOARD_EVERYTHING_TIP: &str = "crosshairs-board-everything-tip";
+/// The tooltip content of a class or slot header, saying what a click on it does.
+pub const CROSSHAIRS_BOARD_HEADER_TIP: &str = "crosshairs-board-header-tip";
 /// The status bar's "Reset all" button, taking every weapon back to TF2's crosshair.
 pub const CROSSHAIRS_BOARD_RESET_ALL: &str = "crosshairs-board-reset-all";
-/// The Undo button on the toast after an Everything assign.
+/// The Undo button on the toast after a class, slot or Everything assign.
 pub const CROSSHAIRS_UNDO: &str = "crosshairs-undo";
 /// The per-weapon panel of one board cell, labelled "{Class} {slot} weapons".
 pub const CROSSHAIRS_DETAILS: &str = "crosshairs-details";
@@ -864,6 +866,10 @@ pub const ADDON_LOADING: &str = "addon-loading";
 pub const ADDON_EMPTY: &str = "addon-empty";
 /// The Sync button on a GameBanana add-on tab whose section has not synced yet.
 pub const ADDON_SYNC: &str = "addon-sync";
+/// The text of a failed add-ons sync on a GameBanana add-on tab that has not synced yet.
+pub const ADDON_SYNC_ERROR: &str = "addon-sync-error";
+/// Retries the failed add-ons sync from that tab.
+pub const ADDON_SYNC_RETRY: &str = "addon-sync-retry";
 /// The GameBanana add-on detail dialog.
 pub const ADDON_DETAIL: &str = "addon-detail";
 /// The add-on detail's name, labelled with it.

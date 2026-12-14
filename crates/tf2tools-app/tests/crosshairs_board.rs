@@ -462,3 +462,84 @@ fn cancelling_reset_all_keeps_the_board(cx: &mut TestAppContext) {
         sorted(BoardTarget::Class(TfClass::Pyro))
     );
 }
+
+// A class header rewrites a whole class, so it offers the same Undo as Everything.
+#[gpui_kit::test]
+fn undo_after_a_class_header_restores_the_board(cx: &mut TestAppContext) {
+    let env = support::env();
+    let s = support::shell_window(cx, &env, found(&env));
+    let second = CrosshairRef::Builtin(s.services.builtins.all()[1].name().to_owned());
+    assign(&s, BoardTarget::Class(TfClass::Soldier), &second);
+    let before = pairs(&s);
+    let _page = open(cx, &s);
+    let name = select_first(cx, &s);
+    support::click_id(cx, s.win, ids::loadout_class(TfClass::Soldier));
+    wait_saved(cx, &s);
+    assert_eq!(
+        sorted_scripts(&s),
+        sorted(BoardTarget::Class(TfClass::Soldier))
+    );
+    support::wait_real(cx, "the undo toast", |cx| {
+        support::present(cx, s.win, ids::CROSSHAIRS_UNDO)
+    });
+    assert_eq!(
+        toast_text(cx, &s),
+        format!("{name} is now on all Soldier weapons")
+    );
+    support::click_id(cx, s.win, ids::CROSSHAIRS_UNDO);
+    support::wait_real(cx, "the undo", |_| pairs(&s) == before);
+}
+
+// A slot header rewrites one slot for every class, so it offers Undo too.
+#[gpui_kit::test]
+fn undo_after_a_slot_header_restores_the_board(cx: &mut TestAppContext) {
+    let env = support::env();
+    let s = support::shell_window(cx, &env, found(&env));
+    let second = CrosshairRef::Builtin(s.services.builtins.all()[1].name().to_owned());
+    assign(&s, BoardTarget::Class(TfClass::Medic), &second);
+    let before = pairs(&s);
+    let _page = open(cx, &s);
+    let name = select_first(cx, &s);
+    support::click_id(cx, s.win, ids::loadout_slot(WeaponSlot::Melee));
+    wait_saved(cx, &s);
+    let first = CrosshairRef::Builtin(s.services.builtins.all()[0].name().to_owned());
+    let melee = BoardTarget::Slot(WeaponSlot::Melee).scripts();
+    let on_melee: Vec<_> = pairs(&s)
+        .into_iter()
+        .filter(|(script, crosshair)| melee.contains(&script.as_str()) && *crosshair == first)
+        .collect();
+    assert_eq!(on_melee.len(), melee.len());
+    support::wait_real(cx, "the undo toast", |cx| {
+        support::present(cx, s.win, ids::CROSSHAIRS_UNDO)
+    });
+    assert_eq!(
+        toast_text(cx, &s),
+        format!("{name} is now on every class's melee weapons")
+    );
+    support::click_id(cx, s.win, ids::CROSSHAIRS_UNDO);
+    support::wait_real(cx, "the undo", |_| pairs(&s) == before);
+}
+
+// Class and slot headers look like labels, so hovering one says what a click does.
+#[gpui_kit::test]
+fn class_and_slot_headers_say_what_they_do_on_hover(cx: &mut TestAppContext) {
+    let env = support::env();
+    let s = support::shell_window(cx, &env, found(&env));
+    let _page = open(cx, &s);
+    let mut hover_tip = |id: gpui_kit::ElementId| {
+        cx.update_window(s.win, |_, w, cx| w.hover(id, cx)).unwrap();
+        support::settle(cx, s.win);
+        cx.executor()
+            .advance_clock(std::time::Duration::from_millis(800));
+        support::settle(cx, s.win);
+        support::label_of(cx, s.win, ids::CROSSHAIRS_BOARD_HEADER_TIP)
+    };
+    assert_eq!(
+        hover_tip(ids::loadout_class(TfClass::Scout)).as_deref(),
+        Some("Use on all Scout weapons")
+    );
+    assert_eq!(
+        hover_tip(ids::loadout_slot(WeaponSlot::Primary)).as_deref(),
+        Some("Use on every class's primary weapons")
+    );
+}

@@ -241,7 +241,7 @@ impl AllView {
     }
 
     // The GameBanana section's empty line: loading, a failed query with Retry, a catalogue
-    // with no synced section that is syncing or offers a sync, then a search that matches none.
+    // with no synced section that is syncing, failed to sync or offers one, then a search.
     fn gamebanana_empty(&self, muted: Hsla, cx: &App) -> EmptyLine {
         let tab = self.gamebanana.read(cx);
         let line = |text, retry| EmptyLine {
@@ -260,12 +260,18 @@ impl AllView {
             };
         }
         if tab.cards().is_empty() && tab.synced_sections().is_empty() {
-            let syncing = addons_sync(cx).is_some_and(|sync| sync.read(cx).is_running());
-            return if syncing {
-                line(tr!("addon_store.syncing"), None)
-            } else {
-                line(tr!("addon_store.all.not_synced"), Some(Retry::Sync))
-            };
+            let sync = addons_sync(cx).map(|sync| sync.read(cx));
+            if sync.is_some_and(|sync| sync.is_running()) {
+                return line(tr!("addon_store.syncing"), None);
+            }
+            if let Some(error) = sync.and_then(|sync| sync.error()) {
+                return EmptyLine {
+                    text: error,
+                    color: cx.theme().danger,
+                    retry: Some(Retry::Sync),
+                };
+            }
+            return line(tr!("addon_store.all.not_synced"), Some(Retry::Sync));
         }
         line(tr!("store_grid.no_match.search.items"), None)
     }
