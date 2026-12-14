@@ -939,6 +939,11 @@ impl Render for MapsPage {
         // Computed first because `self.all.as_mut()` below holds a mutable borrow of the page
         // through `render_grid`; only All's serveme section reads it.
         let serveme_empty = self.empty_text();
+        // Refresh sits beside the line that names it, and only when there is a list to fetch.
+        let serveme_refresh = self.rows.is_empty()
+            && self.loaded
+            && !self.syncing
+            && cx.has_global::<MapListSource>();
         // All draws like the serveme.tf source, its search above, its grid scrolling itself.
         if self.source == MapsSource::All
             && let Some(all) = self.all.as_mut()
@@ -950,7 +955,7 @@ impl Render for MapsPage {
                 .w(px(288.))
                 .child(search_input(all.search_input(), ids::STORE_SEARCH_CLEAR, muted, cx).h_9());
             let banner = all.sync_banner(cx);
-            let grid = all.render_grid(!missing, serveme_empty, cx);
+            let grid = all.render_grid(!missing, serveme_empty, serveme_refresh, cx);
             return page
                 .child(search)
                 .children(banner)
