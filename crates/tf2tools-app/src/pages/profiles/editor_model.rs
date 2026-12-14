@@ -211,7 +211,7 @@ impl WeaponPick {
 pub struct Draft {
     pub name: String,
     pub hud: Option<Picked<HudId>>,
-    /// None: TF2's default.
+    /// None: TF2's own.
     pub hit: Option<Picked<SoundId>>,
     pub kill: Option<Picked<SoundId>>,
     /// Sorted by script.
@@ -380,7 +380,7 @@ impl Draft {
         !(slot == SlotKind::Addons && mode == Mode::Set && self.addons_need_graphics())
     }
 
-    /// The draft's `kind` sound; None for TF2's default.
+    /// The draft's `kind` sound; None for TF2's own.
     pub fn sound(&self, kind: SoundKind) -> Option<&Picked<SoundId>> {
         if kind == SoundKind::Hitsound {
             self.hit.as_ref()
@@ -389,7 +389,7 @@ impl Draft {
         }
     }
 
-    /// Puts `pick` in the draft's `kind` sound; None for TF2's default.
+    /// Puts `pick` in the draft's `kind` sound; None for TF2's own.
     pub fn set_sound(&mut self, kind: SoundKind, pick: Option<Picked<SoundId>>) {
         if kind == SoundKind::Hitsound {
             self.hit = pick;
@@ -668,7 +668,7 @@ fn set_text(
     }
 }
 
-// A sound's name, or "TF2 default" for a side that keeps the game's own.
+// A sound's name, or "TF2's own" for a side with no custom sound.
 fn sound_or_default(item: Option<&ProfileItem>) -> String {
     item.map_or_else(
         || tr!("profiles.card.tf2_default").into(),
@@ -948,7 +948,7 @@ fn sound_rows(s: &mut Summary, profile: &Profile, current: &CurrentSetup) {
             .map(|i| i.name())
             .collect();
         if !names.is_empty() {
-            let to = tr!("profiles.card.tf2_default").into();
+            let to = tr!("profiles.card.sounds_none").into();
             s.row("sounds", SlotKind::Sounds.label(), separated(&names), to);
         }
         return;

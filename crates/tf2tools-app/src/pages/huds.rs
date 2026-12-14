@@ -2135,7 +2135,7 @@ fn hud_card(
                 .child(
                     Button::new(ids::hud_delete(folder))
                         .ghost()
-                        .icon(IconName::Trash)
+                        .icon(Icon::new(IconName::Trash).text_color(cx.theme().danger))
                         .named(tr!("huds.button.delete"))
                         .loading(deleting)
                         .disabled(busy.is_some() && !deleting)

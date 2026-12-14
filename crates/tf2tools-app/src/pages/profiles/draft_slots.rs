@@ -172,7 +172,7 @@ impl ProfileDraftEditor {
         missing
     }
 
-    // Fills both selects with TF2 default, the library sounds and any missing pick, showing
+    // Fills both selects with TF2's own, the library sounds and any missing pick, showing
     // the draft's pick.
     pub(super) fn sync_sound_selects(&self, window: &mut Window, cx: &mut Context<Self>) {
         for kind in [SoundKind::Hitsound, SoundKind::Killsound] {
@@ -397,7 +397,7 @@ impl ProfileDraftEditor {
     }
 
     // A row's play button for the draft's pick, reading Play, Cancel or Stop from the player;
-    // off for TF2 default or a sound the library no longer has.
+    // off for TF2's own or a sound the library no longer has.
     fn play_button(
         &self,
         kind: SoundKind,

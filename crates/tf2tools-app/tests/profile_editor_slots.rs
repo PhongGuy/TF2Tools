@@ -48,14 +48,17 @@ fn the_rail_badges_follow_each_slot_mode(cx: &mut TestAppContext) {
         .iter()
         .map(|slot| support::label_of(cx, s.win, ids::profile_rail_badge(slot)).unwrap())
         .collect();
-    assert_eq!(badges, ["Set", "Set", "None", "Left as is", "Left as is"]);
+    assert_eq!(
+        badges,
+        ["Set", "Set", "TF2's own", "Left as is", "Left as is"]
+    );
     assert_eq!(
         support::selected_of(cx, s.win, ids::profile_slot_mode("crosshairs", "none")),
         Some(true)
     );
     assert_eq!(
         support::label_of(cx, s.win, ids::profile_slot_text("crosshairs")).as_deref(),
-        Some("Uses TF2's default crosshair on every weapon.")
+        Some("Uses TF2's own crosshair on every weapon.")
     );
     assert_eq!(
         support::label_of(cx, s.win, ids::profile_slot_text("graphics")).as_deref(),
@@ -84,7 +87,7 @@ fn a_mode_click_changes_the_card_the_badge_and_dirty(cx: &mut TestAppContext) {
     support::click_id(cx, s.win, ids::profile_slot_mode("hud", "none"));
     assert_eq!(
         support::label_of(cx, s.win, ids::profile_rail_badge("hud")).as_deref(),
-        Some("None")
+        Some("TF2's own")
     );
     assert_eq!(
         support::label_of(cx, s.win, ids::profile_slot_text("hud")).as_deref(),
@@ -236,7 +239,7 @@ fn the_sound_selects_pick_a_sound_or_tf2_default(cx: &mut TestAppContext) {
     });
     assert!(
         support::disabled_of(cx, s.win, ids::PROFILE_SOUND_KILL_PLAY),
-        "TF2 default has nothing to play"
+        "TF2's own has nothing to play"
     );
     let kill = cx.update(|cx| e.read(cx).sound_select(SoundKind::Killsound).clone());
     let bell = SoundOption {
@@ -252,7 +255,7 @@ fn the_sound_selects_pick_a_sound_or_tf2_default(cx: &mut TestAppContext) {
     let hit = cx.update(|cx| e.read(cx).sound_select(SoundKind::Hitsound).clone());
     let default = SoundOption {
         id: None,
-        label: "TF2 default".into(),
+        label: "TF2's own".into(),
     };
     cx.update(|cx| {
         hit.update(cx, |_, cx| {

@@ -972,7 +972,7 @@ fn sound_card(
                             Button::new(ids::sound_delete(folder))
                                 .ghost()
                                 .px(SM_ICON_PX)
-                                .icon(IconName::Trash)
+                                .icon(Icon::new(IconName::Trash).text_color(cx.theme().danger))
                                 .named(tr!("sounds.button.delete"))
                                 .loading(deleting)
                                 .disabled(busy.is_some() && !deleting)
