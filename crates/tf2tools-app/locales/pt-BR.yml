@@ -96,6 +96,8 @@ settings:
     gamebanana_huds: { title: "Loja de HUDs do GameBanana", description: "Mods de HUD do GameBanana" }
     curated_huds: { title: "Loja de HUDs selecionados", description: "HUDs selecionados do hud-db" }
     addons: { title: "Loja de add-ons", description: "Add-ons de desempenho e conforto do mastercomfig" }
+    gamebanana_addons: { title: "Add-ons do GameBanana", description: "Mods do GameBanana para a Loja de add-ons" }
+    gamebanana_maps: { title: "Mapas do GameBanana", description: "Mapas da comunidade do GameBanana para a página Mapas" }
   licences:
     title: "Licenças"
     description: "O TF2Tools usa obras e conteúdos feitos por outras pessoas. Estas são as licenças e os créditos delas."

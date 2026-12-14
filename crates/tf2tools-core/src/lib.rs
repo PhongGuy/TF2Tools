@@ -146,13 +146,13 @@ pub use setting_pictures::{
 pub use settings::{Settings, Volume};
 pub use store::{
     AddonCard, AddonCatalog, AddonCategory, AddonCredit, AddonCreditGroup, AddonFile, AddonProfile,
-    AddonSection, AddonSort, Availability, DownloadPhase, DownloadProgress, Endpoints, Favorite,
-    GbAddonCard, GbAddonCursor, GbAddonDownload, GbAddonQuery, GbAddonSort, GbMapCard, GbMapCursor,
-    GbMapDownload, GbMapGamemode, GbMapLibrary, GbMapQuery, GbMapSearchProgress, GbMapShow,
-    GbMapSort, MastercomfigRelease, MemberRefusal, MemberVerdict, PackListing, PackMember,
-    PackShare, PackSkip, StoreCard, StoreClient, StoreConfig, StoreCursor, StoreFile, StoreItem,
-    StoreItemId, StoreKind, StoreQuery, StoreSort, StoreSyncStatus, SyncOutcome, SyncPart,
-    SyncProgress,
+    AddonSection, AddonSort, Availability, CatalogueKind, CatalogueSyncStatus, DownloadPhase,
+    DownloadProgress, Endpoints, Favorite, GbAddonCard, GbAddonCursor, GbAddonDownload,
+    GbAddonQuery, GbAddonSort, GbMapCard, GbMapCursor, GbMapDownload, GbMapGamemode, GbMapLibrary,
+    GbMapQuery, GbMapSearchProgress, GbMapShow, GbMapSort, MastercomfigRelease, MemberRefusal,
+    MemberVerdict, PackListing, PackMember, PackShare, PackSkip, StoreCard, StoreClient,
+    StoreConfig, StoreCursor, StoreFile, StoreItem, StoreItemId, StoreKind, StoreQuery, StoreSort,
+    StoreSyncStatus, SyncOutcome, SyncPart, SyncProgress,
 };
 pub use store::{
     CommunityMap, MapEntry, MapSource, MapState, find_installed_map, parse_serveme_maps,

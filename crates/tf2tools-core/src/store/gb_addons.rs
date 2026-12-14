@@ -19,7 +19,7 @@ pub(crate) const ADDONS_TABLE: &str = "store_gb_addons";
 pub(crate) const ADDONS_PAGE_SIZE: u32 = addon_api::INDEX_PAGE_SIZE;
 
 /// The section walks in sync order, smallest first, with their meta keys.
-const WALKS: [(AddonSection, &str); 5] = [
+pub(super) const WALKS: [(AddonSection, &str); 5] = [
     (AddonSection::ALL[3], "gb_addons_textures"),
     (AddonSection::ALL[4], "gb_addons_gamefiles"),
     (AddonSection::ALL[1], "gb_addons_effects"),

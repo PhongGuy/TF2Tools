@@ -94,6 +94,8 @@ settings:
     gamebanana_huds: { title: "GameBanana HUD 商店", description: "GameBanana HUD 模组" }
     curated_huds: { title: "精选 HUD 商店", description: "来自 hud-db 的精选 HUD" }
     addons: { title: "插件商店", description: "mastercomfig 性能与易用性插件" }
+    gamebanana_addons: { title: "GameBanana 插件", description: "插件商店的 GameBanana 模组" }
+    gamebanana_maps: { title: "GameBanana 地图", description: "地图页面的 GameBanana 社区地图" }
   licences:
     title: "许可证"
     description: "TF2Tools 使用了他人制作的作品和内容。以下是它们的许可证和致谢。"

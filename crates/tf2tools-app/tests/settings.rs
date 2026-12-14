@@ -769,6 +769,21 @@ fn storage_is_measured_again_when_a_trim_lands_or_a_sync_ends(cx: &mut TestAppCo
 }
 
 #[gpui_kit::test]
+fn storage_is_measured_again_when_a_catalogue_sync_ends(cx: &mut TestAppContext) {
+    use tf2tools_app::sync::SyncSummary;
+    let env = support::env();
+    let s = support::shell_window(cx, &env, Tf2State::Missing { saved: None });
+    let (addons, runs) = support::addons::fake_addons_sync(cx);
+    let _page = open_settings(cx, &s);
+    let before = jobs_idle(cx);
+    assert!(cx.update(|cx| addons.update(cx, |a, cx| a.start(false, cx))));
+    runs.try_recv().unwrap().finish(Ok(SyncSummary::default()));
+    support::wait_hub(cx, "a measure after the add-ons sync", |cx| {
+        pack_passes(cx) > before
+    });
+}
+
+#[gpui_kit::test]
 fn a_hidden_settings_page_measures_nothing_on_a_trim_or_a_sync(cx: &mut TestAppContext) {
     use tf2tools_app::logs_trim::LogsTrim;
     use tf2tools_app::sync::SyncSummary;

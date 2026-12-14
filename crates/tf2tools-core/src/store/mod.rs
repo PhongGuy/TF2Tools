@@ -538,6 +538,58 @@ impl StoreSyncStatus {
     }
 }
 
+/// One of the synced GameBanana catalogues that are not stores.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum CatalogueKind {
+    /// Community maps on GameBanana.
+    GameBananaMaps,
+    /// Skins, effects, GUIs, textures and game files on GameBanana.
+    GameBananaAddons,
+}
+
+impl CatalogueKind {
+    /// Every catalogue, in declaration order.
+    pub const ALL: [CatalogueKind; 2] = [
+        CatalogueKind::GameBananaMaps,
+        CatalogueKind::GameBananaAddons,
+    ];
+
+    /// The table this catalogue's items are cached in.
+    pub(crate) fn table(self) -> &'static str {
+        match self {
+            CatalogueKind::GameBananaMaps => "store_gb_maps",
+            CatalogueKind::GameBananaAddons => gb_addons::ADDONS_TABLE,
+        }
+    }
+}
+
+/// When a catalogue last finished syncing and how many items it holds.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct CatalogueSyncStatus {
+    kind: CatalogueKind,
+    last_synced: Option<String>,
+    item_count: u64,
+}
+
+impl CatalogueSyncStatus {
+    /// The catalogue.
+    pub fn kind(&self) -> CatalogueKind {
+        self.kind
+    }
+
+    /// The RFC 3339 time the last full sync finished, or None if it never has.
+    pub fn last_synced(&self) -> Option<&str> {
+        self.last_synced.as_deref()
+    }
+
+    /// The number of cached items.
+    pub fn item_count(&self) -> u64 {
+        self.item_count
+    }
+}
+
 /// A running sync's progress, reported after every committed page.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
@@ -804,6 +856,39 @@ impl StoreClient {
             })
     }
 
+    /// Each GameBanana catalogue's last finished sync and row count, in CatalogueKind::ALL
+    /// order. Blocking; reads through the reader connection.
+    pub fn catalogue_sync_status(&self) -> Result<Vec<CatalogueSyncStatus>, QueryError> {
+        self.db
+            .read(|conn| {
+                CatalogueKind::ALL
+                    .iter()
+                    .map(|&kind| {
+                        let last_synced = match kind {
+                            CatalogueKind::GameBananaMaps => {
+                                sync::get_meta(conn, "gb_maps_last_synced")?
+                            }
+                            CatalogueKind::GameBananaAddons => oldest_addon_walk(conn)?,
+                        };
+                        // The table name is one of the crate's own constants, never caller text.
+                        let count: i64 = conn.query_row(
+                            &format!("SELECT COUNT(*) FROM {}", kind.table()),
+                            [],
+                            |r| r.get(0),
+                        )?;
+                        Ok(CatalogueSyncStatus {
+                            kind,
+                            last_synced,
+                            item_count: u64::try_from(count).unwrap_or(0),
+                        })
+                    })
+                    .collect()
+            })
+            .map_err(|e| QueryError::Database {
+                message: e.to_string(),
+            })
+    }
+
     /// Syncs one store when its cache is older than `sync_cache_hours`, `force` is set, or
     /// a checkpoint exists. `progress` fires after every committed page and must not block.
     /// Needs a tokio runtime; a dropped future keeps the last committed page's checkpoint.
@@ -964,4 +1049,20 @@ impl From<GbFailure> for FilesError {
             GbFailure::Net(net) => net.into(),
         }
     }
+}
+
+/// When the whole catalogue was last walked: the oldest section's stamp, as written, or
+/// None while any section has never finished. A stamp that does not parse counts as oldest.
+fn oldest_addon_walk(conn: &rusqlite::Connection) -> rusqlite::Result<Option<String>> {
+    let mut oldest: Option<(i64, String)> = None;
+    for (_, key) in gb_addons::WALKS {
+        let Some(stamp) = sync::get_meta(conn, &format!("{key}_last_synced"))? else {
+            return Ok(None);
+        };
+        let seconds = crate::timestamp::unix_seconds(&stamp).unwrap_or(i64::MIN);
+        if oldest.as_ref().is_none_or(|(best, _)| seconds < *best) {
+            oldest = Some((seconds, stamp));
+        }
+    }
+    Ok(oldest.map(|(_, stamp)| stamp))
 }

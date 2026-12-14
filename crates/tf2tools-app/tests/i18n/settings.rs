@@ -7,7 +7,7 @@ use tf2tools_app::app::{Boot, start};
 use tf2tools_app::audio::RecordingAudio;
 use tf2tools_app::i18n;
 use tf2tools_app::ids;
-use tf2tools_app::pages::settings::{SettingsPage, format_hours, format_synced};
+use tf2tools_app::pages::settings::{SYNC_CARDS, SettingsPage, format_hours, format_synced};
 use tf2tools_app::picker::ScriptedPicker;
 use tf2tools_app::services::Tf2State;
 use tf2tools_app::shell::route::Page;
@@ -476,7 +476,7 @@ fn the_stores_card_reads_in_russian() {
 // end left of a one-line Resync.
 fn assert_settings_fit(cx: &mut TestAppContext, win: AnyWindowHandle, lang: &str) {
     use tf2tools_app::widgets::scroll::BAR_WIDTH;
-    use tf2tools_core::{StorageKind, StoreKind};
+    use tf2tools_core::StorageKind;
     let page = support::bounds_of(cx, win, ids::page(Page::Settings)).unwrap();
     let mut inside: Vec<gpui_kit::ElementId> = vec![
         ids::SETTINGS_STORAGE.into(),
@@ -497,7 +497,7 @@ fn assert_settings_fit(cx: &mut TestAppContext, win: AnyWindowHandle, lang: &str
             "{lang}: {id:?} {b:?} runs past {page:?}"
         );
     }
-    for kind in StoreKind::ALL {
+    for kind in SYNC_CARDS.iter().map(|c| c.0) {
         let lines = support::bounds_of(cx, win, ids::settings_sync(kind)).unwrap();
         let resync = support::bounds_of(cx, win, ids::settings_resync(kind)).unwrap();
         assert!(
