@@ -34,9 +34,9 @@ use crate::store_download::{StoreDownloads, download_button, format_bytes};
 use crate::store_messages::read_failed;
 use crate::sync::sync_hub;
 use crate::widgets::card_grid::{SHELL_CHROME_WIDTH, columns_for, stretch_rows};
-use crate::widgets::labelled;
 use crate::widgets::scroll::scroll_beside;
 use crate::widgets::store_error::store_error_line;
+use crate::widgets::{clamp_lines, labelled};
 
 /// v5's placeholder cards while the store loads or a sync fills it.
 const SKELETON_CARDS: usize = 6;
@@ -705,7 +705,7 @@ fn addon_card(
                         .id(ids::store_description(KIND, &id))
                         .test_support()
                         .text_sm()
-                        .when(fixed, |d| d.line_clamp(2))
+                        .when(fixed, |d| clamp_lines(d, 2))
                         .child(item.description().to_owned()),
                 )
                 .child(
