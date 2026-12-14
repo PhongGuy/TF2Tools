@@ -952,6 +952,12 @@ crosshairs_page:
   board:
     everything: "Everything"
     everything_tip: "Give the picked crosshair to every weapon at once"
+    class_tip: "Use on all %{class} weapons"
+    slot_tip:
+      primary: "Use on every class's primary weapons"
+      secondary: "Use on every class's secondary weapons"
+      melee: "Use on every class's melee weapons"
+      named: "Use on every class's %{slot} weapons"
     default: "Default"
     mixed: "Mixed"
     not_in_tf2: "Not in TF2"
@@ -974,6 +980,12 @@ crosshairs_page:
     deleted: "%{name} deleted"
     pick_first: "Pick a crosshair first"
     everything: "%{name} is now on every weapon"
+    class: "%{name} is now on all %{class} weapons"
+    slot:
+      primary: "%{name} is now on every class's primary weapons"
+      secondary: "%{name} is now on every class's secondary weapons"
+      melee: "%{name} is now on every class's melee weapons"
+      named: "%{name} is now on every class's %{slot} weapons"
   activity:
     imported: "Imported crosshair: %{name}"
     uninstalled: "Removed crosshairs from TF2"

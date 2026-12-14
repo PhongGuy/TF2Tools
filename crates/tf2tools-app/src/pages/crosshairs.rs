@@ -34,6 +34,7 @@ use super::common::{SM_ICON_PX, YELLOW_500, needs_tf2, no_tf2_notice};
 use crate::activity;
 use crate::assets::BACKGROUNDS;
 use crate::crosshair_sync::CrosshairSync;
+use crate::i18n::names::{class_name, slot_name};
 use crate::i18n::{plural, tr};
 use crate::ids::{self, IdScope};
 use crate::library_events::{LibraryChanged, LibraryEvents};
@@ -72,6 +73,38 @@ const WIDE_GALLERY: Pixels = px(1200.);
 /// Every Export PNG failure toasts under this action.
 fn export_failed() -> SharedString {
     tr!("messages.action.export_png")
+}
+
+/// The success toast for giving `name` to every weapon a header covers, or None for a
+/// single cell, which offers no Undo.
+fn assigned_title(target: BoardTarget, name: String) -> Option<SharedString> {
+    Some(match target {
+        BoardTarget::Cell(..) => return None,
+        BoardTarget::Class(class) => {
+            tr!(
+                "crosshairs_page.toast.class",
+                name = name,
+                class = class_name(class)
+            )
+        }
+        BoardTarget::Slot(WeaponSlot::Primary) => {
+            tr!("crosshairs_page.toast.slot.primary", name = name)
+        }
+        BoardTarget::Slot(WeaponSlot::Secondary) => {
+            tr!("crosshairs_page.toast.slot.secondary", name = name)
+        }
+        BoardTarget::Slot(WeaponSlot::Melee) => {
+            tr!("crosshairs_page.toast.slot.melee", name = name)
+        }
+        BoardTarget::Slot(slot) => {
+            tr!(
+                "crosshairs_page.toast.slot.named",
+                name = name,
+                slot = slot_name(slot)
+            )
+        }
+        BoardTarget::Everything => tr!("crosshairs_page.toast.everything", name = name),
+    })
 }
 
 /// The action in flight: its button spins and the other mutating controls disable.
@@ -152,9 +185,9 @@ pub struct CrosshairsPage {
     scroll: ScrollHandle,
     /// Whether files from the desktop are dragged over the page, to show the drop target.
     file_drop: FileDrop,
-    /// The board before the Everything assign in flight and the crosshair it gives, which
-    /// its success toast offers to put back.
-    undo: Option<(Vec<Assignment>, String)>,
+    /// The board before the header assign in flight and the title of its success toast,
+    /// which offers to put that board back.
+    undo: Option<(Vec<Assignment>, SharedString)>,
     _tf2: Subscription,
     _library: Subscription,
     _previews: Subscription,
@@ -720,9 +753,11 @@ impl CrosshairsPage {
             return toast(window, cx, ToastKind::Error, none, SharedString::default());
         };
         let scripts = target.scripts();
-        if target == BoardTarget::Everything {
-            let name = self.assigned_name(&crosshair, cx);
-            self.undo = Some((self.assignments.clone(), name));
+        // A header rewrites a whole line or the board, so it snapshots for an Undo; a
+        // single cell is a small enough change to redo by hand.
+        let name = self.assigned_name(&crosshair, cx);
+        if let Some(title) = assigned_title(target, name) {
+            self.undo = Some((self.assignments.clone(), title));
         }
         self.run(
             Busy::Board(target),
@@ -754,8 +789,8 @@ impl CrosshairsPage {
         );
     }
 
-    // Toasts that `name` is on every weapon, with an Undo that puts `before` back.
-    fn offer_undo(&self, (before, name): (Vec<Assignment>, String), cx: &mut Context<Self>) {
+    // Toasts `title` with an Undo that puts `before` back.
+    fn offer_undo(&self, (before, title): (Vec<Assignment>, SharedString), cx: &mut Context<Self>) {
         let page = cx.entity().downgrade();
         let action = ToastAction {
             id: ids::CROSSHAIRS_UNDO,
@@ -765,7 +800,6 @@ impl CrosshairsPage {
                 let _ = page.update(cx, |page, cx| page.restore(before, cx));
             }),
         };
-        let title = tr!("crosshairs_page.toast.everything", name = name);
         let _ = self.win.update(cx, |_, window, cx| {
             toast_with_action(window, cx, ToastKind::Success, title, action)
         });

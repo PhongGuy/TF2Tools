@@ -976,6 +976,12 @@ crosshairs_page:
   board:
     everything: "Tudo"
     everything_tip: "Dá a mira escolhida a todas as armas de uma vez"
+    class_tip: "Usar em todas as armas de %{class}"
+    slot_tip:
+      primary: "Usar nas armas primárias de todas as classes"
+      secondary: "Usar nas armas secundárias de todas as classes"
+      melee: "Usar nas armas corpo a corpo de todas as classes"
+      named: "Usar nas armas %{slot} de todas as classes"
     default: "Padrão"
     mixed: "Misto"
     not_in_tf2: "Não está no TF2"
@@ -998,6 +1004,12 @@ crosshairs_page:
     deleted: "%{name} foi excluída"
     pick_first: "Escolha uma mira primeiro"
     everything: "%{name} agora está em todas as armas"
+    class: "%{name} agora está em todas as armas de %{class}"
+    slot:
+      primary: "%{name} agora está nas armas primárias de todas as classes"
+      secondary: "%{name} agora está nas armas secundárias de todas as classes"
+      melee: "%{name} agora está nas armas corpo a corpo de todas as classes"
+      named: "%{name} agora está nas armas %{slot} de todas as classes"
   activity:
     imported: "Mira importada: %{name}"
     uninstalled: "Miras removidas do TF2"

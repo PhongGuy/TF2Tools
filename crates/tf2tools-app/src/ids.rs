@@ -234,6 +234,8 @@ pub const CROSSHAIRS_BOARD: &str = "crosshairs-board";
 pub const CROSSHAIRS_BOARD_EVERYTHING: &str = "crosshairs-board-everything";
 /// The Everything button's tooltip content.
 pub const CROSSHAIRS_BOARD_EVERYTHING_TIP: &str = "crosshairs-board-everything-tip";
+/// The tooltip content of a class or slot header, saying what a click on it does.
+pub const CROSSHAIRS_BOARD_HEADER_TIP: &str = "crosshairs-board-header-tip";
 /// The status bar's "Reset all" button, taking every weapon back to TF2's crosshair.
 pub const CROSSHAIRS_BOARD_RESET_ALL: &str = "crosshairs-board-reset-all";
 /// The Undo button on the toast after an Everything assign.

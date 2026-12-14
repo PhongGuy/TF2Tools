@@ -975,6 +975,12 @@ crosshairs_page:
   board:
     everything: "Alles"
     everything_tip: "Gibt jeder Waffe auf einmal das gewählte Fadenkreuz"
+    class_tip: "Für alle Waffen von %{class} verwenden"
+    slot_tip:
+      primary: "Für die Primärwaffen jeder Klasse verwenden"
+      secondary: "Für die Sekundärwaffen jeder Klasse verwenden"
+      melee: "Für die Nahkampfwaffen jeder Klasse verwenden"
+      named: "Für die %{slot}-Waffen jeder Klasse verwenden"
     default: "Standard"
     mixed: "Gemischt"
     not_in_tf2: "Nicht in TF2"
@@ -997,6 +1003,12 @@ crosshairs_page:
     deleted: "%{name} gelöscht"
     pick_first: "Wähle zuerst ein Fadenkreuz"
     everything: "%{name} ist jetzt auf jeder Waffe"
+    class: "%{name} ist jetzt auf allen Waffen von %{class}"
+    slot:
+      primary: "%{name} ist jetzt auf den Primärwaffen jeder Klasse"
+      secondary: "%{name} ist jetzt auf den Sekundärwaffen jeder Klasse"
+      melee: "%{name} ist jetzt auf den Nahkampfwaffen jeder Klasse"
+      named: "%{name} ist jetzt auf den %{slot}-Waffen jeder Klasse"
   activity:
     imported: "Fadenkreuz importiert: %{name}"
     uninstalled: "Fadenkreuze aus TF2 entfernt"

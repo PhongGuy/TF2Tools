@@ -974,6 +974,12 @@ crosshairs_page:
   board:
     everything: "全部"
     everything_tip: "一次性将选中的准星应用到所有武器"
+    class_tip: "应用到%{class}的所有武器"
+    slot_tip:
+      primary: "应用到所有兵种的主武器"
+      secondary: "应用到所有兵种的副武器"
+      melee: "应用到所有兵种的近战武器"
+      named: "应用到所有兵种的%{slot}武器"
     default: "默认"
     mixed: "混合"
     not_in_tf2: "未写入 TF2"
@@ -996,6 +1002,12 @@ crosshairs_page:
     deleted: "已删除 %{name}"
     pick_first: "请先选择一个准星"
     everything: "%{name} 已应用到所有武器"
+    class: "%{name} 已应用到%{class}的所有武器"
+    slot:
+      primary: "%{name} 已应用到所有兵种的主武器"
+      secondary: "%{name} 已应用到所有兵种的副武器"
+      melee: "%{name} 已应用到所有兵种的近战武器"
+      named: "%{name} 已应用到所有兵种的%{slot}武器"
   activity:
     imported: "已导入准星：%{name}"
     uninstalled: "已从 TF2 移除准星"
