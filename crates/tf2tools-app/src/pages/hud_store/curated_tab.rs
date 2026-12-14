@@ -882,16 +882,6 @@ fn curated_card(
         }
         _ => shot,
     };
-    // The star sits on the screenshot's top right, on a backdrop so it reads over any image.
-    let shot = shot.child(
-        div()
-            .absolute()
-            .top_2()
-            .right_2()
-            .rounded_md()
-            .bg(theme.background.opacity(0.8))
-            .child(star),
-    );
     let label = if downloaded {
         tr!("store_download.button.redownload")
     } else {
@@ -924,16 +914,26 @@ fn curated_card(
     let repo = hud.repo.clone().map(|repo| {
         Button::new(ids::store_card_repo(KIND, &id))
             .ghost()
-            .flex_none()
             .icon(IconName::ExternalLink)
             .named(tr!("hud_store.card.visit"))
-            .size(px(36.))
             .on_click(move |_, _, cx| {
                 // The card itself opens the detail, so the click stops here.
                 cx.stop_propagation();
                 cx.open_url(&repo);
             })
     });
+    // The star and the repo link sit on the screenshot's top corners, on backdrops so they read
+    // over any image and leave the header to the name.
+    let backdrop = || {
+        div()
+            .absolute()
+            .top_2()
+            .rounded_md()
+            .bg(theme.background.opacity(0.8))
+    };
+    let shot = shot
+        .child(backdrop().right_2().child(star))
+        .children(repo.map(|repo| backdrop().left_2().child(repo)));
     card_frame(cx)
         .id(ids::store_card(KIND, &id))
         .accessibility_id(ids::store_card(KIND, &id).to_string())
@@ -958,7 +958,7 @@ fn curated_card(
                 .p_6()
                 .gap_6()
                 // v5's header: the 24 px name and 20 px author column with pb-2 and the grid's
-                // 6 px row gap below, then the repo icon at the top right.
+                // 6 px row gap below, at the card's full width.
                 .child(
                     h_flex()
                         .items_start()
@@ -994,8 +994,7 @@ fn curated_card(
                                         .text_color(theme.muted_foreground)
                                         .child(tr!("addon_store.card.by", author = hud.author)),
                                 ),
-                        )
-                        .children(repo),
+                        ),
                 )
                 // v5's CardContent: the wrapped flags (left out when there are none) over pb-2.
                 .child(
