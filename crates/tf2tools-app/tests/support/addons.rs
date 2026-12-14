@@ -6,9 +6,9 @@ use gpui_kit::{AnyWindowHandle, Context, Entity, Render, TestAppContext, Window}
 use tf2tools_app::addons_sync::{AddonsRunner, AddonsSync};
 use tf2tools_app::pages::addon_store::catalogue_tab::CatalogueTab;
 use tf2tools_app::services::{Tf2State, install_tf2_state};
-use tf2tools_app::sync::{ProgressSink, SyncSummary};
+use tf2tools_app::sync::{ProgressSink, SyncSummary, SyncTick};
 use tf2tools_app::sync_messages::{SyncFailure, sync_stopped};
-use tf2tools_core::{AddonSection, Tf2Install};
+use tf2tools_core::{AddonSection, SyncPart, Tf2Install};
 
 /// Synced add-ons (id, section key, category, download rank): named "Addon {id}" by "vex",
 /// `id` likes, added at `id`, a GameBanana thumbnail, no tags, neither mature nor obsolete.
@@ -201,6 +201,18 @@ impl FakeAddonsRun {
             .as_ref()
             .expect("a live run")
             .report(fetched, total);
+    }
+
+    /// Reports a tick that counts one part of a multi-part sync.
+    pub fn report_part(&self, fetched: u32, total: u32, part: SyncPart) {
+        self.sink
+            .as_ref()
+            .expect("a live run")
+            .report_tick(SyncTick {
+                fetched,
+                total,
+                part: Some(part),
+            });
     }
 
     /// Drops the progress sink first, as a finished sync future does, then answers.

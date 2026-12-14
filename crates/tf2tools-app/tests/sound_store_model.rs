@@ -32,20 +32,23 @@ fn the_banner_reads_as_v5_s() {
     let tick = SyncTick {
         fetched: 1215,
         total: 19718,
+        part: None,
     };
     assert_eq!(banner_count(tick), "1215 / 19718");
     assert!((banner_percent(tick) - 6.162).abs() < 0.01);
     assert_eq!(
         banner_percent(SyncTick {
             fetched: 15,
-            total: 0
+            total: 0,
+            part: None,
         }),
         0.0
     );
     assert_eq!(
         banner_percent(SyncTick {
             fetched: 20,
-            total: 10
+            total: 10,
+            part: None,
         }),
         100.0
     );

@@ -12,6 +12,7 @@ use tf2tools_app::shell::route::Page;
 use tf2tools_app::store_grid::SEARCH_DEBOUNCE;
 use tf2tools_app::sync_messages::SyncFailure;
 use tf2tools_app::widgets::sectioned_grid::SectionRow;
+use tf2tools_core::{AddonSection, SyncPart};
 
 const STORE: Page = Page::AddonStore;
 const FLAT: &str = "mastercomfig-addon-flat-mouse.vpk";
@@ -141,6 +142,28 @@ fn an_unsynced_catalogue_offers_a_sync_beside_the_mastercomfig_add_ons(cx: &mut 
             .force
     );
     assert!(cx.update(|cx| sync.read(cx).is_running()));
+}
+
+#[gpui_kit::test]
+fn the_sync_banner_names_the_section_its_count_belongs_to(cx: &mut TestAppContext) {
+    let (env, server) = (support::env(), support::StoreServer::start());
+    let (_sync, runs) = fake_addons_sync(cx);
+    let (win, _view) = open(cx, &env, &server, |_| {});
+    support::click_id(cx, win, ids::store_section_retry(STORE, "gamebanana"));
+    cx.run_until_parked();
+    let run = runs.try_recv().expect("Retry starts the add-ons sync");
+    let textures = AddonSection::by_key("textures").unwrap();
+    run.report_part(250, 296, SyncPart::new(textures, 1, 5));
+    support::next_repaint(cx);
+    support::settle(cx, win);
+    assert_eq!(
+        support::label_of(cx, win, ids::SYNC_BANNER).as_deref(),
+        Some("Syncing add-ons from GameBanana: Textures, section 1 of 5...")
+    );
+    assert_eq!(
+        support::label_of(cx, win, ids::SYNC_BANNER_COUNT).as_deref(),
+        Some("250 / 296")
+    );
 }
 
 #[gpui_kit::test]
