@@ -99,8 +99,10 @@ impl Step {
                         let scaled = i64::from(px) * i64::from(grown) / i64::from(size);
                         i32::try_from(scaled).unwrap_or(i32::MAX)
                     };
-                    let (wide, tall) = (Some(grow(b.wide())), Some(grow(b.tall())));
-                    next.extend(model.resize_part(&key, wide, tall, SCREEN, 0)?);
+                    let (wide, tall) = (grow(b.wide()), grow(b.tall()));
+                    next.extend(model.resize_part(&key, Some(wide), Some(tall), SCREEN, 0)?);
+                    let far = (b.x().saturating_add(wide), b.y().saturating_add(tall));
+                    next.extend(fit_panel(model, &key, far));
                 }
             }
             Step::CentreValues => {
@@ -125,6 +127,35 @@ impl Step {
             }
         }
         Ok(next)
+    }
+}
+
+/// The changes that grow the panel holding `part` so its grown box, whose right and bottom
+/// edges sit at `far` in 1920x1080 pixels, fits inside it. The panel keeps its right and bottom
+/// edges; a panel that already fits, or refuses the edit, yields no changes.
+fn fit_panel(model: &HudModel, part: &PartKey, far: (i32, i32)) -> Vec<Change> {
+    let layout = model.layout(SCREEN);
+    let Some((panel, p)) = (model.part(part).and_then(|p| p.parent()))
+        .and_then(|panel| Some((panel, layout.get(panel)?)))
+    else {
+        return Vec::new();
+    };
+    let over = |edge: i32, end: i32| edge.saturating_sub(end).max(0);
+    let dx = over(far.0, p.x().saturating_add(p.wide()));
+    let dy = over(far.1, p.y().saturating_add(p.tall()));
+    if dx == 0 && dy == 0 {
+        return Vec::new();
+    }
+    // Grow by the overflow, then slide back by it, so the panel extends left and up.
+    let size = |grow: i32, now: i32| (grow > 0).then(|| now.saturating_add(grow));
+    let grown = model.resize_part(panel, size(dx, p.wide()), size(dy, p.tall()), SCREEN, 0);
+    let moved = model.move_part(panel, -dx, -dy, SCREEN, 0);
+    match (grown, moved) {
+        (Ok(mut grown), Ok(moved)) => {
+            grown.extend(moved);
+            grown
+        }
+        _ => Vec::new(),
     }
 }
 
