@@ -1,5 +1,5 @@
-//! Edit on the installed HUD: a made HUD or copy opens in the HUD Maker, any other HUD is
-//! copied first so the original stays as it is.
+//! Edit on the installed HUD: a made HUD or copy opens in the HUD Maker, any other HUD opens
+//! its existing copy or is copied first, so the original stays as it is.
 
 use crate::support;
 
@@ -159,4 +159,20 @@ fn every_library_card_offers_an_edit(cx: &mut TestAppContext) {
     ));
     support::click_id(cx, s.win, ids::hud_edit(copy.folder_name()));
     assert_eq!(opened(cx, &s), Some(copy.id().clone()));
+}
+
+#[gpui_kit::test]
+fn edit_on_an_installed_store_hud_reuses_its_copy(cx: &mut TestAppContext) {
+    let env = support::env();
+    let s = stock_shell(cx, &env);
+    let base = seed(&s.services, env.tmp.path(), "rayshud", store());
+    let copy = s.services.library.copy_hud(base.id()).unwrap();
+    s.services
+        .library
+        .install_hud(base.id(), &tf2(&env))
+        .unwrap();
+    revisit_huds(cx, &s);
+    support::click_id(cx, s.win, ids::HUDS_INSTALLED_EDIT);
+    assert_eq!(opened(cx, &s), Some(copy.id().clone()));
+    assert_eq!(s.services.library.list_huds().unwrap().len(), 2);
 }
