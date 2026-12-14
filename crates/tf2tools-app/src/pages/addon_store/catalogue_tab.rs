@@ -48,7 +48,7 @@ use crate::widgets::card_grid::{CardGrid, SHELL_CHROME_WIDTH, columns_for_store}
 use crate::widgets::label_option::LabelOption;
 use crate::widgets::labelled;
 use crate::widgets::search::search_input;
-use crate::widgets::store_error::store_error_line;
+use crate::widgets::store_error::{error_line, store_error_line};
 use crate::widgets::sync_banner::addons_sync_banner;
 
 /// The most columns an add-on grid lays out.
@@ -1127,7 +1127,8 @@ impl CatalogueTab {
 
     // Cards fill the grid; before the first card, a pending first page shows skeletons. An
     // ended query with none says why: a section not synced yet (nothing under a running sync's
-    // banner), no starred add-on, a tag with a Clear button, or the filters.
+    // banner, or its failure with Retry), no starred add-on, a tag with a Clear button, or the
+    // filters.
     fn body(&self, window: &Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         if !self.feed.items().is_empty() {
             let row = self.grid.row_height_for(|w| card_height(w, true));
@@ -1164,6 +1165,19 @@ impl CatalogueTab {
             let sync = addons_sync(cx);
             if sync.as_ref().is_some_and(|s| s.read(cx).is_running()) {
                 return None;
+            }
+            if let Some(message) = sync.as_ref().and_then(|s| s.read(cx).error()) {
+                let on_retry = |_: &mut Window, cx: &mut App| start_addons_sync(cx);
+                return Some(
+                    error_line(
+                        ids::ADDON_SYNC_ERROR,
+                        ids::ADDON_SYNC_RETRY,
+                        message,
+                        on_retry,
+                        cx,
+                    )
+                    .into_any_element(),
+                );
             }
             let button = sync.map(|_| {
                 Button::new(ids::ADDON_SYNC)

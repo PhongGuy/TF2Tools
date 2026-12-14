@@ -866,6 +866,10 @@ pub const ADDON_LOADING: &str = "addon-loading";
 pub const ADDON_EMPTY: &str = "addon-empty";
 /// The Sync button on a GameBanana add-on tab whose section has not synced yet.
 pub const ADDON_SYNC: &str = "addon-sync";
+/// The text of a failed add-ons sync on a GameBanana add-on tab that has not synced yet.
+pub const ADDON_SYNC_ERROR: &str = "addon-sync-error";
+/// Retries the failed add-ons sync from that tab.
+pub const ADDON_SYNC_RETRY: &str = "addon-sync-retry";
 /// The GameBanana add-on detail dialog.
 pub const ADDON_DETAIL: &str = "addon-detail";
 /// The add-on detail's name, labelled with it.

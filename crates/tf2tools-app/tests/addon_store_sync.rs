@@ -7,8 +7,10 @@ use crate::support::addons::{
 
 use gpui_kit::{Entity, TestAppContext};
 use tf2tools_app::addons_sync::AddonsSync;
+use tf2tools_app::i18n::Phrase;
 use tf2tools_app::ids;
 use tf2tools_app::sync::SyncSummary;
+use tf2tools_app::sync_messages::SyncFailure;
 
 const DONE: SyncSummary = SyncSummary {
     fresh: false,
@@ -170,4 +172,32 @@ fn a_finished_sync_replaces_not_synced_with_the_rows(cx: &mut TestAppContext) {
         !support::present(cx, w.win, ids::ADDON_EMPTY),
         "the empty state goes"
     );
+}
+
+#[gpui_kit::test]
+fn a_failed_sync_shows_why_on_the_tab_and_retry_runs_again(cx: &mut TestAppContext) {
+    let (env, server) = (support::env(), support::StoreServer::start());
+    let w = window(cx, &env, &server, |_| {});
+    let (sync, runs) = fake_addons_sync(cx);
+    let _tab = open_section(cx, &w, "skins");
+    support::click_id(cx, w.win, ids::ADDON_SYNC);
+    cx.run_until_parked();
+    runs.try_recv()
+        .expect("Sync starts a run")
+        .finish(Err(SyncFailure::new(
+            Phrase::new(|| "GameBanana did not answer".into()),
+            "connection refused",
+        )));
+    support::wait_hub(cx, "the failure on the tab", |cx| {
+        support::label_of(cx, w.win, ids::ADDON_SYNC_ERROR).as_deref()
+            == Some("GameBanana did not answer")
+    });
+    assert!(
+        !support::present(cx, w.win, ids::ADDON_EMPTY),
+        "the error replaces Not synced yet"
+    );
+    support::click_id(cx, w.win, ids::ADDON_SYNC_RETRY);
+    cx.run_until_parked();
+    runs.try_recv().expect("Retry starts another run");
+    assert!(cx.update(|cx| sync.read(cx).is_running()));
 }
