@@ -240,6 +240,8 @@ pub struct StoreGrid {
     shown: Option<u64>,
     total: Option<u64>,
     counting: bool,
+    /// Set by a new query until its counts land; a sync's re-count leaves it alone.
+    fresh_counts: bool,
     loaded: bool,
     error: Option<Phrase>,
     /// Which reads of the current query failed, so Retry repeats only those.
@@ -368,6 +370,7 @@ impl StoreGrid {
             shown: None,
             total: None,
             counting: false,
+            fresh_counts: false,
             loaded: false,
             error: None,
             count_failed: false,
@@ -411,6 +414,12 @@ impl StoreGrid {
     /// True once a page of the current query has landed.
     pub fn is_loaded(&self) -> bool {
         self.loaded
+    }
+
+    /// True while a typed search waits for its pause, or a new query has yet to land both its
+    /// first page and its counts; a failed read ends it so the error shows instead.
+    pub fn is_searching(&self) -> bool {
+        self.typing_since.is_some() || (self.error.is_none() && (!self.loaded || self.fresh_counts))
     }
 
     /// True while a page or the counts are being read.
@@ -505,7 +514,15 @@ impl StoreGrid {
         // Each key restarts the pause, but never past the deadline the burst's first key set,
         // so steady typing still refreshes the cards and count while the keys fall.
         let now = cx.background_executor().now();
-        let since = *self.typing_since.get_or_insert(now);
+        // The burst's first key shows the grid as searching at once, before the pause ends.
+        let since = match self.typing_since {
+            Some(since) => since,
+            None => {
+                self.typing_since = Some(now);
+                cx.notify();
+                now
+            }
+        };
         let delay = SEARCH_DEBOUNCE.min((since + SEARCH_MAX_WAIT).saturating_duration_since(now));
         let timer = cx.background_executor().timer(delay);
         self.debounce = Some(cx.spawn(async move |grid, cx| {
@@ -514,6 +531,7 @@ impl StoreGrid {
                 grid.typing_since = None;
                 // Typing that ends on the current query keeps the feed and its scroll.
                 if same_search(&grid.search, &text) {
+                    cx.notify();
                     return;
                 }
                 grid.search = text;
@@ -687,6 +705,7 @@ impl StoreGrid {
             .base_handle
             .set_offset(point(px(0.), px(0.)));
         self.loaded = false;
+        self.fresh_counts = true;
         self.error = None;
         (self.count_failed, self.page_failed) = (false, false);
         self.visible = 0..0;
@@ -744,7 +763,7 @@ impl StoreGrid {
                 if grid.feed.generation() != generation {
                     return;
                 }
-                grid.counting = false;
+                (grid.counting, grid.fresh_counts) = (false, false);
                 match counted {
                     Ok((shown, total)) => (grid.shown, grid.total) = (Some(shown), Some(total)),
                     Err(err) => {

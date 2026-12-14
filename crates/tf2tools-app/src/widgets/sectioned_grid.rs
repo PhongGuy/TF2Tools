@@ -5,11 +5,12 @@ use std::cell::{Cell, RefCell};
 use std::ops::Range;
 use std::rc::Rc;
 
+use gpui_kit::component::spinner::Spinner;
 use gpui_kit::component::{ActiveTheme as _, h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::{
     AnyElement, App, FontWeight, ListAlignment, ListOffset, ListState, Pixels, SharedString,
-    Window, canvas, div, list, point, px,
+    TestSupportExt as _, Window, canvas, div, list, point, px,
 };
 
 use crate::ids;
@@ -57,6 +58,8 @@ pub struct SectionSpec {
     pub len: usize,
     pub more: bool,
     pub caption: Option<Caption>,
+    /// Shows a spinner in place of `total` while the section's source searches.
+    pub busy: bool,
 }
 
 impl SectionSpec {
@@ -74,6 +77,7 @@ impl SectionSpec {
             len,
             more: false,
             caption: None,
+            busy: false,
         }
     }
 
@@ -83,6 +87,10 @@ impl SectionSpec {
 
     pub fn more(self, more: bool) -> Self {
         Self { more, ..self }
+    }
+
+    pub fn busy(self, busy: bool) -> Self {
+        Self { busy, ..self }
     }
 
     /// Draws `f` under the section's title, inside its header row (a table's column titles).
@@ -522,12 +530,20 @@ fn header(store: Page, spec: &SectionSpec, first: bool, cx: &App) -> impl IntoEl
             ids::store_section(store, &spec.key),
             spec.title.clone(),
         ))
-        .when_some(spec.total, |row, total| {
-            row.child(labelled(
+        // A searching section hides its stale count behind a spinner, even before a first count.
+        .map(|row| match (spec.busy, spec.total) {
+            (true, _) => row.child(
+                div()
+                    .id(ids::store_section_busy(store, &spec.key))
+                    .test_support()
+                    .child(Spinner::new()),
+            ),
+            (false, Some(total)) => row.child(labelled(
                 div().text_sm().text_color(muted),
                 ids::store_section_count(store, &spec.key),
                 total.to_string(),
-            ))
+            )),
+            (false, None) => row,
         });
     v_flex()
         .w_full()
