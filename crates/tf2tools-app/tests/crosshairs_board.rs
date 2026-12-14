@@ -543,3 +543,32 @@ fn class_and_slot_headers_say_what_they_do_on_hover(cx: &mut TestAppContext) {
         Some("Use on every class's primary weapons")
     );
 }
+
+// A playing sound floats its player over the page's bottom right, so the page scrolls its last
+// panel clear of it, as the card grids do.
+#[gpui_kit::test]
+fn the_page_scrolls_its_weapons_panel_clear_of_the_sound_player(cx: &mut TestAppContext) {
+    use gpui_kit::{ScrollDelta, point};
+    use tf2tools_app::audio::player::PLAYER_CLEARANCE;
+    let env = support::env();
+    let s = support::shell_window(cx, &env, found(&env));
+    let _page = open(cx, &s);
+    let cell = ids::loadout_cell(TfClass::Scout, WeaponSlot::Melee);
+    cx.update_window(s.win, |_, w, cx| w.right_click(cell, cx))
+        .unwrap();
+    support::settle(cx, s.win);
+    let area = ids::page(Page::Crosshairs);
+    for _ in 0..80 {
+        let down = ScrollDelta::Lines(point(0., -1.));
+        cx.update_window(s.win, |_, w, cx| w.scroll(area.clone(), down, cx))
+            .unwrap();
+        support::settle(cx, s.win);
+    }
+    let viewport = support::bounds_of(cx, s.win, area).unwrap();
+    let panel = support::bounds_of(cx, s.win, ids::CROSSHAIRS_DETAILS).unwrap();
+    assert!(
+        viewport.bottom() - panel.bottom() >= PLAYER_CLEARANCE,
+        "the panel ends {:?} above the page's bottom",
+        viewport.bottom() - panel.bottom()
+    );
+}
