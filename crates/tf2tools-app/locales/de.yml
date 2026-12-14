@@ -432,6 +432,7 @@ store_download:
       addons: "Add-on konnte nicht heruntergeladen werden"
       items: "Eintrag konnte nicht heruntergeladen werden"
     added: "%{name} wurde deiner Bibliothek hinzugefügt"
+    show_in_library: "In der Bibliothek zeigen"
   stayed: "%{message} Noch in deiner Bibliothek: %{items}."
   unknown_item: "ein Eintrag"
 

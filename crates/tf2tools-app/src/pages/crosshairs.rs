@@ -802,7 +802,14 @@ impl CrosshairsPage {
             }),
         };
         let _ = self.win.update(cx, |_, window, cx| {
-            toast_with_action(window, cx, ToastKind::Success, title, action)
+            toast_with_action(
+                window,
+                cx,
+                ToastKind::Success,
+                title,
+                SharedString::default(),
+                action,
+            )
         });
     }
 

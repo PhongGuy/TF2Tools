@@ -746,6 +746,8 @@ pub const STORE_CARD: &str = "store-card";
 pub const STORE_PROGRESS: &str = "store-progress";
 /// A card's download progress bar, inside `STORE_PROGRESS`.
 pub const STORE_PROGRESS_BAR: &str = "store-progress-bar";
+/// The "Show in library" button on a finished download's toast.
+pub const STORE_DOWNLOAD_SHOW: &str = "store-download-show";
 /// A GameBanana card's click target, inside the grid's `store_card` id.
 pub const GAMEBANANA_CARD: &str = "gamebanana-card";
 /// A carousel's "previous" button; present only with two or more images.

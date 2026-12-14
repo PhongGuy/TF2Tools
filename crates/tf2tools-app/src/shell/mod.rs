@@ -48,6 +48,7 @@ use crate::pages::settings::SettingsPage;
 use crate::pages::sound_store::SoundStorePage;
 use crate::pages::sounds::SoundsPage;
 use crate::services::{recheck_tf2, run_blocking, tf2_state};
+use crate::store_download::{ShowInLibrary, StoreDownloads};
 use crate::sync::{SyncEvent, sync_hub};
 use crate::sync_messages::sync_failed_title;
 use crate::updater::backend::failure_title;
@@ -77,6 +78,8 @@ pub struct Shell {
     _logs_subscription: Subscription,
     /// The updater observation and failure-toast subscription, while an updater is installed.
     _update_subscriptions: Option<[Subscription; 2]>,
+    /// The download toasts' "Show in library" clicks meant for this window.
+    _show_in_library: Subscription,
     /// The crash notice observation, while a notice is installed.
     _crash_subscription: Option<Subscription>,
     /// The TF2Tools 4 banner observation, while the notice is installed.
@@ -187,6 +190,17 @@ impl Shell {
                 }),
             ]
         });
+        // A download toast's "Show in library" opens that page here, asking first like the sidebar.
+        let downloads = StoreDownloads::install(cx);
+        let show_in_library = cx.subscribe_in(
+            &downloads,
+            window,
+            |shell, _, ev: &ShowInLibrary, window, cx| {
+                if window.window_handle() == ev.win {
+                    shell.request_navigate(ev.page, window, cx);
+                }
+            },
+        );
         // The crash banner reads the notice, so dismissing it redraws the shell.
         let crash_subscription =
             crate::crash::notice::crash_notice(cx).map(|n| cx.observe(&n, |_, _, cx| cx.notify()));
@@ -204,6 +218,7 @@ impl Shell {
             _hub_subscriptions: hub_subscriptions,
             _logs_subscription: logs_subscription,
             _update_subscriptions: update_subscriptions,
+            _show_in_library: show_in_library,
             _crash_subscription: crash_subscription,
             _old_v4_subscription: old_v4_subscription,
             sounds: None,

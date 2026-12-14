@@ -409,6 +409,7 @@ store_download:
       addons: "Failed to download add-on"
       items: "Failed to download item"
     added: "%{name} added to your library"
+    show_in_library: "Show in library"
   stayed: "%{message} Still in your library: %{items}."
   unknown_item: "an item"
 
