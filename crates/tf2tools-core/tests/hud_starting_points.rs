@@ -67,7 +67,7 @@ fn the_stock_fixture_takes_every_starting_point_whole() {
         assert_eq!(applied.skipped(), 0, "{which:?}");
         // The builders' change counts when no step is refused.
         let expected = match which {
-            StartingPoint::BigNumbers => 10,
+            StartingPoint::BigNumbers => 12,
             StartingPoint::CentreHud => 6,
             _ => 2,
         };
@@ -107,6 +107,53 @@ fn big_numbers_grows_each_box_with_its_font() {
         // 16 to 24 is half again; whole HUD units round each side by a pixel or two.
         for (was, now) in [(old.wide(), new.wide()), (old.tall(), new.tall())] {
             assert!((now - was * 3 / 2).abs() <= 2, "{part}: {was} to {now}");
+        }
+    }
+}
+
+#[test]
+fn big_numbers_keeps_each_number_inside_its_panel() {
+    // The stock ammo box sits 5 units into a 45 tall panel, so a box half again as tall spills
+    // past the panel and the screen edge unless the panel grows upward with it.
+    let screen = Screen::new(1920, 1080);
+    let stock = HudModel::load(&stock_files(), Platform::Linux).unwrap();
+    for m in [full_model(), stock] {
+        let before = m.layout(screen);
+        let edited = m
+            .with_changes(m.starting_point(StartingPoint::BigNumbers).changes())
+            .into_model();
+        let after = edited.layout(screen);
+        for (panel, part) in [
+            ("HudPlayerStatus/HudPlayerHealth", HV),
+            ("HudWeaponAmmo", "HudWeaponAmmo/AmmoInClip"),
+        ] {
+            let p = after.get(&PartKey::new(panel)).unwrap();
+            let v = after.get(&PartKey::new(part)).unwrap();
+            let old = before.get(&PartKey::new(panel)).unwrap();
+            // Whole HUD units round each edge by a pixel or two.
+            assert!(
+                v.x() >= p.x() - 2 && v.y() >= p.y() - 2,
+                "{part} starts outside"
+            );
+            assert!(
+                v.x() + v.wide() <= p.x() + p.wide() + 2,
+                "{part} spills right"
+            );
+            assert!(
+                v.y() + v.tall() <= p.y() + p.tall() + 2,
+                "{part} spills down"
+            );
+            // The panel keeps its right and bottom edges, so it stays on screen.
+            let (right, bottom) = (p.x() + p.wide(), p.y() + p.tall());
+            assert!(
+                (right - (old.x() + old.wide())).abs() <= 2,
+                "{panel} right {right}"
+            );
+            assert!(
+                (bottom - (old.y() + old.tall())).abs() <= 2,
+                "{panel} bottom {bottom}"
+            );
+            assert!(bottom <= 1080, "{panel} bottom {bottom}");
         }
     }
 }

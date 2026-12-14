@@ -469,3 +469,37 @@ fn each_chip_shows_its_own_source_and_all_comes_back_as_it_was(cx: &mut TestAppC
         "All has no sort select"
     );
 }
+
+// serveme.tf's empty line tells the player to press Refresh, so All puts one beside it.
+#[gpui_kit::test]
+fn an_empty_serveme_section_offers_a_refresh_that_fetches_the_list(cx: &mut TestAppContext) {
+    let (env, server) = (support::env(), support::StoreServer::start());
+    let s = maps_shell(cx, &env, &server);
+    let _sync = fake_maps_sync(cx);
+    server.reset();
+    server.mount_status("/serveme/maps", 500);
+    let asked = |server: &support::StoreServer| server.requests_where(|p| p == "/serveme/maps");
+    support::click_id(cx, s.win, ids::nav(Page::Maps));
+    let page = cx
+        .update(|cx| s.shell.read(cx).maps_page())
+        .expect("a Maps page");
+    support::wait_real(cx, "the failed fetch", |cx| {
+        asked(&server) >= 1
+            && cx.update(|cx| {
+                let p = page.read(cx);
+                p.is_loaded() && !p.is_syncing()
+            })
+    });
+    open_all(cx, &s, &page);
+    assert_eq!(
+        empty(cx, s.win, "serveme").as_deref(),
+        Some("No maps yet. Press Refresh to get the list from serveme.tf.")
+    );
+    assert_eq!(
+        support::label_of(cx, s.win, ids::store_section_retry(STORE, "serveme")).as_deref(),
+        Some("Refresh")
+    );
+    let before = asked(&server);
+    support::click_id(cx, s.win, ids::store_section_retry(STORE, "serveme"));
+    support::wait_real(cx, "the refetch", |_| asked(&server) > before);
+}
