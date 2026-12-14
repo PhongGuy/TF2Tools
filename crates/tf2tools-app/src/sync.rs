@@ -9,7 +9,7 @@ use std::task::Poll;
 use std::time::Duration;
 
 use gpui_kit::{App, AppContext, Context, Entity, EventEmitter, Global, SharedString, Task};
-use tf2tools_core::{StoreClient, StoreKind};
+use tf2tools_core::{StoreClient, StoreKind, SyncPart, SyncProgress};
 
 use crate::sync_messages::{SyncFailure, describe_sync, sync_stopped};
 use crate::tokio_bridge;
@@ -17,11 +17,13 @@ use crate::tokio_bridge;
 /// The longest a sync's progress waits before it reaches the UI: ten repaints a second.
 pub const REPAINT_INTERVAL: Duration = Duration::from_millis(100);
 
-/// How far a running sync has got: items fetched of the total (0 while unknown).
+/// How far a running sync has got: items fetched of the total (0 while unknown), and the
+/// part they belong to when the sync walks several in turn.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct SyncTick {
     pub fetched: u32,
     pub total: u32,
+    pub part: Option<SyncPart>,
 }
 
 /// What a successful sync did: `fresh` when the cache was already current.
@@ -41,7 +43,25 @@ impl ProgressSink {
     }
 
     pub fn report(&self, fetched: u32, total: u32) {
-        self.0.send_replace(SyncTick { fetched, total });
+        self.report_tick(SyncTick {
+            fetched,
+            total,
+            part: None,
+        });
+    }
+
+    /// Reports a core progress tick, keeping the part it belongs to.
+    pub fn report_progress(&self, p: SyncProgress) {
+        self.report_tick(SyncTick {
+            fetched: p.fetched(),
+            total: p.total(),
+            part: p.part(),
+        });
+    }
+
+    /// Publishes `tick` as is, for a caller that already holds a whole tick.
+    pub fn report_tick(&self, tick: SyncTick) {
+        self.0.send_replace(tick);
     }
 }
 

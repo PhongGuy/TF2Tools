@@ -1401,6 +1401,7 @@ widgets:
     items: "Einträge werden von GameBanana synchronisiert..."
     maps: "Karten werden von GameBanana synchronisiert..."
     addons: "Add-ons werden von GameBanana synchronisiert..."
+    addons_part: "Add-ons werden von GameBanana synchronisiert: %{section}, Bereich %{step} von %{steps}..."
     partial: "Noch nicht alle Einträge geladen."
   store_error:
     retry: "Erneut versuchen"

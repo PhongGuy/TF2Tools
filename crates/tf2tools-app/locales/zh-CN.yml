@@ -1400,6 +1400,7 @@ widgets:
     items: "正在从 GameBanana 同步物品…"
     maps: "正在从 GameBanana 同步地图…"
     addons: "正在从 GameBanana 同步插件…"
+    addons_part: "正在从 GameBanana 同步插件：%{section}，第 %{step}/%{steps} 个分区…"
     partial: "尚未加载全部物品。"
   store_error:
     retry: "重试"

@@ -1402,6 +1402,7 @@ widgets:
     items: "Sincronizando itens do GameBanana..."
     maps: "Sincronizando mapas do GameBanana..."
     addons: "Sincronizando add-ons do GameBanana..."
+    addons_part: "Sincronizando add-ons do GameBanana: %{section}, seção %{step} de %{steps}..."
     partial: "Nem todos os itens foram carregados ainda."
   store_error:
     retry: "Tentar de novo"

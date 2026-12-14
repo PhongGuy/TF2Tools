@@ -576,3 +576,36 @@ async fn a_top_up_of_only_known_ids_stays_fresh() {
     assert_eq!(outcome.fetched(), 0);
     assert_eq!(newest_pages_asked(&asked(&env).await), ["1"]);
 }
+
+#[tokio::test]
+async fn each_section_walk_reports_its_section_and_step() {
+    let env = store_env().await;
+    for (n, (_, root)) in (1..).zip(SECTIONS) {
+        mount_categories(&env, root, &[]).await;
+        mount_section_page(&env, root, 1, page(vec![record(n, root, None)], 1, true)).await;
+    }
+    mount_newest_page(&env, 1, page(vec![], 0, true)).await;
+    let seen = std::sync::Mutex::new(Vec::new());
+    client(&env)
+        .sync_gb_addons(false, &|p| {
+            if let Some(part) = p.part() {
+                seen.lock()
+                    .unwrap()
+                    .push((part.section().key(), part.step(), part.steps()));
+            }
+        })
+        .await
+        .unwrap();
+    let mut seen = seen.into_inner().unwrap();
+    seen.dedup();
+    assert_eq!(
+        seen,
+        [
+            ("textures", 1, 5),
+            ("gamefiles", 2, 5),
+            ("effects", 3, 5),
+            ("guis", 4, 5),
+            ("skins", 5, 5)
+        ]
+    );
+}

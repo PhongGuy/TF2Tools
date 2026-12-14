@@ -1403,6 +1403,7 @@ widgets:
     items: "Synchronisation des objets depuis GameBanana..."
     maps: "Synchronisation des cartes depuis GameBanana..."
     addons: "Synchronisation des add-ons depuis GameBanana..."
+    addons_part: "Synchronisation des add-ons depuis GameBanana\u00A0: %{section}, section %{step} sur %{steps}..."
     partial: "Tous les objets ne sont pas encore chargés."
   store_error:
     retry: "Réessayer"
