@@ -59,6 +59,7 @@ impl ProgressSink {
         });
     }
 
+    /// Publishes `tick` as is, for a caller that already holds a whole tick.
     pub fn report_tick(&self, tick: SyncTick) {
         self.0.send_replace(tick);
     }
