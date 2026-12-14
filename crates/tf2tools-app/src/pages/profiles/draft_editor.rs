@@ -79,7 +79,7 @@ pub enum EditorEvent {
 
 impl EventEmitter<EditorEvent> for ProfileDraftEditor {}
 
-/// A library sound, or TF2 default when `id` is None.
+/// A library sound, or TF2's own when `id` is None.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SoundOption {
     pub id: Option<SoundId>,

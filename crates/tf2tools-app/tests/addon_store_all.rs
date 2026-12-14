@@ -3,7 +3,10 @@
 use crate::support;
 use crate::support::addons::{fake_addons_sync, mark_synced, seed_gb_addons};
 
-use gpui_kit::{AnyWindowHandle, AppContext as _, Entity, ListOffset, TestAppContext, px};
+use gpui_kit::{
+    AnyWindowHandle, AppContext as _, Entity, ListOffset, Styled as _, TestAppContext,
+    TextOverflow, div, px,
+};
 use tf2tools_app::i18n::Phrase;
 use tf2tools_app::ids;
 use tf2tools_app::pages::addon_store::all_view::AllView;
@@ -11,6 +14,7 @@ use tf2tools_app::pages::addon_store::mastercomfig_tab::MastercomfigTab;
 use tf2tools_app::shell::route::Page;
 use tf2tools_app::store_grid::SEARCH_DEBOUNCE;
 use tf2tools_app::sync_messages::SyncFailure;
+use tf2tools_app::widgets::clamp_lines;
 use tf2tools_app::widgets::sectioned_grid::SectionRow;
 use tf2tools_core::{AddonSection, SyncPart};
 
@@ -224,4 +228,18 @@ fn retry_shows_the_sync_running_then_why_it_failed(cx: &mut TestAppContext) {
     runs.try_recv()
         .expect("Retry after a failure starts another run");
     assert!(cx.update(|cx| sync.read(cx).is_running()));
+}
+
+// A clamp alone leaves the last line unwrapped and cut mid-word at the card edge; the shared
+// clamp ends it with an ellipsis instead, as the mastercomfig descriptions in All need.
+#[test]
+fn clamped_text_ends_with_an_ellipsis() {
+    let mut clamped = clamp_lines(div(), 2);
+    let text = clamped.text_style().clone();
+    assert_eq!(text.line_clamp, Some(2));
+    assert!(
+        matches!(text.text_overflow, Some(TextOverflow::Truncate(ref affix)) if affix.as_ref() == "…"),
+        "{:?}",
+        text.text_overflow
+    );
 }

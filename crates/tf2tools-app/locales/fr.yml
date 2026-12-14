@@ -809,21 +809,21 @@ profiles:
     apply: "Appliquer"
     edit: "Modifier"
     new: "Nouveau profil"
-  mode: { set: "Définir", none: "Aucun", leave: "Laisser tel quel" }
+  mode: { set: "Définir", none: "De TF2", leave: "Laisser tel quel" }
   slot:
     hud: { help: "Le HUD que ce profil installe.", leave: "Appliquer ce profil ne touchera pas à votre HUD.", none: "Utilise le HUD de TF2\u00A0: tout HUD personnalisé est retiré." }
     sounds: { help: "Son de touche et son de kill.", leave: "Appliquer ce profil ne touchera pas à vos sons.", none: "Utilise les sons de TF2\u00A0: les sons de touche et de kill personnalisés sont retirés." }
-    crosshairs: { help: "Un viseur par arme, choisi comme sur la page Viseurs.", leave: "Appliquer ce profil ne touchera pas à vos viseurs.", none: "Utilise le viseur par défaut de TF2 sur chaque arme." }
+    crosshairs: { help: "Un viseur par arme, choisi comme sur la page Viseurs.", leave: "Appliquer ce profil ne touchera pas à vos viseurs.", none: "Utilise le viseur de TF2 sur chaque arme." }
     graphics: { help: "Un preset mastercomfig et vos changements dessus.", leave: "Appliquer ce profil ne touchera pas à vos graphismes.", none: "Retire mastercomfig, pour que TF2 utilise ses propres réglages vidéo." }
     addons: { help: "Quels add-ons sont activés.", leave: "Appliquer ce profil ne touchera pas à vos add-ons.", none: "Désactive tous les add-ons." }
   card:
     leave: "Laissé tel quel"
     hud_none: "Le HUD de TF2"
     sounds: "Touche\u00A0: %{hit}, élimination\u00A0: %{kill}"
-    tf2_default: "Par défaut de TF2"
-    sounds_none: "Sons par défaut de TF2"
+    tf2_default: "Celui de TF2"
+    sounds_none: "Les sons de TF2"
     crosshairs: { one: "%{count} viseur d'arme", other: "%{count} viseurs d'arme" }
-    crosshairs_none: "Viseurs par défaut de TF2"
+    crosshairs_none: "Les viseurs de TF2"
     graphics: { one: "%{preset}, %{count} modification", other: "%{preset}, %{count} modifications" }
     graphics_as_is: "%{preset} tel quel"
     graphics_none: "mastercomfig désactivé"

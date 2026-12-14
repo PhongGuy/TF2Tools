@@ -24,9 +24,15 @@ use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::button::Button;
 use gpui_kit::{
     App, Div, ElementId, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _,
-    Pixels, Rems, SharedString, StatefulInteractiveElement as _, TestSupportExt as _, TextRun,
-    Window, rems,
+    Pixels, Rems, SharedString, StatefulInteractiveElement as _, Styled, TestSupportExt as _,
+    TextRun, Window, rems,
 };
+
+/// Clamps text to `lines` lines and ends the last one with an ellipsis. A clamp alone leaves
+/// the last line unwrapped, so the card edge cuts it mid-word.
+pub fn clamp_lines<E: Styled>(el: E, lines: usize) -> E {
+    el.line_clamp(lines).text_ellipsis()
+}
 
 /// Gives an icon-only button its words: the tooltip a player sees on hover and the name a
 /// screen reader and the pilot read, kept the same so the two never drift apart.
