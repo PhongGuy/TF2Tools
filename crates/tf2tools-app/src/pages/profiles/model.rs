@@ -43,11 +43,11 @@ pub(crate) fn crosshair_list(profile: &Profile) -> &[ProfileCrosshair] {
     profile.crosshairs().as_set().map_or(&[][..], Vec::as_slice)
 }
 
-/// A draft's hitsound and killsound; `None` is TF2's default.
+/// A draft's hitsound and killsound; `None` is TF2's own.
 type DraftSounds = (Option<DraftItem<SoundId>>, Option<DraftItem<SoundId>>);
 
 /// The Sounds slot of a draft of `saved` whose `kind` side becomes `side`. The other side
-/// is the saved sound, kept, or TF2's default when the slot was not Set.
+/// is the saved sound, kept, or TF2's own when the slot was not Set.
 pub(crate) fn sounds_with(
     saved: &Profile,
     kind: SoundKind,
