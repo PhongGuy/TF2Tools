@@ -1915,6 +1915,8 @@ hud_maker:
     redo_named: "Повторить: %{name} (Ctrl+Y)"
   install_tip:
     save_first: "Сначала сохраните HUD"
+  save_tip:
+    name_first: "Сначала назовите HUD"
   saved:
     title: "HUD сохранён"
     body: "%{name} теперь в вашей библиотеке HUD."
