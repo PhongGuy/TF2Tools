@@ -144,10 +144,20 @@ fn addon_store_cards_size_to_their_content(cx: &mut TestAppContext) {
         support::bounds_of(cx, win, el).expect("drawn")
     };
     let card = at(cx, ids::store_card(A, &id));
+    let name = at(cx, ids::store_card_name(A, &id));
     let tag = at(cx, ids::store_release_tag(A, &id));
     let desc = at(cx, ids::store_description(A, &id));
     let button = at(cx, ids::store_download(A, &id));
-    assert_eq!(tag.top() - card.top(), px(25.), "the 1 px border plus py-6");
+    assert_eq!(
+        name.top() - card.top(),
+        px(25.),
+        "the 1 px border plus py-6"
+    );
+    assert_eq!(
+        tag.top() - name.bottom(),
+        px(4.),
+        "the pill's row sits gap-1 under the name"
+    );
     assert_eq!(desc.top() - tag.bottom(), px(32.), "header pb-2 then gap-6");
     // mt-2, the 16 px stats line, content pb-2, gap-6: nothing else above Download.
     assert_eq!(button.top() - desc.bottom(), px(56.));
@@ -159,6 +169,45 @@ fn addon_store_cards_size_to_their_content(cx: &mut TestAppContext) {
             "{asset} shares the row"
         );
     }
+}
+
+// A long name keeps the header row to itself; the release pill sits on its own line below.
+#[gpui_kit::test]
+fn a_long_addon_name_gets_the_header_and_the_version_its_own_line(cx: &mut TestAppContext) {
+    let env = support::env();
+    let server = support::StoreServer::start();
+    let uri = server.uri();
+    let w = support::addon_store_window(cx, &env, &server, found(&env), move |env, _| {
+        support::seed_addons(
+            env,
+            &uri,
+            &[
+                (FLAT, "Transparent Viewmodels Everywhere", "9.100.1"),
+                (LOW, "Low Memory", "9.100.1"),
+            ],
+        )
+    });
+    let win = w.win;
+    let at = |cx: &mut TestAppContext, el: gpui_kit::ElementId| {
+        support::bounds_of(cx, win, el).expect("drawn")
+    };
+    let id = addon(FLAT);
+    let card = at(cx, ids::store_card(A, &id));
+    let name = at(cx, ids::store_card_name(A, &id));
+    let tag = at(cx, ids::store_release_tag(A, &id));
+    let star = at(cx, ids::store_favorite(A, &id));
+    assert!(
+        tag.top() >= name.bottom(),
+        "the version sits under the name: {name:?} {tag:?}"
+    );
+    assert!(
+        star.left() - name.right() <= px(8.),
+        "only the gap before the star: {name:?} {star:?}"
+    );
+    assert!(
+        name.size.width >= card.size.width * 0.6,
+        "the name has most of the card: {name:?} in {card:?}"
+    );
 }
 
 // The store renders every card unvirtualized, so its grid div must scroll a long list itself.
