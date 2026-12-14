@@ -46,6 +46,7 @@ struct Built {
     gb_generation: u64,
     gb_len: usize,
     gb_last: Option<StoreItemId>,
+    gb_busy: bool,
 }
 
 /// A card chip clicked in All, for the page to open the chip's own source narrowed to it.
@@ -289,6 +290,8 @@ impl AllView {
         let (gb_search, generation, len) = (gb.search(), gb.generation(), gb.cards().len());
         let (more, total) = (has_more(gb), gb.shown());
         let built = &self.built;
+        // `extend_last` carries no busy mark, so the spinner coming or going rebuilds in place.
+        let busy_changed = gb.is_searching() != built.gb_busy;
         let searched = curated_search != built.curated_search || gb_search != built.gb_search;
         let curated_changed =
             curated_ids != built.curated_ids || curated_total != built.curated_total;
@@ -299,7 +302,7 @@ impl AllView {
 
         if searched {
             self.rebuild(Scroll::Top, cx);
-        } else if curated_changed || !appended {
+        } else if curated_changed || busy_changed || !appended {
             self.rebuild(Scroll::Keep, cx);
         } else {
             self.grid.extend_last(len, more, total);
@@ -333,7 +336,8 @@ impl AllView {
             gb.cards().len(),
         )
         .total(gb.shown())
-        .more(has_more(gb));
+        .more(has_more(gb))
+        .busy(gb.is_searching());
         self.grid.set_sections(vec![curated, gamebanana], scroll);
         self.forward_visible(cx);
     }
@@ -345,6 +349,7 @@ impl AllView {
         self.built.gb_generation = gb.generation();
         self.built.gb_len = gb.cards().len();
         self.built.gb_last = gb.cards().last().map(|card| card.id.clone());
+        self.built.gb_busy = gb.is_searching();
     }
 
     // Hands each source the items the grid drew of its section; an undrawn section wants none.

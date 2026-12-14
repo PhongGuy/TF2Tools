@@ -19,6 +19,8 @@ pub struct Confirm {
     pub description: SharedString,
     pub confirm_label: SharedString,
     pub cancel_label: SharedString,
+    /// Whether confirming loses the player's work; only then does confirm-ok wear red.
+    pub destructive: bool,
 }
 
 impl Confirm {
@@ -29,6 +31,7 @@ impl Confirm {
             description: tr!("confirm.discard_changes.body"),
             confirm_label: tr!("confirm.discard_changes.ok"),
             cancel_label: tr!("confirm.discard_changes.keep"),
+            destructive: true,
         }
     }
 
@@ -52,6 +55,7 @@ impl Confirm {
             description: tr!("confirm.remove_old_v4.body"),
             confirm_label: tr!("confirm.remove_old_v4.ok"),
             cancel_label: tr!("confirm.cancel"),
+            destructive: true,
         }
     }
 
@@ -62,6 +66,7 @@ impl Confirm {
             description: tr!("confirm.shrink_canvas.body"),
             confirm_label: tr!("confirm.shrink_canvas.ok"),
             cancel_label: tr!("confirm.cancel"),
+            destructive: true,
         }
     }
 
@@ -77,6 +82,7 @@ impl Confirm {
             .into(),
             confirm_label: tr!("confirm.delete"),
             cancel_label: tr!("confirm.cancel"),
+            destructive: true,
         }
     }
 
@@ -92,6 +98,7 @@ impl Confirm {
             .into(),
             confirm_label: tr!("confirm.delete"),
             cancel_label: tr!("confirm.cancel"),
+            destructive: true,
         }
     }
 
@@ -123,6 +130,7 @@ impl Confirm {
             .into(),
             confirm_label: tr!("confirm.delete"),
             cancel_label: tr!("confirm.cancel"),
+            destructive: true,
         }
     }
 
@@ -136,6 +144,7 @@ impl Confirm {
             ),
             confirm_label: tr!("crosshairs_page.button.reset_all"),
             cancel_label: tr!("confirm.cancel"),
+            destructive: true,
         }
     }
 
@@ -146,6 +155,7 @@ impl Confirm {
             description: tr!("confirm.delete_snapshot.body", name = name),
             confirm_label: tr!("confirm.delete"),
             cancel_label: tr!("confirm.delete_snapshot.keep"),
+            destructive: true,
         }
     }
 
@@ -156,6 +166,7 @@ impl Confirm {
             description: tr!("confirm.reset_all_options.body"),
             confirm_label: tr!("confirm.reset_all_options.ok"),
             cancel_label: tr!("confirm.cancel"),
+            destructive: true,
         }
     }
 
@@ -166,6 +177,7 @@ impl Confirm {
             description: tr!("confirm.clear_logs.body"),
             confirm_label: tr!("activity_log.clear_all"),
             cancel_label: tr!("confirm.cancel"),
+            destructive: true,
         }
     }
 
@@ -176,6 +188,7 @@ impl Confirm {
             description: tr!("confirm.delete_addon.body"),
             confirm_label: tr!("confirm.delete"),
             cancel_label: tr!("confirm.cancel"),
+            destructive: true,
         }
     }
 
@@ -186,6 +199,7 @@ impl Confirm {
             description: tr!("confirm.remove_gb_map.body", name = name),
             confirm_label: tr!("confirm.remove"),
             cancel_label: tr!("confirm.cancel"),
+            destructive: true,
         }
     }
 
@@ -196,6 +210,7 @@ impl Confirm {
             description: tr!("confirm.remove_map.body", name = name),
             confirm_label: tr!("confirm.remove"),
             cancel_label: tr!("confirm.cancel"),
+            destructive: true,
         }
     }
 
@@ -215,6 +230,7 @@ impl Confirm {
             description: description.into(),
             confirm_label: tr!("confirm.delete"),
             cancel_label: tr!("confirm.cancel"),
+            destructive: true,
         }
     }
 
@@ -225,6 +241,7 @@ impl Confirm {
             description: tr!("confirm.clear_profile_crosshairs.body"),
             confirm_label: tr!("confirm.clear_profile_crosshairs.ok"),
             cancel_label: tr!("confirm.cancel"),
+            destructive: true,
         }
     }
 
@@ -237,6 +254,7 @@ impl Confirm {
                     .into(),
             confirm_label: "Remove".into(),
             cancel_label: "Cancel".into(),
+            destructive: true,
         }
     }
 
@@ -247,6 +265,7 @@ impl Confirm {
             description: tr!("confirm.import_modules_cfg.body"),
             confirm_label: tr!("confirm.import_modules_cfg.ok"),
             cancel_label: tr!("confirm.cancel"),
+            destructive: false,
         }
     }
 
@@ -257,6 +276,7 @@ impl Confirm {
             description: tr!("confirm.addon_needs_mastercomfig.body"),
             confirm_label: tr!("confirm.addon_needs_mastercomfig.ok"),
             cancel_label: tr!("confirm.cancel"),
+            destructive: false,
         }
     }
 
@@ -267,12 +287,13 @@ impl Confirm {
             description: tr!("confirm.tf2_running.body"),
             confirm_label: tr!("confirm.tf2_running.ok"),
             cancel_label: tr!("confirm.cancel"),
+            destructive: false,
         }
     }
 }
 
 /// Opens an in-app dialog: ids confirm-dialog, confirm-title, confirm-description,
-/// confirm-cancel (`cancel_label`) and confirm-ok (danger, `confirm_label`). Cancel, Escape, Enter
+/// confirm-cancel (`cancel_label`) and confirm-ok (danger when destructive, else primary, `confirm_label`). Cancel, Escape, Enter
 /// and OK close it; only OK answers true. The receiver yields the answer once; it errs if the dialog goes away unanswered.
 pub fn confirm(spec: Confirm, window: &mut Window, cx: &mut App) -> async_channel::Receiver<bool> {
     ask(spec, None, false, true, window, cx)
@@ -283,13 +304,13 @@ pub fn confirm(spec: Confirm, window: &mut Window, cx: &mut App) -> async_channe
 pub enum Choice {
     /// Cancel, Escape, Enter or the dialog going away.
     Stay,
-    /// The danger button (`confirm_label`).
+    /// The confirm button (`confirm_label`).
     Confirm,
     /// The primary button added beside it, under `ids::CONFIRM_SAVE`.
     Other,
 }
 
-/// As `confirm`, answered as a `Choice`, with a primary `other` button after the danger one
+/// As `confirm`, answered as a `Choice`, with a primary `other` button after the confirm one
 /// when it is given.
 pub fn confirm_or(
     spec: Confirm,
@@ -301,7 +322,7 @@ pub fn confirm_or(
     ask(spec, other, Choice::Stay, Choice::Confirm, window, cx)
 }
 
-// The one dialog behind both: `no` for every way of backing out, `yes` for the danger button
+// The one dialog behind both: `no` for every way of backing out, `yes` for the confirm button
 // and `other`'s answer for its own button.
 fn ask<T: Copy + Send + 'static>(
     spec: Confirm,
@@ -381,11 +402,17 @@ fn ask<T: Copy + Send + 'static>(
                                             .outline()
                                             .label(spec.cancel_label.clone()),
                                     )
-                                    .child(
-                                        button(ids::CONFIRM_OK, yes)
-                                            .danger()
-                                            .label(spec.confirm_label.clone()),
-                                    )
+                                    .child({
+                                        // v5 keeps its destructive variant for prompts that lose
+                                        // something; every other confirm is a plain primary.
+                                        let ok = button(ids::CONFIRM_OK, yes);
+                                        let ok = if spec.destructive {
+                                            ok.danger()
+                                        } else {
+                                            ok.primary()
+                                        };
+                                        ok.label(spec.confirm_label.clone())
+                                    })
                                     .children(other),
                             ),
                     ),
