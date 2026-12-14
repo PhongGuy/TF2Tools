@@ -835,6 +835,8 @@ impl LogsTfPage {
                 description: tr!("logs_tf.stop.body", name = name),
                 confirm_label: tr!("logs_tf.stop.ok"),
                 cancel_label: tr!("confirm.cancel"),
+                // Forgetting a player drops their logs with them.
+                destructive: true,
             },
             window,
             cx,
