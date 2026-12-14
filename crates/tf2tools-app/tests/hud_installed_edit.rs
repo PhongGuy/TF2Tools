@@ -1,5 +1,5 @@
-//! Edit on the installed HUD: a made HUD or copy opens in the HUD Maker, any other HUD is
-//! copied first so the original stays as it is.
+//! Edit on the installed HUD: a made HUD or copy opens in the HUD Maker, any other HUD opens
+//! its existing copy or is copied first, so the original stays as it is.
 
 use crate::support;
 
