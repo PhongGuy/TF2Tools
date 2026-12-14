@@ -72,7 +72,7 @@ use crate::widgets::file_drop::FileDrop;
 use crate::widgets::profile_menu::{OnNew, Section, added_title, profile_menu};
 use crate::widgets::scroll::scroll_area;
 use crate::widgets::search::search_input;
-use crate::widgets::{label_or_named, labelled};
+use crate::widgets::{clamp_lines, label_or_named, labelled};
 
 /// The card's text and buttons below a store HUD's 16:9 screenshot, and a local card's height.
 const CARD_TEXT_HEIGHT: Pixels = px(136.);
@@ -1972,10 +1972,7 @@ fn hud_card(
     let update = copy.and_then(|(_, update)| update);
     let store_note = matches!(update, Some(CopyUpdate::InStore)).then(|| {
         labelled(
-            div()
-                .text_xs()
-                .line_clamp(3)
-                .text_color(theme.muted_foreground),
+            update_note(theme.muted_foreground),
             ids::hud_update_note(folder),
             copy_in_store_text(copy.map_or("", |(base, _)| base)),
         )
@@ -2615,10 +2612,29 @@ pub(crate) fn install_job(
     Ok(installed)
 }
 
+// The box of a copy's "newer in the store" note: small muted text, at most three lines.
+fn update_note(color: Hsla) -> Div {
+    clamp_lines(div().text_xs(), 3).text_color(color)
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{Rounding, picture_area, picture_image};
-    use gpui_kit::{Styled as _, px, transparent_black};
+    use super::{Rounding, picture_area, picture_image, update_note};
+    use gpui_kit::{Styled as _, TextOverflow, px, transparent_black};
+
+    // A long base name can run the store note past three lines; it ends in an ellipsis rather
+    // than a last line the card edge cuts mid-word.
+    #[test]
+    fn the_update_note_ends_its_third_line_with_an_ellipsis() {
+        let mut note = update_note(transparent_black());
+        let text = note.text_style().clone();
+        assert_eq!(text.line_clamp, Some(3));
+        assert!(
+            matches!(text.text_overflow, Some(TextOverflow::Truncate(ref affix)) if affix.as_ref() == "…"),
+            "{:?}",
+            text.text_overflow
+        );
+    }
 
     #[test]
     fn a_rounded_picture_rounds_its_area_and_its_image() {
