@@ -217,6 +217,9 @@ impl LoadoutBoard<'_> {
                         tr!("crosshairs_page.board.everything_tip"),
                     ))
             })
+            .when_some(header_tip(target), |h, text| {
+                h.tooltip(tip(ids::CROSSHAIRS_BOARD_HEADER_TIP, text))
+            })
             .when(running, |h| h.bg(input.opacity(0.3)))
             .hover(|h| h.bg(hover).text_color(primary))
             .drag_over::<DraggedCrosshair>(move |h, _, _, _| h.bg(hover).text_color(primary))
@@ -459,4 +462,26 @@ fn weapons_title(class: TfClass, slot: WeaponSlot) -> SharedString {
         WeaponSlot::Melee => tr!("crosshairs_page.details.title.melee", class = class),
         _ => crate::i18n::labelled(class, slot_name(slot)).into(),
     }
+}
+
+// Class and slot headers read like labels, so their tooltip says what a click does.
+// Everything carries its own tip and a cell needs none.
+fn header_tip(target: BoardTarget) -> Option<SharedString> {
+    Some(match target {
+        BoardTarget::Class(class) => {
+            tr!("crosshairs_page.board.class_tip", class = class_name(class))
+        }
+        BoardTarget::Slot(WeaponSlot::Primary) => tr!("crosshairs_page.board.slot_tip.primary"),
+        BoardTarget::Slot(WeaponSlot::Secondary) => {
+            tr!("crosshairs_page.board.slot_tip.secondary")
+        }
+        BoardTarget::Slot(WeaponSlot::Melee) => tr!("crosshairs_page.board.slot_tip.melee"),
+        BoardTarget::Slot(slot) => {
+            tr!(
+                "crosshairs_page.board.slot_tip.named",
+                slot = slot_name(slot)
+            )
+        }
+        BoardTarget::Cell(..) | BoardTarget::Everything => return None,
+    })
 }
