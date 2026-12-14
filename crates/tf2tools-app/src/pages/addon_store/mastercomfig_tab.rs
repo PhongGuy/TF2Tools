@@ -34,16 +34,18 @@ use crate::store_download::{StoreDownloads, download_button, format_bytes};
 use crate::store_messages::read_failed;
 use crate::sync::sync_hub;
 use crate::widgets::card_grid::{SHELL_CHROME_WIDTH, columns_for, stretch_rows};
+use crate::widgets::labelled;
 use crate::widgets::scroll::scroll_beside;
 use crate::widgets::store_error::store_error_line;
 
 /// v5's placeholder cards while the store loads or a sync fills it.
 const SKELETON_CARDS: usize = 6;
 
-/// A card's height in All: py-6 and the 1 px borders, the header (its 21 px release badge) and
-/// pb-2, gap-6, two 22.5 px description lines with the 16 px size row (mt-2) and pb-2, gap-6,
-/// then the 32 px footer button.
-pub const MC_CARD_HEIGHT: Pixels = px(50. + 29. + 24. + 45. + 8. + 16. + 8. + 24. + 32.);
+/// A card's height in All: py-6 and the 1 px borders, the header (the 16 px name row, gap-1, the
+/// 21 px release pill on its own row) and pb-2, gap-6, two 22.5 px description lines with the
+/// 16 px size row (mt-2) and pb-2, gap-6, then the 32 px footer button.
+pub const MC_CARD_HEIGHT: Pixels =
+    px(50. + 16. + 4. + 21. + 8. + 24. + 45. + 8. + 16. + 8. + 24. + 32.);
 
 /// The mastercomfig source. It reloads when TF2's state changes or an addon sync ends.
 pub struct MastercomfigTab {
@@ -637,36 +639,52 @@ fn addon_card(
         .px_6()
         .py_6()
         .gap_6()
+        // The header gives the name its own row beside the star; the release pill sits below it.
         .child(
-            h_flex()
-                .items_start()
-                .justify_between()
-                .gap_2()
+            v_flex()
+                .gap_1()
                 .pb_2()
                 .child(
                     h_flex()
-                        .min_w_0()
-                        .flex_1()
-                        .items_center()
-                        .gap_1p5()
+                        .items_start()
+                        .justify_between()
+                        .gap_2()
+                        .child(
+                            h_flex()
+                                .min_w_0()
+                                .flex_1()
+                                .items_center()
+                                .gap_1p5()
+                                .child(labelled(
+                                    div()
+                                        .truncate()
+                                        .line_height(px(16.))
+                                        .font_weight(FontWeight::SEMIBOLD),
+                                    ids::store_card_name(KIND, &id),
+                                    item.name().to_owned(),
+                                ))
+                                .children((state == AddonState::Installed).then(|| {
+                                    div()
+                                        .id(ids::store_check(KIND, &id))
+                                        .test_support()
+                                        .flex_none()
+                                        .child(
+                                            Icon::new(IconName::CircleCheck)
+                                                .with_size(Size::Medium)
+                                                .text_color(theme.primary),
+                                        )
+                                })),
+                        )
+                        // The star closes the name row, top right. Its slot is the name line's
+                        // 16 px and the button overflows it evenly, so the row keeps v5's height.
                         .child(
                             div()
-                                .truncate()
-                                .line_height(px(16.))
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .child(item.name().to_owned()),
-                        )
-                        .children((state == AddonState::Installed).then(|| {
-                            div()
-                                .id(ids::store_check(KIND, &id))
-                                .test_support()
                                 .flex_none()
-                                .child(
-                                    Icon::new(IconName::CircleCheck)
-                                        .with_size(Size::Medium)
-                                        .text_color(theme.primary),
-                                )
-                        })),
+                                .h(px(16.))
+                                .flex()
+                                .items_center()
+                                .child(star),
+                        ),
                 )
                 .children(item.release_tag().map(|tag| {
                     div().flex_none().child(badge_of(
@@ -675,17 +693,7 @@ fn addon_card(
                         theme.border,
                         tag.to_owned(),
                     ))
-                }))
-                // The star closes the header row, top right. Its slot is the name line's 16 px
-                // and the button overflows it evenly, so the header keeps v5's height.
-                .child(
-                    div()
-                        .flex_none()
-                        .h(px(16.))
-                        .flex()
-                        .items_center()
-                        .child(star),
-                ),
+                })),
         )
         .child(
             v_flex()

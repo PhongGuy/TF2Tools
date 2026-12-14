@@ -160,6 +160,8 @@ pub struct HudsPage {
     made: Rc<HashSet<String>>,
     /// Copies' folders and the name of the HUD each was copied from.
     copies: Rc<HashMap<String, String>>,
+    /// Each copied HUD's library id and its most recently changed copy, which Edit reopens.
+    copy_of: Rc<HashMap<String, HudId>>,
     /// Copies' folders and the GameBanana item each one's base came from.
     copy_items: Rc<HashMap<String, GbId>>,
     /// Copies' folders and whether a newer version of their HUD is out, checked after a load.
@@ -277,6 +279,7 @@ impl HudsPage {
             huds: huds.into(),
             made: Rc::default(),
             copies: Rc::default(),
+            copy_of: Rc::default(),
             copy_items: Rc::default(),
             updates: Rc::default(),
             behind_store: Rc::default(),
@@ -367,6 +370,8 @@ impl HudsPage {
                 .collect();
             // A copy record that cannot be read leaves a plain made HUD card, never a failure.
             let mut copy_items: HashMap<String, GbId> = HashMap::new();
+            // A HUD copied more than once maps to the copy changed last, the one most likely in use.
+            let mut latest: HashMap<String, &HudEntry> = HashMap::new();
             let copies: HashMap<String, String> = (huds.iter())
                 .filter(|h| made.contains(h.folder_name()))
                 .filter_map(|h| {
@@ -378,12 +383,21 @@ impl HudsPage {
                         gb_ids.push(gb);
                         copy_items.insert(h.folder_name().to_owned(), gb);
                     }
+                    let slot = latest.entry(base.hud_id().to_owned()).or_insert(h);
+                    if h.updated_at() > slot.updated_at() {
+                        *slot = h;
+                    }
                     Some((h.folder_name().to_owned(), base.name().to_owned()))
                 })
                 .collect();
+            let copy_of: HashMap<String, HudId> = (latest.into_iter())
+                .map(|(base, copy)| (base, copy.id().clone()))
+                .collect();
             gb_ids.sort_unstable();
             gb_ids.dedup();
-            Ok((huds, status, urls, made, copies, copy_items, gb_ids))
+            Ok((
+                huds, status, urls, made, copies, copy_of, copy_items, gb_ids,
+            ))
         });
         let win = self.win;
         cx.spawn(async move |page, cx| {
@@ -397,11 +411,12 @@ impl HudsPage {
                     }
                     // A current failure toasts only when it differs from the last one shown.
                     let fresh = match &loaded {
-                        Ok((huds, status, urls, made, copies, copy_items, gb_ids)) => {
+                        Ok((huds, status, urls, made, copies, copy_of, copy_items, gb_ids)) => {
                             page.lowered = huds.iter().map(|h| h.name().to_lowercase()).collect();
                             page.huds = huds.as_slice().into();
                             page.made = Rc::new(made.clone());
                             page.copies = Rc::new(copies.clone());
+                            page.copy_of = Rc::new(copy_of.clone());
                             page.copy_items = Rc::new(copy_items.clone());
                             page.check_updates(generation, cx);
                             page.check_gamebanana(gb_ids.clone(), cx);
@@ -878,12 +893,14 @@ impl HudsPage {
         self.copy_and_edit(hud, false, cx);
     }
 
-    // The installed card's Edit: a made HUD or copy opens as it is; any other HUD is copied
-    // first, so a store HUD's original keeps taking its updates.
+    // The installed card's Edit: a made HUD or copy opens as it is; any other HUD reopens its
+    // existing copy, or is copied first, so a store HUD's original keeps taking its updates.
     fn edit_installed(&mut self, hud: &HudEntry, made: bool, cx: &mut Context<Self>) {
-        match made {
-            true => cx.emit(EditInHudMaker(hud.id().clone())),
-            false => self.copy_and_edit(hud, true, cx),
+        let existing = self.copy_of.get(hud.id().as_str()).cloned();
+        match (made, existing) {
+            (true, _) => cx.emit(EditInHudMaker(hud.id().clone())),
+            (false, Some(copy)) => cx.emit(EditInHudMaker(copy)),
+            (false, None) => self.copy_and_edit(hud, true, cx),
         }
     }
 

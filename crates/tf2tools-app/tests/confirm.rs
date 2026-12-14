@@ -249,3 +249,42 @@ fn clear_profile_crosshairs_asks_before_removing_them_all() {
     assert_eq!(spec.confirm_label.as_ref(), "Clear all");
     assert_eq!(spec.cancel_label.as_ref(), "Cancel");
 }
+
+// Red reads as "this deletes something", so only confirms that lose the player's work wear it.
+#[test]
+fn only_confirms_that_lose_something_are_destructive() {
+    let destructive = [
+        Confirm::discard_changes(),
+        Confirm::leave_unsaved(true),
+        Confirm::remove_old_v4(),
+        Confirm::shrink_canvas(),
+        Confirm::delete_hud("budhud"),
+        Confirm::delete_sound("boop"),
+        Confirm::delete_crosshair("dot", 2, true),
+        Confirm::reset_crosshairs(3),
+        Confirm::delete_snapshot("snap"),
+        Confirm::reset_all_options(),
+        Confirm::clear_logs(),
+        Confirm::delete_addon("addon"),
+        Confirm::remove_gb_map("cp_map"),
+        Confirm::remove_map("cp_map"),
+        Confirm::delete_profile("comp", false),
+        Confirm::clear_profile_crosshairs(),
+        Confirm::remove_mastercomfig(),
+    ];
+    for spec in destructive {
+        assert!(spec.destructive, "{} should be destructive", spec.title);
+    }
+    let safe = [
+        Confirm::import_modules_cfg(),
+        Confirm::addon_needs_mastercomfig(),
+        Confirm::tf2_running(),
+    ];
+    for spec in safe {
+        assert!(
+            !spec.destructive,
+            "{} should not be destructive",
+            spec.title
+        );
+    }
+}
