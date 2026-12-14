@@ -182,15 +182,20 @@ fn a_failed_sync_shows_why_on_the_tab_and_retry_runs_again(cx: &mut TestAppConte
     let _tab = open_section(cx, &w, "skins");
     support::click_id(cx, w.win, ids::ADDON_SYNC);
     cx.run_until_parked();
-    runs.try_recv().expect("Sync starts a run").finish(Err(SyncFailure::new(
-        Phrase::new(|| "GameBanana did not answer".into()),
-        "connection refused",
-    )));
+    runs.try_recv()
+        .expect("Sync starts a run")
+        .finish(Err(SyncFailure::new(
+            Phrase::new(|| "GameBanana did not answer".into()),
+            "connection refused",
+        )));
     support::wait_hub(cx, "the failure on the tab", |cx| {
         support::label_of(cx, w.win, ids::ADDON_SYNC_ERROR).as_deref()
             == Some("GameBanana did not answer")
     });
-    assert!(!support::present(cx, w.win, ids::ADDON_EMPTY), "the error replaces Not synced yet");
+    assert!(
+        !support::present(cx, w.win, ids::ADDON_EMPTY),
+        "the error replaces Not synced yet"
+    );
     support::click_id(cx, w.win, ids::ADDON_SYNC_RETRY);
     cx.run_until_parked();
     runs.try_recv().expect("Retry starts another run");

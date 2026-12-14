@@ -183,7 +183,10 @@ fn retry_shows_the_sync_running_then_why_it_failed(cx: &mut TestAppContext) {
         support::label_of(cx, win, empty.clone()).as_deref(),
         Some("Syncing add-ons...")
     );
-    assert!(!support::present(cx, win, retry.clone()), "no Retry while it runs");
+    assert!(
+        !support::present(cx, win, retry.clone()),
+        "no Retry while it runs"
+    );
 
     run.finish(Err(SyncFailure::new(
         Phrase::new(|| "GameBanana did not answer".into()),
@@ -195,6 +198,7 @@ fn retry_shows_the_sync_running_then_why_it_failed(cx: &mut TestAppContext) {
 
     support::click_id(cx, win, retry);
     cx.run_until_parked();
-    runs.try_recv().expect("Retry after a failure starts another run");
+    runs.try_recv()
+        .expect("Retry after a failure starts another run");
     assert!(cx.update(|cx| sync.read(cx).is_running()));
 }
