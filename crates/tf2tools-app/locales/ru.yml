@@ -1916,7 +1916,7 @@ hud_maker:
   install_tip:
     save_first: "Сначала сохраните HUD"
   save_tip:
-    name_first: "Сначала дайте HUD имя"
+    name_first: "Сначала назовите HUD"
   saved:
     title: "HUD сохранён"
     body: "%{name} теперь в вашей библиотеке HUD."

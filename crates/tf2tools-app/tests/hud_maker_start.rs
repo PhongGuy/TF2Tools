@@ -1,5 +1,6 @@
 //! The HUD Maker's ways in: the Start from card on a new HUD, the keyboard shortcuts sheet,
-//! the hide and deselect keys, Undo and Redo naming their step, and Save and leave.
+//! the hide and deselect keys, Undo and Redo naming their step, Save asking for a name, and
+//! Save and leave.
 
 use crate::support;
 
