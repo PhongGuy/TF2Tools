@@ -190,7 +190,7 @@ fn none_everywhere_takes_each_part_out() {
         rows(&s),
         [
             ("hud", "HUD".into(), "rayshud", "TF2's own HUD"),
-            ("sounds", "Sounds".into(), "Ding, Bell", "TF2's own"),
+            ("sounds", "Sounds".into(), "Ding, Bell", "TF2's own sounds"),
             ("crosshairs", "Crosshairs".into(), "1 weapon", "TF2's own"),
             (
                 "graphics",
