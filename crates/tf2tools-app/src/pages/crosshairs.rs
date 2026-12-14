@@ -33,6 +33,7 @@ use tf2tools_core::{
 use super::common::{SM_ICON_PX, YELLOW_500, needs_tf2, no_tf2_notice};
 use crate::activity;
 use crate::assets::BACKGROUNDS;
+use crate::audio::player::PLAYER_CLEARANCE;
 use crate::crosshair_sync::CrosshairSync;
 use crate::i18n::names::{class_name, slot_name};
 use crate::i18n::{plural, tr};
@@ -1498,6 +1499,9 @@ impl Render for CrosshairsPage {
             .overflow_y_scroll()
             .track_scroll(&self.scroll)
             .p(CONTENT_PADDING)
+            // A playing sound floats its player over the bottom right, so the last panel can
+            // scroll clear of it, as the card grids do.
+            .pb(PLAYER_CLEARANCE)
             .gap_4()
             .children(warning)
             .child(self.status_bar(cx))
