@@ -160,3 +160,19 @@ fn every_library_card_offers_an_edit(cx: &mut TestAppContext) {
     support::click_id(cx, s.win, ids::hud_edit(copy.folder_name()));
     assert_eq!(opened(cx, &s), Some(copy.id().clone()));
 }
+
+#[gpui_kit::test]
+fn edit_on_an_installed_store_hud_reuses_its_copy(cx: &mut TestAppContext) {
+    let env = support::env();
+    let s = stock_shell(cx, &env);
+    let base = seed(&s.services, env.tmp.path(), "rayshud", store());
+    let copy = s.services.library.copy_hud(base.id()).unwrap();
+    s.services
+        .library
+        .install_hud(base.id(), &tf2(&env))
+        .unwrap();
+    revisit_huds(cx, &s);
+    support::click_id(cx, s.win, ids::HUDS_INSTALLED_EDIT);
+    assert_eq!(opened(cx, &s), Some(copy.id().clone()));
+    assert_eq!(s.services.library.list_huds().unwrap().len(), 2);
+}
