@@ -1644,8 +1644,6 @@ impl Render for SettingsPage {
                     .child(tr!("settings.cache.hint")),
             );
 
-        // The store rows wait for their status, as v5's cards did; the cache and mature controls
-        // sit below them either way.
         // Resync all is off when nothing is installed or every installed sync already runs.
         let idle = SYNC_CARDS
             .iter()
@@ -1657,6 +1655,8 @@ impl Render for SettingsPage {
             .label(tr!("settings.stores.resync_all"))
             .disabled(!idle)
             .on_click(|_, _, cx| Self::resync_all(cx));
+        // The store rows wait for their status, as v5's cards did; the cache and mature controls
+        // sit below them either way.
         let stores = v_flex()
             .gap_4()
             .children(
