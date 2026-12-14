@@ -27,8 +27,8 @@ use gpui_kit::{
 };
 
 use tf2tools_core::{
-    KeepFullLogs, LogLevel, LogsSpace, NewLogEntry, Settings, StorageKind, StorageUse, StoreKind,
-    StoreSyncStatus, Tf2Install,
+    CatalogueKind, CatalogueSyncStatus, KeepFullLogs, LogLevel, LogsSpace, NewLogEntry, Settings,
+    StorageKind, StorageUse, StoreKind, StoreSyncStatus, Tf2Install,
 };
 
 use crate::activity;
@@ -50,7 +50,7 @@ use crate::services::{Services, Tf2State, run_blocking, tf2_state};
 use crate::shell::CONTENT_PADDING;
 use crate::shell::route::Page;
 use crate::shell::toast::{ToastKind, error_label, toast, toast_error};
-use crate::sync::{SyncEvent, SyncHub, sync_hub};
+use crate::sync::{SyncEvent, SyncHub, SyncRow, sync_hub};
 use crate::updater::{self, updater};
 use crate::widgets::scroll::{BAR_WIDTH, scroll_area};
 use crate::widgets::tip::tip;
@@ -288,6 +288,8 @@ pub struct SettingsPage {
     busy: Option<Busy>,
     /// Each store's cached count and last sync, absent until the first read lands or if it failed.
     sync_status: Option<Vec<StoreSyncStatus>>,
+    /// Each GameBanana catalogue's cached count and last sync, read beside the stores'.
+    catalogue_status: Option<Vec<CatalogueSyncStatus>>,
     sync_loaded: bool,
     sync_generation: u64,
     /// The last failed status read's toast label, so a repeat stays quiet until a read succeeds.
@@ -334,32 +336,43 @@ fn hub_drawn(hub: &SyncHub) -> Vec<HubDrawn> {
         .collect()
 }
 
-/// The Stores card's rows in v5's order, as the catalogue keys of each store's name and source.
-pub const SYNC_CARDS: [(StoreKind, &str, &str); 5] = [
+/// The Stores card's rows in v5's order, then the GameBanana catalogues after the Add-on Store,
+/// as the catalogue keys of each row's name and source.
+pub const SYNC_CARDS: [(SyncRow, &str, &str); 7] = [
     (
-        StoreKind::Sounds,
+        SyncRow::Store(StoreKind::Sounds),
         "settings.sync.sounds.title",
         "settings.sync.sounds.description",
     ),
     (
-        StoreKind::Crosshairs,
+        SyncRow::Store(StoreKind::Crosshairs),
         "settings.sync.crosshairs.title",
         "settings.sync.crosshairs.description",
     ),
     (
-        StoreKind::GameBananaHuds,
+        SyncRow::Store(StoreKind::GameBananaHuds),
         "settings.sync.gamebanana_huds.title",
         "settings.sync.gamebanana_huds.description",
     ),
     (
-        StoreKind::CuratedHuds,
+        SyncRow::Store(StoreKind::CuratedHuds),
         "settings.sync.curated_huds.title",
         "settings.sync.curated_huds.description",
     ),
     (
-        StoreKind::Addons,
+        SyncRow::Store(StoreKind::Addons),
         "settings.sync.addons.title",
         "settings.sync.addons.description",
+    ),
+    (
+        SyncRow::Catalogue(CatalogueKind::GameBananaAddons),
+        "settings.sync.gamebanana_addons.title",
+        "settings.sync.gamebanana_addons.description",
+    ),
+    (
+        SyncRow::Catalogue(CatalogueKind::GameBananaMaps),
+        "settings.sync.gamebanana_maps.title",
+        "settings.sync.gamebanana_maps.description",
     ),
 ];
 
@@ -494,6 +507,7 @@ impl SettingsPage {
             loaded: false,
             busy: None,
             sync_status: None,
+            catalogue_status: None,
             sync_loaded: false,
             sync_generation: 0,
             last_failure: None,
@@ -615,15 +629,18 @@ impl SettingsPage {
         self.saved_hours = hours;
     }
 
-    // Reads every store's status off the UI thread; only the newest read may land, so a slow
-    // read cannot overwrite a later one. A failed read toasts and keeps what was shown.
+    // Reads every store's and catalogue's status off the UI thread in one read; only the newest
+    // read may land, so a slow read cannot overwrite a later one. A failed read toasts and keeps
+    // what was shown.
     fn load_sync(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.sync_generation += 1;
         let generation = self.sync_generation;
         let reading = run_blocking(cx, |s| {
-            s.store.sync_status().map_err(|e| {
-                describe_store_status(&e).into_op(tr!("messages.action.read_store_status"))
-            })
+            let describe =
+                |e| describe_store_status(&e).into_op(tr!("messages.action.read_store_status"));
+            let stores = s.store.sync_status().map_err(describe)?;
+            let catalogues = s.store.catalogue_sync_status().map_err(describe)?;
+            Ok((stores, catalogues))
         });
         cx.spawn_in(window, async move |page, cx| {
             let read = reading.await;
@@ -632,8 +649,9 @@ impl SettingsPage {
                     return;
                 }
                 match read {
-                    Ok(status) => {
-                        page.sync_status = Some(status);
+                    Ok((stores, catalogues)) => {
+                        page.sync_status = Some(stores);
+                        page.catalogue_status = Some(catalogues);
                         page.last_failure = None;
                     }
                     Err(err) => {
@@ -651,28 +669,50 @@ impl SettingsPage {
         .detach();
     }
 
-    // One store's row: its name and source over one status line, an outline Resync right.
-    // The status block carries the whole status as its label, with the failure while it has one.
+    // One row: its name and source over one status line, an outline Resync right. The status
+    // block carries the whole status as its label, with the failure while it has one. A
+    // catalogue row draws idle with Resync off until its own sync is wired in.
     fn sync_row(
         &self,
-        (kind, title, description): (StoreKind, &'static str, &'static str),
+        (row, title, description): (SyncRow, &'static str, &'static str),
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let theme = cx.theme();
-        let status = self
-            .sync_status
-            .as_ref()
-            .and_then(|all| all.iter().find(|s| s.kind() == kind));
-        let count = status.map_or(0, StoreSyncStatus::item_count);
-        let when = format_synced(status.and_then(StoreSyncStatus::last_synced));
+        let (count, last) = match row {
+            SyncRow::Store(kind) => {
+                let status = self
+                    .sync_status
+                    .as_ref()
+                    .and_then(|all| all.iter().find(|s| s.kind() == kind));
+                (
+                    status.map_or(0, StoreSyncStatus::item_count),
+                    status.and_then(StoreSyncStatus::last_synced),
+                )
+            }
+            SyncRow::Catalogue(kind) => {
+                let status = self
+                    .catalogue_status
+                    .as_ref()
+                    .and_then(|all| all.iter().find(|s| s.kind() == kind));
+                (
+                    status.map_or(0, CatalogueSyncStatus::item_count),
+                    status.and_then(CatalogueSyncStatus::last_synced),
+                )
+            }
+        };
+        let when = format_synced(last);
         let hub = sync_hub(cx);
-        let (running, failure) = hub
-            .as_ref()
-            .map(|hub| {
+        let store = match row {
+            SyncRow::Store(kind) => Some(kind),
+            SyncRow::Catalogue(_) => None,
+        };
+        let (running, failure) = match (&hub, store) {
+            (Some(hub), Some(kind)) => {
                 let hub = hub.read(cx);
                 (hub.is_running(kind), hub.failure(kind))
-            })
-            .unwrap_or((false, None));
+            }
+            _ => (false, None),
+        };
         let (items, synced) = (
             plural("settings.sync.items", count),
             tr!("settings.sync.last_synced", when = when),
@@ -685,7 +725,7 @@ impl SettingsPage {
         // Count and last sync share one muted line that wraps at the dot, so a row stays three
         // short lines; a failure adds its own line and never pushes Resync out.
         let lines = v_flex()
-            .id(ids::settings_sync(kind))
+            .id(ids::settings_sync(row))
             .aria_label(label)
             .test_support()
             .min_w_0()
@@ -701,7 +741,7 @@ impl SettingsPage {
                     .child(synced),
             )
             .children(failed.map(|failed| div().text_color(theme.danger).child(failed)));
-        let resync = Button::new(ids::settings_resync(kind))
+        let resync = Button::new(ids::settings_resync(row))
             .flex_none()
             .outline()
             .label(if running {
@@ -709,9 +749,9 @@ impl SettingsPage {
             } else {
                 tr!("settings.sync.resync")
             })
-            .disabled(running || hub.is_none())
+            .disabled(running || hub.is_none() || store.is_none())
             .on_click(cx.listener(move |_, _, _, cx| {
-                if let Some(hub) = sync_hub(cx) {
+                if let (Some(hub), Some(kind)) = (sync_hub(cx), store) {
                     hub.update(cx, |hub, cx| hub.start(kind, true, cx));
                 }
             }));

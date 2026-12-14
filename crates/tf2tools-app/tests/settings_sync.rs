@@ -8,14 +8,16 @@ use tf2tools_app::ids;
 use tf2tools_app::pages::settings::{SYNC_CARDS, SettingsPage, format_synced};
 use tf2tools_app::services::Tf2State;
 use tf2tools_app::shell::route::Page;
-use tf2tools_app::sync::{SyncHub, SyncSummary};
+use tf2tools_app::sync::{SyncHub, SyncRow, SyncSummary};
 use tf2tools_app::sync_messages::SyncFailure;
-use tf2tools_core::StoreKind;
+use tf2tools_core::{CatalogueKind, StoreKind};
 
 use crate::support;
 use support::ShellWindow;
 
 const STAMP: &str = "2026-10-16T12:00:00+00:00";
+const GB_ADDONS: SyncRow = SyncRow::Catalogue(CatalogueKind::GameBananaAddons);
+const GB_MAPS: SyncRow = SyncRow::Catalogue(CatalogueKind::GameBananaMaps);
 
 fn open_settings(cx: &mut TestAppContext, s: &ShellWindow) -> Entity<SettingsPage> {
     support::click_id(cx, s.win, ids::nav(Page::Settings));
@@ -30,7 +32,7 @@ fn open_settings(cx: &mut TestAppContext, s: &ShellWindow) -> Entity<SettingsPag
 }
 
 /// Scrolls the page until the store's Resync button sits mid-viewport, then clicks it.
-fn click_resync(cx: &mut TestAppContext, win: AnyWindowHandle, kind: StoreKind) {
+fn click_resync(cx: &mut TestAppContext, win: AnyWindowHandle, kind: impl Into<SyncRow>) {
     click_in_view(cx, win, ids::settings_resync(kind));
 }
 
@@ -51,7 +53,7 @@ fn click_in_view(cx: &mut TestAppContext, win: AnyWindowHandle, id: gpui_kit::El
     support::click_id(cx, win, id);
 }
 
-fn status(cx: &mut TestAppContext, s: &ShellWindow, kind: StoreKind) -> String {
+fn status(cx: &mut TestAppContext, s: &ShellWindow, kind: impl Into<SyncRow>) -> String {
     support::label_of(cx, s.win, ids::settings_sync(kind)).unwrap_or_default()
 }
 
@@ -103,6 +105,59 @@ fn settings_sync_ids_carry_the_store_slug() {
 }
 
 #[test]
+fn the_catalogue_ids_carry_their_slugs() {
+    assert_eq!(
+        ids::settings_sync(GB_ADDONS),
+        gpui_kit::ElementId::Name("settings-sync:gamebanana-addons".into())
+    );
+    assert_eq!(
+        ids::settings_resync(GB_MAPS),
+        gpui_kit::ElementId::Name("settings-resync:gamebanana-maps".into())
+    );
+}
+
+#[test]
+fn the_catalogue_rows_follow_the_add_on_store() {
+    let rows: Vec<SyncRow> = SYNC_CARDS.iter().map(|c| c.0).collect();
+    assert_eq!(rows.len(), 7);
+    assert_eq!(
+        rows[4..],
+        [SyncRow::Store(StoreKind::Addons), GB_ADDONS, GB_MAPS]
+    );
+    let en = |key: &str| tf2tools_app::_rust_i18n_try_translate("en", key);
+    assert_eq!(
+        en("settings.sync.gamebanana_addons.title").as_deref(),
+        Some("GameBanana Add-ons")
+    );
+    assert_eq!(
+        en("settings.sync.gamebanana_maps.title").as_deref(),
+        Some("GameBanana Maps")
+    );
+}
+
+#[gpui_kit::test]
+fn the_catalogue_rows_show_their_counts_and_last_sync(cx: &mut TestAppContext) {
+    let env = support::env();
+    let (s, _hub, _runs) = shell(cx, &env);
+    support::maps::seed_maps(&env);
+    support::addons::seed_gb_addons(&env, &[(1, "skins", None, 1), (2, "guis", None, 1)]);
+    stamp_synced(&s, "gb_maps");
+    for section in ["skins", "effects", "guis", "textures", "gamefiles"] {
+        stamp_synced(&s, &format!("gb_addons_{section}"));
+    }
+    open_settings(cx, &s);
+    let when = format_synced(Some(STAMP));
+    assert_eq!(
+        status(cx, &s, GB_MAPS),
+        format!("3 items cached. Last synced: {when}")
+    );
+    assert_eq!(
+        status(cx, &s, GB_ADDONS),
+        format!("2 items cached. Last synced: {when}")
+    );
+}
+
+#[test]
 fn the_sync_cards_name_their_sources_in_player_words() {
     // A repository path like owner/name means nothing to a player.
     for (_, title, description) in SYNC_CARDS {
@@ -133,7 +188,7 @@ fn every_store_has_a_row_that_starts_never_synced(cx: &mut TestAppContext) {
     let env = support::env();
     let (s, _hub, _runs) = shell(cx, &env);
     open_settings(cx, &s);
-    for kind in StoreKind::ALL {
+    for kind in SYNC_CARDS.iter().map(|c| c.0) {
         assert_eq!(
             status(cx, &s, kind),
             "0 items cached. Last synced: Never",
@@ -287,7 +342,7 @@ fn the_resync_buttons_are_v5_s_32_px(cx: &mut TestAppContext) {
     let env = support::env();
     let (s, _hub, _runs) = shell(cx, &env);
     open_settings(cx, &s);
-    for kind in StoreKind::ALL {
+    for kind in SYNC_CARDS.iter().map(|c| c.0) {
         let b = support::bounds_of(cx, s.win, ids::settings_resync(kind)).expect("drawn");
         assert_eq!(b.size.height, px(32.), "{kind:?}");
     }

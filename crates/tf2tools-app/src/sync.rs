@@ -9,7 +9,7 @@ use std::task::Poll;
 use std::time::Duration;
 
 use gpui_kit::{App, AppContext, Context, Entity, EventEmitter, Global, SharedString, Task};
-use tf2tools_core::{StoreClient, StoreKind};
+use tf2tools_core::{CatalogueKind, StoreClient, StoreKind};
 
 use crate::sync_messages::{SyncFailure, describe_sync, sync_stopped};
 use crate::tokio_bridge;
@@ -306,5 +306,31 @@ pub fn store_slug(kind: StoreKind) -> &'static str {
         StoreKind::Crosshairs => "crosshairs",
         StoreKind::Addons => "addons",
         _ => "store",
+    }
+}
+
+/// A row of Settings' Stores card: a store the hub syncs, or a GameBanana catalogue that syncs
+/// on its own.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum SyncRow {
+    Store(StoreKind),
+    Catalogue(CatalogueKind),
+}
+
+impl From<StoreKind> for SyncRow {
+    fn from(kind: StoreKind) -> Self {
+        SyncRow::Store(kind)
+    }
+}
+
+impl SyncRow {
+    /// The row's kebab-case slug for element ids; a store keeps its `store_slug`.
+    pub fn slug(self) -> &'static str {
+        match self {
+            SyncRow::Store(kind) => store_slug(kind),
+            SyncRow::Catalogue(CatalogueKind::GameBananaAddons) => "gamebanana-addons",
+            SyncRow::Catalogue(CatalogueKind::GameBananaMaps) => "gamebanana-maps",
+            SyncRow::Catalogue(_) => "catalogue",
+        }
     }
 }

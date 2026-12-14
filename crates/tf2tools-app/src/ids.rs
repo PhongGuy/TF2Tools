@@ -9,7 +9,7 @@ use tf2tools_core::{
 };
 
 use crate::shell::route::Page;
-use crate::sync::store_slug;
+use crate::sync::{SyncRow, store_slug};
 
 pub const SIDEBAR: &str = "sidebar";
 pub const SIDEBAR_TITLE: &str = "sidebar-title";
@@ -1616,14 +1616,14 @@ pub fn logstf_sync_ring() -> ElementId {
     keyed(SYNC_RING, "logs-tf")
 }
 
-/// A Settings sync card's status line, keyed by the store's slug: "settings-sync:<slug>".
-pub fn settings_sync(kind: StoreKind) -> ElementId {
-    keyed(SETTINGS_SYNC, store_slug(kind))
+/// A Settings sync row's status line, keyed by the row's slug: "settings-sync:<slug>".
+pub fn settings_sync(row: impl Into<SyncRow>) -> ElementId {
+    keyed(SETTINGS_SYNC, row.into().slug())
 }
 
-/// A Settings sync card's Resync button, keyed by the store's slug: "settings-resync:<slug>".
-pub fn settings_resync(kind: StoreKind) -> ElementId {
-    keyed(SETTINGS_RESYNC, store_slug(kind))
+/// A Settings sync row's Resync button, keyed by the row's slug: "settings-resync:<slug>".
+pub fn settings_resync(row: impl Into<SyncRow>) -> ElementId {
+    keyed(SETTINGS_RESYNC, row.into().slug())
 }
 
 /// One option row of a labelled Select, under the id of the Select's wrapper and keyed by its

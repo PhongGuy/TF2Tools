@@ -70,6 +70,8 @@ settings:
     gamebanana_huds: { title: "Магазин HUD с GameBanana", description: "Моды HUD с GameBanana" }
     curated_huds: { title: "Подборка HUD", description: "HUD, отобранные hud-db" }
     addons: { title: "Магазин дополнений", description: "Дополнения mastercomfig для производительности и удобства" }
+    gamebanana_addons: { title: "Дополнения с GameBanana", description: "Моды с GameBanana для магазина дополнений" }
+    gamebanana_maps: { title: "Карты с GameBanana", description: "Карты сообщества с GameBanana для страницы карт" }
   licences:
     title: "Лицензии"
     description: "TF2Tools использует работы и материалы других авторов. Здесь их лицензии и благодарности."
