@@ -7,13 +7,13 @@ use std::time::Duration;
 
 use common::{sql, temp_data_dir};
 use tf2tools_core::{AddonCard, AddonCatalog, AddonSection, BrowseError, GbId};
-use tf2tools_core::{CommunityMap, MapDownloadError, MapEntry, MapRemoveError, MapState};
 use tf2tools_core::{
-    Database, DemosEndpoints, DownloadError, DownloadPhase, DownloadProgress, Endpoints,
-    FilesError, ImageError, LogsEndpoints, PreviewError, QueryError, StoreClient, StoreConfig,
-    StoreFile, StoreItem, StoreItemId, StoreKind, StoreSyncStatus, SyncError, SyncOutcome,
-    SyncProgress,
+    CatalogueKind, CatalogueSyncStatus, Database, DemosEndpoints, DownloadError, DownloadPhase,
+    DownloadProgress, Endpoints, FilesError, ImageError, LogsEndpoints, PreviewError, QueryError,
+    StoreClient, StoreConfig, StoreFile, StoreItem, StoreItemId, StoreKind, StoreSyncStatus,
+    SyncError, SyncOutcome, SyncProgress,
 };
+use tf2tools_core::{CommunityMap, MapDownloadError, MapEntry, MapRemoveError, MapState};
 
 fn assert_send_sync<T: Send + Sync + std::fmt::Debug + 'static>() {}
 
@@ -26,6 +26,8 @@ fn store_types_are_send_sync_debug() {
     assert_send_sync::<StoreConfig>();
     assert_send_sync::<StoreKind>();
     assert_send_sync::<StoreSyncStatus>();
+    assert_send_sync::<CatalogueKind>();
+    assert_send_sync::<CatalogueSyncStatus>();
     assert_send_sync::<SyncError>();
     assert_send_sync::<QueryError>();
     assert_send_sync::<FilesError>();
@@ -264,4 +266,116 @@ fn logs_endpoints_follow_the_store_base() {
     assert_eq!(moved.logs().logs_tf(), "http://y");
     assert_eq!(moved.demos().api(), "x/demostf");
     assert_eq!(moved.gamebanana(), "x/apiv11");
+}
+
+#[test]
+fn catalogue_status_on_a_fresh_database_is_empty() {
+    let (_tmp, dir) = temp_data_dir();
+    let client = StoreClient::new(Database::open(&dir).unwrap(), dir, Endpoints::default());
+    assert_eq!(
+        CatalogueKind::ALL,
+        [
+            CatalogueKind::GameBananaMaps,
+            CatalogueKind::GameBananaAddons
+        ]
+    );
+    let status = client.catalogue_sync_status().unwrap();
+    let rows: Vec<(CatalogueKind, Option<&str>, u64)> = status
+        .iter()
+        .map(|s| (s.kind(), s.last_synced(), s.item_count()))
+        .collect();
+    assert_eq!(
+        rows,
+        [
+            (CatalogueKind::GameBananaMaps, None, 0),
+            (CatalogueKind::GameBananaAddons, None, 0),
+        ]
+    );
+}
+
+// The add-ons catalogue is as old as its oldest section walk. guis' 10:00+01:00 is 09:00 UTC,
+// older than effects' 09:30Z though it sorts after it as text, so the times must be parsed.
+#[test]
+fn catalogue_status_counts_rows_and_takes_the_oldest_section_walk() {
+    let (_tmp, dir) = temp_data_dir();
+    let db = Database::open(&dir).unwrap();
+    sql(&dir)
+        .execute_batch(
+            "INSERT INTO store_cache_meta (key, value) VALUES
+                ('gb_maps_last_synced', '2026-12-01T10:00:00.000000+00:00'),
+                ('gb_maps_sync_page', '3'),
+                ('gb_addons_skins_last_synced', '2026-12-03T00:00:00.000000+00:00'),
+                ('gb_addons_effects_last_synced', '2026-12-02T09:30:00Z'),
+                ('gb_addons_guis_last_synced', '2026-12-02T10:00:00.000000+01:00'),
+                ('gb_addons_textures_last_synced', '2026-12-04T00:00:00.000000+00:00'),
+                ('gb_addons_gamefiles_last_synced', '2026-12-05T00:00:00.000000+00:00');
+             INSERT INTO store_gb_maps (gb_id, name, download_rank, fetched_at)
+                VALUES (1, 'a', 1, 'x'), (2, 'b', 2, 'x'), (3, 'c', 3, 'x');
+             INSERT INTO store_gb_addons (gb_id, section, name, download_rank, fetched_at)
+                VALUES (1, 'skins', 'a', 1, 'x'), (2, 'guis', 'b', 1, 'x');",
+        )
+        .unwrap();
+    let client = StoreClient::new(db, dir.clone(), Endpoints::default());
+    let status = client.catalogue_sync_status().unwrap();
+    let rows: Vec<(CatalogueKind, Option<&str>, u64)> = status
+        .iter()
+        .map(|s| (s.kind(), s.last_synced(), s.item_count()))
+        .collect();
+    assert_eq!(
+        rows,
+        [
+            (
+                CatalogueKind::GameBananaMaps,
+                Some("2026-12-01T10:00:00.000000+00:00"),
+                3
+            ),
+            (
+                CatalogueKind::GameBananaAddons,
+                Some("2026-12-02T10:00:00.000000+01:00"),
+                2
+            ),
+        ]
+    );
+}
+
+#[test]
+fn an_add_on_section_never_walked_leaves_the_catalogue_unsynced() {
+    let (_tmp, dir) = temp_data_dir();
+    let db = Database::open(&dir).unwrap();
+    sql(&dir)
+        .execute_batch(
+            "INSERT INTO store_cache_meta (key, value) VALUES
+                ('gb_addons_skins_last_synced', '2026-12-03T00:00:00.000000+00:00'),
+                ('gb_addons_effects_last_synced', '2026-12-03T00:00:00.000000+00:00'),
+                ('gb_addons_guis_last_synced', '2026-12-03T00:00:00.000000+00:00'),
+                ('gb_addons_textures_last_synced', '2026-12-03T00:00:00.000000+00:00'),
+                ('gb_addons_gamefiles_sync_page', '7');
+             INSERT INTO store_gb_addons (gb_id, section, name, download_rank, fetched_at)
+                VALUES (1, 'skins', 'a', 1, 'x');",
+        )
+        .unwrap();
+    let client = StoreClient::new(db, dir.clone(), Endpoints::default());
+    let addons = &client.catalogue_sync_status().unwrap()[1];
+    assert_eq!(addons.kind(), CatalogueKind::GameBananaAddons);
+    assert_eq!((addons.last_synced(), addons.item_count()), (None, 1));
+}
+
+// A stamp that does not parse is the oldest, so Settings shows it as "Unknown" like a store's.
+#[test]
+fn an_unreadable_section_stamp_is_the_oldest() {
+    let (_tmp, dir) = temp_data_dir();
+    let db = Database::open(&dir).unwrap();
+    sql(&dir)
+        .execute_batch(
+            "INSERT INTO store_cache_meta (key, value) VALUES
+                ('gb_addons_skins_last_synced', '2026-12-03T00:00:00.000000+00:00'),
+                ('gb_addons_effects_last_synced', '2026-12-03T00:00:00.000000+00:00'),
+                ('gb_addons_guis_last_synced', '1700000000'),
+                ('gb_addons_textures_last_synced', '2026-12-03T00:00:00.000000+00:00'),
+                ('gb_addons_gamefiles_last_synced', '2026-12-03T00:00:00.000000+00:00');",
+        )
+        .unwrap();
+    let client = StoreClient::new(db, dir.clone(), Endpoints::default());
+    let addons = &client.catalogue_sync_status().unwrap()[1];
+    assert_eq!(addons.last_synced(), Some("1700000000"));
 }
