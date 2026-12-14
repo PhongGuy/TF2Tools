@@ -1939,6 +1939,8 @@ hud_maker:
     redo_named: "重做 %{name}（Ctrl+Y）"
   install_tip:
     save_first: "请先保存 HUD"
+  save_tip:
+    name_first: "请先为 HUD 命名"
   saved:
     title: "HUD 已保存"
     body: "%{name} 已在你的 HUD 库中。"
