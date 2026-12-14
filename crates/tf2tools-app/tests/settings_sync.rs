@@ -390,6 +390,156 @@ fn progress_ticks_do_not_redraw_settings(cx: &mut TestAppContext) {
     support::wait_hub(cx, "Settings to redraw at the end", |_| redraws.get() > 0);
 }
 
+const OFFLINE: &str =
+    ". Sync failed: Couldn't reach GameBanana. Check your internet connection and try again.";
+
+#[gpui_kit::test]
+fn a_catalogue_resync_forces_its_sync_and_reloads_the_row(cx: &mut TestAppContext) {
+    let env = support::env();
+    let (s, _hub, _runs) = shell(cx, &env);
+    let (_maps, maps_runs) = support::maps::fake_maps_sync(cx);
+    open_settings(cx, &s);
+    let resync = ids::settings_resync(GB_MAPS);
+    assert!(!support::disabled_of(cx, s.win, resync.clone()));
+    click_resync(cx, s.win, GB_MAPS);
+    let run = maps_runs.try_recv().expect("Resync starts the maps sync");
+    assert!(run.force, "Resync forces");
+    assert_eq!(
+        support::label_of(cx, s.win, resync.clone()).as_deref(),
+        Some("Syncing...")
+    );
+    assert!(support::disabled_of(cx, s.win, resync.clone()));
+    support::maps::seed_maps(&env);
+    stamp_synced(&s, "gb_maps");
+    run.finish(Ok(SyncSummary::default()));
+    let want = format!(
+        "3 items cached. Last synced: {}",
+        format_synced(Some(STAMP))
+    );
+    support::wait_hub(cx, "the maps row to reload", |cx| {
+        status(cx, &s, GB_MAPS) == want
+    });
+    assert_eq!(
+        support::label_of(cx, s.win, resync).as_deref(),
+        Some("Resync")
+    );
+}
+
+#[gpui_kit::test]
+fn a_catalogue_failure_shows_on_its_row_until_a_resync_succeeds(cx: &mut TestAppContext) {
+    let env = support::env();
+    let (s, _hub, _runs) = shell(cx, &env);
+    let (addons, runs) = support::addons::fake_addons_sync(cx);
+    open_settings(cx, &s);
+    assert!(cx.update(|cx| addons.update(cx, |a, cx| a.start(false, cx))));
+    runs.try_recv()
+        .unwrap()
+        .finish(Err(support::offline_failure()));
+    support::wait_hub(cx, "the failure on the row", |cx| {
+        status(cx, &s, GB_ADDONS).ends_with(OFFLINE)
+    });
+    click_resync(cx, s.win, GB_ADDONS);
+    let retry = runs.try_recv().expect("Resync starts the add-ons sync");
+    assert!(retry.force);
+    assert!(
+        status(cx, &s, GB_ADDONS).ends_with(OFFLINE),
+        "the failure stays while the retry runs"
+    );
+    retry.finish(Ok(SyncSummary::default()));
+    support::wait_hub(cx, "the failure to clear", |cx| {
+        status(cx, &s, GB_ADDONS) == "0 items cached. Last synced: Never"
+    });
+}
+
+#[gpui_kit::test]
+fn an_uninstalled_catalogue_cannot_resync(cx: &mut TestAppContext) {
+    let env = support::env();
+    let (s, _hub, _runs) = shell(cx, &env);
+    let (_maps, _maps_runs) = support::maps::fake_maps_sync(cx);
+    open_settings(cx, &s);
+    assert!(support::disabled_of(
+        cx,
+        s.win,
+        ids::settings_resync(GB_ADDONS)
+    ));
+    assert!(!support::disabled_of(
+        cx,
+        s.win,
+        ids::settings_resync(GB_MAPS)
+    ));
+}
+
+#[gpui_kit::test]
+fn resync_all_also_forces_each_idle_catalogue(cx: &mut TestAppContext) {
+    let env = support::env();
+    let (s, hub, runs) = shell(cx, &env);
+    let (maps, maps_runs) = support::maps::fake_maps_sync(cx);
+    let (addons, addons_runs) = support::addons::fake_addons_sync(cx);
+    open_settings(cx, &s);
+    assert!(cx.update(|cx| maps.update(cx, |m, cx| m.start(false, cx))));
+    let maps_run = maps_runs.try_recv().expect("the maps sync starts");
+    click_in_view(cx, s.win, ids::SETTINGS_RESYNC_ALL.into());
+    let stores: Vec<_> = runs.try_iter().collect();
+    assert_eq!(stores.len(), StoreKind::ALL.len());
+    let addons_run = addons_runs
+        .try_recv()
+        .expect("Resync all starts the add-ons sync");
+    assert!(addons_run.force, "Resync all forces like Resync");
+    assert!(
+        maps_runs.try_recv().is_err(),
+        "a running catalogue is left alone"
+    );
+    assert!(
+        support::disabled_of(cx, s.win, ids::SETTINGS_RESYNC_ALL),
+        "everything runs"
+    );
+    maps_run.finish(Ok(SyncSummary::default()));
+    addons_run.finish(Ok(SyncSummary::default()));
+    for run in stores {
+        run.finish(Ok(SyncSummary::default()));
+    }
+    support::wait_hub(cx, "every sync to end", |cx| {
+        cx.update(|cx| {
+            StoreKind::ALL.iter().all(|k| !hub.read(cx).is_running(*k))
+                && !maps.read(cx).is_running()
+                && !addons.read(cx).is_running()
+        })
+    });
+    assert!(!support::disabled_of(cx, s.win, ids::SETTINGS_RESYNC_ALL));
+}
+
+#[gpui_kit::test]
+fn resync_all_works_with_only_a_catalogue_installed(cx: &mut TestAppContext) {
+    let env = support::env();
+    let s = support::shell_window(cx, &env, Tf2State::Missing { saved: None });
+    let (_maps, maps_runs) = support::maps::fake_maps_sync(cx);
+    open_settings(cx, &s);
+    assert!(!support::disabled_of(cx, s.win, ids::SETTINGS_RESYNC_ALL));
+    click_in_view(cx, s.win, ids::SETTINGS_RESYNC_ALL.into());
+    assert!(maps_runs.try_recv().expect("the maps sync starts").force);
+}
+
+#[gpui_kit::test]
+fn catalogue_progress_ticks_do_not_redraw_settings(cx: &mut TestAppContext) {
+    let env = support::env();
+    let (s, _hub, _runs) = shell(cx, &env);
+    let (maps, maps_runs) = support::maps::fake_maps_sync(cx);
+    let page = open_settings(cx, &s);
+    assert!(cx.update(|cx| maps.update(cx, |m, cx| m.start(false, cx))));
+    let run = maps_runs.try_recv().unwrap();
+    support::next_repaint(cx);
+    let redraws = Rc::new(Cell::new(0));
+    let seen = Rc::clone(&redraws);
+    let _sub = cx.update(|cx| cx.observe(&page, move |_, _| seen.set(seen.get() + 1)));
+    for n in 1..=5 {
+        run.report(n * 100, 1000);
+        support::next_repaint(cx);
+    }
+    assert_eq!(redraws.get(), 0, "progress alone must not redraw Settings");
+    run.finish(Ok(SyncSummary::default()));
+    support::wait_hub(cx, "Settings to redraw at the end", |_| redraws.get() > 0);
+}
+
 #[test]
 fn the_curated_store_names_hud_db_as_its_source() {
     assert_eq!(

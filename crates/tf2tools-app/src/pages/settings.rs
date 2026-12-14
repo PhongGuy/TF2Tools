@@ -32,6 +32,7 @@ use tf2tools_core::{
 };
 
 use crate::activity;
+use crate::addons_sync::{AddonsSyncEvent, addons_sync};
 use crate::audio::volume::{bind_slider, shared_volume};
 use crate::i18n::{self, format, plural, tr};
 use crate::ids;
@@ -42,6 +43,7 @@ use crate::local_messages::{
 };
 use crate::log_nicknames::LogNicknames;
 use crate::logs_trim::{LogsTrim, LogsTrimEvent};
+use crate::maps_sync::{MapsSyncEvent, maps_sync};
 use crate::mature::MatureAddons;
 use crate::notices::{self, Notice};
 use crate::pages::logs_tf::list::MAX_WIDTH;
@@ -50,7 +52,7 @@ use crate::services::{Services, Tf2State, run_blocking, tf2_state};
 use crate::shell::CONTENT_PADDING;
 use crate::shell::route::Page;
 use crate::shell::toast::{ToastKind, error_label, toast, toast_error};
-use crate::sync::{SyncEvent, SyncHub, SyncRow, sync_hub};
+use crate::sync::{SyncEvent, SyncRow, sync_hub};
 use crate::updater::{self, updater};
 use crate::widgets::scroll::{BAR_WIDTH, scroll_area};
 use crate::widgets::tip::tip;
@@ -294,7 +296,7 @@ pub struct SettingsPage {
     sync_generation: u64,
     /// The last failed status read's toast label, so a repeat stays quiet until a read succeeds.
     last_failure: Option<SharedString>,
-    /// What the page last drew from the hub, so progress ticks do not redraw it.
+    /// What the page last drew of every row's sync, so progress ticks do not redraw it.
     hub_drawn: Vec<HubDrawn>,
     _hub: Vec<Subscription>,
     _updates: Option<Subscription>,
@@ -325,15 +327,61 @@ const NOTICE_ROW_HEIGHT: f32 = 16.;
 /// The notices list's left padding; the right holds the scrollbar's width instead.
 const NOTICE_PADDING: f32 = 12.;
 
-/// One store's running flag and failure text, the only hub state Settings draws.
-type HubDrawn = (StoreKind, bool, Option<SharedString>);
+/// One row's running flag and failure text, the only sync state Settings draws.
+type HubDrawn = (SyncRow, bool, Option<SharedString>);
 
-// Reads each store's running flag and failure, in StoreKind::ALL order.
-fn hub_drawn(hub: &SyncHub) -> Vec<HubDrawn> {
-    StoreKind::ALL
+// A row's running flag and failure from the hub or its catalogue's sync; None when that sync
+// is not installed.
+fn row_state(row: SyncRow, cx: &App) -> Option<(bool, Option<SharedString>)> {
+    match row {
+        SyncRow::Store(kind) => sync_hub(cx).map(|hub| {
+            let hub = hub.read(cx);
+            (hub.is_running(kind), hub.failure(kind))
+        }),
+        SyncRow::Catalogue(CatalogueKind::GameBananaMaps) => maps_sync(cx).map(|maps| {
+            let maps = maps.read(cx);
+            (maps.is_running(), maps.error())
+        }),
+        SyncRow::Catalogue(CatalogueKind::GameBananaAddons) => addons_sync(cx).map(|addons| {
+            let addons = addons.read(cx);
+            (addons.is_running(), addons.error())
+        }),
+        _ => None,
+    }
+}
+
+// One entry per Stores card row in its fixed order, an uninstalled sync drawn idle, so the
+// comparison never flaps on what is installed.
+fn drawn(cx: &App) -> Vec<HubDrawn> {
+    SYNC_CARDS
         .iter()
-        .map(|&kind| (kind, hub.is_running(kind), hub.failure(kind)))
+        .map(|&(row, _, _)| {
+            let (running, failure) = row_state(row, cx).unwrap_or_default();
+            (row, running, failure)
+        })
         .collect()
+}
+
+// Forces one row's sync, as its Resync button does; an uninstalled sync does nothing.
+fn start_row(row: SyncRow, cx: &mut App) {
+    match row {
+        SyncRow::Store(kind) => {
+            if let Some(hub) = sync_hub(cx) {
+                hub.update(cx, |hub, cx| hub.start(kind, true, cx));
+            }
+        }
+        SyncRow::Catalogue(CatalogueKind::GameBananaMaps) => {
+            if let Some(maps) = maps_sync(cx) {
+                maps.update(cx, |maps, cx| maps.start(true, cx));
+            }
+        }
+        SyncRow::Catalogue(CatalogueKind::GameBananaAddons) => {
+            if let Some(addons) = addons_sync(cx) {
+                addons.update(cx, |addons, cx| addons.start(true, cx));
+            }
+        }
+        _ => {}
+    }
 }
 
 /// The Stores card's rows in v5's order, then the GameBanana catalogues after the Add-on Store,
@@ -457,29 +505,36 @@ impl SettingsPage {
         cx.observe(&mature, |_, _, cx| cx.notify()).detach();
         let nicknames = LogNicknames::global(cx);
         cx.observe(&nicknames, |_, _, cx| cx.notify()).detach();
-        // The Resync buttons follow the hub's running kinds and failures, so only a change
+        // The Resync buttons follow each sync's running flag and failure, so only a change
         // there redraws; every ended run may have written a new stamp, so the statuses are
-        // read again, and storage measured again while shown. With no hub, Resync stays off.
-        let hub_drawn_now = sync_hub(cx)
-            .map(|hub| hub_drawn(hub.read(cx)))
-            .unwrap_or_default();
-        let hub = sync_hub(cx)
-            .map(|hub| {
-                vec![
-                    cx.observe(&hub, |page: &mut Self, hub, cx| {
-                        let now = hub_drawn(hub.read(cx));
-                        if now != page.hub_drawn {
-                            page.hub_drawn = now;
-                            cx.notify();
-                        }
-                    }),
-                    cx.subscribe_in(&hub, window, |page, _, _: &SyncEvent, window, cx| {
-                        page.load_sync(window, cx);
-                        page.measure(cx);
-                    }),
-                ]
-            })
-            .unwrap_or_default();
+        // read again, and storage measured again while shown. An uninstalled sync's Resync
+        // stays off.
+        let hub_drawn_now = drawn(cx);
+        let mut hub = Vec::new();
+        if let Some(sync) = sync_hub(cx) {
+            hub.push(cx.observe(&sync, |page: &mut Self, _, cx| page.redraw_rows(cx)));
+            hub.push(
+                cx.subscribe_in(&sync, window, |page, _, _: &SyncEvent, window, cx| {
+                    page.sync_ended(window, cx)
+                }),
+            );
+        }
+        if let Some(maps) = maps_sync(cx) {
+            hub.push(cx.observe(&maps, |page: &mut Self, _, cx| page.redraw_rows(cx)));
+            hub.push(
+                cx.subscribe_in(&maps, window, |page, _, _: &MapsSyncEvent, window, cx| {
+                    page.sync_ended(window, cx)
+                }),
+            );
+        }
+        if let Some(addons) = addons_sync(cx) {
+            hub.push(cx.observe(&addons, |page: &mut Self, _, cx| page.redraw_rows(cx)));
+            hub.push(cx.subscribe_in(
+                &addons,
+                window,
+                |page, _, _: &AddonsSyncEvent, window, cx| page.sync_ended(window, cx),
+            ));
+        }
         let language = Self::language_select(window, cx);
         let (trim, keep) = Self::keep_select(window, cx);
         // A landed trim may have compacted the database, so the figures are taken again.
@@ -569,6 +624,21 @@ impl SettingsPage {
             self.load(false, cx);
             self.pack.update(cx, |pack, cx| pack.measure(cx));
         }
+    }
+
+    // Redraws only when a row's running flag or failure changed, never for a progress tick.
+    fn redraw_rows(&mut self, cx: &mut Context<Self>) {
+        let now = drawn(cx);
+        if now != self.hub_drawn {
+            self.hub_drawn = now;
+            cx.notify();
+        }
+    }
+
+    // An ended run may have written a new stamp and grown the database, so both are read again.
+    fn sync_ended(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.load_sync(window, cx);
+        self.measure(cx);
     }
 
     // Asks the library job for fresh figures, but only while the page shows them.
@@ -670,8 +740,7 @@ impl SettingsPage {
     }
 
     // One row: its name and source over one status line, an outline Resync right. The status
-    // block carries the whole status as its label, with the failure while it has one. A
-    // catalogue row draws idle with Resync off until its own sync is wired in.
+    // block carries the whole status as its label, with the failure while it has one.
     fn sync_row(
         &self,
         (row, title, description): (SyncRow, &'static str, &'static str),
@@ -701,18 +770,9 @@ impl SettingsPage {
             }
         };
         let when = format_synced(last);
-        let hub = sync_hub(cx);
-        let store = match row {
-            SyncRow::Store(kind) => Some(kind),
-            SyncRow::Catalogue(_) => None,
-        };
-        let (running, failure) = match (&hub, store) {
-            (Some(hub), Some(kind)) => {
-                let hub = hub.read(cx);
-                (hub.is_running(kind), hub.failure(kind))
-            }
-            _ => (false, None),
-        };
+        let state = row_state(row, cx);
+        let installed = state.is_some();
+        let (running, failure) = state.unwrap_or_default();
         let (items, synced) = (
             plural("settings.sync.items", count),
             tr!("settings.sync.last_synced", when = when),
@@ -749,12 +809,8 @@ impl SettingsPage {
             } else {
                 tr!("settings.sync.resync")
             })
-            .disabled(running || hub.is_none() || store.is_none())
-            .on_click(cx.listener(move |_, _, _, cx| {
-                if let (Some(hub), Some(kind)) = (sync_hub(cx), store) {
-                    hub.update(cx, |hub, cx| hub.start(kind, true, cx));
-                }
-            }));
+            .disabled(running || !installed)
+            .on_click(move |_, _, cx| start_row(row, cx));
         let text = v_flex()
             .flex_1()
             .min_w_0()
@@ -781,16 +837,13 @@ impl SettingsPage {
             .into_any_element()
     }
 
-    // Forces a sync of every store that is not already syncing, as each row's Resync does.
+    // Forces a sync of every installed row that is not already syncing, as its Resync does.
     fn resync_all(cx: &mut App) {
-        let Some(hub) = sync_hub(cx) else { return };
-        hub.update(cx, |hub, cx| {
-            for kind in StoreKind::ALL {
-                if !hub.is_running(kind) {
-                    hub.start(kind, true, cx);
-                }
+        for (row, _, _) in SYNC_CARDS {
+            if row_state(row, cx).is_some_and(|(running, _)| !running) {
+                start_row(row, cx);
             }
-        });
+        }
     }
 
     // Asks for a folder, puts it in the input and saves it; a cancel leaves the input as it was.
@@ -1593,16 +1646,16 @@ impl Render for SettingsPage {
 
         // The store rows wait for their status, as v5's cards did; the cache and mature controls
         // sit below them either way.
-        let hub = sync_hub(cx);
-        let all_running = hub.as_ref().is_some_and(|hub| {
-            let hub = hub.read(cx);
-            StoreKind::ALL.iter().all(|k| hub.is_running(*k))
-        });
+        // Resync all is off when nothing is installed or every installed sync already runs.
+        let idle = SYNC_CARDS
+            .iter()
+            .filter_map(|&(row, _, _)| row_state(row, cx))
+            .any(|(running, _)| !running);
         let resync_all = Button::new(ids::SETTINGS_RESYNC_ALL)
             .flex_none()
             .outline()
             .label(tr!("settings.stores.resync_all"))
-            .disabled(hub.is_none() || all_running)
+            .disabled(!idle)
             .on_click(|_, _, cx| Self::resync_all(cx));
         let stores = v_flex()
             .gap_4()
