@@ -319,3 +319,34 @@ fn a_sync_leaves_the_gamebanana_cards_under_the_pointer_in_place_until_it_leaves
     });
     run.finish(Ok(tf2tools_app::sync::SyncSummary::default()));
 }
+
+#[gpui_kit::test]
+fn a_typed_search_shows_gamebanana_busy_until_its_results_land(cx: &mut TestAppContext) {
+    let env = support::env();
+    let server = support::StoreServer::start();
+    let (win, all) = open(cx, &env, &server, &[(7, "FlawHUD"), (8, "Rayon HUD")]);
+    let busy = ids::store_section_busy(STORE, "gamebanana");
+    assert!(!support::present(cx, win, busy.clone()), "idle once loaded");
+
+    cx.update(|cx| all.update(cx, |a, cx| a.set_search("ray".into(), cx)));
+    cx.run_until_parked();
+    assert!(
+        support::present(cx, win, busy.clone()),
+        "busy while the search waits for its pause"
+    );
+    assert_eq!(
+        count(cx, win, "gamebanana"),
+        None,
+        "no stale count while busy"
+    );
+
+    cx.executor().advance_clock(SEARCH_DEBOUNCE);
+    let grid = cx.update(|cx| all.read(cx).gamebanana().clone());
+    support::wait_real(cx, "the GameBanana search", |cx| {
+        cx.update(|cx| grid.read(cx).search() == "ray" && !grid.read(cx).is_loading())
+    });
+    support::wait_real(cx, "the busy mark to go", |cx| {
+        !support::present(cx, win, busy.clone())
+    });
+    assert_eq!(count(cx, win, "gamebanana").as_deref(), Some("1"));
+}

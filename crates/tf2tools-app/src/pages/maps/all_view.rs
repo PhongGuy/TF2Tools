@@ -39,6 +39,8 @@ enum Retry {
     Query,
     /// Starts a maps sync, for a catalogue that is empty or whose sync failed.
     Sync,
+    /// Fetches serveme.tf's list again, the Refresh its empty line names.
+    Refresh,
 }
 
 /// A section's empty line: its text and colour, and the Retry beside it if any.
@@ -342,11 +344,13 @@ impl MapsAll {
     }
 
     /// The grid with serveme rows read from the page as the list lays out, and GameBanana
-    /// cards drawn by the tab. `serveme_empty` is the page's line for an empty serveme list.
+    /// cards drawn by the tab. `serveme_empty` is the page's line for an empty serveme list,
+    /// and `serveme_refresh` puts a Refresh beside it.
     pub(super) fn render_grid(
         &mut self,
         has_tf2: bool,
         serveme_empty: SharedString,
+        serveme_refresh: bool,
         cx: &mut Context<MapsPage>,
     ) -> AnyElement {
         let page = cx.entity().downgrade();
@@ -375,15 +379,17 @@ impl MapsAll {
             EmptyLine {
                 text: serveme_empty,
                 color: muted,
-                retry: None,
+                retry: serveme_refresh.then_some(Retry::Refresh),
             },
             self.gamebanana_empty(muted, cx),
         ];
         let gamebanana = self.gamebanana.clone();
+        let page = cx.entity().downgrade();
         let empty = move |section: usize, _: &mut Window, _: &mut App| -> AnyElement {
             let key = KEYS[section.min(1)];
             let line = &lines[section.min(1)];
             let gamebanana = gamebanana.clone();
+            let page = page.clone();
             h_flex()
                 .gap_3()
                 .text_sm()
@@ -398,10 +404,17 @@ impl MapsAll {
                         Button::new(ids::store_section_retry(STORE, key))
                             .small()
                             .outline()
-                            .label(tr!("widgets.store_error.retry"))
+                            .label(match retry {
+                                Retry::Refresh => tr!("maps.button.refresh"),
+                                Retry::Query | Retry::Sync => tr!("widgets.store_error.retry"),
+                            })
                             .on_click(move |_, _, cx| match retry {
                                 Retry::Query => gamebanana.update(cx, |tab, cx| tab.retry(cx)),
                                 Retry::Sync => start_maps_sync(cx),
+                                Retry::Refresh => {
+                                    // A page already gone has no list left to refresh.
+                                    let _ = page.update(cx, |page, cx| page.refresh(true, cx));
+                                }
                             }),
                     )
                 })
