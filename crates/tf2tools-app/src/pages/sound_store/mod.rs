@@ -24,7 +24,6 @@ use crate::store_download::SessionDownloads;
 use crate::store_grid::{CardRenderer, CardSize, StoreGrid, StoreGridConfig, tag_handler};
 use crate::store_preview::{parse_preview_key, preview_key};
 use crate::sync::sync_hub;
-use crate::widgets::card_grid::GRID_GAP;
 use crate::widgets::labelled;
 use crate::widgets::scroll::scroll_area;
 use crate::widgets::sync_banner::sync_banner;
@@ -74,7 +73,10 @@ impl SoundStorePage {
             foot: PLAYER_CLEARANCE,
             ..StoreGridConfig::new(KIND).external_toolbar().with_filters()
         };
+        // The cards scroll with the page, so the filter rows scroll away above them.
+        let scroll = ScrollHandle::new();
         let grid = cx.new(|cx| StoreGrid::new(config, render, window, cx));
+        grid.update(cx, |g, _| g.set_page(scroll.clone()));
         // The banner follows the hub's sounds progress; without a hub there is no banner.
         let mut subscriptions: Vec<Subscription> = sync_hub(cx)
             .map(|hub| cx.observe(&hub, |_, _, cx| cx.notify()))
@@ -114,7 +116,7 @@ impl SoundStorePage {
             category: Category::All,
             downloaded,
             playing_key: None,
-            scroll: ScrollHandle::new(),
+            scroll,
             _subscriptions: subscriptions,
         }
     }
@@ -124,7 +126,7 @@ impl SoundStorePage {
         &self.grid
     }
 
-    /// The page's scroll; it moves only when the window cannot fit the filters and a card row.
+    /// The page's scroll, which moves the filters and the cards together.
     pub fn page_scroll(&self) -> ScrollHandle {
         self.scroll.clone()
     }
@@ -209,8 +211,7 @@ fn card_playing(player: &WeakEntity<Player>, card: &StoreCard, cx: &App) -> Opti
 
 impl Render for SoundStorePage {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        // The grid never gets shorter than one card row; a short window scrolls the whole page
-        // to reach it, as on HUDs, so the filter rows never squeeze it.
+        // As on HUDs, the page scrolls as a whole, the grid with it.
         let content = v_flex()
             .id(ids::page(Page::SoundStore))
             .test_support()
@@ -228,12 +229,7 @@ impl Render for SoundStorePage {
             ))
             .child(self.grid.update(cx, |grid, cx| grid.search_row(window, cx)))
             .child(self.filter_row(window, cx))
-            .child(
-                div()
-                    .flex_1()
-                    .min_h(px(CARD_HEIGHT) + GRID_GAP)
-                    .child(self.grid.clone()),
-            );
+            .child(self.grid.clone());
         scroll_area(ids::page_scrollbar(Page::SoundStore), &self.scroll, content).size_full()
     }
 }

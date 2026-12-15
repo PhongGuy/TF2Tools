@@ -15,9 +15,10 @@ use gpui_kit::component::select::{Select, SelectEvent, SelectState};
 use gpui_kit::component::{ActiveTheme as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, AppContext as _, Context, Entity, FontWeight, InteractiveElement as _,
-    IntoElement, ParentElement as _, Pixels, Render, SharedString, StatefulInteractiveElement as _,
-    Styled as _, Subscription, Task, TestSupportExt as _, WeakEntity, Window, div, point, px,
+    AnyElement, App, AppContext as _, Context, Div, Entity, FontWeight, InteractiveElement as _,
+    IntoElement, ParentElement as _, Pixels, Render, ScrollHandle, SharedString,
+    StatefulInteractiveElement as _, Styled as _, Subscription, Task, TestSupportExt as _,
+    WeakEntity, Window, div, px,
 };
 use tf2tools_core::{Favorite, StoreCard, StoreKind, StoreQuery, StoreSort};
 
@@ -492,6 +493,11 @@ impl StoreGrid {
         &self.grid
     }
 
+    /// Virtualizes the cards against `page`, the scroll handle of the page div this grid sits in.
+    pub fn set_page(&mut self, page: ScrollHandle) {
+        self.grid.set_page(page);
+    }
+
     /// Re-queries finished during a sync, failed ones included.
     pub fn requeries(&self) -> usize {
         self.requeries
@@ -698,12 +704,7 @@ impl StoreGrid {
             self.throttle.ran(cx.background_executor().now());
         }
         self.grid.rearm();
-        self.grid
-            .scroll_handle()
-            .0
-            .borrow()
-            .base_handle
-            .set_offset(point(px(0.), px(0.)));
+        self.grid.reset_scroll();
         self.loaded = false;
         self.fresh_counts = true;
         self.error = None;
@@ -963,14 +964,13 @@ impl StoreGrid {
         if generation != self.feed.generation() {
             return;
         }
-        let handle = self.grid.scroll_handle().0.borrow().base_handle.clone();
-        let offset = handle.offset();
+        let past_top = self.grid.scrolled_past_top();
         let old: Vec<_> = self.feed.items().iter().map(|c| c.id.clone()).collect();
         let new: Vec<_> = items.iter().map(|c| c.id.clone()).collect();
         // Before the first paint there is no row height to anchor by, and nothing scrolled.
         let scroll_y = self.grid.row_height().map(|row_height| {
             anchored_scroll(
-                -f32::from(offset.y),
+                f32::from(past_top),
                 f32::from(row_height),
                 self.grid.columns(),
                 &old,
@@ -979,7 +979,7 @@ impl StoreGrid {
         });
         self.feed.reloaded(generation, items, end);
         if let Some(scroll_y) = scroll_y {
-            handle.set_offset(point(offset.x, px(-scroll_y)));
+            self.grid.set_scrolled_past_top(px(scroll_y));
         }
         self.want_thumbnails(cx);
         self.count(cx);
@@ -987,7 +987,7 @@ impl StoreGrid {
 
     /// The index of the first card of the first visible row, once the grid has laid out.
     pub fn first_visible_index(&self) -> Option<usize> {
-        let scroll_y = -f32::from(self.grid.scroll_handle().0.borrow().base_handle.offset().y);
+        let scroll_y = f32::from(self.grid.scrolled_past_top());
         self.grid.row_height().and_then(|row_height| {
             first_visible(scroll_y, f32::from(row_height), self.grid.columns())
         })
@@ -1173,16 +1173,12 @@ impl StoreGrid {
     // store whose query found nothing says so, even during a sync, until a match lands. Rows,
     // or a failed read (the inline error line speaks for it), show the grid as it is.
     fn body(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
-        if !self.feed.items().is_empty() || self.error.is_some() {
+        if self.shows_cards() {
             return self.cards_grid(cx);
         }
+        // Only a new query clears `loaded`, so the re-reads of a sync keep the card steady.
         if self.total.is_some_and(|total| total > 0) {
-            // Only a new query clears `loaded`, so the re-reads of a sync keep the card steady.
-            return if self.loaded {
-                self.no_match_card(cx)
-            } else {
-                self.cards_grid(cx)
-            };
+            return self.no_match_card(cx);
         }
         // The card has no measured width before it draws, so take v5's viewport breakpoints.
         let columns = columns_for_store(
@@ -1219,6 +1215,14 @@ impl StoreGrid {
             Some(retry.into_any_element()),
             cx,
         )
+    }
+
+    // Whether `body` draws the card grid: there are rows or a failed read, or a store with rows
+    // is still reading the new query's first page.
+    fn shows_cards(&self) -> bool {
+        !self.feed.items().is_empty()
+            || self.error.is_some()
+            || (self.total.is_some_and(|total| total > 0) && !self.loaded)
     }
 
     fn no_match_card(&self, cx: &mut Context<Self>) -> AnyElement {
@@ -1339,19 +1343,22 @@ fn query_for(
 impl Render for StoreGrid {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.follow_language(window, cx);
-        // v5's `flex flex-col gap-6`: the first card row sits 24 px under the toolbar.
+        // v5's `flex flex-col gap-6`: the first card row sits 24 px under the toolbar. The cards
+        // scroll with the page, so the grid is as tall as its rows; a state without cards fills
+        // the rest of the page instead.
+        let cards = self.shows_cards();
+        let fill = move |e: Div| if cards { e.flex_none() } else { e.flex_1() };
         v_flex()
-            .size_full()
+            .w_full()
+            .map(fill)
             .gap_6()
             .when(!self.config.external_toolbar, |this| {
                 this.child(self.header(window, cx))
             })
             .children(self.error_line(cx))
             .child(
-                div()
+                fill(div())
                     .id(ids::STORE_GRID_AREA)
-                    .flex_1()
-                    .min_h_0()
                     .on_hover(
                         cx.listener(|grid, over: &bool, _, cx| grid.set_pointer_over(*over, cx)),
                     )

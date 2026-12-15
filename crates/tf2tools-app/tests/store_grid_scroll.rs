@@ -41,7 +41,7 @@ fn a_19716_row_store_pages_to_its_end_within_the_image_budget(cx: &mut TestAppCo
     assert_eq!(cx.update(|cx| grid.read(cx).total()), Some(ROWS as u64));
     let (mut steps, deadline) = (0, Instant::now() + Duration::from_secs(300));
     while !cx.update(|cx| grid.read(cx).is_end()) {
-        cx.update(|cx| grid.read(cx).card_grid().scroll_handle().scroll_to_bottom());
+        cx.update(|cx| grid.read(cx).card_grid().scroll().scroll_to_bottom());
         support::settle(cx, win);
         support::wait_real(cx, "the next page", |cx| {
             !cx.update(|cx| grid.read(cx).is_loading())
@@ -78,14 +78,7 @@ fn probe_store_grid_scroll_frames(cx: &mut TestAppContext) {
     for frame in 0..330 {
         y += 40.0;
         cx.update(|cx| {
-            let handle = grid
-                .read(cx)
-                .card_grid()
-                .scroll_handle()
-                .0
-                .borrow()
-                .base_handle
-                .clone();
+            let handle = grid.read(cx).card_grid().scroll();
             handle.set_offset(point(px(0.), px(-y)));
         });
         let start = Instant::now();

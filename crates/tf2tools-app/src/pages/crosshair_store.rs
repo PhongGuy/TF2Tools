@@ -7,7 +7,8 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::v_flex;
 use gpui_kit::{
     App, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement,
-    ParentElement as _, Render, Styled as _, Subscription, TestSupportExt as _, Window, div, px,
+    ParentElement as _, Render, ScrollHandle, StatefulInteractiveElement as _, Styled as _,
+    Subscription, TestSupportExt as _, Window, px,
 };
 use tf2tools_core::{StoreCard, StoreItemId, StoreKind};
 
@@ -22,6 +23,7 @@ use crate::store_download::SessionDownloads;
 use crate::store_grid::{CardRenderer, StoreGrid, StoreGridConfig, tag_handler};
 use crate::store_pack::{PackFlavour, choose_button};
 use crate::sync::sync_hub;
+use crate::widgets::scroll::scroll_area;
 use crate::widgets::sync_banner::sync_banner;
 
 const KIND: StoreKind = StoreKind::Crosshairs;
@@ -31,6 +33,7 @@ pub struct CrosshairStorePage {
     grid: Entity<StoreGrid>,
     downloaded: SessionDownloads,
     on_tag: OnTag,
+    scroll: ScrollHandle,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -66,7 +69,10 @@ impl CrosshairStorePage {
             })
         };
         let config = StoreGridConfig::new(KIND).image_card(px(268.5));
+        // The cards scroll with the page, so the banner scrolls away above them.
+        let scroll = ScrollHandle::new();
         let grid = cx.new(|cx| StoreGrid::new(config, render, window, cx));
+        grid.update(cx, |g, _| g.set_page(scroll.clone()));
         // The banner follows the hub's progress for this store and the grid's rows for its
         // suffix, so the page redraws when either changes.
         let mut subscriptions: Vec<Subscription> = sync_hub(cx)
@@ -80,6 +86,7 @@ impl CrosshairStorePage {
             grid,
             downloaded,
             on_tag,
+            scroll,
             _subscriptions: subscriptions,
         }
     }
@@ -87,6 +94,11 @@ impl CrosshairStorePage {
     /// The store card grid this page draws and queries.
     pub fn grid(&self) -> &Entity<StoreGrid> {
         &self.grid
+    }
+
+    /// The page's scroll, which moves the banner and the cards together.
+    pub fn page_scroll(&self) -> ScrollHandle {
+        self.scroll.clone()
     }
 
     /// Hides or shows the page's grid; see `StoreGrid::set_hidden`.
@@ -130,13 +142,21 @@ impl CrosshairStorePage {
 impl Render for CrosshairStorePage {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let has_rows = self.grid.read(cx).total() > Some(0);
-        v_flex()
+        let content = v_flex()
             .id(ids::page(Page::CrosshairStore))
             .test_support()
             .size_full()
+            .track_scroll(&self.scroll)
+            .overflow_y_scroll()
             .p(CONTENT_PADDING)
             .gap_6()
             .children(sync_banner(KIND, has_rows, cx))
-            .child(div().flex_1().min_h_0().child(self.grid.clone()))
+            .child(self.grid.clone());
+        scroll_area(
+            ids::page_scrollbar(Page::CrosshairStore),
+            &self.scroll,
+            content,
+        )
+        .size_full()
     }
 }

@@ -340,8 +340,8 @@ fn another_stores_sync_leaves_the_banner_hidden(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn a_long_store_grid_shows_a_bar_beside_its_cards(cx: &mut TestAppContext) {
-    use support::scroll::{assert_bar_beside, assert_clear_of_bar, assert_track_scrolls_virtual};
+fn a_long_crosshair_store_scrolls_as_one_with_one_bar(cx: &mut TestAppContext) {
+    use support::scroll::assert_clear_of_bar;
     let env = support::env();
     let server = support::StoreServer::start();
     let seed = |env: &support::Env| support::seed_crosshairs(env, 1..=200, 0, false);
@@ -350,13 +350,19 @@ fn a_long_store_grid_shows_a_bar_beside_its_cards(cx: &mut TestAppContext) {
         cx.update(|cx| page.read(cx).grid().read(cx).is_loaded())
     });
     support::settle(cx, win);
-    let bar = ids::grid_scrollbar(ids::STORE_GRID);
-    assert_bar_beside(cx, win, ids::STORE_GRID, bar.clone());
-    // Most liked first: 200 heads the first row and 197 ends it at the grid's right edge.
+    let bar = ids::page_scrollbar(Page::CrosshairStore);
+    // Most liked first: 200 heads the first row and 197 ends it, clear of the page's bar.
     let columns = 4;
     let last = ids::store_card(C, &gb(201 - columns));
     assert_clear_of_bar(cx, win, last, bar.clone());
-    assert_track_scrolls_virtual(cx, win, bar, ids::store_card(C, &gb(200)));
+    support::scroll::assert_one_bar(
+        cx,
+        win,
+        ids::page(Page::CrosshairStore),
+        bar,
+        ids::STORE_GRID,
+        ids::store_card(C, &gb(200)),
+    );
 }
 
 // Types `text` into the page's search box, waits out the debounce and lands `shown` cards.

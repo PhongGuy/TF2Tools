@@ -665,19 +665,29 @@ fn at_900x600_the_sound_store_filters_leave_a_card_row(cx: &mut TestAppContext) 
     );
     let card = ids::store_card(StoreKind::Sounds, &StoreItemId::GameBanana(GbId::new(12)));
     assert_reachable_with_a_card_row(cx, &s, Page::SoundStore, &scroll, &controls, card);
+    assert!(!support::present(
+        cx,
+        s.win,
+        ids::grid_scrollbar(ids::STORE_GRID)
+    ));
 }
 
 #[gpui_kit::test]
-fn at_1280x800_only_the_sound_store_grid_scrolls(cx: &mut TestAppContext) {
+fn at_1280x800_the_sound_store_scrolls_as_one_with_one_bar(cx: &mut TestAppContext) {
     let env = support::env();
     let s = support::shell_window(cx, &env, found(&env));
     resize(cx, &s, 1280., 800.);
-    open_sound_store(cx, &s, &env);
+    let scroll = open_sound_store(cx, &s, &env);
     let card = ids::store_card(StoreKind::Sounds, &StoreItemId::GameBanana(GbId::new(12)));
-    assert_track_stays(cx, s.win, ids::page(Page::SoundStore), card.clone());
-    let bar = ids::grid_scrollbar(ids::STORE_GRID);
-    assert_bar_beside(cx, s.win, ids::STORE_GRID, bar.clone());
-    assert_track_scrolls_virtual(cx, s.win, bar, card);
+    support::scroll::assert_one_bar(
+        cx,
+        s.win,
+        ids::page(Page::SoundStore),
+        ids::page_scrollbar(Page::SoundStore),
+        ids::STORE_GRID,
+        card,
+    );
+    assert!(scroll.offset().y < px(0.));
 }
 
 /// Two sideways parts of one table sharing an offset: one 300 px wide, one 600 px wide.

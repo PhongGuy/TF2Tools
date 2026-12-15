@@ -109,7 +109,9 @@ impl HudStorePage {
             }
             HudStoreSource::GameBanana => {
                 if self.gamebanana.is_none() {
-                    self.gamebanana = Some(cx.new(|cx| GameBananaTab::new(window, cx)));
+                    let scroll = self.scroll.clone();
+                    self.gamebanana =
+                        Some(cx.new(|cx| GameBananaTab::new(window, cx).in_page(scroll, cx)));
                 }
             }
         }

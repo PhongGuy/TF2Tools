@@ -135,7 +135,8 @@ fn the_sound_store_grid_scrolls_its_last_row_into_view(cx: &mut TestAppContext) 
     let cards: Vec<ElementId> = (1..=36)
         .map(|n| ids::store_card(StoreKind::Sounds, &gb(n)))
         .collect();
-    wheel_to_end(cx, &s, ids::STORE_GRID);
+    // Over the page, since the grid block runs past the window and the kit wheels at its centre.
+    wheel_to_end(cx, &s, ids::page(Page::SoundStore));
     // The store lists the newest first, so Sound 36 leads and Sound 1 ends the grid.
     assert!(
         support::present(cx, s.win, ids::SOUND_PLAYER),
@@ -161,7 +162,8 @@ fn the_crosshair_store_grid_scrolls_its_last_row_into_view(cx: &mut TestAppConte
     let cards: Vec<ElementId> = (1..=36)
         .map(|n| ids::store_card(StoreKind::Crosshairs, &gb(n)))
         .collect();
-    wheel_to_end(cx, &s, ids::STORE_GRID);
+    // Over the page, since the grid block runs past the window and the kit wheels at its centre.
+    wheel_to_end(cx, &s, ids::page(Page::CrosshairStore));
     let last = (1..=36)
         .map(|n| ids::store_card(StoreKind::Crosshairs, &gb(n)))
         .max_by(|a, b| {
