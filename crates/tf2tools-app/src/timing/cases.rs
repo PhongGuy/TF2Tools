@@ -909,15 +909,7 @@ fn is_scroll(case: Case) -> bool {
 /// The handle a scroll case moves, or None for a case that does not scroll or a page not built.
 fn scroll_handle(case: Case, shell: &Entity<Shell>, cx: &App) -> Option<ScrollHandle> {
     if let Some(grid) = store_grid(case, shell, cx) {
-        return Some(
-            grid.read(cx)
-                .card_grid()
-                .scroll_handle()
-                .0
-                .borrow()
-                .base_handle
-                .clone(),
-        );
+        return Some(grid.read(cx).card_grid().scroll());
     }
     let shell = shell.read(cx);
     match case {

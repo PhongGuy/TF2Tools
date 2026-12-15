@@ -407,27 +407,29 @@ fn at_800_by_600_every_map_card_scrolls_wholly_into_view(cx: &mut TestAppContext
     let tab = open_gamebanana(cx, &s, &page);
     let ids_shown = shown(cx, &tab);
     assert_eq!(ids_shown.len(), 24);
-    // The page scrolls the grid's one-row floor into view, then the grid scrolls its rows.
+    // The page alone scrolls: the grid has no bar, and wheeling the page reaches the last card
+    // wholly, with the grid's top (and the search row above it) scrolled away.
     let maps = ids::page(Page::Maps);
-    wheel_into_view(cx, &s, maps.clone(), ids::MAPS_GB_GRID);
-    let view = support::bounds_of(cx, s.win, maps).expect("the page");
-    let grid = support::bounds_of(cx, s.win, ids::MAPS_GB_GRID).expect("the grid");
-    assert!(
-        grid.size.height < view.size.height,
-        "the grid stays a scrolling window: {grid:?}"
-    );
-    let bar = support::bounds_of(cx, s.win, ids::grid_scrollbar(ids::MAPS_GB_GRID)).expect("bar");
-    assert!(
-        bar.right() <= view.right(),
-        "the grid's bar {bar:?} lies inside {view:?}"
-    );
+    assert!(!support::present(
+        cx,
+        s.win,
+        ids::grid_scrollbar(ids::MAPS_GB_GRID)
+    ));
     let last = *ids_shown.last().unwrap();
     wheel_into_view(
         cx,
         &s,
-        ids::MAPS_GB_GRID,
+        maps.clone(),
         ids::addon_gb_card("maps", GbId::new(last)),
     );
+    let view = support::bounds_of(cx, s.win, maps).expect("the page");
+    let grid = support::bounds_of(cx, s.win, ids::MAPS_GB_GRID).expect("the grid");
+    assert!(
+        grid.top() < view.top(),
+        "the grid {grid:?} never scrolled past {view:?}"
+    );
+    let card = support::bounds_of(cx, s.win, ids::addon_gb_card("maps", GbId::new(last))).unwrap();
+    assert!(card.right() <= view.right() - tf2tools_app::widgets::scroll::BAR_WIDTH + px(1.));
 }
 
 #[gpui_kit::test]

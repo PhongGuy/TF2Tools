@@ -2,7 +2,9 @@ use crate::support;
 
 use std::time::Duration;
 
-use gpui_kit::{AppContext as _, ScrollStrategy, TestAppContext};
+use gpui_kit::{
+    AppContext as _, InputEvent as _, Modifiers, MouseMoveEvent, TestAppContext, point, px,
+};
 use tf2tools_app::ids;
 use tf2tools_app::store_grid::StoreGridConfig;
 use tf2tools_app::sync::SyncSummary;
@@ -13,6 +15,19 @@ fn card(id: u64) -> gpui_kit::ElementId {
         StoreKind::Crosshairs,
         &StoreItemId::GameBanana(GbId::new(id)),
     )
+}
+
+fn pointer_out(cx: &mut TestAppContext, win: gpui_kit::AnyWindowHandle) {
+    let away = MouseMoveEvent {
+        position: point(px(-1.), px(-1.)),
+        pressed_button: None,
+        modifiers: Modifiers::default(),
+    };
+    cx.update_window(win, |_, w, cx| {
+        let _ = w.dispatch_event(away.to_platform_input(), cx);
+    })
+    .unwrap();
+    support::settle(cx, win);
 }
 
 #[gpui_kit::test]
@@ -26,14 +41,16 @@ fn sync_progress_requeries_once_a_second_and_keeps_the_first_visible_card(cx: &m
     support::wait_real(cx, "the grid", |cx| {
         cx.update(|cx| grid.read(cx).is_loaded())
     });
-    // Row 5 at the top: its first card is index 20, crosshair 130.
+    // Row 1 at the top, so row 5 (its first card index 20, crosshair 130) is in view and the
+    // built rows stay clear of the near-end page as the re-reads push the cards down.
     cx.update(|cx| {
-        grid.read(cx)
-            .card_grid()
-            .scroll_handle()
-            .scroll_to_item(5, ScrollStrategy::Top)
+        let cards = grid.read(cx).card_grid();
+        cards.set_scrolled_past_top(cards.row_height().expect("a laid-out grid"));
     });
     support::settle(cx, win);
+    // The grid now fills the page under the test kit's resting pointer, which would hold the
+    // re-queries; take the pointer out of the window.
+    pointer_out(cx, win);
     let before = support::bounds_of(cx, win, card(130)).unwrap().origin.y;
 
     cx.update(|cx| hub.update(cx, |h, cx| h.start(StoreKind::Crosshairs, false, cx)));

@@ -66,7 +66,7 @@ use crate::store_messages::{describe_download, describe_files, download_stopped}
 use crate::timing;
 use crate::tokio_bridge;
 use crate::widgets::Named as _;
-use crate::widgets::card_grid::CardGrid;
+use crate::widgets::card_grid::{CardGrid, fill_unless_grid};
 use crate::widgets::carousel::{open_lightbox, overlay_arrow};
 use crate::widgets::file_drop::FileDrop;
 use crate::widgets::profile_menu::{OnNew, Section, added_title, profile_menu};
@@ -76,9 +76,6 @@ use crate::widgets::{clamp_lines, label_or_named, labelled};
 
 /// The card's text and buttons below a store HUD's 16:9 screenshot, and a local card's height.
 const CARD_TEXT_HEIGHT: Pixels = px(136.);
-// The grid never gets shorter than one row of local cards, as on Profiles, so a common window
-// fits the page and only the grid scrolls; a short window still scrolls the page.
-const LIBRARY_MIN_HEIGHT: Pixels = CARD_TEXT_HEIGHT;
 // The Install label's room beside Copy and Delete on a two-column card at 800 px.
 const INSTALL_LABEL_BUDGET: Pixels = px(60.);
 // Room for up to three lines of the note that a copy's newer version is in the HUD Store.
@@ -196,7 +193,7 @@ pub struct HudsPage {
     gallery_pending: bool,
     search: Entity<InputState>,
     grid: CardGrid,
-    /// The page's own scroll, which moves only in a window too short for the page.
+    /// The page's scroll, which the grid virtualizes against, so header and cards move as one.
     scroll: ScrollHandle,
     /// Whether files from the desktop are dragged over the page, to show the drop target.
     file_drop: FileDrop,
@@ -265,7 +262,9 @@ impl HudsPage {
                 images.update(cx, |images, cx| images.want(&released, Vec::new(), cx));
             }));
         }
-        let mut grid = CardGrid::new(ids::HUDS_GRID);
+        // The grid scrolls with the page, so the installed card scrolls away above the cards.
+        let scroll = ScrollHandle::new();
+        let mut grid = CardGrid::new(ids::HUDS_GRID).in_page(scroll.clone());
         let this = cx.entity().downgrade();
         grid.on_visible(move |range, cx| {
             let _ = this.update(cx, |page, cx| {
@@ -298,7 +297,7 @@ impl HudsPage {
             gallery_pending: false,
             search,
             grid,
-            scroll: ScrollHandle::new(),
+            scroll,
             file_drop: FileDrop::default(),
             image_viewer,
             _subscriptions: subscriptions,
@@ -320,9 +319,9 @@ impl HudsPage {
         self.huds.len()
     }
 
-    /// The HUD grid's scroll handle; its offset is what the grid drew.
+    /// The handle that moves the HUD cards: the page's own, since the grid scrolls with it.
     pub fn grid_scroll(&self) -> ScrollHandle {
-        self.grid.scroll_handle().0.borrow().base_handle.clone()
+        self.grid.scroll()
     }
 
     /// The library search box.
@@ -2299,6 +2298,7 @@ impl HudsPage {
     fn library(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let query = self.search.read(cx).value().to_lowercase();
         let shown = self.shown(cx);
+        let grid_shown = self.loaded && !shown.is_empty();
         let body = if !self.loaded {
             None
         } else if shown.is_empty() {
@@ -2370,7 +2370,7 @@ impl HudsPage {
         let importing = self.busy == Some(Busy::Import);
         // The search box gives up width before Add HUD, so a narrow page keeps its margin.
         v_flex()
-            .flex_1()
+            .map(|library| fill_unless_grid(library, grid_shown, CARD_TEXT_HEIGHT))
             .gap_4()
             .child(
                 h_flex()
@@ -2429,8 +2429,7 @@ impl HudsPage {
                 div()
                     .id(ids::HUDS_LIBRARY)
                     .test_support()
-                    .flex_1()
-                    .min_h(LIBRARY_MIN_HEIGHT)
+                    .map(|library| fill_unless_grid(library, grid_shown, CARD_TEXT_HEIGHT))
                     .children(body),
             )
     }

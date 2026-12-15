@@ -241,7 +241,7 @@ fn sound_grid(
 ) -> (AnyWindowHandle, Entity<StoreGrid>) {
     let render: CardRenderer =
         Rc::new(|card, _, _, _| div().child(card.name.clone()).into_any_element());
-    let (win, grid) = support::store_window(
+    let (win, page) = support::store_window(
         cx,
         env,
         server,
@@ -270,9 +270,15 @@ fn sound_grid(
                 .unwrap();
         },
         move |window, cx| {
-            StoreGrid::new(StoreGridConfig::new(StoreKind::Sounds), render, window, cx)
+            support::TestPage::around(
+                window,
+                cx,
+                move |w, cx| StoreGrid::new(StoreGridConfig::new(StoreKind::Sounds), render, w, cx),
+                StoreGrid::set_page,
+            )
         },
     );
+    let grid = cx.update(|cx| page.read(cx).child.clone());
     wait_ids_loaded(cx, &grid);
     favorites_loaded(cx);
     support::settle(cx, win);

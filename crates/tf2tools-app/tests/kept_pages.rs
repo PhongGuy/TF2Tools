@@ -287,17 +287,7 @@ fn the_gamebanana_grid_keeps_its_scroll(cx: &mut TestAppContext) {
     let tab = gamebanana(cx, &page);
     support::settle(cx, s.win);
     let handle = |cx: &mut TestAppContext, tab: &Entity<GameBananaTab>| {
-        cx.update(|cx| {
-            tab.read(cx)
-                .grid()
-                .read(cx)
-                .card_grid()
-                .scroll_handle()
-                .0
-                .borrow()
-                .base_handle
-                .clone()
-        })
+        cx.update(|cx| tab.read(cx).grid().read(cx).card_grid().scroll())
     };
     handle(cx, &tab).set_offset(point(px(0.), px(-900.)));
     support::settle(cx, s.win);

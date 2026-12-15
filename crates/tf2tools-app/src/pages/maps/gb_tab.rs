@@ -13,8 +13,8 @@ use gpui_kit::component::select::{Select, SelectEvent, SelectState};
 use gpui_kit::component::{ActiveTheme as _, IndexPath, h_flex, v_flex};
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, Entity, FontWeight, InteractiveElement as _,
-    IntoElement, ParentElement as _, Render, SharedString, Styled as _, Subscription, Task,
-    TestSupportExt as _, WeakEntity, Window, div, point, px,
+    IntoElement, ParentElement as _, Render, ScrollHandle, SharedString, Styled as _, Subscription,
+    Task, TestSupportExt as _, WeakEntity, Window, div, px,
 };
 use tf2tools_core::{
     AddonSection, GbAddonEntry, GbId, GbMapCard, GbMapCursor, GbMapGamemode, GbMapQuery, GbMapShow,
@@ -337,6 +337,11 @@ impl GbMapsTab {
         tab
     }
 
+    /// Virtualizes the cards against `page`, the scroll handle of the page div this tab sits in.
+    pub fn set_page(&mut self, page: ScrollHandle) {
+        self.grid.set_page(page);
+    }
+
     /// The cards read so far for the current query.
     pub fn cards(&self) -> &[GbMapCard] {
         self.feed.items()
@@ -590,12 +595,7 @@ impl GbMapsTab {
         self.shown = None;
         self.error = None;
         self.grid.rearm();
-        self.grid
-            .scroll_handle()
-            .0
-            .borrow()
-            .base_handle
-            .set_offset(point(px(0.), px(0.)));
+        self.grid.reset_scroll();
         self.visible = 0..0;
         self.next_page(cx);
         cx.notify();
@@ -794,14 +794,13 @@ impl GbMapsTab {
         if generation != self.feed.generation() {
             return;
         }
-        let handle = self.grid.scroll_handle().0.borrow().base_handle.clone();
-        let offset = handle.offset();
+        let past_top = self.grid.scrolled_past_top();
         let old: Vec<GbId> = self.feed.items().iter().map(FeedItem::feed_id).collect();
         let new: Vec<GbId> = items.iter().map(FeedItem::feed_id).collect();
         // Before the first paint there is no row height to anchor by, and nothing scrolled.
         let scroll_y = self.grid.row_height().map(|row_height| {
             anchored_scroll(
-                -f32::from(offset.y),
+                f32::from(past_top),
                 f32::from(row_height),
                 self.grid.columns(),
                 &old,
@@ -811,14 +810,14 @@ impl GbMapsTab {
         self.feed.reloaded(generation, items, end);
         self.loaded = true;
         if let Some(scroll_y) = scroll_y {
-            handle.set_offset(point(offset.x, px(-scroll_y)));
+            self.grid.set_scrolled_past_top(px(scroll_y));
         }
         self.want_thumbnails(cx);
     }
 
     // The index of the first card of the first visible row, once the grid has laid out.
     fn first_visible_index(&self) -> Option<usize> {
-        let scroll_y = -f32::from(self.grid.scroll_handle().0.borrow().base_handle.offset().y);
+        let scroll_y = f32::from(self.grid.scrolled_past_top());
         self.grid.row_height().and_then(|row_height| {
             first_visible(scroll_y, f32::from(row_height), self.grid.columns())
         })
@@ -967,13 +966,11 @@ impl GbMapsTab {
     // none, a running sync leaves the banner alone, a failed one its message with Retry, and
     // an ended query says "No maps found".
     fn body(&self, window: &Window, cx: &mut Context<Self>) -> Option<AnyElement> {
-        // The grid never gets shorter than one card row; a shorter window scrolls the page.
+        // The cards scroll with the page, so the grid is as tall as its rows.
         if !self.feed.items().is_empty() {
-            let row = self.grid.row_height_for(|w| card_height(w, false));
             return Some(
                 div()
-                    .flex_1()
-                    .min_h(row)
+                    .flex_none()
                     .child(self.cards_grid(cx))
                     .into_any_element(),
             );
@@ -1116,9 +1113,10 @@ impl Render for GbMapsTab {
             )
         });
         let banner = maps_sync_banner(!self.feed.items().is_empty(), cx);
-        // The tab grows to fit its toolbar and the grid's one-row floor or the empty card; the
-        // Maps page scrolls it when the window is shorter.
+        // The tab grows to fit its toolbar and the grid or the empty card; the Maps page
+        // scrolls it, the cards included.
         v_flex()
+            .w_full()
             .flex_1()
             .gap_6()
             .child(self.toolbar(cx))

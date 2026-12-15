@@ -137,7 +137,7 @@ pub struct MapsPage {
     /// Bumped by every load; a load that lands under an older generation is dropped.
     load_generation: u64,
     list: ListState,
-    /// The page's scroll on the GameBanana source, which moves only in a short window.
+    /// The page's scroll on the GameBanana source, which moves the toolbar and the cards together.
     gb_scroll: ScrollHandle,
     search: Entity<InputState>,
     sort_select: Labels,
@@ -332,7 +332,12 @@ impl MapsPage {
             self.set_source_hidden(left, true, cx);
         }
         if source == MapsSource::GameBanana && self.gamebanana.is_none() {
-            self.gamebanana = Some(cx.new(|cx| GbMapsTab::new(window, cx)));
+            let scroll = self.gb_scroll.clone();
+            self.gamebanana = Some(cx.new(|cx| {
+                let mut tab = GbMapsTab::new(window, cx);
+                tab.set_page(scroll);
+                tab
+            }));
         }
         if source == MapsSource::All && self.all.is_none() {
             let compact = Rc::clone(&self.compact);
@@ -910,9 +915,8 @@ impl Render for MapsPage {
             .gap_4()
             .child(self.source_strip(cx));
         self.compact.set(window.viewport_size().width < WIDE_WINDOW);
-        // Only one source renders, so the tab's ids never meet the list's. The tab's toolbar
-        // wraps in a short window, so the page scrolls to its Sync button or grid row, as the
-        // Sound Store does; the grid keeps its own bar in the padding beside it.
+        // Only one source renders, so the tab's ids never meet the list's. The GameBanana cards
+        // scroll with the page, so the info line and the toolbar scroll away above them.
         if self.source == MapsSource::GameBanana {
             let page = page
                 .relative()

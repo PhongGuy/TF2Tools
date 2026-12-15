@@ -8,11 +8,12 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use gpui_kit::TestSupportExt as _;
 use gpui_kit::prelude::*;
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{
-    AnyWindowHandle, Bounds, Context, ElementId, Entity, Pixels, Size, TestAppContext, Window,
-    WindowBounds, WindowOptions, div, img, point, px, size,
+    AnyWindowHandle, Bounds, Context, ElementId, Entity, Pixels, ScrollHandle, Size,
+    TestAppContext, Window, WindowBounds, WindowOptions, div, img, point, px, size,
 };
 use tf2tools_app::assets::AssetRoot;
 use tf2tools_app::audio::RecordingAudio;
@@ -929,13 +930,62 @@ pub fn open_store_grid(
             .child(card.name.clone())
             .into_any_element()
     });
-    cx.update(|cx| {
-        gpui_kit::open_window(window_options(), cx, move |window, cx| {
-            cx.new(|cx| StoreGrid::new(config, render, window, cx))
+    let (win, page) = cx
+        .update(|cx| {
+            gpui_kit::open_window(window_options(), cx, move |window, cx| {
+                cx.new(|cx| {
+                    TestPage::around(
+                        window,
+                        cx,
+                        |w, cx| StoreGrid::new(config, render, w, cx),
+                        StoreGrid::set_page,
+                    )
+                })
+            })
         })
-    })
-    .opened(cx)
-    .unwrap()
+        .opened(cx)
+        .unwrap();
+    (win, cx.update(|cx| page.read(cx).child.clone()))
+}
+
+/// The id of `TestPage`'s scroll div.
+pub const TEST_PAGE: &str = "test-page";
+
+/// A page scroll div around one child view, as the app's pages host their grids.
+pub struct TestPage<T: 'static> {
+    pub scroll: ScrollHandle,
+    pub child: Entity<T>,
+}
+
+impl<T: Render> TestPage<T> {
+    /// Builds the child with `build` and hands it this page's handle through `attach`.
+    pub fn around(
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        build: impl FnOnce(&mut Window, &mut Context<T>) -> T,
+        attach: impl FnOnce(&mut T, ScrollHandle),
+    ) -> Self {
+        let scroll = ScrollHandle::new();
+        let page = scroll.clone();
+        let child = cx.new(|cx| {
+            let mut view = build(window, cx);
+            attach(&mut view, page);
+            view
+        });
+        Self { scroll, child }
+    }
+}
+
+impl<T: Render> Render for TestPage<T> {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .id(TEST_PAGE)
+            .test_support()
+            .size_full()
+            .track_scroll(&self.scroll)
+            .overflow_y_scroll()
+            .child(self.child.clone())
+    }
 }
 
 pub const CURATED_HASH: &str = "abc123";

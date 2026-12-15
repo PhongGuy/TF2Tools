@@ -14,6 +14,7 @@ use gpui_kit::component::tag::Tag;
 use gpui_kit::component::{
     ActiveTheme as _, Disableable as _, Icon, Sizable as _, Size, h_flex, v_flex,
 };
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, AnyWindowHandle, App, AppContext as _, AsyncApp, ClickEvent, Context, Div,
     DragMoveEvent, ElementId, Entity, EventEmitter, ExternalPaths, FontWeight, Hsla,
@@ -46,7 +47,7 @@ use crate::shell::external_huds::{ExternalAnswer, KeepIds, keep_dialog};
 use crate::shell::route::{NavigateTo, Page};
 use crate::shell::toast::{ToastKind, toast, toast_error};
 use crate::widgets::Named as _;
-use crate::widgets::card_grid::CardGrid;
+use crate::widgets::card_grid::{CardGrid, fill_unless_grid};
 use crate::widgets::file_drop::FileDrop;
 use crate::widgets::profile_menu::{OnNew, OnPick, Section, added_title, profile_menu};
 use crate::widgets::scroll::scroll_area;
@@ -134,6 +135,8 @@ impl SoundsPage {
                 cx.notify();
             }
         });
+        // The grid scrolls with the page, so the slots scroll away above the cards.
+        let scroll = ScrollHandle::new();
         let mut page = Self {
             win: window.window_handle(),
             sounds: Rc::from([]),
@@ -144,9 +147,11 @@ impl SoundsPage {
             load_generation: 0,
             player,
             search,
-            grid: CardGrid::new(ids::SOUNDS_GRID).with_foot(PLAYER_CLEARANCE),
+            grid: CardGrid::new(ids::SOUNDS_GRID)
+                .with_foot(PLAYER_CLEARANCE)
+                .in_page(scroll.clone()),
             slots_width: Rc::new(Cell::new(px(1024.))),
-            scroll: ScrollHandle::new(),
+            scroll,
             file_drop: FileDrop::default(),
             _tf2: tf2,
             _library: library,
@@ -172,9 +177,9 @@ impl SoundsPage {
         self.scroll.clone()
     }
 
-    /// The sound grid's scroll handle; its offset is what the grid drew.
+    /// The handle that moves the sound cards: the page's own, since the grid scrolls with it.
     pub fn grid_scroll(&self) -> ScrollHandle {
-        self.grid.scroll_handle().0.borrow().base_handle.clone()
+        self.grid.scroll()
     }
 
     /// The library search box.
@@ -1081,6 +1086,7 @@ impl SoundsPage {
         let shown: Vec<usize> = (0..self.sounds.len())
             .filter(|&ix| self.lowered[ix].contains(&query))
             .collect();
+        let grid_shown = self.loaded && !shown.is_empty();
         let body = if !self.loaded {
             None
         } else if shown.is_empty() {
@@ -1131,8 +1137,9 @@ impl SoundsPage {
         };
         let muted = cx.theme().muted_foreground;
         let importing = self.busy == Some(Busy::Import);
+        let floor = CARD_HEIGHT + PLAYER_CLEARANCE;
         v_flex()
-            .flex_1()
+            .map(|library| fill_unless_grid(library, grid_shown, floor))
             .gap_4()
             .child(
                 h_flex()
@@ -1170,8 +1177,7 @@ impl SoundsPage {
                 div()
                     .id(ids::SOUNDS_LIBRARY)
                     .test_support()
-                    .flex_1()
-                    .min_h(CARD_HEIGHT + PLAYER_CLEARANCE)
+                    .map(|library| fill_unless_grid(library, grid_shown, floor))
                     .children(body),
             )
     }
@@ -1215,7 +1221,7 @@ impl Render for SoundsPage {
                 cx,
             )
         });
-        // As on HUDs, the page scrolls as a whole only when the window is too short for it.
+        // As on HUDs, the page scrolls as a whole, the grid with it.
         let content = v_flex()
             .id(ids::page(Page::Sounds))
             .test_support()

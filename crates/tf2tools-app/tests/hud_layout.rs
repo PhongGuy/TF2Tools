@@ -253,15 +253,21 @@ fn with_more_filters_open_the_last_card_is_reachable(cx: &mut TestAppContext) {
         cx.update(|cx| tab.read(cx).is_loaded())
     });
     support::click_id(cx, win, ids::STORE_FILTER_MORE);
-    let (grid, outer) = cx.update(|cx| (tab.read(cx).grid_scroll(), page.read(cx).page_scroll()));
+    // The grid scrolls with the page, so one handle moves both; the wheel goes over
+    // the page, since the grid block runs past the window.
+    let outer = cx.update(|cx| page.read(cx).page_scroll());
     for _ in 0..400 {
-        let before = (grid.offset(), outer.offset());
+        let before = outer.offset();
         cx.update_window(win, |_, w, cx| {
-            w.scroll(ids::STORE_GRID, ScrollDelta::Lines(point(0., -3.)), cx)
+            w.scroll(
+                ids::page(Page::HudStore),
+                ScrollDelta::Lines(point(0., -3.)),
+                cx,
+            )
         })
         .unwrap();
         support::settle(cx, win);
-        if (grid.offset(), outer.offset()) == before {
+        if outer.offset() == before {
             break;
         }
     }
@@ -274,11 +280,11 @@ fn with_more_filters_open_the_last_card_is_reachable(cx: &mut TestAppContext) {
         "the last card {card:?} is cut off by the page {area:?}"
     );
     // The grid is no one-row slot inside the scrolled page: scrolled to its end, the page is
-    // all grid, so the rows read as one list.
+    // all grid (its top scrolled away, its foot at the padding), so the rows read as one list.
     let grid = support::bounds_of(cx, win, ids::STORE_GRID).unwrap();
     assert!(
-        grid.top() >= area.top() - px(1.)
-            && grid.size.height >= area.size.height - CONTENT_PADDING - px(1.),
+        grid.top() <= area.top() + px(1.)
+            && grid.bottom() >= area.bottom() - CONTENT_PADDING - px(1.),
         "the grid {grid:?} does not fill the page {area:?}"
     );
 }

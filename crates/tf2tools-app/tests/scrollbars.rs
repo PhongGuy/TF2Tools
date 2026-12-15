@@ -11,7 +11,7 @@ use gpui_kit::{
 };
 use support::scroll::{
     assert_bar_beside, assert_bar_on_right_edge, assert_clear_of_bar, assert_track_scrolls,
-    assert_track_scrolls_virtual, assert_track_stays, bounds, press_track_foot,
+    assert_track_scrolls_virtual, bounds, press_track_foot,
 };
 use tf2tools_app::ids;
 use tf2tools_app::pages::profiles::probe::Tf2Probe;
@@ -288,16 +288,21 @@ fn short_log_details_keep_their_height(cx: &mut TestAppContext) {
 
 const GRID: &str = "probe-grid";
 
-/// A four-column store grid of `cards` 120 px cards inside the shell's page padding.
+/// A four-column store grid of `cards` 120 px cards in a scrolling page with the shell's padding.
 struct Grid {
     grid: CardGrid,
+    page: ScrollHandle,
     cards: usize,
 }
 
 impl Render for Grid {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         div()
+            .id("probe-page")
+            .test_support()
             .size_full()
+            .track_scroll(&self.page)
+            .overflow_y_scroll()
             .p(tf2tools_app::shell::CONTENT_PADDING)
             .child(self.grid.render(self.cards, px(120.), |ix, _, _| {
                 div()
@@ -313,8 +318,10 @@ fn grid_window(cx: &mut TestAppContext, cards: usize) -> AnyWindowHandle {
     support::init(cx);
     cx.update(|cx| {
         gpui_kit::open_window(support::window_options(), cx, move |_, cx| {
+            let page = ScrollHandle::new();
             cx.new(|_| Grid {
-                grid: CardGrid::store(GRID, 4),
+                grid: CardGrid::store(GRID, 4).in_page(page.clone()),
+                page,
                 cards,
             })
         })
@@ -325,20 +332,41 @@ fn grid_window(cx: &mut TestAppContext, cards: usize) -> AnyWindowHandle {
 }
 
 #[gpui_kit::test]
-fn a_card_grid_shows_a_bar_beside_its_cards(cx: &mut TestAppContext) {
+fn a_card_grid_draws_no_bar_of_its_own_and_moves_with_its_page(cx: &mut TestAppContext) {
     let win = grid_window(cx, 200);
-    let bar = ids::grid_scrollbar(GRID);
-    assert_bar_beside(cx, win, GRID, bar.clone());
-    assert_clear_of_bar(cx, win, ("probe-card", 3usize), bar.clone());
-    assert_track_scrolls_virtual(cx, win, bar, ("probe-card", 0usize));
+    assert!(!support::present(cx, win, ids::grid_scrollbar(GRID)));
+    let before = bounds(cx, win, ("probe-card", 0usize));
+    cx.update_window(win, |_, w, cx| {
+        w.scroll(
+            "probe-page",
+            gpui_kit::ScrollDelta::Lines(point(0., -3.)),
+            cx,
+        )
+    })
+    .unwrap();
+    support::settle(cx, win);
+    let after = bounds(cx, win, ("probe-card", 0usize));
+    assert!(
+        after.top() < before.top() - px(20.),
+        "{before:?} -> {after:?}"
+    );
 }
 
 #[gpui_kit::test]
-fn a_card_grid_that_fits_stays_put(cx: &mut TestAppContext) {
+fn a_card_grid_that_fits_its_page_stays_put(cx: &mut TestAppContext) {
     let win = grid_window(cx, 2);
-    let bar = ids::grid_scrollbar(GRID);
-    assert_bar_beside(cx, win, GRID, bar.clone());
-    assert_track_stays(cx, win, bar, ("probe-card", 0usize));
+    assert!(!support::present(cx, win, ids::grid_scrollbar(GRID)));
+    let before = bounds(cx, win, ("probe-card", 0usize));
+    cx.update_window(win, |_, w, cx| {
+        w.scroll(
+            "probe-page",
+            gpui_kit::ScrollDelta::Lines(point(0., -3.)),
+            cx,
+        )
+    })
+    .unwrap();
+    support::settle(cx, win);
+    assert_eq!(bounds(cx, win, ("probe-card", 0usize)), before);
 }
 
 /// Imports `n` HUDs named hud00, hud01 and so on.
@@ -365,57 +393,53 @@ fn open_huds(cx: &mut TestAppContext, s: &support::ShellWindow) {
     support::settle(cx, s.win);
 }
 
-// At a common window size the page fits, so only the grid's bar shows; it reaches the last card.
-#[gpui_kit::test]
-fn at_1280x800_only_the_huds_grid_scrolls(cx: &mut TestAppContext) {
+fn assert_huds_scroll_as_one_page(cx: &mut TestAppContext, w: f32, h: f32) {
     let env = support::env();
     let s = support::shell_window(cx, &env, found(&env));
     seed_huds(&s, &env, 24);
-    resize(cx, &s, 1280., 800.);
+    resize(cx, &s, w, h);
     open_huds(cx, &s);
-    let bar = ids::grid_scrollbar(ids::HUDS_GRID);
-    assert_bar_beside(cx, s.win, ids::HUDS_GRID, bar.clone());
-    assert_track_stays(cx, s.win, ids::page(Page::Huds), ids::HUDS_LIBRARY);
+    support::scroll::assert_one_bar(
+        cx,
+        s.win,
+        ids::page(Page::Huds),
+        ids::page_scrollbar(Page::Huds),
+        ids::HUDS_GRID,
+        ids::hud_card("hud00"),
+    );
+    // The page reaches the last card, and the installed card scrolled away above it.
     let page = cx.update(|cx| s.shell.read(cx).huds_page()).unwrap();
-    let grid = cx.update(|cx| page.read(cx).grid_scroll());
-    grid.set_offset(point(px(0.), -grid.max_offset().y));
+    let scroll = cx.update(|cx| page.read(cx).grid_scroll());
+    scroll.set_offset(point(px(0.), -scroll.max_offset().y));
     support::settle(cx, s.win);
     let (last, area) = (
         bounds(cx, s.win, ids::hud_card("hud23")),
-        bounds(cx, s.win, ids::HUDS_GRID),
+        bounds(cx, s.win, ids::page(Page::Huds)),
     );
     assert!(
         last.bottom() <= area.bottom() + px(1.),
-        "the last card {last:?} ends below the grid {area:?}"
+        "{last:?} below {area:?}"
+    );
+    let library = bounds(cx, s.win, ids::HUDS_LIBRARY);
+    assert!(
+        library.top() < area.top(),
+        "the library {library:?} never scrolled above {area:?}"
     );
 }
 
 #[gpui_kit::test]
-fn at_1280x1024_only_the_huds_grid_scrolls(cx: &mut TestAppContext) {
-    let env = support::env();
-    let s = support::shell_window(cx, &env, found(&env));
-    seed_huds(&s, &env, 24);
-    resize(cx, &s, 1280., 1024.);
-    open_huds(cx, &s);
-    let bar = ids::grid_scrollbar(ids::HUDS_GRID);
-    assert_bar_beside(cx, s.win, ids::HUDS_GRID, bar.clone());
-    assert_track_stays(cx, s.win, ids::page(Page::Huds), ids::HUDS_LIBRARY);
-    assert_track_scrolls_virtual(cx, s.win, bar, ids::hud_card("hud00"));
+fn at_800x600_the_huds_page_scrolls_as_one_with_one_bar(cx: &mut TestAppContext) {
+    assert_huds_scroll_as_one_page(cx, 800., 600.);
 }
 
 #[gpui_kit::test]
-fn at_800x600_the_huds_page_and_its_grid_each_show_a_bar(cx: &mut TestAppContext) {
-    let env = support::env();
-    let s = support::shell_window(cx, &env, found(&env));
-    seed_huds(&s, &env, 24);
-    resize(cx, &s, 800., 600.);
-    open_huds(cx, &s);
-    let page = ids::page(Page::Huds);
-    assert_bar_on_right_edge(cx, s.win, page.clone(), ids::page_scrollbar(Page::Huds));
-    assert_track_scrolls(cx, s.win, page, ids::HUDS_LIBRARY);
-    let bar = ids::grid_scrollbar(ids::HUDS_GRID);
-    assert_bar_beside(cx, s.win, ids::HUDS_GRID, bar.clone());
-    assert_track_scrolls_virtual(cx, s.win, bar, ids::hud_card("hud00"));
+fn at_1280x800_the_huds_page_scrolls_as_one_with_one_bar(cx: &mut TestAppContext) {
+    assert_huds_scroll_as_one_page(cx, 1280., 800.);
+}
+
+#[gpui_kit::test]
+fn at_1280x1024_the_huds_page_scrolls_as_one_with_one_bar(cx: &mut TestAppContext) {
+    assert_huds_scroll_as_one_page(cx, 1280., 1024.);
 }
 
 /// Creates `n` empty profiles and opens Profiles; returns the first profile's card id.
@@ -440,29 +464,35 @@ fn profiles_page(cx: &mut TestAppContext, s: &support::ShellWindow, n: usize) ->
 }
 
 #[gpui_kit::test]
-fn at_1280x800_only_the_profiles_grid_scrolls(cx: &mut TestAppContext) {
-    let env = support::env();
-    let s = support::shell_window(cx, &env, found(&env));
-    resize(cx, &s, 1280., 800.);
-    let first = profiles_page(cx, &s, 24);
-    let bar = ids::grid_scrollbar(ids::PROFILES_GRID);
-    assert_bar_beside(cx, s.win, ids::PROFILES_GRID, bar.clone());
-    assert_track_stays(cx, s.win, ids::page(Page::Profiles), ids::PROFILES_LIBRARY);
-    assert_track_scrolls_virtual(cx, s.win, bar, first);
-}
-
-#[gpui_kit::test]
-fn at_800x600_the_profiles_page_and_its_grid_each_show_a_bar(cx: &mut TestAppContext) {
+fn at_800x600_the_profiles_page_scrolls_as_one_with_one_bar(cx: &mut TestAppContext) {
     let env = support::env();
     let s = support::shell_window(cx, &env, found(&env));
     resize(cx, &s, 800., 600.);
     let first = profiles_page(cx, &s, 24);
-    let page = ids::page(Page::Profiles);
-    assert_bar_on_right_edge(cx, s.win, page.clone(), ids::page_scrollbar(Page::Profiles));
-    assert_track_scrolls(cx, s.win, page, ids::PROFILES_LIBRARY);
-    let bar = ids::grid_scrollbar(ids::PROFILES_GRID);
-    assert_bar_beside(cx, s.win, ids::PROFILES_GRID, bar.clone());
-    assert_track_scrolls_virtual(cx, s.win, bar, first);
+    support::scroll::assert_one_bar(
+        cx,
+        s.win,
+        ids::page(Page::Profiles),
+        ids::page_scrollbar(Page::Profiles),
+        ids::PROFILES_GRID,
+        first,
+    );
+}
+
+#[gpui_kit::test]
+fn at_1280x800_the_profiles_page_scrolls_as_one_with_one_bar(cx: &mut TestAppContext) {
+    let env = support::env();
+    let s = support::shell_window(cx, &env, found(&env));
+    resize(cx, &s, 1280., 800.);
+    let first = profiles_page(cx, &s, 24);
+    support::scroll::assert_one_bar(
+        cx,
+        s.win,
+        ids::page(Page::Profiles),
+        ids::page_scrollbar(Page::Profiles),
+        ids::PROFILES_GRID,
+        first,
+    );
 }
 
 #[gpui_kit::test]
@@ -593,17 +623,16 @@ fn at_900x600_the_open_curated_filters_leave_a_card_row(cx: &mut TestAppContext)
         &StoreItemId::Curated("hud00".into()),
     );
     assert_reachable_with_a_card_row(cx, &s, Page::HudStore, &scroll, &controls, card);
-    assert_bar_beside(
+    assert!(!support::present(
         cx,
         s.win,
-        ids::STORE_GRID,
-        ids::grid_scrollbar(ids::STORE_GRID),
-    );
+        ids::grid_scrollbar(ids::STORE_GRID)
+    ));
 }
 
-// At a common size with the filters closed the curated page fits, so only its grid scrolls.
+// At a common size the curated tab scrolls as one page: its toolbar scrolls away with the cards.
 #[gpui_kit::test]
-fn at_1280x800_only_the_curated_grid_scrolls(cx: &mut TestAppContext) {
+fn at_1280x800_the_curated_tab_scrolls_as_one_with_one_bar(cx: &mut TestAppContext) {
     let env = support::env();
     let s = support::shell_window(cx, &env, found(&env));
     seed_curated_huds(&env);
@@ -613,10 +642,14 @@ fn at_1280x800_only_the_curated_grid_scrolls(cx: &mut TestAppContext) {
         StoreKind::CuratedHuds,
         &StoreItemId::Curated("hud00".into()),
     );
-    assert_track_stays(cx, s.win, ids::page(Page::HudStore), card.clone());
-    let bar = ids::grid_scrollbar(ids::STORE_GRID);
-    assert_bar_beside(cx, s.win, ids::STORE_GRID, bar.clone());
-    assert_track_scrolls_virtual(cx, s.win, bar, card);
+    support::scroll::assert_one_bar(
+        cx,
+        s.win,
+        ids::page(Page::HudStore),
+        ids::page_scrollbar(Page::HudStore),
+        ids::STORE_GRID,
+        card,
+    );
 }
 
 /// Seeds 12 hitsounds and opens the Sound Store on them; the most liked, 12, leads.
@@ -663,19 +696,29 @@ fn at_900x600_the_sound_store_filters_leave_a_card_row(cx: &mut TestAppContext) 
     );
     let card = ids::store_card(StoreKind::Sounds, &StoreItemId::GameBanana(GbId::new(12)));
     assert_reachable_with_a_card_row(cx, &s, Page::SoundStore, &scroll, &controls, card);
+    assert!(!support::present(
+        cx,
+        s.win,
+        ids::grid_scrollbar(ids::STORE_GRID)
+    ));
 }
 
 #[gpui_kit::test]
-fn at_1280x800_only_the_sound_store_grid_scrolls(cx: &mut TestAppContext) {
+fn at_1280x800_the_sound_store_scrolls_as_one_with_one_bar(cx: &mut TestAppContext) {
     let env = support::env();
     let s = support::shell_window(cx, &env, found(&env));
     resize(cx, &s, 1280., 800.);
-    open_sound_store(cx, &s, &env);
+    let scroll = open_sound_store(cx, &s, &env);
     let card = ids::store_card(StoreKind::Sounds, &StoreItemId::GameBanana(GbId::new(12)));
-    assert_track_stays(cx, s.win, ids::page(Page::SoundStore), card.clone());
-    let bar = ids::grid_scrollbar(ids::STORE_GRID);
-    assert_bar_beside(cx, s.win, ids::STORE_GRID, bar.clone());
-    assert_track_scrolls_virtual(cx, s.win, bar, card);
+    support::scroll::assert_one_bar(
+        cx,
+        s.win,
+        ids::page(Page::SoundStore),
+        ids::page_scrollbar(Page::SoundStore),
+        ids::STORE_GRID,
+        card,
+    );
+    assert!(scroll.offset().y < px(0.));
 }
 
 /// Two sideways parts of one table sharing an offset: one 300 px wide, one 600 px wide.

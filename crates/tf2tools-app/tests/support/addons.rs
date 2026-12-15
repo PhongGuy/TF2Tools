@@ -77,8 +77,8 @@ pub fn addons_window<V: Render>(
     })
 }
 
-/// A `CatalogueTab` on `section` (a key, or `None` for every section) alone in a window,
-/// returned once its first page landed.
+/// A `CatalogueTab` on `section` (a key, or `None` for every section) in a page scroll div
+/// alone in a window, returned once its first page landed.
 pub fn tab_window(
     cx: &mut TestAppContext,
     env: &super::Env,
@@ -87,9 +87,15 @@ pub fn tab_window(
     seed: impl FnOnce(&super::Env),
 ) -> (AnyWindowHandle, Entity<CatalogueTab>) {
     let section = section.map(|key| AddonSection::by_key(key).unwrap());
-    let (win, tab) = addons_window(cx, env, server, seed, move |window, cx| {
-        CatalogueTab::new(section, window, cx)
+    let (win, page) = addons_window(cx, env, server, seed, move |window, cx| {
+        super::TestPage::around(
+            window,
+            cx,
+            |w, cx| CatalogueTab::new(section, w, cx),
+            CatalogueTab::set_page,
+        )
     });
+    let tab = cx.update(|cx| page.read(cx).child.clone());
     settled(cx, &tab);
     super::settle(cx, win);
     (win, tab)

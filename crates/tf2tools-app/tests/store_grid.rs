@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use gpui_kit::test::TestWindowExt as _;
-use gpui_kit::{AnyWindowHandle, AppContext as _, Entity, Subscription, TestAppContext};
+use gpui_kit::{AnyWindowHandle, AppContext as _, Entity, Subscription, TestAppContext, px};
 use tf2tools_app::ids;
 use tf2tools_app::remote_images::queue::MAX_FETCHES;
 use tf2tools_app::remote_images::{FetchFailure, ImageFetch, ImageKey, RemoteImage, RemoteImages};
@@ -43,12 +43,21 @@ fn loaded(cx: &mut TestAppContext, win: AnyWindowHandle, grid: &Entity<StoreGrid
     support::settle(cx, win);
 }
 
+// Scrolls the page so card row `row` sits at the viewport top.
+fn scroll_to_row(cx: &mut TestAppContext, grid: &Entity<StoreGrid>, row: usize) {
+    cx.update(|cx| {
+        let cards = grid.read(cx).card_grid();
+        let height = cards.row_height().expect("a laid-out grid");
+        cards.set_scrolled_past_top(height * row as f32);
+    });
+}
+
 fn page_to_end(cx: &mut TestAppContext, win: AnyWindowHandle, grid: &Entity<StoreGrid>) {
     for _ in 0..20 {
         if cx.update(|cx| grid.read(cx).is_end()) {
             return;
         }
-        cx.update(|cx| grid.read(cx).card_grid().scroll_handle().scroll_to_bottom());
+        cx.update(|cx| grid.read(cx).card_grid().scroll().scroll_to_bottom());
         support::settle(cx, win);
         loaded(cx, win, grid);
     }
@@ -119,26 +128,58 @@ fn search_waits_out_the_debounce_and_a_new_sort_starts_from_the_top(cx: &mut Tes
     cx.update(|cx| grid.update(cx, |g, cx| g.search_typed(String::new(), cx)));
     cx.executor().advance_clock(SEARCH_DEBOUNCE);
     loaded(cx, win, &grid);
-    cx.update(|cx| {
-        grid.read(cx)
-            .card_grid()
-            .scroll_handle()
-            .scroll_to_item(10, gpui_kit::ScrollStrategy::Top)
-    });
+    scroll_to_row(cx, &grid, 10);
     support::settle(cx, win);
     cx.update(|cx| grid.update(cx, |g, cx| g.set_sort(StoreSort::Newest, cx)));
     loaded(cx, win, &grid);
     assert_eq!(first_id(cx, &grid), 1);
-    let offset = cx.update(|cx| {
-        grid.read(cx)
-            .card_grid()
-            .scroll_handle()
-            .0
-            .borrow()
-            .base_handle
-            .offset()
+    assert_eq!(
+        cx.update(|cx| grid.read(cx).card_grid().scrolled_past_top()),
+        gpui_kit::px(0.)
+    );
+}
+
+// The new query empties the feed, so the page clamps to its top and the player keeps the box
+// they are typing in, as a new query always started from the top.
+#[gpui_kit::test]
+fn a_new_search_while_scrolled_deep_starts_from_the_top_with_the_search_box_in_view(
+    cx: &mut TestAppContext,
+) {
+    let env = support::env();
+    let (win, grid) = open(cx, &env, |env| {
+        support::seed_crosshairs(env, 1..=150, 0, false)
     });
-    assert_eq!(offset.y, gpui_kit::px(0.));
+    loaded(cx, win, &grid);
+    let row = cx
+        .update(|cx| grid.read(cx).card_grid().row_height())
+        .unwrap();
+    cx.update(|cx| grid.read(cx).card_grid().set_scrolled_past_top(row * 10.));
+    support::settle(cx, win);
+    assert!(cx.update(|cx| grid.read(cx).card_grid().scrolled_past_top()) > px(0.));
+    // "Cross 1", "Cross 10" to "Cross 19" and "Cross 100" to "Cross 150": enough to scroll.
+    cx.update(|cx| grid.update(cx, |g, cx| g.search_typed("Cross 1".into(), cx)));
+    cx.executor().advance_clock(SEARCH_DEBOUNCE);
+    loaded(cx, win, &grid);
+    assert_eq!(cx.update(|cx| grid.read(cx).shown()), Some(62));
+    let page = cx.update(|cx| grid.read(cx).card_grid().scroll());
+    assert!(page.max_offset().y > px(0.), "the page can scroll");
+    assert_eq!(
+        cx.update(|cx| grid.read(cx).card_grid().scrolled_past_top()),
+        px(0.)
+    );
+    assert_eq!(cx.update(|cx| grid.read(cx).first_visible_index()), Some(0));
+    assert_eq!(page.offset().y, px(0.));
+    let view = support::bounds_of(cx, win, support::TEST_PAGE).unwrap();
+    let search = support::bounds_of(cx, win, ids::STORE_SEARCH).unwrap();
+    assert!(
+        search.top() >= view.top() - px(1.) && search.bottom() <= view.bottom() + px(1.),
+        "{search:?} vs {view:?}"
+    );
+    assert!(!support::present(
+        cx,
+        win,
+        ids::grid_scrollbar(ids::STORE_GRID)
+    ));
 }
 
 #[gpui_kit::test]
@@ -526,16 +567,7 @@ fn an_external_toolbar_grid_draws_no_toolbar(cx: &mut TestAppContext) {
 }
 
 fn offset_y(cx: &mut TestAppContext, grid: &Entity<StoreGrid>) -> gpui_kit::Pixels {
-    cx.update(|cx| {
-        grid.read(cx)
-            .card_grid()
-            .scroll_handle()
-            .0
-            .borrow()
-            .base_handle
-            .offset()
-            .y
-    })
+    cx.update(|cx| grid.read(cx).card_grid().scroll().offset().y)
 }
 
 #[gpui_kit::test]
@@ -584,12 +616,7 @@ fn a_search_that_ends_on_the_current_text_keeps_the_feed_and_scroll(cx: &mut Tes
         support::seed_crosshairs(env, 1..=150, 0, false)
     });
     loaded(cx, win, &grid);
-    cx.update(|cx| {
-        grid.read(cx)
-            .card_grid()
-            .scroll_handle()
-            .scroll_to_item(10, gpui_kit::ScrollStrategy::Top)
-    });
+    scroll_to_row(cx, &grid, 10);
     // Row 10 is near the end of the first page, so let the next page land first.
     support::settle(cx, win);
     loaded(cx, win, &grid);

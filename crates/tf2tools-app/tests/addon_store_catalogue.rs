@@ -11,6 +11,7 @@ use std::rc::Rc;
 use tf2tools_app::favorites::Favorites;
 use tf2tools_app::ids;
 use tf2tools_app::pages::addon_store::catalogue_tab::CatalogueTab;
+use tf2tools_app::shell::route::Page;
 use tf2tools_app::store_grid::SEARCH_DEBOUNCE;
 use tf2tools_core::AddonSection;
 use tf2tools_core::{GbAddonSort, GbId, StoreItemId, StoreKind};
@@ -405,4 +406,26 @@ fn the_all_build_routes_tag_chips_to_its_handler(cx: &mut TestAppContext) {
     support::click_id(cx, win, ids::store_card_tag(StoreKind::Addons, &item, 0));
     assert_eq!(*seen.borrow(), ["Pack"]);
     assert_eq!(cx.update(|cx| tab.read(cx).tag().map(str::to_owned)), None);
+}
+
+#[gpui_kit::test]
+fn a_long_gamebanana_section_scrolls_the_add_on_store_as_one_with_one_bar(cx: &mut TestAppContext) {
+    let (env, server) = (support::env(), support::StoreServer::start());
+    let rows: Vec<(i64, &str, Option<u32>, i64)> =
+        (1..=60).map(|id| (id, "textures", None, id)).collect();
+    let w = support::addons::window(cx, &env, &server, |env| {
+        seed_gb_addons(env, &rows);
+        mark_synced(env, &["textures"]);
+    });
+    let tab = support::addons::open_section(cx, &w, "textures");
+    let first = shown(cx, &tab)[0];
+    let card = ids::addon_gb_card("textures", GbId::new(first));
+    support::scroll::assert_one_bar(
+        cx,
+        w.win,
+        ids::page(Page::AddonStore),
+        ids::page_scrollbar(Page::AddonStore),
+        ids::ADDON_GRID,
+        card,
+    );
 }

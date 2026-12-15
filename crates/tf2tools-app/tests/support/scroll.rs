@@ -123,19 +123,21 @@ pub fn assert_track_scrolls_virtual(
     }
 }
 
-/// Asserts a press on `area`'s track foot leaves `probe` where it was.
-pub fn assert_track_stays(
+/// Asserts the page `area` scrolls as one: its bar spans its right edge, the grid `grid` has
+/// no bar of its own, and a press on the page track moves `probe` (which may leave the rows built).
+pub fn assert_one_bar(
     cx: &mut TestAppContext,
     win: AnyWindowHandle,
     area: impl Into<ElementId>,
+    page_bar: impl Into<ElementId>,
+    grid: &str,
     probe: impl Into<ElementId>,
 ) {
-    let probe = probe.into();
-    let before = bounds(cx, win, probe.clone());
-    press_track_foot(cx, win, area);
-    assert_eq!(
-        bounds(cx, win, probe),
-        before,
-        "pressing the track foot should not move the probe"
+    let area = area.into();
+    assert_bar_on_right_edge(cx, win, area.clone(), page_bar);
+    assert!(
+        !super::present(cx, win, tf2tools_app::ids::grid_scrollbar(grid)),
+        "the grid {grid} still draws a bar of its own"
     );
+    assert_track_scrolls_virtual(cx, win, area, probe);
 }

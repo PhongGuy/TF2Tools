@@ -9,6 +9,7 @@ use gpui_kit::TestAppContext;
 use gpui_kit::test::TestWindowExt as _;
 use tf2tools_app::audio::AudioCall;
 use tf2tools_app::ids;
+use tf2tools_app::shell::route::Page;
 use tf2tools_core::{GbId, StoreItemId, StoreKind};
 
 const S: StoreKind = StoreKind::Sounds;
@@ -193,10 +194,15 @@ fn seed_many(env: &support::Env, url: &str) {
     support::seed_sounds(env, &rows);
 }
 
-/// The first of the twenty sounds whose card the grid draws.
+/// The first of the twenty sounds whose play button is on screen; the grid also builds a row
+/// past the window's foot.
 fn shown(cx: &mut TestAppContext, w: &support::SoundStoreWindow) -> u64 {
+    let foot = support::viewport(cx, w.win).height;
     (1..=20)
-        .find(|&n| support::present(cx, w.win, ids::store_play(S, &gb(n))))
+        .find(|&n| {
+            support::bounds_of(cx, w.win, ids::store_play(S, &gb(n)))
+                .is_some_and(|play| play.bottom() <= foot)
+        })
         .expect("a drawn card")
 }
 
@@ -246,8 +252,10 @@ fn the_last_row_scrolls_clear_of_the_playing_player(cx: &mut TestAppContext) {
     support::wait_real(cx, "the preview", |_| w.audio.plays().len() == 1);
     for _ in 0..80 {
         let notch = gpui_kit::ScrollDelta::Lines(gpui_kit::point(0., -3.));
-        cx.update_window(w.win, |_, win, cx| win.scroll(ids::STORE_GRID, notch, cx))
-            .unwrap();
+        cx.update_window(w.win, |_, win, cx| {
+            win.scroll(ids::page(Page::SoundStore), notch, cx)
+        })
+        .unwrap();
         cx.run_until_parked();
     }
     let player = support::bounds_of(cx, w.win, ids::SOUND_PLAYER).expect("the player");

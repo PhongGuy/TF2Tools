@@ -6,8 +6,8 @@ use std::rc::Rc;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::{ActiveTheme as _, v_flex};
 use gpui_kit::{
-    App, AppContext as _, Context, Entity, IntoElement, ParentElement as _, Render, Styled as _,
-    Subscription, Window, div, px,
+    App, AppContext as _, Context, Entity, IntoElement, ParentElement as _, Render, ScrollHandle,
+    Styled as _, Subscription, Window, div, px,
 };
 use tf2tools_core::{StoreCard, StoreKind};
 
@@ -54,6 +54,12 @@ impl GameBananaTab {
             downloaded,
             _subscriptions: subscriptions,
         }
+    }
+
+    /// This tab with its cards scrolling in `page`, the HUD Store page's scroll.
+    pub fn in_page(self, page: ScrollHandle, cx: &mut App) -> Self {
+        self.grid.update(cx, |g, _| g.set_page(page));
+        self
     }
 
     /// The store card grid this tab draws and queries.
@@ -107,7 +113,8 @@ impl Render for GameBananaTab {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let has_rows = self.grid.read(cx).total() > Some(0);
         v_flex()
-            .size_full()
+            .w_full()
+            .flex_1()
             .gap_6()
             .child(labelled(
                 div().text_sm().text_color(cx.theme().muted_foreground),
@@ -115,6 +122,6 @@ impl Render for GameBananaTab {
                 tr!("hud_store.gamebanana.source"),
             ))
             .children(sync_banner(KIND, has_rows, cx))
-            .child(div().flex_1().min_h_0().child(self.grid.clone()))
+            .child(self.grid.clone())
     }
 }

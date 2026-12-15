@@ -7,10 +7,7 @@ use gpui_kit::{
     AppContext as _, Bounds, ElementId, Entity, Pixels, ScrollHandle, TestAppContext, point, px,
     size,
 };
-use support::scroll::{
-    assert_bar_beside, assert_bar_on_right_edge, assert_track_scrolls,
-    assert_track_scrolls_virtual, assert_track_stays, bounds,
-};
+use support::scroll::bounds;
 use tf2tools_app::ids;
 use tf2tools_app::pages::sounds::SoundsPage;
 use tf2tools_app::services::Tf2State;
@@ -192,55 +189,36 @@ fn assert_last_row_clears_the_player(
     );
 }
 
-// At 900x600 the page scrolls as a whole to a grid at least one card tall, and at the page's end
-// the grid's last row scrolls clear of the floating player and its toast.
-#[gpui_kit::test]
-fn at_900x600_the_page_scrolls_to_a_card_row_clear_of_the_player(cx: &mut TestAppContext) {
+// At any size the Sounds page scrolls as one, and at its end the last row clears the player.
+fn assert_sounds_scroll_as_one_page(cx: &mut TestAppContext, w: f32, h: f32, n: usize) {
     let env = support::env();
     let s = support::shell_window(cx, &env, Tf2State::Found(tf2(&env)));
     seed_both_slots(&s, &env);
-    let cards = seed_many(&s, &env, 12);
-    resize(cx, &s, 900., 600.);
+    let cards = seed_many(&s, &env, n);
+    resize(cx, &s, w, h);
     let page = open_sounds(cx, &s);
-    let area = ids::page(Page::Sounds);
-    assert_bar_on_right_edge(cx, s.win, area.clone(), ids::page_scrollbar(Page::Sounds));
-    assert_track_scrolls(cx, s.win, area.clone(), ids::SOUNDS_LIBRARY);
-    let bar = ids::grid_scrollbar(ids::SOUNDS_GRID);
-    assert_bar_beside(cx, s.win, ids::SOUNDS_GRID, bar.clone());
-    let scroll = page_scroll(cx, &page);
-    to_end(cx, &s, &scroll);
-    let card = drawn(cx, &s, &cards)[0];
-    let (grid, area) = (bounds(cx, s.win, ids::SOUNDS_GRID), bounds(cx, s.win, area));
-    assert!(
-        grid.size.height >= card.size.height && grid.bottom() <= area.bottom() + px(1.),
-        "the grid {grid:?} shows no full {card:?} row in the page {area:?}"
+    support::scroll::assert_one_bar(
+        cx,
+        s.win,
+        ids::page(Page::Sounds),
+        ids::page_scrollbar(Page::Sounds),
+        ids::SOUNDS_GRID,
+        ids::SOUNDS_LIBRARY,
     );
-    let first = cards
-        .iter()
-        .find(|id| support::present(cx, s.win, (*id).clone()))
-        .unwrap()
-        .clone();
-    assert_track_scrolls_virtual(cx, s.win, bar, first);
+    assert_eq!(
+        page_scroll(cx, &page).offset(),
+        grid_scroll(cx, &page).offset(),
+        "the grid moves with the page handle"
+    );
     assert_last_row_clears_the_player(cx, &s, &page, &cards);
 }
 
-// At a common size the page fits and the grid runs to the page's 48 px margin, as on HUDs; only
-// the grid's bar shows, and its last row still scrolls clear of the player.
 #[gpui_kit::test]
-fn at_1280x800_only_the_sounds_grid_scrolls(cx: &mut TestAppContext) {
-    let env = support::env();
-    let s = support::shell_window(cx, &env, Tf2State::Found(tf2(&env)));
-    let cards = seed_many(&s, &env, 24);
-    resize(cx, &s, 1280., 800.);
-    let page = open_sounds(cx, &s);
-    let bar = ids::grid_scrollbar(ids::SOUNDS_GRID);
-    assert_bar_beside(cx, s.win, ids::SOUNDS_GRID, bar.clone());
-    assert_track_stays(cx, s.win, ids::page(Page::Sounds), ids::SOUNDS_LIBRARY);
-    let grid = bounds(cx, s.win, ids::SOUNDS_GRID);
-    assert!(
-        grid.bottom() >= px(800. - 48. - 1.),
-        "the grid {grid:?} stops short of the window's 48 px margin"
-    );
-    assert_track_scrolls_virtual(cx, s.win, bar, cards[0].clone());
-    assert_last_row_clears_the_player(cx, &s, &page, &cards);
+fn at_900x600_the_sounds_page_scrolls_as_one_clear_of_the_player(cx: &mut TestAppContext) {
+    assert_sounds_scroll_as_one_page(cx, 900., 600., 12);
+}
+
+#[gpui_kit::test]
+fn at_1280x800_the_sounds_page_scrolls_as_one_clear_of_the_player(cx: &mut TestAppContext) {
+    assert_sounds_scroll_as_one_page(cx, 1280., 800., 24);
 }
