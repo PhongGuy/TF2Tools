@@ -356,15 +356,20 @@ impl CardGrid {
         height: impl Fn(Pixels) -> Pixels + 'static,
         card: impl Fn(usize, Pixels, &mut Window, &mut App) -> AnyElement + 'static,
     ) -> AnyElement {
-        // Besides the width, the canvas records where the grid starts in the page's content,
-        // which the row range and the scroll helpers measure from.
+        // Besides the width, the canvas records where the grid starts in the page's content.
+        // The rows were built at layout from the page's offset, viewport height and that top;
+        // by prepaint the page has clamped its offset, so any change there needs another frame.
         let measured = Rc::clone(&self.width);
         let top = Rc::clone(&self.top);
         let watched = page.clone();
+        let built_from: Rc<Cell<Option<(Pixels, Pixels, Pixels)>>> = Rc::default();
+        let seen = Rc::clone(&built_from);
         let watch = canvas(
             move |bounds, window, _| {
                 let grid_top = bounds.top() - watched.bounds().top() - watched.offset().y;
-                if measured.get() != bounds.size.width || top.get() != grid_top {
+                let now = (watched.offset().y, watched.bounds().size.height, grid_top);
+                let moved = seen.get().is_some_and(|built| built != now);
+                if measured.get() != bounds.size.width || top.get() != grid_top || moved {
                     measured.set(bounds.size.width);
                     top.set(grid_top);
                     window.request_animation_frame();
@@ -388,12 +393,14 @@ impl CardGrid {
         let top = Rc::clone(&self.top);
         let rendered = Rc::clone(&self.rendered);
         let built = LazyRows::new(move |window, cx| {
-            let scroll_y = -page.offset().y;
-            let view_height = match page.bounds().size.height {
+            let offset_y = page.offset().y;
+            let page_height = page.bounds().size.height;
+            built_from.set(Some((offset_y, page_height, top.get())));
+            let view_height = match page_height {
                 h if h > px(0.) => h,
                 _ => window.viewport_size().height,
             };
-            let local = scroll_y - top.get();
+            let local = -offset_y - top.get();
             let start = ((local / row_height).floor() as isize - 1).clamp(0, rows as isize);
             let end = ((local + view_height) / row_height).ceil() as isize + 1;
             let end = end.clamp(start, rows as isize);
