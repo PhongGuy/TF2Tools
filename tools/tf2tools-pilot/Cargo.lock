@@ -3022,14 +3022,15 @@ dependencies = [
 
 [[package]]
 name = "gpui-pilot-host"
-version = "0.15.4"
-source = "git+https://github.com/PhongGuy/gpui-pilot?tag=v0.15.4#a8a44aea6b1217159df2a80c7ce563d027f29465"
+version = "0.15.6"
+source = "git+https://github.com/PhongGuy/gpui-pilot?tag=v0.15.6#35be6a1e5b439b28967a8b8a96437d7caa6bd979"
 dependencies = [
  "anyhow",
  "async-task",
  "futures",
  "gpui-kit",
  "gpui-pilot-protocol",
+ "gpui-pre",
  "image",
  "libc",
  "raw-window-handle",
@@ -3038,8 +3039,8 @@ dependencies = [
 
 [[package]]
 name = "gpui-pilot-protocol"
-version = "0.15.4"
-source = "git+https://github.com/PhongGuy/gpui-pilot?tag=v0.15.4#a8a44aea6b1217159df2a80c7ce563d027f29465"
+version = "0.15.6"
+source = "git+https://github.com/PhongGuy/gpui-pilot?tag=v0.15.6#35be6a1e5b439b28967a8b8a96437d7caa6bd979"
 dependencies = [
  "serde",
  "serde_json",
@@ -3058,6 +3059,7 @@ dependencies = [
  "async-task",
  "backtrace",
  "bitflags 2.13.2",
+ "criterion",
  "derive_more",
  "embed-resource",
  "etagere",
