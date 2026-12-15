@@ -151,7 +151,7 @@ fn assert_wheeled_to_end(w: f32, h: f32, cx: &mut TestAppContext) {
     );
 }
 
-// Too short for the lead and a card row, the whole page scrolls: the lead leaves entirely.
+// In a short window the whole page scrolls: wheeled to the end, the lead leaves entirely.
 #[gpui_kit::test]
 fn at_800x600_wheeling_the_grid_scrolls_the_lead_wholly_away(cx: &mut TestAppContext) {
     assert_wheeled_to_end(800., 600., cx);

@@ -193,7 +193,7 @@ pub struct HudsPage {
     gallery_pending: bool,
     search: Entity<InputState>,
     grid: CardGrid,
-    /// The page's own scroll, which moves only in a window too short for the page.
+    /// The page's scroll, which the grid virtualizes against, so header and cards move as one.
     scroll: ScrollHandle,
     /// Whether files from the desktop are dragged over the page, to show the drop target.
     file_drop: FileDrop,

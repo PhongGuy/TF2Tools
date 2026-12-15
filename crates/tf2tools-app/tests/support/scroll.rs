@@ -123,23 +123,6 @@ pub fn assert_track_scrolls_virtual(
     }
 }
 
-/// Asserts a press on `area`'s track foot leaves `probe` where it was.
-pub fn assert_track_stays(
-    cx: &mut TestAppContext,
-    win: AnyWindowHandle,
-    area: impl Into<ElementId>,
-    probe: impl Into<ElementId>,
-) {
-    let probe = probe.into();
-    let before = bounds(cx, win, probe.clone());
-    press_track_foot(cx, win, area);
-    assert_eq!(
-        bounds(cx, win, probe),
-        before,
-        "pressing the track foot should not move the probe"
-    );
-}
-
 /// Asserts the page `area` scrolls as one: its bar spans its right edge, the grid `grid` has
 /// no bar of its own, and a press on the page track moves `probe` (which may leave the rows built).
 pub fn assert_one_bar(

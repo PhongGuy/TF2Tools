@@ -536,7 +536,7 @@ fn scrolled_past_top_reads_and_moves_the_page_from_the_grid_top(cx: &mut TestApp
 }
 
 #[gpui_kit::test]
-fn a_page_less_grid_renders_every_row_and_its_scroll_helpers_do_nothing(cx: &mut TestAppContext) {
+fn a_page_less_grids_scroll_helpers_do_nothing(cx: &mut TestAppContext) {
     support::init(cx);
     let grid = CardGrid::new("page-less");
     assert_eq!(grid.scrolled_past_top(), px(0.));

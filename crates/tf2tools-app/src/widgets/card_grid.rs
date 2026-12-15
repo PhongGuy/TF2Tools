@@ -154,6 +154,7 @@ impl CardGrid {
         self
     }
 
+    /// Like `in_page`, for a grid already built.
     pub fn set_page(&mut self, page: ScrollHandle) {
         self.page = Some(page);
     }
@@ -219,7 +220,7 @@ impl CardGrid {
     }
 
     /// One row's height, a card of `height(cell width)` plus the gap, at the last measured
-    /// width; known before any card is drawn, so a page can floor the grid at one row.
+    /// width; known before any card is drawn, so a page can floor its empty or loading box.
     pub fn row_height_for(&self, height: impl Fn(Pixels) -> Pixels) -> Pixels {
         height(cell_width(self.width.get(), self.columns())) + GRID_GAP
     }
