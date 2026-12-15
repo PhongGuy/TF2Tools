@@ -101,7 +101,7 @@ fn at_900x600_the_page_scrolls_as_one_to_its_last_card(cx: &mut TestAppContext) 
     );
 }
 
-// Wheels over the grid, as a player does, until the grid stops at its last row.
+// Wheels over the page, as a player does, until the page stops at the grid's last row.
 fn wheel_grid_to_end(cx: &mut TestAppContext, s: &support::ShellWindow, grid: &ScrollHandle) {
     for _ in 0..400 {
         if grid.offset().y <= -grid.max_offset().y {
@@ -121,9 +121,9 @@ fn wheel_grid_to_end(cx: &mut TestAppContext, s: &support::ShellWindow, grid: &S
     panic!("the grid never reached its end");
 }
 
-// Wheeled to the last profile, the lead is either all in view (`lead_stays`) or all scrolled
-// away, never cut by the header, and the last card ends at the page's bottom padding.
-fn assert_wheeled_to_end(w: f32, h: f32, lead_stays: bool, cx: &mut TestAppContext) {
+// Wheeled to the last profile, the lead has scrolled wholly away, never cut by the header, and
+// the last card ends at the page's bottom padding.
+fn assert_wheeled_to_end(w: f32, h: f32, cx: &mut TestAppContext) {
     let env = support::env();
     let found = Tf2State::Found(Tf2Install::from_path(&env.game).unwrap());
     let s = support::shell_window(cx, &env, found);
@@ -135,17 +135,10 @@ fn assert_wheeled_to_end(w: f32, h: f32, lead_stays: bool, cx: &mut TestAppConte
         bounds(cx, s.win, ids::page(Page::Profiles)),
         bounds(cx, s.win, ids::PROFILES_LEAD),
     );
-    if lead_stays {
-        assert!(
-            lead.top() >= area.top(),
-            "at {w}x{h} the lead {lead:?} is cut by {area:?}"
-        );
-    } else {
-        assert!(
-            lead.bottom() <= area.top(),
-            "at {w}x{h} the lead {lead:?} still shows in {area:?}"
-        );
-    }
+    assert!(
+        lead.bottom() <= area.top(),
+        "at {w}x{h} the lead {lead:?} still shows in {area:?}"
+    );
     let last = drawn(cx, &s, &cards)
         .into_iter()
         .map(|b| b.bottom())
@@ -161,11 +154,11 @@ fn assert_wheeled_to_end(w: f32, h: f32, lead_stays: bool, cx: &mut TestAppConte
 // Too short for the lead and a card row, the whole page scrolls: the lead leaves entirely.
 #[gpui_kit::test]
 fn at_800x600_wheeling_the_grid_scrolls_the_lead_wholly_away(cx: &mut TestAppContext) {
-    assert_wheeled_to_end(800., 600., false, cx);
+    assert_wheeled_to_end(800., 600., cx);
 }
 
 // At a common size the whole page scrolls too: wheeled to the end, the lead has left entirely.
 #[gpui_kit::test]
 fn at_1280x800_wheeling_the_grid_scrolls_the_lead_wholly_away(cx: &mut TestAppContext) {
-    assert_wheeled_to_end(1280., 800., false, cx);
+    assert_wheeled_to_end(1280., 800., cx);
 }
