@@ -7,7 +7,6 @@ pub mod editor_model;
 pub mod model;
 pub mod probe;
 
-use std::cell::Cell;
 use std::collections::HashMap;
 use std::ops::Range;
 use std::rc::Rc;
@@ -23,7 +22,7 @@ use gpui_kit::{
     AnyElement, AnyWindowHandle, App, AppContext as _, AsyncApp, Context, Entity, EventEmitter,
     FontWeight, InteractiveElement as _, IntoElement, ParentElement as _, Pixels, Render,
     ScrollHandle, SharedString, StatefulInteractiveElement as _, Styled as _, Subscription,
-    TestSupportExt as _, WeakEntity, Window, canvas, div, px,
+    TestSupportExt as _, WeakEntity, Window, div, px,
 };
 
 use tf2tools_core::{
@@ -65,7 +64,7 @@ use crate::shell::route::{NavigateTo, Page};
 use crate::shell::toast::{ToastKind, toast, toast_error};
 use crate::store_detail::{DetailItem, open_detail};
 use crate::store_download::StoreDownloads;
-use crate::widgets::card_grid::CardGrid;
+use crate::widgets::card_grid::{CardGrid, fill_unless_grid};
 use crate::widgets::dialog_frame::DialogFrame;
 use crate::widgets::scroll::{scroll_area, scroll_beside};
 
@@ -85,8 +84,6 @@ const SUMMARY_WIDTH: Pixels = px(520.);
 const SUMMARY_LABEL_WIDTH: Pixels = px(96.);
 // The summary's rows scroll past this, so a long list of missing crosshairs still fits 800x600.
 const SUMMARY_ROWS_MAX: Pixels = px(320.);
-// How much of the next card row the grid's floor shows, so a one-column window reads as a list.
-const NEXT_ROW_PEEK: Pixels = px(48.);
 
 // A lone column's picture stops here, so at 800x600 the first card fits whole under the lead.
 const SINGLE_COLUMN_PICTURE_MAX: Pixels = px(124.);
@@ -142,10 +139,8 @@ pub struct ProfilesPage {
     applying: Option<ProfileId>,
     view: View,
     grid: CardGrid,
-    /// The page's own scroll, which moves only in a window too short for the page.
+    /// The page's own scroll, which moves the lead and the grid together.
     scroll: ScrollHandle,
-    /// Last frame's library top within the scrolled content and the page's height.
-    library_at: Rc<Cell<(Pixels, Pixels)>>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -182,7 +177,11 @@ impl ProfilesPage {
                 images.update(cx, |images, cx| images.want(&released, Vec::new(), cx));
             }));
         }
-        let mut grid = CardGrid::new(ids::PROFILES_GRID).with_min_card_width(MIN_CARD_WIDTH);
+        // The grid scrolls with the page, so the lead scrolls away above the cards.
+        let scroll = ScrollHandle::new();
+        let mut grid = CardGrid::new(ids::PROFILES_GRID)
+            .with_min_card_width(MIN_CARD_WIDTH)
+            .in_page(scroll.clone());
         let this = cx.entity().downgrade();
         grid.on_visible(move |range, cx| {
             let _ = this.update(cx, |page, cx| {
@@ -206,8 +205,7 @@ impl ProfilesPage {
             applying: None,
             view: View::Grid,
             grid,
-            scroll: ScrollHandle::new(),
-            library_at: Rc::default(),
+            scroll,
             _subscriptions: subscriptions,
         };
         page.reload(cx);
@@ -234,9 +232,9 @@ impl ProfilesPage {
         self.scroll.clone()
     }
 
-    /// The profile grid's scroll handle; its offset is what the grid drew.
+    /// The handle that moves the profile cards: the page's own, since the grid scrolls with it.
     pub fn grid_scroll(&self) -> ScrollHandle {
-        self.grid.scroll_handle().0.borrow().base_handle.clone()
+        self.grid.scroll()
     }
 
     /// The name of the loaded profile, other than `except`, that already has `name` (any case).
@@ -1625,6 +1623,8 @@ impl ProfilesPage {
     // The lead line beside New profile, then the library box: the empty state or the grid.
     fn library(&self, has_tf2: bool, busy: bool, cx: &mut Context<Self>) -> impl IntoElement {
         let columns = self.grid.columns();
+        let grid_shown = self.loaded && !self.profiles.is_empty();
+        let floor = self.grid.row_height_for(|w| card_height(w, columns));
         let body = if !self.loaded {
             None
         } else if self.profiles.is_empty() {
@@ -1656,25 +1656,8 @@ impl ProfilesPage {
             ))
         };
         let lead = tr!("profiles.lead");
-        // The library box's top in the scrolled content and the page's height, measured each
-        // frame; a change asks for another, since the floor below reads them.
-        let (measured, page) = (Rc::clone(&self.library_at), self.scroll.clone());
-        let watch = canvas(
-            move |bounds, window, _| {
-                let page_bounds = page.bounds();
-                let top = bounds.origin.y - page_bounds.origin.y - page.offset().y;
-                let at = (top, page_bounds.size.height);
-                if measured.get() != at {
-                    measured.set(at);
-                    window.request_animation_frame();
-                }
-            },
-            |_, _, _, _| {},
-        )
-        .absolute()
-        .size_full();
         v_flex()
-            .flex_1()
+            .map(|library| fill_unless_grid(library, grid_shown, floor))
             .gap_4()
             .child(
                 h_flex()
@@ -1713,24 +1696,9 @@ impl ProfilesPage {
                 div()
                     .id(ids::PROFILES_LIBRARY)
                     .test_support()
-                    .relative()
-                    .flex_1()
-                    .min_h(self.library_floor(columns))
-                    .child(watch)
+                    .map(|library| fill_unless_grid(library, grid_shown, floor))
                     .children(body),
             )
-    }
-
-    // One card row and the top of the next at least. A window too short for that under the lead
-    // fills the page with the library, so the page scrolls the lead wholly away, never halfway.
-    fn library_floor(&self, columns: usize) -> Pixels {
-        let floor = self.grid.row_height_for(|w| card_height(w, columns)) + NEXT_ROW_PEEK;
-        let (top, height) = self.library_at.get();
-        if height > px(0.) && height - top - CONTENT_PADDING < floor {
-            floor.max(height - CONTENT_PADDING)
-        } else {
-            floor
-        }
     }
 }
 

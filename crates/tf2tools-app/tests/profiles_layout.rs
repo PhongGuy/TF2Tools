@@ -9,8 +9,7 @@ use gpui_kit::{
     point, px, size,
 };
 use support::scroll::{
-    assert_bar_beside, assert_bar_on_right_edge, assert_clear_of_bar, assert_track_scrolls,
-    assert_track_scrolls_virtual, bounds,
+    assert_bar_on_right_edge, assert_clear_of_bar, assert_track_scrolls, bounds,
 };
 use tf2tools_app::ids;
 use tf2tools_app::pages::profiles::ProfilesPage;
@@ -65,10 +64,10 @@ fn to_end(cx: &mut TestAppContext, s: &support::ShellWindow, scroll: &ScrollHand
     support::settle(cx, s.win);
 }
 
-// At 900x600 the page scrolls as a whole to a grid at least one card tall, the grid scrolls to its
-// own last card, and the library row stays clear of the page's bar.
+// At 900x600 the page scrolls as one to its last card, with the lead and controls clear of
+// the page's bar and no bar of the grid's own.
 #[gpui_kit::test]
-fn at_900x600_the_page_scrolls_to_a_whole_card_row(cx: &mut TestAppContext) {
+fn at_900x600_the_page_scrolls_as_one_to_its_last_card(cx: &mut TestAppContext) {
     let env = support::env();
     let found = Tf2State::Found(Tf2Install::from_path(&env.game).unwrap());
     let s = support::shell_window(cx, &env, found);
@@ -80,35 +79,25 @@ fn at_900x600_the_page_scrolls_to_a_whole_card_row(cx: &mut TestAppContext) {
     for control in [ids::PROFILES_LEAD, ids::PROFILES_NEW] {
         assert_clear_of_bar(cx, s.win, control, page_bar.clone());
     }
-    assert_track_scrolls(cx, s.win, area.clone(), ids::PROFILES_LIBRARY);
-    let bar = ids::grid_scrollbar(ids::PROFILES_GRID);
-    assert_bar_beside(cx, s.win, ids::PROFILES_GRID, bar.clone());
-    let scroll = cx.update(|cx| page.read(cx).page_scroll());
-    to_end(cx, &s, &scroll);
-    let (grid, card, area) = (
-        bounds(cx, s.win, ids::PROFILES_GRID),
-        drawn(cx, &s, &cards)[0],
-        bounds(cx, s.win, area),
-    );
     assert!(
-        grid.size.height >= card.size.height && grid.bottom() <= area.bottom() + px(1.),
-        "the grid {grid:?} shows no full {card:?} row in the page {area:?}"
+        !support::present(cx, s.win, ids::grid_scrollbar(ids::PROFILES_GRID)),
+        "the profiles grid still draws a bar of its own"
     );
-    let first = cards
-        .iter()
-        .find(|id| support::present(cx, s.win, (*id).clone()))
-        .unwrap()
-        .clone();
-    assert_track_scrolls_virtual(cx, s.win, bar, first);
-    let grid_scroll = cx.update(|cx| page.read(cx).grid_scroll());
-    to_end(cx, &s, &grid_scroll);
+    assert_track_scrolls(cx, s.win, area.clone(), ids::PROFILES_LIBRARY);
+    let scroll = cx.update(|cx| page.read(cx).page_scroll());
+    assert_eq!(
+        scroll.offset(),
+        cx.update(|cx| page.read(cx).grid_scroll()).offset()
+    );
+    to_end(cx, &s, &scroll);
+    let area = bounds(cx, s.win, area);
     let last = drawn(cx, &s, &cards)
         .into_iter()
         .map(|b| b.bottom())
         .fold(px(0.), Pixels::max);
     assert!(
-        last <= grid.bottom() + px(1.),
-        "the last row ends at {last:?}, below the grid {grid:?}"
+        last <= area.bottom() + px(1.) && last > area.top(),
+        "the last row ends at {last:?}, outside the page {area:?}"
     );
 }
 
@@ -118,8 +107,13 @@ fn wheel_grid_to_end(cx: &mut TestAppContext, s: &support::ShellWindow, grid: &S
         if grid.offset().y <= -grid.max_offset().y {
             return;
         }
+        // Over the page, since the grid block runs past the window and the kit wheels at its centre.
         cx.update_window(s.win, |_, w, cx| {
-            w.scroll(ids::PROFILES_GRID, ScrollDelta::Lines(point(0., -3.)), cx)
+            w.scroll(
+                ids::page(Page::Profiles),
+                ScrollDelta::Lines(point(0., -3.)),
+                cx,
+            )
         })
         .unwrap();
         support::settle(cx, s.win);
@@ -170,8 +164,8 @@ fn at_800x600_wheeling_the_grid_scrolls_the_lead_wholly_away(cx: &mut TestAppCon
     assert_wheeled_to_end(800., 600., false, cx);
 }
 
-// At a common size the page fits, so the lead stays and only the grid scrolls.
+// At a common size the whole page scrolls too: wheeled to the end, the lead has left entirely.
 #[gpui_kit::test]
-fn at_1280x800_wheeling_the_grid_keeps_the_lead_whole(cx: &mut TestAppContext) {
-    assert_wheeled_to_end(1280., 800., true, cx);
+fn at_1280x800_wheeling_the_grid_scrolls_the_lead_wholly_away(cx: &mut TestAppContext) {
+    assert_wheeled_to_end(1280., 800., false, cx);
 }

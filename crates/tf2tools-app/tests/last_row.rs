@@ -113,7 +113,8 @@ fn the_sounds_grid_scrolls_its_last_row_into_view(cx: &mut TestAppContext) {
     support::wait_real(cx, "Sounds to load", |cx| {
         cx.update(|cx| page.read(cx).is_loaded() && page.read(cx).player().read(cx).is_ready())
     });
-    wheel_to_end(cx, &s, ids::SOUNDS_GRID);
+    // Over the page, since the grid block runs past the window and the kit wheels at its centre.
+    wheel_to_end(cx, &s, ids::page(Page::Sounds));
     assert!(
         support::present(cx, s.win, ids::SOUND_PLAYER),
         "the page shows the player"

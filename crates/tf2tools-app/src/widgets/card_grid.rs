@@ -24,6 +24,17 @@ pub const GRID_GAP: Pixels = px(16.);
 /// because `Pixels` arithmetic is not const; tests/card_grid.rs pins the sum.
 pub const SHELL_CHROME_WIDTH: Pixels = px(352.);
 
+/// Sizes a page's library box: around a page-mode grid it is as tall as its content, so the page
+/// scrolls the grid; around an empty or loading state it fills the rest of the page down to
+/// `floor`, so a state that just fits never adds a page bar.
+pub fn fill_unless_grid<E: Styled>(library: E, grid_shown: bool, floor: Pixels) -> E {
+    if grid_shown {
+        library.flex_none()
+    } else {
+        library.flex_1().min_h(floor)
+    }
+}
+
 /// Columns for a grid `width` wide: v5's sm / lg viewport breakpoints (640 / 1024 px) less
 /// the shell chrome, so 1 below 288 px, 2 below 672 px, else 3.
 pub fn columns_for(width: Pixels) -> usize {
