@@ -14,8 +14,9 @@ use gpui_kit::component::{ActiveTheme as _, IndexPath, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, Entity, FontWeight, InteractiveElement as _,
-    IntoElement, ParentElement as _, Render, SharedString, StatefulInteractiveElement as _,
-    Styled as _, Subscription, Task, TestSupportExt as _, WeakEntity, Window, div, point, px,
+    IntoElement, ParentElement as _, Render, ScrollHandle, SharedString,
+    StatefulInteractiveElement as _, Styled as _, Subscription, Task, TestSupportExt as _,
+    WeakEntity, Window, div, px,
 };
 use tf2tools_core::{
     AddonCategory, AddonSection, Favorite, GbAddonCard, GbAddonCursor, GbAddonQuery, GbAddonSort,
@@ -353,6 +354,11 @@ impl CatalogueTab {
         let mut tab = Self::new(None, window, cx);
         tab.on_tag = Some(on_tag);
         tab
+    }
+
+    /// Virtualizes the cards against `page`, the scroll handle of the page div this tab sits in.
+    pub fn set_page(&mut self, page: ScrollHandle) {
+        self.grid.set_page(page);
     }
 
     /// The section listed; `None` lists every section.
@@ -698,12 +704,7 @@ impl CatalogueTab {
         self.total = None;
         self.error = None;
         self.grid.rearm();
-        self.grid
-            .scroll_handle()
-            .0
-            .borrow()
-            .base_handle
-            .set_offset(point(px(0.), px(0.)));
+        self.grid.reset_scroll();
         self.visible = 0..0;
         self.next_page(cx);
         cx.notify();
@@ -910,14 +911,13 @@ impl CatalogueTab {
         if generation != self.feed.generation() {
             return false;
         }
-        let handle = self.grid.scroll_handle().0.borrow().base_handle.clone();
-        let offset = handle.offset();
+        let past_top = self.grid.scrolled_past_top();
         let old: Vec<GbId> = self.feed.items().iter().map(FeedItem::feed_id).collect();
         let new: Vec<GbId> = items.iter().map(FeedItem::feed_id).collect();
         // Before the first paint there is no row height to anchor by, and nothing scrolled.
         let scroll_y = self.grid.row_height().map(|row_height| {
             anchored_scroll(
-                -f32::from(offset.y),
+                f32::from(past_top),
                 f32::from(row_height),
                 self.grid.columns(),
                 &old,
@@ -927,7 +927,7 @@ impl CatalogueTab {
         self.feed.reloaded(generation, items, end);
         self.loaded = true;
         if let Some(scroll_y) = scroll_y {
-            handle.set_offset(point(offset.x, px(-scroll_y)));
+            self.grid.set_scrolled_past_top(px(scroll_y));
         }
         self.want_thumbnails(cx);
         true
@@ -935,7 +935,7 @@ impl CatalogueTab {
 
     // The index of the first card of the first visible row, once the grid has laid out.
     fn first_visible_index(&self) -> Option<usize> {
-        let scroll_y = -f32::from(self.grid.scroll_handle().0.borrow().base_handle.offset().y);
+        let scroll_y = f32::from(self.grid.scrolled_past_top());
         self.grid.row_height().and_then(|row_height| {
             first_visible(scroll_y, f32::from(row_height), self.grid.columns())
         })
@@ -1130,13 +1130,12 @@ impl CatalogueTab {
     // banner, or its failure with Retry), no starred add-on, a tag with a Clear button, or the
     // filters.
     fn body(&self, window: &Window, cx: &mut Context<Self>) -> Option<AnyElement> {
+        // The cards scroll with the page, so the grid is as tall as its rows.
         if !self.feed.items().is_empty() {
-            let row = self.grid.row_height_for(|w| card_height(w, true));
             return Some(
                 div()
                     .id(ids::ADDON_GRID_AREA)
-                    .flex_1()
-                    .min_h(row)
+                    .flex_none()
                     .on_hover(
                         cx.listener(|tab, over: &bool, _, cx| tab.set_pointer_over(*over, cx)),
                     )
@@ -1358,8 +1357,11 @@ impl Render for CatalogueTab {
             )
         });
         let banner = addons_sync_banner(!self.feed.items().is_empty(), cx);
+        // The tab grows to fit its toolbar and the grid or the empty card; the Add-on Store
+        // page scrolls it, the cards included.
         v_flex()
-            .size_full()
+            .w_full()
+            .flex_1()
             .gap_6()
             .child(toolbar)
             .children(banner)

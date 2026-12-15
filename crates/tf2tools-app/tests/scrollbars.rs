@@ -595,17 +595,16 @@ fn at_900x600_the_open_curated_filters_leave_a_card_row(cx: &mut TestAppContext)
         &StoreItemId::Curated("hud00".into()),
     );
     assert_reachable_with_a_card_row(cx, &s, Page::HudStore, &scroll, &controls, card);
-    assert_bar_beside(
+    assert!(!support::present(
         cx,
         s.win,
-        ids::STORE_GRID,
-        ids::grid_scrollbar(ids::STORE_GRID),
-    );
+        ids::grid_scrollbar(ids::STORE_GRID)
+    ));
 }
 
-// At a common size with the filters closed the curated page fits, so only its grid scrolls.
+// At a common size the curated tab scrolls as one page: its toolbar scrolls away with the cards.
 #[gpui_kit::test]
-fn at_1280x800_only_the_curated_grid_scrolls(cx: &mut TestAppContext) {
+fn at_1280x800_the_curated_tab_scrolls_as_one_with_one_bar(cx: &mut TestAppContext) {
     let env = support::env();
     let s = support::shell_window(cx, &env, found(&env));
     seed_curated_huds(&env);
@@ -615,10 +614,14 @@ fn at_1280x800_only_the_curated_grid_scrolls(cx: &mut TestAppContext) {
         StoreKind::CuratedHuds,
         &StoreItemId::Curated("hud00".into()),
     );
-    assert_track_stays(cx, s.win, ids::page(Page::HudStore), card.clone());
-    let bar = ids::grid_scrollbar(ids::STORE_GRID);
-    assert_bar_beside(cx, s.win, ids::STORE_GRID, bar.clone());
-    assert_track_scrolls_virtual(cx, s.win, bar, card);
+    support::scroll::assert_one_bar(
+        cx,
+        s.win,
+        ids::page(Page::HudStore),
+        ids::page_scrollbar(Page::HudStore),
+        ids::STORE_GRID,
+        card,
+    );
 }
 
 /// Seeds 12 hitsounds and opens the Sound Store on them; the most liked, 12, leads.

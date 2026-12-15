@@ -1,7 +1,6 @@
 //! The HUD Store's Curated tab: every hud-db HUD read once, filtered in memory with v5's
 //! toolbar, on a virtualized card grid.
 
-use std::cell::Cell;
 use std::collections::{BTreeSet, HashSet};
 use std::ops::Range;
 use std::rc::Rc;
@@ -18,7 +17,7 @@ use gpui_kit::{
     AnyElement, App, AppContext as _, Context, Entity, FontWeight, InteractiveElement as _,
     IntoElement, ObjectFit, ParentElement as _, Pixels, Render, ScrollHandle, SharedString,
     StatefulInteractiveElement as _, Styled as _, StyledImage as _, Subscription, Task,
-    TestSupportExt as _, Window, canvas, div, img, px,
+    TestSupportExt as _, Window, div, img, px,
 };
 use tf2tools_core::{Favorite, Provenance, StoreItemId, StoreKind};
 
@@ -34,13 +33,14 @@ use crate::pages::common::{
 };
 use crate::remote_images::{ImageKey, RemoteImage, RemoteImages};
 use crate::services::{OpError, run_blocking};
-use crate::shell::CONTENT_PADDING;
 use crate::store_detail::{DetailItem, OnTag, open_detail};
 use crate::store_download::{DownloadEvent, StoreDownloads, download_button};
 use crate::store_messages::read_failed;
 use crate::sync::{SyncEvent, sync_hub};
 use crate::widgets::Named as _;
-use crate::widgets::card_grid::{CardGrid, SHELL_CHROME_WIDTH, columns_for_store};
+use crate::widgets::card_grid::{
+    CardGrid, SHELL_CHROME_WIDTH, columns_for_store, fill_unless_grid,
+};
 use crate::widgets::labelled;
 use crate::widgets::search::search_input;
 use crate::widgets::store_error::store_error_line;
@@ -100,10 +100,6 @@ pub struct CuratedTab {
     /// Set while the HUD Store is away; the tab then holds its reloads and image wants.
     hidden: bool,
     on_facet: OnFacet,
-    /// The HUD Store page's scroll, which the grid's floor is measured against.
-    page_scroll: Option<ScrollHandle>,
-    /// Last frame's grid top within the scrolled page and the page's height.
-    grid_at: Rc<Cell<(Pixels, Pixels)>>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -204,55 +200,16 @@ impl CuratedTab {
             load: None,
             hidden: false,
             on_facet,
-            page_scroll: None,
-            grid_at: Rc::default(),
             _subscriptions: subscriptions,
         };
         tab.reload(cx);
         tab
     }
 
-    /// Measures the grid against `scroll`, the page's scroll, so a page too short for the
-    /// toolbar and a card row gives the grid the page's whole height.
-    pub fn in_page(self, scroll: ScrollHandle) -> Self {
-        Self {
-            page_scroll: Some(scroll),
-            ..self
-        }
-    }
-
-    // One card row at least. When the open filters leave less than that under them, the grid
-    // takes the page's height, so scrolling the page to its end shows the whole grid.
-    fn grid_floor(&self) -> Pixels {
-        let floor = self.grid.row_height_for(card_height);
-        let (top, height) = self.grid_at.get();
-        if height > px(0.) && height - top - CONTENT_PADDING < floor {
-            floor.max(height - CONTENT_PADDING)
-        } else {
-            floor
-        }
-    }
-
-    // A canvas over the grid box recording its top in the scrolled page and the page's height;
-    // a change asks for another frame, since the floor reads them.
-    fn grid_watch(&self) -> Option<impl IntoElement> {
-        let (measured, page) = (Rc::clone(&self.grid_at), self.page_scroll.clone()?);
-        Some(
-            canvas(
-                move |bounds, window, _| {
-                    let page_bounds = page.bounds();
-                    let top = bounds.origin.y - page_bounds.origin.y - page.offset().y;
-                    let at = (top, page_bounds.size.height);
-                    if measured.get() != at {
-                        measured.set(at);
-                        window.request_animation_frame();
-                    }
-                },
-                |_, _, _, _| {},
-            )
-            .absolute()
-            .size_full(),
-        )
+    /// This tab with its cards scrolling in `scroll`, the HUD Store page's scroll.
+    pub fn in_page(mut self, scroll: ScrollHandle) -> Self {
+        self.grid.set_page(scroll);
+        self
     }
 
     /// True once a load has ended, read or failed.
@@ -275,9 +232,9 @@ impl CuratedTab {
         self.sync_reload_pending || sync_hub(cx).is_some_and(|hub| hub.read(cx).is_running(KIND))
     }
 
-    /// The card grid's scroll handle; its offset is what the grid drew.
+    /// The handle that moves the cards: the page's once the tab is in a page.
     pub fn grid_scroll(&self) -> ScrollHandle {
-        self.grid.scroll_handle().0.borrow().base_handle.clone()
+        self.grid.scroll()
     }
 
     /// The `hud_id`s that pass the filter, in list order.
@@ -1020,8 +977,10 @@ impl Render for CuratedTab {
         self.follow_language(window, cx);
         // v5's `flex flex-col gap-6`: the first card row sits 24 px under the toolbar.
         let viewport_width = window.viewport_size().width;
-        // The grid never gets shorter than one card row; open filters scroll the page instead,
-        // and the grid's floor then fills the page so its last row can scroll into view.
+        // The cards scroll with the page, so the grid is as tall as its rows; a state without
+        // cards fills the rest of the page, never shorter than one card row.
+        let grid_shown = self.loaded && !self.shown.is_empty();
+        let floor = self.grid.row_height_for(card_height);
         v_flex()
             .flex_1()
             .gap_6()
@@ -1033,11 +992,7 @@ impl Render for CuratedTab {
             .child(self.toolbar(cx))
             .children(self.error_line(cx))
             .child(
-                div()
-                    .relative()
-                    .flex_1()
-                    .min_h(self.grid_floor())
-                    .children(self.grid_watch())
+                fill_unless_grid(div().relative(), grid_shown, floor)
                     .children(self.body(viewport_width, cx)),
             )
             .when(!self.missing.is_empty(), |this| {

@@ -75,7 +75,7 @@ impl HudStorePage {
         page
     }
 
-    /// The page's scroll; it moves only when the window cannot fit the toolbar and a card row.
+    /// The page's scroll, which moves the chips, the toolbar and the cards together.
     pub fn page_scroll(&self) -> ScrollHandle {
         self.scroll.clone()
     }
@@ -215,8 +215,8 @@ impl Render for HudStorePage {
             HudStoreSource::Curated => self.curated.clone().map(|tab| tab.into_any_element()),
             HudStoreSource::GameBanana => self.gamebanana.clone().map(|tab| tab.into_any_element()),
         };
-        // The body keeps its grid at least a card row tall; a short window, or open filters,
-        // scrolls the whole page to reach it, as on HUDs, so the toolbar never squeezes it.
+        // The curated and GameBanana cards scroll with the page, so the chips and the toolbar
+        // scroll away above them.
         let content = v_flex()
             .id(ids::page(Page::HudStore))
             .test_support()

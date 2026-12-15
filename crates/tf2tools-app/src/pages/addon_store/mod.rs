@@ -15,8 +15,9 @@ use gpui_kit::component::button::{Button, ButtonGroup};
 use gpui_kit::component::{Selectable as _, v_flex};
 use gpui_kit::{
     AnyView, App, AppContext as _, Context, Entity, EventEmitter, InteractiveElement as _,
-    IntoElement, ParentElement as _, Render, SharedString, Styled as _, Subscription,
-    TestSupportExt as _, Window, div, px,
+    IntoElement, ParentElement as _, Render, ScrollHandle, SharedString,
+    StatefulInteractiveElement as _, Styled as _, Subscription, TestSupportExt as _, Window, div,
+    px,
 };
 use tf2tools_core::{AddonEntry, AddonName, StoreItemId, StoreKind};
 
@@ -26,6 +27,7 @@ use crate::ids;
 use crate::shell::CONTENT_PADDING;
 use crate::shell::route::{NavigateTo, Page};
 use crate::store_download::StoreDownloads;
+use crate::widgets::scroll::scroll_area;
 use all_view::{AllView, AllViewEvent};
 use catalogue_tab::CatalogueTab;
 use mastercomfig_tab::MastercomfigTab;
@@ -123,6 +125,8 @@ pub struct AddonStorePage {
     all: Option<Entity<AllView>>,
     /// The GameBanana chip's tab over every section, with its own section select.
     gamebanana: Option<Entity<CatalogueTab>>,
+    /// The page's scroll on the GameBanana source, which moves the chips and the cards together.
+    scroll: ScrollHandle,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -149,10 +153,16 @@ impl AddonStorePage {
             source,
             all: None,
             gamebanana: None,
+            scroll: ScrollHandle::new(),
             _subscriptions: subscriptions,
         };
         page.select(source, window, cx);
         page
+    }
+
+    /// The page's scroll on the GameBanana source; the other sources scroll their own bodies.
+    pub fn page_scroll(&self) -> ScrollHandle {
+        self.scroll.clone()
     }
 
     /// The mastercomfig source.
@@ -254,7 +264,12 @@ impl AddonStorePage {
             AddonStoreSource::Mastercomfig => {}
             AddonStoreSource::GameBanana => {
                 if self.gamebanana.is_none() {
-                    self.gamebanana = Some(cx.new(|cx| CatalogueTab::new(None, window, cx)));
+                    let scroll = self.scroll.clone();
+                    self.gamebanana = Some(cx.new(|cx| {
+                        let mut tab = CatalogueTab::new(None, window, cx);
+                        tab.set_page(scroll);
+                        tab
+                    }));
                 }
             }
         }
@@ -339,7 +354,7 @@ impl Render for AddonStorePage {
             AddonStoreSource::Mastercomfig => Some(self.mastercomfig.clone().into()),
             AddonStoreSource::GameBanana => self.gamebanana.clone().map(AnyView::from),
         };
-        v_flex()
+        let page = v_flex()
             .id(ids::page(Page::AddonStore))
             .test_support()
             .size_full()
@@ -349,8 +364,20 @@ impl Render for AddonStorePage {
                 ButtonGroup::new(ids::ADDON_STORE_SOURCES)
                     .outline()
                     .children(AddonStoreSource::ORDER.map(|source| self.source_chip(source, cx))),
-            )
-            .child(div().flex_1().min_h_0().children(body))
+            );
+        // The GameBanana cards scroll with the page, so the chips scroll away above them; the
+        // other sources fit the page and scroll their own bodies.
+        if self.source == AddonStoreSource::GameBanana {
+            let page = page
+                .track_scroll(&self.scroll)
+                .overflow_y_scroll()
+                .child(v_flex().flex_1().children(body));
+            return scroll_area(ids::page_scrollbar(Page::AddonStore), &self.scroll, page)
+                .size_full()
+                .into_any_element();
+        }
+        page.child(div().flex_1().min_h_0().children(body))
+            .into_any_element()
     }
 }
 
