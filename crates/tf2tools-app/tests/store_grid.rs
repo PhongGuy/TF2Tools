@@ -146,30 +146,28 @@ fn a_new_search_while_scrolled_deep_lands_on_the_first_row(cx: &mut TestAppConte
         support::seed_crosshairs(env, 1..=150, 0, false)
     });
     loaded(cx, win, &grid);
-    // Where the unscrolled page draws the first row, under the grid's own search row.
-    let rest = support::bounds_of(cx, win, ids::STORE_GRID).unwrap().top();
     let row = cx
         .update(|cx| grid.read(cx).card_grid().row_height())
         .unwrap();
     cx.update(|cx| grid.read(cx).card_grid().set_scrolled_past_top(row * 10.));
     support::settle(cx, win);
     assert!(cx.update(|cx| grid.read(cx).card_grid().scrolled_past_top()) > px(0.));
-    cx.update(|cx| grid.update(cx, |g, cx| g.search_typed("Cross 7".into(), cx)));
+    // "Cross 1", "Cross 10" to "Cross 19" and "Cross 100" to "Cross 150": enough to scroll.
+    cx.update(|cx| grid.update(cx, |g, cx| g.search_typed("Cross 1".into(), cx)));
     cx.executor().advance_clock(SEARCH_DEBOUNCE);
     loaded(cx, win, &grid);
+    assert_eq!(cx.update(|cx| grid.read(cx).shown()), Some(62));
+    let page = cx.update(|cx| grid.read(cx).card_grid().scroll());
+    assert!(page.max_offset().y > px(0.), "the page can scroll");
     assert_eq!(
         cx.update(|cx| grid.read(cx).card_grid().scrolled_past_top()),
         px(0.)
     );
     assert_eq!(cx.update(|cx| grid.read(cx).first_visible_index()), Some(0));
-    // The grid's first row sits where the unscrolled page draws it, not somewhere off the old
-    // scroll: the 11 matches are too few to scroll, so the search row above stays in view.
+    // The grid's first row sits at the viewport top, not somewhere below the old scroll.
     let view = support::bounds_of(cx, win, support::TEST_PAGE).unwrap();
     let top = support::bounds_of(cx, win, ids::STORE_GRID).unwrap().top();
-    assert!(
-        view.top() <= top && (top - rest).abs() <= px(1.),
-        "{top:?} vs {rest:?} in {view:?}"
-    );
+    assert!((top - view.top()).abs() <= px(1.), "{top:?} vs {view:?}");
     assert!(!support::present(
         cx,
         win,
