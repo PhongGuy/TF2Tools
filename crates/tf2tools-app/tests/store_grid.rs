@@ -139,8 +139,12 @@ fn search_waits_out_the_debounce_and_a_new_sort_starts_from_the_top(cx: &mut Tes
     );
 }
 
+// The new query empties the feed, so the page clamps to its top and the player keeps the box
+// they are typing in, as a new query always started from the top.
 #[gpui_kit::test]
-fn a_new_search_while_scrolled_deep_lands_on_the_first_row(cx: &mut TestAppContext) {
+fn a_new_search_while_scrolled_deep_starts_from_the_top_with_the_search_box_in_view(
+    cx: &mut TestAppContext,
+) {
     let env = support::env();
     let (win, grid) = open(cx, &env, |env| {
         support::seed_crosshairs(env, 1..=150, 0, false)
@@ -164,10 +168,13 @@ fn a_new_search_while_scrolled_deep_lands_on_the_first_row(cx: &mut TestAppConte
         px(0.)
     );
     assert_eq!(cx.update(|cx| grid.read(cx).first_visible_index()), Some(0));
-    // The grid's first row sits at the viewport top, not somewhere below the old scroll.
+    assert_eq!(page.offset().y, px(0.));
     let view = support::bounds_of(cx, win, support::TEST_PAGE).unwrap();
-    let top = support::bounds_of(cx, win, ids::STORE_GRID).unwrap().top();
-    assert!((top - view.top()).abs() <= px(1.), "{top:?} vs {view:?}");
+    let search = support::bounds_of(cx, win, ids::STORE_SEARCH).unwrap();
+    assert!(
+        search.top() >= view.top() - px(1.) && search.bottom() <= view.bottom() + px(1.),
+        "{search:?} vs {view:?}"
+    );
     assert!(!support::present(
         cx,
         win,
