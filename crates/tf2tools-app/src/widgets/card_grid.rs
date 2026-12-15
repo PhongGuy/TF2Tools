@@ -1,5 +1,5 @@
-//! v5's responsive card grids: a virtualized grid of equal-height cards for long stores, and
-//! plain rows that stretch to their tallest card for short lists.
+//! v5's responsive card grids: a grid of equal-height cards virtualized against its page's
+//! scroll for long stores, and plain rows that stretch to their tallest card for short lists.
 
 use std::cell::{Cell, RefCell};
 use std::ops::Range;
@@ -10,12 +10,8 @@ use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::{
     AnyElement, App, Bounds, Element, GlobalElementId, InspectorElementId, LayoutId, Pixels,
-    ScrollHandle, SharedString, UniformListScrollHandle, Window, canvas, div, point, px,
-    uniform_list,
+    ScrollHandle, SharedString, Window, canvas, div, point, px,
 };
-
-use crate::ids;
-use crate::widgets::scroll::scroll_beside;
 
 /// v5's `gap-4` between cards and between rows.
 pub const GRID_GAP: Pixels = px(16.);
@@ -101,17 +97,17 @@ fn cell() -> gpui_kit::Div {
     div().flex().flex_1().flex_basis(px(0.)).min_w_0()
 }
 
-/// A grid of equal-height cards laid into rows by its own measured width; only visible rows are built.
+/// A grid of equal-height cards laid into rows by its own measured width. In its page's scroll
+/// only the rows the page shows are built; without a page every row is.
 pub struct CardGrid {
     id: SharedString,
-    scroll: UniformListScrollHandle,
     width: Rc<Cell<Pixels>>,
     /// `Some(max)` lays out on the store breakpoints, capped at `max` columns.
     store_max: Option<usize>,
     /// `Some(min)` lays out as many columns of at least `min` as fit, ahead of `store_max`.
     min_card_width: Option<Pixels>,
     card_height: Rc<Cell<Pixels>>,
-    /// The row range of uniform_list's last range call this frame, as `(start, end)`.
+    /// The row range built this frame, as `(start, end)`.
     rendered: Rc<Cell<(usize, usize)>>,
     hooks: Rc<Hooks>,
     /// Empty room after the last row, so it can scroll clear of something floating over the grid.
@@ -139,7 +135,6 @@ impl CardGrid {
     pub fn new(id: impl Into<SharedString>) -> Self {
         Self {
             id: id.into(),
-            scroll: UniformListScrollHandle::new(),
             // Before the first paint, assume the narrowest three-column width.
             width: Rc::new(Cell::new(px(1024.) - SHELL_CHROME_WIDTH)),
             store_max: None,
@@ -163,12 +158,9 @@ impl CardGrid {
         self.page = Some(page);
     }
 
-    /// The handle whose offset moves the cards: the page's in page mode, else the list's own.
+    /// The handle whose offset moves the cards: the page's, or a fresh unattached one without a page.
     pub fn scroll(&self) -> ScrollHandle {
-        match &self.page {
-            Some(page) => page.clone(),
-            None => self.scroll.0.borrow().base_handle.clone(),
-        }
+        self.page.clone().unwrap_or_default()
     }
 
     /// How far the page has scrolled past the grid's top, never negative.
@@ -226,10 +218,6 @@ impl CardGrid {
         }
     }
 
-    pub fn scroll_handle(&self) -> &UniformListScrollHandle {
-        &self.scroll
-    }
-
     /// One row's height, a card of `height(cell width)` plus the gap, at the last measured
     /// width; known before any card is drawn, so a page can floor the grid at one row.
     pub fn row_height_for(&self, height: impl Fn(Pixels) -> Pixels) -> Pixels {
@@ -264,7 +252,8 @@ impl CardGrid {
         self.hooks.fired_near_end.set(None);
     }
 
-    /// `count` cards of `card_height`, each built by `card(index, window, cx)`. Fills its parent.
+    /// `count` cards of `card_height`, each built by `card(index, window, cx)`, in one block as
+    /// tall as every row plus the foot.
     pub fn render(
         &self,
         count: usize,
@@ -292,94 +281,24 @@ impl CardGrid {
         height: impl Fn(Pixels) -> Pixels + 'static,
         card: impl Fn(usize, Pixels, &mut Window, &mut App) -> AnyElement + 'static,
     ) -> AnyElement {
-        if let Some(page) = &self.page {
-            return self.render_in_page(page, count, height, card);
-        }
-        // The canvas records the grid's painted width; a change asks for another frame,
-        // since a refresh requested while drawing is dropped.
-        let measured = Rc::clone(&self.width);
-        let watch = canvas(
-            move |bounds, window, _| {
-                if measured.get() != bounds.size.width {
-                    measured.set(bounds.size.width);
-                    window.request_animation_frame();
-                }
-            },
-            |_, _, _, _| {},
-        )
-        .absolute()
-        .size_full();
-
-        // Each list item is one row of `columns` cells of one whole-pixel width, since flex
-        // cells snap to unequal pixels; a short last row pads with empty cells. Rows keep the
-        // column count `rows` was built from, so a breakpoint frame never reshuffles cards.
-        let width = Rc::clone(&self.width);
-        let card_height = Rc::clone(&self.card_height);
-        let rendered = Rc::clone(&self.rendered);
-        let columns = self.columns();
-        let rows = count.div_ceil(columns);
-        let list = uniform_list(self.id.clone(), rows, move |range, window, cx| {
-            rendered.set((range.start, range.end));
-            let width = width.get();
-            let cell_width = cell_width(width, columns);
-            let cell_height = height(cell_width);
-            card_height.set(cell_height);
-            range
-                .map(|row| {
-                    h_flex()
-                        .id(("grid-row", row))
-                        .w_full()
-                        .gap(GRID_GAP)
-                        .pb(GRID_GAP)
-                        .children((row * columns..(row + 1) * columns).map(|ix| {
-                            let cell = div().flex_none().w(cell_width).h(cell_height);
-                            if ix < count {
-                                cell.child(card(ix, cell_width, window, cx))
-                            } else {
-                                cell
-                            }
-                        }))
-                })
-                .collect()
-        })
-        .track_scroll(&self.scroll)
-        .test_support()
-        .size_full()
-        .pb(self.foot);
-
-        let grid = div()
-            .relative()
-            .size_full()
-            .child(watch)
-            .child(list)
-            .child(self.hook_canvas(count, columns, rows));
-        scroll_beside(ids::grid_scrollbar(&self.id), &self.scroll, grid)
-            .size_full()
-            .into_any_element()
-    }
-
-    /// The page-mode block: as tall as every row plus the foot, so the page div scrolls it, with
-    /// only the rows in the page's viewport (one overscan row each side) built below a spacer.
-    fn render_in_page(
-        &self,
-        page: &ScrollHandle,
-        count: usize,
-        height: impl Fn(Pixels) -> Pixels + 'static,
-        card: impl Fn(usize, Pixels, &mut Window, &mut App) -> AnyElement + 'static,
-    ) -> AnyElement {
         // Besides the width, the canvas records where the grid starts in the page's content.
         // The rows were built at layout from the page's offset, viewport height and that top;
         // by prepaint the page has clamped its offset, so any change there needs another frame.
         let measured = Rc::clone(&self.width);
         let top = Rc::clone(&self.top);
-        let watched = page.clone();
+        let watched = self.page.clone();
         let built_from: Rc<Cell<Option<(Pixels, Pixels, Pixels)>>> = Rc::default();
         let seen = Rc::clone(&built_from);
         let watch = canvas(
             move |bounds, window, _| {
-                let grid_top = bounds.top() - watched.bounds().top() - watched.offset().y;
-                let now = (watched.offset().y, watched.bounds().size.height, grid_top);
-                let moved = seen.get().is_some_and(|built| built != now);
+                let (grid_top, moved) = match &watched {
+                    Some(page) => {
+                        let grid_top = bounds.top() - page.bounds().top() - page.offset().y;
+                        let now = (page.offset().y, page.bounds().size.height, grid_top);
+                        (grid_top, seen.get().is_some_and(|built| built != now))
+                    }
+                    None => (px(0.), false),
+                };
                 if measured.get() != bounds.size.width || top.get() != grid_top || moved {
                     measured.set(bounds.size.width);
                     top.set(grid_top);
@@ -391,6 +310,8 @@ impl CardGrid {
         .absolute()
         .size_full();
 
+        // Rows keep the column count `rows` was built from, so a breakpoint frame never
+        // reshuffles cards; a short last row pads with empty cells.
         let columns = self.columns();
         let rows = count.div_ceil(columns);
         let cell_width = cell_width(self.width.get(), columns);
@@ -399,23 +320,27 @@ impl CardGrid {
         let row_height = cell_height + GRID_GAP;
 
         // Cards are built at layout rather than here, since their closures read entities the
-        // page has leased while it renders.
-        let page = page.clone();
+        // page has leased while it renders. Without a page every row is built.
+        let page = self.page.clone();
         let top = Rc::clone(&self.top);
         let rendered = Rc::clone(&self.rendered);
         let built = LazyRows::new(move |window, cx| {
-            let offset_y = page.offset().y;
-            let page_height = page.bounds().size.height;
-            built_from.set(Some((offset_y, page_height, top.get())));
-            let view_height = match page_height {
-                h if h > px(0.) => h,
-                _ => window.viewport_size().height,
+            let (start, end) = match &page {
+                Some(page) => {
+                    let offset_y = page.offset().y;
+                    let page_height = page.bounds().size.height;
+                    built_from.set(Some((offset_y, page_height, top.get())));
+                    let view_height = match page_height {
+                        h if h > px(0.) => h,
+                        _ => window.viewport_size().height,
+                    };
+                    let local = -offset_y - top.get();
+                    let start = ((local / row_height).floor() as isize - 1).clamp(0, rows as isize);
+                    let end = ((local + view_height) / row_height).ceil() as isize + 1;
+                    (start as usize, end.clamp(start, rows as isize) as usize)
+                }
+                None => (0, rows),
             };
-            let local = -offset_y - top.get();
-            let start = ((local / row_height).floor() as isize - 1).clamp(0, rows as isize);
-            let end = ((local + view_height) / row_height).ceil() as isize + 1;
-            let end = end.clamp(start, rows as isize);
-            let (start, end) = (start as usize, end as usize);
             rendered.set((start, end));
             v_flex()
                 .w_full()
@@ -452,9 +377,8 @@ impl CardGrid {
             .into_any_element()
     }
 
-    /// A canvas after the list: by its prepaint the list has made its measure calls (`0..1`)
-    /// and then its real one, so the stored range is the rendered rows. Hooks run deferred,
-    /// since a notify raised during prepaint is dropped.
+    /// A canvas after the rows: by its prepaint the rows were built, so the stored range is the
+    /// rendered rows. Hooks run deferred, since a notify raised during prepaint is dropped.
     fn hook_canvas(&self, count: usize, columns: usize, rows: usize) -> impl IntoElement {
         let rendered = Rc::clone(&self.rendered);
         let hooks = Rc::clone(&self.hooks);
@@ -489,7 +413,7 @@ impl CardGrid {
 type BuildRows = Box<dyn FnOnce(&mut Window, &mut App) -> AnyElement>;
 
 /// An element whose child is built at layout, so the builder runs once the page's render has
-/// returned its leases, as uniform_list's item closure does.
+/// returned its leases.
 struct LazyRows {
     build: Option<BuildRows>,
 }

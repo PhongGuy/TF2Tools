@@ -7,8 +7,8 @@ use gpui_kit::TestSupportExt as _;
 use gpui_kit::prelude::*;
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{
-    AnyWindowHandle, Context, ElementId, Entity, ScrollDelta, ScrollHandle, ScrollStrategy,
-    TestAppContext, Window, WindowOptions, div, point, px, size,
+    AnyWindowHandle, Context, ElementId, Entity, ScrollDelta, ScrollHandle, TestAppContext, Window,
+    WindowOptions, div, point, px, size,
 };
 use tf2tools_app::ids;
 use tf2tools_app::shell::{CONTENT_PADDING, SIDEBAR_WIDTH};
@@ -21,6 +21,7 @@ use crate::support::Opened as _;
 
 struct Host {
     grid: CardGrid,
+    page: ScrollHandle,
     built: Rc<RefCell<BTreeSet<usize>>>,
 }
 
@@ -28,7 +29,10 @@ impl Render for Host {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         let built = Rc::clone(&self.built);
         div()
+            .id("host-page")
             .size_full()
+            .track_scroll(&self.page)
+            .overflow_y_scroll()
             .child(self.grid.render(200, px(120.), move |ix, _, _| {
                 built.borrow_mut().insert(ix);
                 div()
@@ -45,8 +49,10 @@ fn open(cx: &mut TestAppContext, width: f32) -> (AnyWindowHandle, Entity<Host>) 
     let (win, host) = cx
         .update(|cx| {
             gpui_kit::open_window(WindowOptions::default(), cx, |_, cx| {
+                let page = ScrollHandle::new();
                 cx.new(|_| Host {
-                    grid: CardGrid::new("test-grid"),
+                    grid: CardGrid::new("test-grid").in_page(page.clone()),
+                    page,
                     built: Rc::default(),
                 })
             })
@@ -99,15 +105,11 @@ fn cards_in_a_row_share_the_width_and_gap(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn scrolling_to_the_end_builds_the_last_row_without_stretching_it(cx: &mut TestAppContext) {
-    let (win, host) = open(cx, 1200.);
+    let (win, host) = open_page(cx, 200);
     let first = support::bounds_of(cx, win, "card-0").unwrap();
     // 200 cards in 3 columns are 67 rows; the last holds cards 198 and 199.
-    cx.update(|cx| {
-        host.read(cx)
-            .grid
-            .scroll_handle()
-            .scroll_to_item(66, ScrollStrategy::Bottom)
-    });
+    cx.update(|cx| host.read(cx).page.scroll_to_bottom());
+    support::settle(cx, win);
     assert!(support::present(cx, win, "card-199"));
     assert!(support::present(cx, win, "card-198"));
     assert!(!support::present(cx, win, "card-0"));
@@ -128,13 +130,9 @@ fn the_column_count_follows_the_window_width(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn the_frame_that_crosses_a_breakpoint_keeps_cards_in_their_rows(cx: &mut TestAppContext) {
-    let (win, host) = open(cx, 1200.);
-    cx.update(|cx| {
-        host.read(cx)
-            .grid
-            .scroll_handle()
-            .scroll_to_item(66, ScrollStrategy::Bottom)
-    });
+    let (win, host) = open_page(cx, 200);
+    cx.update(|cx| host.read(cx).page.scroll_to_bottom());
+    support::settle(cx, win);
     assert!(support::present(cx, win, "card-199"));
     // The resize draws one frame whose row count was taken at three columns; its rows must
     // still hold three cards each, or the last row shows cards from the middle of the list.
@@ -157,24 +155,28 @@ fn store_columns_follow_v5_store_breakpoints_less_the_shell_chrome() {
 
 struct Hooked {
     grid: CardGrid,
+    page: ScrollHandle,
     count: usize,
-    seen: Rc<RefCell<Vec<Range<usize>>>>,
-    near: Rc<Cell<usize>>,
 }
 
 impl Render for Hooked {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        div().size_full().child(self.grid.render_sized(
-            self.count,
-            |width| width * (9. / 16.) + px(64.),
-            |ix, _, _| {
-                div()
-                    .id(ElementId::Name(format!("card-{ix}").into()))
-                    .test_support()
-                    .size_full()
-                    .into_any_element()
-            },
-        ))
+        div()
+            .id("host-page")
+            .size_full()
+            .track_scroll(&self.page)
+            .overflow_y_scroll()
+            .child(self.grid.render_sized(
+                self.count,
+                |width| width * (9. / 16.) + px(64.),
+                |ix, _, _| {
+                    div()
+                        .id(ElementId::Name(format!("card-{ix}").into()))
+                        .test_support()
+                        .size_full()
+                        .into_any_element()
+                },
+            ))
     }
 }
 
@@ -183,20 +185,11 @@ fn open_hooked(cx: &mut TestAppContext) -> (AnyWindowHandle, Entity<Hooked>) {
     let (win, host) = cx
         .update(|cx| {
             gpui_kit::open_window(WindowOptions::default(), cx, |_, cx| {
-                cx.new(|_| {
-                    let seen: Rc<RefCell<Vec<Range<usize>>>> = Rc::default();
-                    let near: Rc<Cell<usize>> = Rc::default();
-                    let mut grid = CardGrid::store("hooked-grid", 4);
-                    let log = Rc::clone(&seen);
-                    grid.on_visible(move |range, _| log.borrow_mut().push(range));
-                    let hits = Rc::clone(&near);
-                    grid.on_near_end(move |_| hits.set(hits.get() + 1));
-                    Hooked {
-                        grid,
-                        count: 200,
-                        seen,
-                        near,
-                    }
+                let page = ScrollHandle::new();
+                cx.new(|_| Hooked {
+                    grid: CardGrid::store("hooked-grid", 4).in_page(page.clone()),
+                    page,
+                    count: 200,
                 })
             })
         })
@@ -223,23 +216,19 @@ fn a_sized_store_grid_has_four_columns_and_sixteen_by_nine_cards(cx: &mut TestAp
 
 #[gpui_kit::test]
 fn the_visible_hook_reports_card_indices_and_never_the_measure_pass(cx: &mut TestAppContext) {
-    let (win, host) = open_hooked(cx);
+    let (win, host) = open_hooked_page(cx);
     let first = cx
         .update(|cx| host.read(cx).seen.borrow().last().cloned())
         .unwrap();
     assert_eq!(first.start, 0);
     assert!(first.end >= 12 && first.end.is_multiple_of(4), "{first:?}");
-    cx.update(|cx| {
-        host.read(cx)
-            .grid
-            .scroll_handle()
-            .scroll_to_item(20, ScrollStrategy::Top)
-    });
+    // Row 21 at the viewport top, so row 20 is the overscan row and the first one built.
+    cx.update(|cx| host.read(cx).grid.set_scrolled_past_top(px(ROW * 21.)));
     support::settle(cx, win);
     let seen = cx.update(|cx| host.read(cx).seen.borrow().clone());
     let last = seen.last().unwrap();
     assert_eq!(last.start, 80, "{seen:?}");
-    // uniform_list measures with 0..1 each frame; the hook must only ever see whole rows.
+    // The hook must only ever see whole rows, never a partial or one-card range.
     assert!(
         seen.iter()
             .all(|r| r.start.is_multiple_of(4) && r.len() > 1),
@@ -249,15 +238,10 @@ fn the_visible_hook_reports_card_indices_and_never_the_measure_pass(cx: &mut Tes
 
 #[gpui_kit::test]
 fn near_end_fires_once_per_count_within_two_rows_of_the_end(cx: &mut TestAppContext) {
-    let (win, host) = open_hooked(cx);
+    let (win, host) = open_hooked_page(cx);
     assert_eq!(cx.update(|cx| host.read(cx).near.get()), 0);
     // 200 cards in 4 columns are 50 rows.
-    cx.update(|cx| {
-        host.read(cx)
-            .grid
-            .scroll_handle()
-            .scroll_to_item(49, ScrollStrategy::Bottom)
-    });
+    cx.update(|cx| host.read(cx).page.scroll_to_bottom());
     support::settle(cx, win);
     support::settle(cx, win);
     assert_eq!(cx.update(|cx| host.read(cx).near.get()), 1);
@@ -269,19 +253,14 @@ fn near_end_fires_once_per_count_within_two_rows_of_the_end(cx: &mut TestAppCont
     });
     support::settle(cx, win);
     assert_eq!(cx.update(|cx| host.read(cx).near.get()), 1);
-    cx.update(|cx| {
-        host.read(cx)
-            .grid
-            .scroll_handle()
-            .scroll_to_item(99, ScrollStrategy::Bottom)
-    });
+    cx.update(|cx| host.read(cx).page.scroll_to_bottom());
     support::settle(cx, win);
     assert_eq!(cx.update(|cx| host.read(cx).near.get()), 2);
 }
 
 #[gpui_kit::test]
 fn a_rearmed_grid_fires_near_end_again_after_a_reset_to_the_same_count(cx: &mut TestAppContext) {
-    let (win, host) = open_hooked(cx);
+    let (win, host) = open_hooked_page(cx);
     cx.update(|cx| {
         host.update(cx, |h, cx| {
             h.count = 60;
@@ -292,12 +271,7 @@ fn a_rearmed_grid_fires_near_end_again_after_a_reset_to_the_same_count(cx: &mut 
     assert_eq!(cx.update(|cx| host.read(cx).near.get()), 0);
     // 60 cards in 4 columns are 15 rows.
     let to_end = |cx: &mut TestAppContext| {
-        cx.update(|cx| {
-            host.read(cx)
-                .grid
-                .scroll_handle()
-                .scroll_to_item(14, ScrollStrategy::Bottom)
-        });
+        cx.update(|cx| host.read(cx).page.scroll_to_bottom());
         support::settle(cx, win);
         support::settle(cx, win);
     };
@@ -308,9 +282,7 @@ fn a_rearmed_grid_fires_near_end_again_after_a_reset_to_the_same_count(cx: &mut 
         host.update(cx, |h, cx| {
             h.count = 0;
             h.grid.rearm();
-            h.grid
-                .scroll_handle()
-                .scroll_to_item(0, ScrollStrategy::Top);
+            h.grid.set_scrolled_past_top(px(0.));
             cx.notify();
         })
     });
@@ -329,7 +301,7 @@ fn a_rearmed_grid_fires_near_end_again_after_a_reset_to_the_same_count(cx: &mut 
 
 #[gpui_kit::test]
 fn a_rearmed_grid_reports_the_same_visible_range_again(cx: &mut TestAppContext) {
-    let (win, host) = open_hooked(cx);
+    let (win, host) = open_hooked_page(cx);
     let before = cx.update(|cx| host.read(cx).seen.borrow().clone());
     // A reset whose first page lands before a frame draws: same range, same count.
     cx.update(|cx| {
@@ -352,7 +324,7 @@ fn the_row_height_is_unknown_before_the_first_paint() {
 
 #[gpui_kit::test]
 fn a_visible_hook_set_after_the_first_frame_hears_the_current_range(cx: &mut TestAppContext) {
-    let (win, host) = open_hooked(cx);
+    let (win, host) = open_hooked_page(cx);
     let current = cx
         .update(|cx| host.read(cx).seen.borrow().last().cloned())
         .unwrap();
@@ -371,14 +343,9 @@ fn a_visible_hook_set_after_the_first_frame_hears_the_current_range(cx: &mut Tes
 
 #[gpui_kit::test]
 fn a_near_end_hook_set_after_it_fired_hears_the_current_count(cx: &mut TestAppContext) {
-    let (win, host) = open_hooked(cx);
+    let (win, host) = open_hooked_page(cx);
     // 200 cards in 4 columns are 50 rows.
-    cx.update(|cx| {
-        host.read(cx)
-            .grid
-            .scroll_handle()
-            .scroll_to_item(49, ScrollStrategy::Bottom)
-    });
+    cx.update(|cx| host.read(cx).page.scroll_to_bottom());
     support::settle(cx, win);
     support::settle(cx, win);
     assert_eq!(cx.update(|cx| host.read(cx).near.get()), 1);
@@ -578,6 +545,52 @@ fn a_page_less_grid_renders_every_row_and_its_scroll_helpers_do_nothing(cx: &mut
     assert_eq!(grid.scrolled_past_top(), px(0.));
 }
 
+/// A grid of `count` 120 px cards with no page handle, straight in the window.
+struct Bare {
+    grid: CardGrid,
+    count: usize,
+    built: Rc<RefCell<BTreeSet<usize>>>,
+}
+
+impl Render for Bare {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let built = Rc::clone(&self.built);
+        div()
+            .size_full()
+            .child(self.grid.render(self.count, px(120.), move |ix, _, _| {
+                built.borrow_mut().insert(ix);
+                div().size_full().into_any_element()
+            }))
+    }
+}
+
+#[gpui_kit::test]
+fn a_page_less_grid_builds_every_row_from_the_first_without_a_bar(cx: &mut TestAppContext) {
+    support::init(cx);
+    let (win, host) = cx
+        .update(|cx| {
+            gpui_kit::open_window(WindowOptions::default(), cx, |_, cx| {
+                cx.new(|_| Bare {
+                    grid: CardGrid::new("bare-grid"),
+                    count: 60,
+                    built: Rc::default(),
+                })
+            })
+        })
+        .opened(cx)
+        .unwrap();
+    cx.simulate_window_resize(win, size(px(1200.), px(900.)));
+    support::settle(cx, win);
+    // 60 cards are 20 rows of 136 px, far past 900 px, and every one is built.
+    let built = cx.update(|cx| host.read(cx).built.borrow().clone());
+    assert_eq!(built, (0..60).collect::<BTreeSet<_>>());
+    assert!(!support::present(cx, win, ids::grid_scrollbar("bare-grid")));
+    assert_eq!(
+        cx.update(|cx| host.read(cx).grid.scroll().offset()),
+        point(px(0.), px(0.))
+    );
+}
+
 #[gpui_kit::test]
 fn a_taller_header_keeps_the_viewport_rows_built(cx: &mut TestAppContext) {
     let (win, host) = open_page(cx, 2000);
@@ -745,30 +758,6 @@ fn measure_a_wheel_notch_over_5000_cards(cx: &mut TestAppContext) {
     times.sort();
     eprintln!(
         "MEASURE page-mode notch over 5000 cards: median {:?}, max {:?}",
-        times[times.len() / 2],
-        times[times.len() - 1]
-    );
-}
-
-// The same notch on today's self-scrolling grid, as the baseline; uniform_list builds only the
-// visible rows, so its cost does not depend on the count. Removed with that mode.
-#[gpui_kit::test]
-fn measure_a_wheel_notch_on_the_own_scroll_grid(cx: &mut TestAppContext) {
-    let (win, host) = open(cx, 1200.);
-    cx.update(|cx| host.update(cx, |_, cx| cx.notify()));
-    let mut times = Vec::new();
-    for _ in 0..40 {
-        let start = std::time::Instant::now();
-        cx.update_window(win, |_, w, cx| {
-            w.scroll("test-grid", ScrollDelta::Lines(point(0., -3.)), cx);
-            w.render_frame(cx);
-        })
-        .unwrap();
-        times.push(start.elapsed());
-    }
-    times.sort();
-    eprintln!(
-        "MEASURE own-scroll notch (count-independent): median {:?}, max {:?}",
         times[times.len() / 2],
         times[times.len() - 1]
     );

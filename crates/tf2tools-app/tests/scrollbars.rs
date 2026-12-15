@@ -11,7 +11,7 @@ use gpui_kit::{
 };
 use support::scroll::{
     assert_bar_beside, assert_bar_on_right_edge, assert_clear_of_bar, assert_track_scrolls,
-    assert_track_scrolls_virtual, assert_track_stays, bounds, press_track_foot,
+    assert_track_scrolls_virtual, bounds, press_track_foot,
 };
 use tf2tools_app::ids;
 use tf2tools_app::pages::profiles::probe::Tf2Probe;
@@ -288,16 +288,21 @@ fn short_log_details_keep_their_height(cx: &mut TestAppContext) {
 
 const GRID: &str = "probe-grid";
 
-/// A four-column store grid of `cards` 120 px cards inside the shell's page padding.
+/// A four-column store grid of `cards` 120 px cards in a scrolling page with the shell's padding.
 struct Grid {
     grid: CardGrid,
+    page: ScrollHandle,
     cards: usize,
 }
 
 impl Render for Grid {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         div()
+            .id("probe-page")
+            .test_support()
             .size_full()
+            .track_scroll(&self.page)
+            .overflow_y_scroll()
             .p(tf2tools_app::shell::CONTENT_PADDING)
             .child(self.grid.render(self.cards, px(120.), |ix, _, _| {
                 div()
@@ -313,8 +318,10 @@ fn grid_window(cx: &mut TestAppContext, cards: usize) -> AnyWindowHandle {
     support::init(cx);
     cx.update(|cx| {
         gpui_kit::open_window(support::window_options(), cx, move |_, cx| {
+            let page = ScrollHandle::new();
             cx.new(|_| Grid {
-                grid: CardGrid::store(GRID, 4),
+                grid: CardGrid::store(GRID, 4).in_page(page.clone()),
+                page,
                 cards,
             })
         })
@@ -325,20 +332,41 @@ fn grid_window(cx: &mut TestAppContext, cards: usize) -> AnyWindowHandle {
 }
 
 #[gpui_kit::test]
-fn a_card_grid_shows_a_bar_beside_its_cards(cx: &mut TestAppContext) {
+fn a_card_grid_draws_no_bar_of_its_own_and_moves_with_its_page(cx: &mut TestAppContext) {
     let win = grid_window(cx, 200);
-    let bar = ids::grid_scrollbar(GRID);
-    assert_bar_beside(cx, win, GRID, bar.clone());
-    assert_clear_of_bar(cx, win, ("probe-card", 3usize), bar.clone());
-    assert_track_scrolls_virtual(cx, win, bar, ("probe-card", 0usize));
+    assert!(!support::present(cx, win, ids::grid_scrollbar(GRID)));
+    let before = bounds(cx, win, ("probe-card", 0usize));
+    cx.update_window(win, |_, w, cx| {
+        w.scroll(
+            "probe-page",
+            gpui_kit::ScrollDelta::Lines(point(0., -3.)),
+            cx,
+        )
+    })
+    .unwrap();
+    support::settle(cx, win);
+    let after = bounds(cx, win, ("probe-card", 0usize));
+    assert!(
+        after.top() < before.top() - px(20.),
+        "{before:?} -> {after:?}"
+    );
 }
 
 #[gpui_kit::test]
-fn a_card_grid_that_fits_stays_put(cx: &mut TestAppContext) {
+fn a_card_grid_that_fits_its_page_stays_put(cx: &mut TestAppContext) {
     let win = grid_window(cx, 2);
-    let bar = ids::grid_scrollbar(GRID);
-    assert_bar_beside(cx, win, GRID, bar.clone());
-    assert_track_stays(cx, win, bar, ("probe-card", 0usize));
+    assert!(!support::present(cx, win, ids::grid_scrollbar(GRID)));
+    let before = bounds(cx, win, ("probe-card", 0usize));
+    cx.update_window(win, |_, w, cx| {
+        w.scroll(
+            "probe-page",
+            gpui_kit::ScrollDelta::Lines(point(0., -3.)),
+            cx,
+        )
+    })
+    .unwrap();
+    support::settle(cx, win);
+    assert_eq!(bounds(cx, win, ("probe-card", 0usize)), before);
 }
 
 /// Imports `n` HUDs named hud00, hud01 and so on.
