@@ -5,10 +5,12 @@ use std::rc::Rc;
 
 use gpui_kit::TestSupportExt as _;
 use gpui_kit::prelude::*;
+use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{
-    AnyWindowHandle, Context, ElementId, Entity, ScrollStrategy, TestAppContext, Window,
-    WindowOptions, div, px, size,
+    AnyWindowHandle, Context, ElementId, Entity, ScrollDelta, ScrollHandle, ScrollStrategy,
+    TestAppContext, Window, WindowOptions, div, point, px, size,
 };
+use tf2tools_app::ids;
 use tf2tools_app::shell::{CONTENT_PADDING, SIDEBAR_WIDTH};
 use tf2tools_app::widgets::card_grid::{
     CardGrid, GRID_GAP, SHELL_CHROME_WIDTH, columns_for, columns_for_store,
@@ -401,4 +403,177 @@ fn a_minimum_card_width_sets_the_columns() {
     assert_eq!(columns_for_min(px(516.), min), 2);
     assert_eq!(columns_for_min(px(976.), min), 3);
     assert_eq!(columns_for_min(px(1100.), min), 4);
+}
+
+/// A page of `header` px over a page-mode grid of `count` 120 px cards, in one scroll div.
+struct PageHost {
+    grid: CardGrid,
+    page: ScrollHandle,
+    count: usize,
+    header: f32,
+    built: Rc<RefCell<BTreeSet<usize>>>,
+}
+
+impl Render for PageHost {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let built = Rc::clone(&self.built);
+        div()
+            .id("test-page")
+            .test_support()
+            .size_full()
+            .track_scroll(&self.page)
+            .overflow_y_scroll()
+            .child(div().id("test-header").test_support().h(px(self.header)))
+            .child(self.grid.render(self.count, px(120.), move |ix, _, _| {
+                built.borrow_mut().insert(ix);
+                div()
+                    .id(ElementId::Name(format!("card-{ix}").into()))
+                    .test_support()
+                    .size_full()
+                    .into_any_element()
+            }))
+    }
+}
+
+fn open_page(cx: &mut TestAppContext, count: usize) -> (AnyWindowHandle, Entity<PageHost>) {
+    support::init(cx);
+    let (win, host) = cx
+        .update(|cx| {
+            gpui_kit::open_window(WindowOptions::default(), cx, move |_, cx| {
+                let page = ScrollHandle::new();
+                cx.new(|_| PageHost {
+                    grid: CardGrid::new("page-grid").in_page(page.clone()),
+                    page,
+                    count,
+                    header: 200.,
+                    built: Rc::default(),
+                })
+            })
+        })
+        .opened(cx)
+        .unwrap();
+    cx.simulate_window_resize(win, size(px(1200.), px(900.)));
+    support::settle(cx, win);
+    (win, host)
+}
+
+// 1200 px wide is three columns; a row is 120 + 16 = 136 px.
+const ROW: f32 = 136.;
+
+fn rebuild(
+    cx: &mut TestAppContext,
+    win: AnyWindowHandle,
+    host: &Entity<PageHost>,
+) -> BTreeSet<usize> {
+    cx.update(|cx| host.read(cx).built.borrow_mut().clear());
+    cx.update(|cx| host.update(cx, |_, cx| cx.notify()));
+    support::settle(cx, win);
+    cx.update(|cx| host.read(cx).built.borrow().clone())
+}
+
+#[gpui_kit::test]
+fn a_page_grid_builds_only_the_rows_the_page_shows(cx: &mut TestAppContext) {
+    let (win, host) = open_page(cx, 2000);
+    let built = rebuild(cx, win, &host);
+    // 900 px less a 200 px header shows about 5.2 rows; with overscan at most 8 rows.
+    assert!(built.contains(&0), "{built:?}");
+    assert!(built.len() <= 8 * 3, "{} cards built", built.len());
+    // The block is as tall as every row, so the page itself scrolls to the end.
+    let grid = support::bounds_of(cx, win, "page-grid").unwrap();
+    assert_eq!(grid.size.height, px(ROW * 667.));
+    assert!(!support::present(cx, win, ids::grid_scrollbar("page-grid")));
+}
+
+#[gpui_kit::test]
+fn scrolling_the_page_by_n_rows_moves_the_first_built_row_by_n(cx: &mut TestAppContext) {
+    let (win, host) = open_page(cx, 2000);
+    let page = cx.update(|cx| host.read(cx).page.clone());
+    // Past the header and 100 rows into the grid.
+    page.set_offset(point(px(0.), px(-(200. + ROW * 100.))));
+    let built = rebuild(cx, win, &host);
+    let first_row = built.iter().min().unwrap() / 3;
+    assert!((99..=100).contains(&first_row), "first row {first_row}");
+    assert!(built.len() <= 9 * 3, "{} cards built", built.len());
+    let card = support::bounds_of(cx, win, ElementId::Name("card-300".into())).unwrap();
+    let view = support::bounds_of(cx, win, "test-page").unwrap();
+    assert!(
+        (card.top() - view.top()).abs() <= px(1.),
+        "{card:?} vs {view:?}"
+    );
+}
+
+#[gpui_kit::test]
+fn scrolling_the_page_to_its_end_builds_the_last_row(cx: &mut TestAppContext) {
+    let (win, host) = open_page(cx, 2000);
+    // scroll_to_bottom only takes effect at the next prepaint, so settle before rebuilding.
+    cx.update(|cx| host.read(cx).page.scroll_to_bottom());
+    support::settle(cx, win);
+    let built = rebuild(cx, win, &host);
+    assert!(built.contains(&1999), "{built:?}");
+    assert!(!built.contains(&0));
+}
+
+#[gpui_kit::test]
+fn a_wheel_over_the_cards_scrolls_the_page(cx: &mut TestAppContext) {
+    let (win, host) = open_page(cx, 2000);
+    for _ in 0..30 {
+        cx.update_window(win, |_, w, cx| {
+            w.scroll("card-4", ScrollDelta::Lines(point(0., -1.)), cx)
+        })
+        .unwrap();
+        cx.run_until_parked();
+        if !support::present(cx, win, "card-4") {
+            break;
+        }
+    }
+    let offset = cx.update(|cx| host.read(cx).page.offset().y);
+    assert!(offset < px(0.), "the page never scrolled: {offset:?}");
+    support::settle(cx, win);
+    let built = cx.update(|cx| host.read(cx).built.borrow().clone());
+    let max = *built.iter().max().unwrap();
+    assert!(
+        max > 20,
+        "rows below the first screen were never built: {max}"
+    );
+}
+
+#[gpui_kit::test]
+fn scrolled_past_top_reads_and_moves_the_page_from_the_grid_top(cx: &mut TestAppContext) {
+    let (win, host) = open_page(cx, 2000);
+    let read = |cx: &mut TestAppContext| cx.update(|cx| host.read(cx).grid.scrolled_past_top());
+    assert_eq!(read(cx), px(0.));
+    // Inside the header the grid's top is still below the viewport top.
+    cx.update(|cx| host.read(cx).page.set_offset(point(px(0.), px(-150.))));
+    support::settle(cx, win);
+    assert_eq!(read(cx), px(0.));
+    cx.update(|cx| host.read(cx).grid.set_scrolled_past_top(px(ROW * 10.)));
+    support::settle(cx, win);
+    assert_eq!(
+        cx.update(|cx| host.read(cx).page.offset().y),
+        px(-(200. + ROW * 10.))
+    );
+    assert_eq!(read(cx), px(ROW * 10.));
+    // A reset lands a deep scroll on the first row, header just above the viewport.
+    cx.update(|cx| host.read(cx).grid.reset_scroll());
+    support::settle(cx, win);
+    assert_eq!(cx.update(|cx| host.read(cx).page.offset().y), px(-200.));
+    // A reset with the header in view leaves the page where it is.
+    cx.update(|cx| host.read(cx).page.set_offset(point(px(0.), px(-50.))));
+    cx.update(|cx| host.read(cx).grid.reset_scroll());
+    support::settle(cx, win);
+    assert_eq!(cx.update(|cx| host.read(cx).page.offset().y), px(-50.));
+    assert_eq!(
+        cx.update(|cx| host.read(cx).grid.scroll().offset().y),
+        px(-50.)
+    );
+}
+
+#[gpui_kit::test]
+fn a_page_less_grid_renders_every_row_and_its_scroll_helpers_do_nothing(cx: &mut TestAppContext) {
+    support::init(cx);
+    let grid = CardGrid::new("page-less");
+    assert_eq!(grid.scrolled_past_top(), px(0.));
+    grid.set_scrolled_past_top(px(500.));
+    grid.reset_scroll();
+    assert_eq!(grid.scrolled_past_top(), px(0.));
 }

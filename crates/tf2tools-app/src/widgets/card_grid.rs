@@ -9,7 +9,8 @@ use gpui_kit::TestSupportExt as _;
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    AnyElement, App, Pixels, SharedString, UniformListScrollHandle, Window, canvas, div, px,
+    AnyElement, App, Bounds, Element, GlobalElementId, InspectorElementId, LayoutId, Pixels,
+    ScrollHandle, SharedString, UniformListScrollHandle, Window, canvas, div, point, px,
     uniform_list,
 };
 
@@ -104,6 +105,10 @@ pub struct CardGrid {
     hooks: Rc<Hooks>,
     /// Empty room after the last row, so it can scroll clear of something floating over the grid.
     foot: Pixels,
+    /// In page mode, the scroll handle of the page div the grid sits in.
+    page: Option<ScrollHandle>,
+    /// The grid's top in the page's content, as of the last prepaint.
+    top: Rc<Cell<Pixels>>,
 }
 
 type VisibleHook = Rc<dyn Fn(Range<usize>, &mut App)>;
@@ -132,6 +137,50 @@ impl CardGrid {
             rendered: Rc::new(Cell::new((0, 0))),
             hooks: Rc::new(Hooks::default()),
             foot: px(0.),
+            page: None,
+            top: Rc::new(Cell::new(px(0.))),
+        }
+    }
+
+    /// This grid virtualized against `page`, the scroll handle of the page div it sits in.
+    pub fn in_page(mut self, page: ScrollHandle) -> Self {
+        self.set_page(page);
+        self
+    }
+
+    pub fn set_page(&mut self, page: ScrollHandle) {
+        self.page = Some(page);
+    }
+
+    /// The handle whose offset moves the cards: the page's in page mode, else the list's own.
+    pub fn scroll(&self) -> ScrollHandle {
+        match &self.page {
+            Some(page) => page.clone(),
+            None => self.scroll.0.borrow().base_handle.clone(),
+        }
+    }
+
+    /// How far the page has scrolled past the grid's top, never negative.
+    pub fn scrolled_past_top(&self) -> Pixels {
+        self.page.as_ref().map_or(px(0.), |page| {
+            (-page.offset().y - self.top.get()).max(px(0.))
+        })
+    }
+
+    /// Scrolls the page so the grid's top sits `y` above the viewport top. The page div clamps
+    /// its offset at layout, so overshooting the end is safe.
+    pub fn set_scrolled_past_top(&self, y: Pixels) {
+        if let Some(page) = &self.page {
+            page.set_offset(point(page.offset().x, -(self.top.get() + y)));
+        }
+    }
+
+    /// For a new query: `scroll_y = min(scroll_y, grid top)`, so a header in view stays.
+    pub fn reset_scroll(&self) {
+        if let Some(page) = &self.page
+            && -page.offset().y > self.top.get()
+        {
+            page.set_offset(point(page.offset().x, -self.top.get()));
         }
     }
 
@@ -232,6 +281,9 @@ impl CardGrid {
         height: impl Fn(Pixels) -> Pixels + 'static,
         card: impl Fn(usize, Pixels, &mut Window, &mut App) -> AnyElement + 'static,
     ) -> AnyElement {
+        if let Some(page) = &self.page {
+            return self.render_in_page(page, count, height, card);
+        }
         // The canvas records the grid's painted width; a change asks for another frame,
         // since a refresh requested while drawing is dropped.
         let measured = Rc::clone(&self.width);
@@ -295,6 +347,93 @@ impl CardGrid {
             .into_any_element()
     }
 
+    /// The page-mode block: as tall as every row plus the foot, so the page div scrolls it, with
+    /// only the rows in the page's viewport (one overscan row each side) built below a spacer.
+    fn render_in_page(
+        &self,
+        page: &ScrollHandle,
+        count: usize,
+        height: impl Fn(Pixels) -> Pixels + 'static,
+        card: impl Fn(usize, Pixels, &mut Window, &mut App) -> AnyElement + 'static,
+    ) -> AnyElement {
+        // Besides the width, the canvas records where the grid starts in the page's content,
+        // which the row range and the scroll helpers measure from.
+        let measured = Rc::clone(&self.width);
+        let top = Rc::clone(&self.top);
+        let watched = page.clone();
+        let watch = canvas(
+            move |bounds, window, _| {
+                let grid_top = bounds.top() - watched.bounds().top() - watched.offset().y;
+                if measured.get() != bounds.size.width || top.get() != grid_top {
+                    measured.set(bounds.size.width);
+                    top.set(grid_top);
+                    window.request_animation_frame();
+                }
+            },
+            |_, _, _, _| {},
+        )
+        .absolute()
+        .size_full();
+
+        let columns = self.columns();
+        let rows = count.div_ceil(columns);
+        let cell_width = cell_width(self.width.get(), columns);
+        let cell_height = height(cell_width);
+        self.card_height.set(cell_height);
+        let row_height = cell_height + GRID_GAP;
+
+        // Cards are built at layout rather than here, since their closures read entities the
+        // page has leased while it renders.
+        let page = page.clone();
+        let top = Rc::clone(&self.top);
+        let rendered = Rc::clone(&self.rendered);
+        let built = LazyRows::new(move |window, cx| {
+            let scroll_y = -page.offset().y;
+            let view_height = match page.bounds().size.height {
+                h if h > px(0.) => h,
+                _ => window.viewport_size().height,
+            };
+            let local = scroll_y - top.get();
+            let start = ((local / row_height).floor() as isize - 1).clamp(0, rows as isize);
+            let end = ((local + view_height) / row_height).ceil() as isize + 1;
+            let end = end.clamp(start, rows as isize);
+            let (start, end) = (start as usize, end as usize);
+            rendered.set((start, end));
+            v_flex()
+                .w_full()
+                .flex_none()
+                .pt(row_height * start as f32)
+                .children((start..end).map(|row| {
+                    h_flex()
+                        .id(("grid-row", row))
+                        .w_full()
+                        .gap(GRID_GAP)
+                        .pb(GRID_GAP)
+                        .children((row * columns..(row + 1) * columns).map(|ix| {
+                            let cell = div().flex_none().w(cell_width).h(cell_height);
+                            if ix < count {
+                                cell.child(card(ix, cell_width, window, cx))
+                            } else {
+                                cell
+                            }
+                        }))
+                }))
+                .into_any_element()
+        });
+
+        v_flex()
+            .id(self.id.clone())
+            .test_support()
+            .relative()
+            .w_full()
+            .flex_none()
+            .h(row_height * rows as f32 + self.foot)
+            .child(watch)
+            .child(built)
+            .child(self.hook_canvas(count, columns, rows))
+            .into_any_element()
+    }
+
     /// A canvas after the list: by its prepaint the list has made its measure calls (`0..1`)
     /// and then its real one, so the stored range is the rendered rows. Hooks run deferred,
     /// since a notify raised during prepaint is dropped.
@@ -326,5 +465,73 @@ impl CardGrid {
         )
         .absolute()
         .size_full()
+    }
+}
+
+type BuildRows = Box<dyn FnOnce(&mut Window, &mut App) -> AnyElement>;
+
+/// An element whose child is built at layout, so the builder runs once the page's render has
+/// returned its leases, as uniform_list's item closure does.
+struct LazyRows {
+    build: Option<BuildRows>,
+}
+
+impl LazyRows {
+    fn new(build: impl FnOnce(&mut Window, &mut App) -> AnyElement + 'static) -> Self {
+        Self {
+            build: Some(Box::new(build)),
+        }
+    }
+}
+
+impl Element for LazyRows {
+    type RequestLayoutState = AnyElement;
+    type PrepaintState = ();
+
+    fn id(&self) -> Option<gpui_kit::ElementId> {
+        None
+    }
+
+    fn source_location(&self) -> Option<&'static std::panic::Location<'static>> {
+        None
+    }
+
+    fn request_layout(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> (LayoutId, AnyElement) {
+        let mut child = match self.build.take() {
+            Some(build) => build(window, cx),
+            None => div().into_any_element(),
+        };
+        (child.request_layout(window, cx), child)
+    }
+
+    fn prepaint(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        _: Bounds<Pixels>,
+        child: &mut AnyElement,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        child.prepaint(window, cx);
+    }
+
+    fn paint(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        _: Bounds<Pixels>,
+        child: &mut AnyElement,
+        _: &mut (),
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        child.paint(window, cx);
     }
 }
