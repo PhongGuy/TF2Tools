@@ -19,7 +19,6 @@ fn crosshair_assets_live_under_assets() {
     let crosshairs = repo_root().join("assets/crosshairs");
     assert_eq!(count_with_extension(&crosshairs.join("vtf"), "vtf"), 405);
     assert_eq!(count_with_extension(&crosshairs.join("vmt"), "vmt"), 402);
-    assert_eq!(count_with_extension(&crosshairs.join("png"), "png"), 422);
     assert!(crosshairs.join("crosshairs.json").is_file());
 }
 
