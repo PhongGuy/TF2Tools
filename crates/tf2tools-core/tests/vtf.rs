@@ -40,20 +40,18 @@ fn builtins_decode_to_known_pixels() {
     assert_eq!(fnv1a(cpma.pixels()), 0xa5aa_a174_72a0_6f65);
 }
 
+// The pixels v5's preview PNGs showed for these ABGR8888 builtins.
 #[test]
 fn abgr8888_builtins_decode_like_their_v5_previews() {
-    for name in ["Brackets_TobYZ", "crosshair4"] {
+    for (name, side, hash) in [
+        ("Brackets_TobYZ", 64, 0xb223_377c_4b1c_3212_u64),
+        ("crosshair4", 64, 0xa322_2c17_cbdc_d926),
+    ] {
         let decoded = decode_vtf(&bundled_vtf(name)).unwrap();
-        let preview = image::open(crosshairs().join("png").join(format!("{name}.png")))
-            .unwrap()
-            .to_rgba8();
+        assert_eq!((decoded.width(), decoded.height()), (side, side), "{name}");
         assert_eq!(
-            (decoded.width(), decoded.height()),
-            preview.dimensions(),
-            "{name}"
-        );
-        assert!(
-            decoded.pixels() == preview.as_raw().as_slice(),
+            format!("{:#x}", fnv1a(decoded.pixels())),
+            format!("{hash:#x}"),
             "{name} pixels differ"
         );
     }
@@ -69,6 +67,12 @@ fn every_bundled_vtf_decodes() {
         assert_eq!(
             image.pixels().len() as u64,
             u64::from(image.width() * image.height()) * 4
+        );
+        let side = (image.width(), image.height());
+        assert!(
+            side == (64, 64) || side == (32, 32),
+            "{}: {side:?}",
+            path.display()
         );
         count += 1;
     }

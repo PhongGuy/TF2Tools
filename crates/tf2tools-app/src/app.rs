@@ -207,6 +207,7 @@ pub fn start(boot: Boot, cx: &mut App) -> Task<anyhow::Result<AnyWindowHandle>> 
                                 .detach();
                             activity::startup(cx);
                             crate::pages::huds::make_missing_thumbnails(cx);
+                            crate::previews::CrosshairPreviews::warm_builtins(cx);
                             crate::library_pack::startup(cx);
                             detect_tf2(win, cx);
                             tokio_bridge::init(cx);

@@ -1,8 +1,7 @@
-//! The session's crosshair preview cache. Builtins draw their bundled PNG, which gpui
-//! loads off the UI thread; library crosshairs decode their VTF in background batches.
+//! The session's crosshair preview cache: builtin and library crosshairs alike decode their
+//! VTF in background batches, and the builtins are warmed on the app's first frame.
 
 use std::collections::{HashMap, HashSet, VecDeque};
-use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use gpui_kit::{App, AppContext as _, Context, Entity, Global, ImageSource, RenderImage};
@@ -71,7 +70,7 @@ fn decode(rgba: RgbaImage) -> Option<Decoded> {
 pub enum Preview {
     /// Requested or not yet requested; draw nothing (or a placeholder).
     Pending,
-    /// A bundled PNG (`ImageSource::Resource`) or a decoded VTF (`ImageSource::Render`).
+    /// A decoded VTF (`ImageSource::Render`).
     Ready(ImageSource),
     /// Unknown crosshair, missing file or undecodable VTF.
     Missing,
@@ -110,38 +109,35 @@ impl CrosshairPreviews {
         previews
     }
 
-    fn bundled_png(crosshair: &CrosshairRef, cx: &App) -> Option<PathBuf> {
-        match crosshair {
-            CrosshairRef::Builtin(name) => cx
-                .global::<Services>()
-                .builtins
-                .get(name)?
-                .preview_png_path()
-                .map(Path::to_path_buf),
-            CrosshairRef::Library(_) | _ => None,
-        }
+    /// Queues every bundled crosshair in manifest order, so their previews are ready before the
+    /// player opens a page that shows them. Needs the `Services` global.
+    pub fn warm_builtins(cx: &mut App) {
+        let builtins: Vec<CrosshairRef> = cx
+            .global::<Services>()
+            .builtins
+            .all()
+            .iter()
+            .map(|b| CrosshairRef::Builtin(b.name().to_owned()))
+            .collect();
+        Self::global(cx).update(cx, |previews, cx| previews.request(builtins, cx));
     }
 
-    /// What to draw for `crosshair` at true size now. A builtin with a bundled PNG is always Ready.
-    pub fn preview(&self, crosshair: &CrosshairRef, cx: &App) -> Preview {
-        self.lookup(crosshair, cx, |d| &d.full)
+    /// What to draw for `crosshair` at true size now.
+    pub fn preview(&self, crosshair: &CrosshairRef, _cx: &App) -> Preview {
+        self.lookup(crosshair, |d| &d.full)
     }
 
     /// What to draw for `crosshair` in a small tile: the cropped image when there is one,
     /// else exactly what `preview` draws.
-    pub fn tile_preview(&self, crosshair: &CrosshairRef, cx: &App) -> Preview {
-        self.lookup(crosshair, cx, |d| d.tile.as_ref().unwrap_or(&d.full))
+    pub fn tile_preview(&self, crosshair: &CrosshairRef, _cx: &App) -> Preview {
+        self.lookup(crosshair, |d| d.tile.as_ref().unwrap_or(&d.full))
     }
 
     fn lookup(
         &self,
         crosshair: &CrosshairRef,
-        cx: &App,
         pick: impl Fn(&Decoded) -> &Arc<RenderImage>,
     ) -> Preview {
-        if let Some(png) = Self::bundled_png(crosshair, cx) {
-            return Preview::Ready(png.into());
-        }
         match self.decoded.get(crosshair) {
             Some(Some(decoded)) => Preview::Ready(Arc::clone(pick(decoded)).into()),
             Some(None) => Preview::Missing,
@@ -149,7 +145,7 @@ impl CrosshairPreviews {
         }
     }
 
-    /// Queues every crosshair not yet decoded, queued or covered by a PNG, and starts decoding.
+    /// Queues every crosshair not yet decoded or queued, and starts decoding.
     pub fn request(
         &mut self,
         crosshairs: impl IntoIterator<Item = CrosshairRef>,
@@ -157,7 +153,7 @@ impl CrosshairPreviews {
     ) {
         for crosshair in crosshairs {
             let known = self.decoded.contains_key(&crosshair) || self.queued.contains(&crosshair);
-            if known || Self::bundled_png(&crosshair, cx).is_some() {
+            if known {
                 continue;
             }
             self.queued.insert(crosshair.clone());

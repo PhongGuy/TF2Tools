@@ -3,6 +3,7 @@ use crate::support;
 use gpui_kit::{Entity, TestAppContext};
 use tf2tools_app::ids;
 use tf2tools_app::pages::crosshairs::CrosshairsPage;
+use tf2tools_app::previews::CrosshairPreviews;
 use tf2tools_app::services::Tf2State;
 use tf2tools_app::shell::route::Page;
 use tf2tools_core::Tf2Install;
@@ -45,6 +46,12 @@ fn the_page_records_its_stages_in_order(cx: &mut TestAppContext) {
 fn an_empty_library_is_ready_at_load(cx: &mut TestAppContext) {
     let env = support::env();
     let s = shell(cx, &env);
+    // The app warms the builtins on its first frame, so the page opens with nothing to decode.
+    cx.update(CrosshairPreviews::warm_builtins);
+    let previews = cx.update(CrosshairPreviews::global);
+    support::wait_real(cx, "the builtin warm-up", |cx| {
+        cx.update(|cx| previews.read(cx).pending() == 0)
+    });
     let page = open_and_wait(cx, &s);
     let t = cx.update(|cx| page.read(cx).timings());
     assert_eq!(t.previews_ready, t.loaded);
