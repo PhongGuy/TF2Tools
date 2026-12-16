@@ -1,5 +1,5 @@
 //! The builtin crosshair catalog: entries of the bundled `crosshairs.json` that have
-//! a matching VTF in `vtf/`, with the optional VMT in `vmt/` and preview PNG in `png/`.
+//! a matching VTF in `vtf/`, with the optional VMT in `vmt/`.
 
 use std::collections::{HashMap, HashSet};
 use std::fs;
@@ -26,7 +26,6 @@ pub struct BuiltinCrosshair {
     display_name: String,
     vtf_path: PathBuf,
     vmt_path: Option<PathBuf>,
-    preview_png: Option<PathBuf>,
 }
 
 /// One manifest record; kept private so serde stays out of the public API.
@@ -37,10 +36,9 @@ struct ManifestEntry {
 }
 
 impl BuiltinCrosshairs {
-    /// Loads the catalog from `dir`, which holds `crosshairs.json`, `vtf/`, `vmt/` and an
-    /// optional `png/` (the repo's `assets/crosshairs`). Fails with `Io` when any of the
-    /// first three cannot be read and with `Manifest` when the JSON is not a list of
-    /// `{filename, display_name}`.
+    /// Loads the catalog from `dir`, which holds `crosshairs.json`, `vtf/` and `vmt/` (the
+    /// repo's `assets/crosshairs`). Fails with `Io` when any of them cannot be read and with
+    /// `Manifest` when the JSON is not a list of `{filename, display_name}`.
     pub fn load(dir: &Path) -> Result<Self, CatalogError> {
         let manifest_path = dir.join("crosshairs.json");
         let text = fs::read_to_string(&manifest_path).map_err(|source| CatalogError::Io {
@@ -59,13 +57,6 @@ impl BuiltinCrosshairs {
         let vmt_dir = dir.join("vmt");
         let vtfs = file_names(&vtf_dir)?;
         let vmts = file_names(&vmt_dir)?;
-        // Previews are optional: without a `png/` folder every preview path is None.
-        let png_dir = dir.join("png");
-        let pngs = if png_dir.exists() {
-            file_names(&png_dir)?
-        } else {
-            HashSet::new()
-        };
 
         let mut entries = Vec::with_capacity(manifest.len());
         let mut index = HashMap::with_capacity(manifest.len());
@@ -84,15 +75,10 @@ impl BuiltinCrosshairs {
             let vmt_path = vmts
                 .contains(vmt_file.as_str())
                 .then(|| vmt_dir.join(&vmt_file));
-            let png_file = format!("{filename}.png");
-            let preview_png = pngs
-                .contains(png_file.as_str())
-                .then(|| png_dir.join(&png_file));
             index.insert(filename.clone(), entries.len());
             entries.push(BuiltinCrosshair {
                 vtf_path: vtf_dir.join(&vtf_file),
                 vmt_path,
-                preview_png,
                 name: filename,
                 display_name,
             });
@@ -149,11 +135,6 @@ impl BuiltinCrosshair {
     /// `dir/vmt/<name>.vmt` when that exact file exists.
     pub fn vmt_path(&self) -> Option<&Path> {
         self.vmt_path.as_deref()
-    }
-
-    /// `dir/png/<name>.png` when that exact file exists.
-    pub fn preview_png_path(&self) -> Option<&Path> {
-        self.preview_png.as_deref()
     }
 }
 

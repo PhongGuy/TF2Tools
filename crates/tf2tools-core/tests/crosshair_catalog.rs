@@ -105,43 +105,15 @@ fn an_empty_manifest_is_an_empty_catalog() {
     assert!(catalog.missing().is_empty());
 }
 
+// Previews decode from the VTF, so the bundled set carries no second copy that could drift.
 #[test]
-fn every_bundled_builtin_has_its_preview_png() {
-    let dir = bundled();
-    let catalog = BuiltinCrosshairs::load(&dir).unwrap();
-    for c in catalog.all() {
-        let png = dir.join("png").join(format!("{}.png", c.name()));
-        assert_eq!(c.preview_png_path(), Some(png.as_path()), "{}", c.name());
-    }
-}
-
-#[test]
-fn a_builtin_without_a_png_has_no_preview_path() {
-    let tmp =
-        synthetic(r#"[{"filename":"a","display_name":"A"},{"filename":"b","display_name":"B"}]"#);
-    fs::create_dir_all(tmp.path().join("png")).unwrap();
-    for file in ["vtf/a.vtf", "vtf/b.vtf", "png/a.png", "png/B.png"] {
-        fs::write(tmp.path().join(file), b"x").unwrap();
-    }
-    let catalog = BuiltinCrosshairs::load(tmp.path()).unwrap();
-    assert_eq!(
-        catalog.get("a").unwrap().preview_png_path(),
-        Some(tmp.path().join("png").join("a.png").as_path())
-    );
-    assert_eq!(
-        catalog.get("b").unwrap().preview_png_path(),
-        None,
-        "names match exactly"
-    );
-}
-
-#[test]
-fn a_catalog_without_a_png_dir_still_loads() {
-    let tmp = synthetic(r#"[{"filename":"a","display_name":"A"}]"#);
-    fs::write(tmp.path().join("vtf/a.vtf"), b"x").unwrap();
-    let catalog = BuiltinCrosshairs::load(tmp.path()).unwrap();
-    assert_eq!(catalog.len(), 1);
-    assert_eq!(catalog.get("a").unwrap().preview_png_path(), None);
+fn the_bundled_set_is_only_the_manifest_vtfs_and_vmts() {
+    let mut top: Vec<String> = fs::read_dir(bundled())
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    top.sort();
+    assert_eq!(top, ["crosshairs.json", "vmt", "vtf"]);
 }
 
 /// Bundled files the catalog can never serve, as `<sub>/<file name>`, sorted: a wrong

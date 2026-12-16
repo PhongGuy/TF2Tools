@@ -5,9 +5,7 @@ use std::sync::Arc;
 
 use gpui_kit::TestSupportExt as _;
 use gpui_kit::prelude::*;
-use gpui_kit::{
-    Context, Entity, ImageSource, ImgResourceLoader, TestAppContext, Window, div, img, px,
-};
+use gpui_kit::{Context, Entity, ImageSource, TestAppContext, Window, div, img, px};
 use tf2tools_app::previews::{CrosshairPreviews, DECODE_BATCH, Decoder, Preview, to_render_image};
 use tf2tools_app::services::Services;
 use tf2tools_core::{CrosshairId, CrosshairRef, RgbaImage};
@@ -52,17 +50,46 @@ fn the_cache_is_one_entity_per_session(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn a_bundled_builtin_previews_from_its_png_without_a_decode(cx: &mut TestAppContext) {
+fn a_bundled_builtin_decodes_its_vtf_once(cx: &mut TestAppContext) {
     let env = support::env();
     let (services, previews) = previews(cx, &env);
     let first = CrosshairRef::Builtin(services.builtins.all()[0].name().to_owned());
     assert!(matches!(
         preview_of(cx, &previews, &first),
-        Preview::Ready(ImageSource::Resource(_))
+        Preview::Pending
+    ));
+    previews.update(cx, |p, cx| p.request([first.clone(), first.clone()], cx));
+    drain(cx, &previews);
+    assert!(matches!(
+        preview_of(cx, &previews, &first),
+        Preview::Ready(ImageSource::Render(_))
     ));
     previews.update(cx, |p, cx| p.request([first], cx));
     assert_eq!(cx.update(|cx| previews.read(cx).pending()), 0);
-    assert_eq!(cx.update(|cx| previews.read(cx).decodes()), 0);
+    assert_eq!(cx.update(|cx| previews.read(cx).decodes()), 1);
+}
+
+#[gpui_kit::test]
+fn warming_decodes_every_bundled_builtin(cx: &mut TestAppContext) {
+    let env = support::env();
+    let (services, previews) = previews(cx, &env);
+    cx.update(CrosshairPreviews::warm_builtins);
+    drain(cx, &previews);
+    for builtin in services.builtins.all() {
+        let crosshair = CrosshairRef::Builtin(builtin.name().to_owned());
+        assert!(
+            matches!(
+                preview_of(cx, &previews, &crosshair),
+                Preview::Ready(ImageSource::Render(_))
+            ),
+            "{}",
+            builtin.name()
+        );
+    }
+    assert_eq!(
+        cx.update(|cx| previews.read(cx).decodes()),
+        services.builtins.len()
+    );
 }
 
 #[gpui_kit::test]
@@ -144,37 +171,24 @@ fn both_kinds_of_preview_render_headlessly(cx: &mut TestAppContext) {
     let builtin = CrosshairRef::Builtin(services.builtins.all()[0].name().to_owned());
     let dot = support::seed_crosshair(&services, &env, "Dot");
     let dot = CrosshairRef::Library(dot.id().clone());
-    previews.update(cx, |p, cx| p.request([dot.clone()], cx));
+    previews.update(cx, |p, cx| p.request([builtin.clone(), dot.clone()], cx));
     drain(cx, &previews);
-    let (Preview::Ready(png), Preview::Ready(decoded)) = (
+    let (Preview::Ready(bundled), Preview::Ready(decoded)) = (
         preview_of(cx, &previews, &builtin),
         preview_of(cx, &previews, &dot),
     ) else {
         panic!("both previews ready");
     };
-    let ImageSource::Resource(resource) = png.clone() else {
-        panic!("a bundled PNG is a file resource");
-    };
     let (win, _) = cx
         .update(|cx| {
             gpui_kit::open_window(support::window_options(), cx, |_, cx| {
-                cx.new(|_| Shown(vec![("png", png), ("decoded", decoded)]))
+                cx.new(|_| Shown(vec![("bundled", bundled), ("decoded", decoded)]))
             })
         })
         .opened(cx)
         .unwrap();
-    // `img` loads a path through this loader; wait until it has decoded the PNG, not merely drawn.
-    support::wait_real(cx, "the bundled PNG to decode", |cx| {
-        support::settle(cx, win);
-        cx.update_window(win, |_, window, cx| {
-            matches!(
-                window.get_asset::<ImgResourceLoader>(&resource, cx),
-                Some(Ok(_))
-            )
-        })
-        .unwrap()
-    });
-    assert!(support::present(cx, win, "png"));
+    support::settle(cx, win);
+    assert!(support::present(cx, win, "bundled"));
     assert!(support::present(cx, win, "decoded"));
 }
 
@@ -268,12 +282,18 @@ fn tile_preview_matches_preview_for_builtins_and_missing(cx: &mut TestAppContext
     let env = support::env();
     let (services, previews) = previews(cx, &env);
     let builtin = CrosshairRef::Builtin(services.builtins.all()[0].name().to_owned());
-    assert!(matches!(
-        tile_of(cx, &previews, &builtin),
-        Preview::Ready(ImageSource::Resource(_))
-    ));
     let gone = CrosshairRef::Library(CrosshairId::new("gone-1a2b3c4d"));
-    previews.update(cx, |p, cx| p.request([gone.clone()], cx));
+    previews.update(cx, |p, cx| p.request([builtin.clone(), gone.clone()], cx));
     drain(cx, &previews);
+    // A 64 px builtin is never cropped below the tile floor, so its tile is its preview.
+    match (
+        tile_of(cx, &previews, &builtin),
+        preview_of(cx, &previews, &builtin),
+    ) {
+        (Preview::Ready(ImageSource::Render(tile)), Preview::Ready(ImageSource::Render(full))) => {
+            assert!(Arc::ptr_eq(&tile, &full))
+        }
+        _ => panic!("a decoded builtin"),
+    }
     assert!(matches!(tile_of(cx, &previews, &gone), Preview::Missing));
 }

@@ -208,12 +208,17 @@ impl CrosshairPicker {
     }
 
     /// Replaces the library group and its lowered names, keeps the selection, and requests a
-    /// preview for every library crosshair.
+    /// preview for every builtin and library crosshair (already decoded ones are skipped).
     pub fn set_library(&mut self, library: Rc<[CrosshairEntry]>, cx: &mut Context<Self>) {
         self.library_lowered = library.iter().map(|c| c.name().to_lowercase()).collect();
-        let refs: Vec<CrosshairRef> = library
-            .iter()
-            .map(|c| CrosshairRef::Library(c.id().clone()))
+        let builtins = self.builtins.all().iter();
+        let refs: Vec<CrosshairRef> = builtins
+            .map(|b| CrosshairRef::Builtin(b.name().to_owned()))
+            .chain(
+                library
+                    .iter()
+                    .map(|c| CrosshairRef::Library(c.id().clone())),
+            )
             .collect();
         self.library = library;
         self.previews

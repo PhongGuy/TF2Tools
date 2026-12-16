@@ -195,10 +195,11 @@ fn a_revisit_paints_cached_previews_without_new_decodes(cx: &mut TestAppContext)
     support::wait_real(cx, "the decode", |cx| {
         cx.update(|cx| previews.read(cx).pending() == 0)
     });
+    let decoded = cx.update(|cx| previews.read(cx).decodes());
     let _page = open_crosshairs(cx, &s);
     support::settle(cx, s.win);
     assert_eq!(cx.update(|cx| previews.read(cx).pending()), 0);
-    assert_eq!(cx.update(|cx| previews.read(cx).decodes()), 1);
+    assert_eq!(cx.update(|cx| previews.read(cx).decodes()), decoded);
 }
 
 fn background(
