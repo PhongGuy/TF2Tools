@@ -44,7 +44,7 @@ fn builtins_decode_to_known_pixels() {
 #[test]
 fn abgr8888_builtins_decode_like_their_v5_previews() {
     for (name, side, hash) in [
-        ("Brackets_TobYZ", 64, 0xb223_377c_4b1c_3212),
+        ("Brackets_TobYZ", 64, 0xb223_377c_4b1c_3212_u64),
         ("crosshair4", 64, 0xa322_2c17_cbdc_d926),
     ] {
         let decoded = decode_vtf(&bundled_vtf(name)).unwrap();
