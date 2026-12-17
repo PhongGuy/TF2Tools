@@ -3,7 +3,7 @@
 
 use crate::support;
 
-use gpui_kit::{AppContext as _, Entity, TestAppContext};
+use gpui_kit::{AppContext as _, Entity, TestAppContext, px};
 use tf2tools_app::ids;
 use tf2tools_app::pages::maps::model::MapSort;
 use tf2tools_app::pages::maps::{MapListSource, MapsPage};
@@ -31,6 +31,19 @@ fn bsp() -> Vec<u8> {
     body
 }
 
+/// A list page of `n` never-played maps named `bulk_0000` up, in the fixture's row markup.
+fn long_list(n: usize) -> String {
+    (0..n)
+        .map(|i| {
+            format!(
+                "<tr><td><span class=\"map-name-compact\" title=\"bulk_{i:04}\">bulk_{i:04}</span></td>\
+                 <td colspan=\"3\">0</td>\
+                 <td><a title=\"2048 bytes\" href=\"https://fastdl.serveme.tf/maps/bulk_{i:04}.bsp\">2 KB</a></td></tr>"
+            )
+        })
+        .collect()
+}
+
 /// A shell whose store talks to `server`, which serves the fixture list, with the list
 /// source installed as the app does at startup.
 fn shell(
@@ -39,8 +52,19 @@ fn shell(
     server: &support::StoreServer,
     state: Tf2State,
 ) -> support::ShellWindow {
+    shell_listing(cx, env, server, state, LIST)
+}
+
+/// Like `shell`, with `list` as the list page the server serves.
+fn shell_listing(
+    cx: &mut TestAppContext,
+    env: &support::Env,
+    server: &support::StoreServer,
+    state: Tf2State,
+    list: &str,
+) -> support::ShellWindow {
     cx.executor().allow_parking();
-    server.mount_bytes("/serveme/maps", LIST.as_bytes().to_vec());
+    server.mount_bytes("/serveme/maps", list.as_bytes().to_vec());
     let uri = server.uri();
     let endpoints = server
         .endpoints()
@@ -255,4 +279,115 @@ fn escape_and_the_clear_button_empty_the_search(cx: &mut TestAppContext) {
     let page = open_maps(cx, &s);
     let input = cx.update(|cx| page.read(cx).search_input().clone());
     support::assert_search_clears(cx, s.win, &input, ids::MAPS_SEARCH_CLEAR);
+}
+
+#[gpui_kit::test]
+fn at_1280x800_the_serveme_tab_scrolls_as_one_with_one_bar(cx: &mut TestAppContext) {
+    let env = support::env();
+    let server = support::StoreServer::start();
+    let missing = Tf2State::Missing { saved: None };
+    let s = shell_listing(cx, &env, &server, missing, &long_list(200));
+    cx.simulate_window_resize(s.win, gpui_kit::size(px(1280.), px(800.)));
+    open_maps(cx, &s);
+    support::scroll::assert_one_bar(
+        cx,
+        s.win,
+        ids::page(Page::Maps),
+        ids::page_scrollbar(Page::Maps),
+        ids::MAPS_LIST,
+        ids::map_row("bulk_0000"),
+    );
+    assert!(!support::present(cx, s.win, "maps-list-scrollbar"));
+}
+
+// A shell at 1280x800 on the serveme.tf source with `n` listed maps.
+fn long_shell(cx: &mut TestAppContext, n: usize) -> (support::ShellWindow, Entity<MapsPage>) {
+    let env = support::env();
+    let server = support::StoreServer::start();
+    let missing = Tf2State::Missing { saved: None };
+    let s = shell_listing(cx, &env, &server, missing, &long_list(n));
+    cx.simulate_window_resize(s.win, gpui_kit::size(px(1280.), px(800.)));
+    let page = open_maps(cx, &s);
+    (s, page)
+}
+
+// Scrolls the page so the serveme.tf rows start at item `ix`.
+fn scroll_to_item(
+    cx: &mut TestAppContext,
+    s: &support::ShellWindow,
+    page: &Entity<MapsPage>,
+    ix: usize,
+) {
+    cx.update(|cx| {
+        let grid = page.read(cx).serveme_grid();
+        // Row 0 is the column titles, so item `ix` is row `ix + 1`.
+        grid.set_scrolled_past_top(grid.row_top(ix + 1).expect("a laid-out row"));
+    });
+    support::settle(cx, s.win);
+}
+
+fn past_top(cx: &mut TestAppContext, page: &Entity<MapsPage>) -> gpui_kit::Pixels {
+    cx.update(|cx| page.read(cx).serveme_grid().scrolled_past_top())
+}
+
+#[gpui_kit::test]
+fn only_the_serveme_rows_on_screen_are_built(cx: &mut TestAppContext) {
+    let (s, page) = long_shell(cx, 3000);
+    let drawn = |cx: &mut TestAppContext| {
+        cx.update(|cx| page.read(cx).serveme_grid().drawn_rows())
+            .expect("drawn rows")
+    };
+    // An 800 px window holds at most 800 / 44 rows; the grid adds one of overscan each side.
+    let (low, high) = drawn(cx);
+    assert!(high - low <= 800 / 44 + 4, "{low}..={high}");
+    assert!(support::present(cx, s.win, ids::map_row("bulk_0000")));
+    assert!(!support::present(cx, s.win, ids::map_row("bulk_1500")));
+
+    scroll_to_item(cx, &s, &page, 1500);
+    let (low, high) = drawn(cx);
+    assert!(high - low <= 800 / 44 + 4, "{low}..={high}");
+    assert!(support::present(cx, s.win, ids::map_row("bulk_1500")));
+    assert!(!support::present(cx, s.win, ids::map_row("bulk_0000")));
+}
+
+#[gpui_kit::test]
+fn a_search_or_sort_returns_the_serveme_rows_to_their_top(cx: &mut TestAppContext) {
+    let (s, page) = long_shell(cx, 600);
+    scroll_to_item(cx, &s, &page, 300);
+    assert!(past_top(cx, &page) > px(0.));
+    let input = cx.update(|cx| page.read(cx).search_input().clone());
+    cx.update_window(s.win, |_, window, cx| {
+        input.update(cx, |st, cx| st.set_value("bulk_05", window, cx))
+    })
+    .unwrap();
+    support::settle(cx, s.win);
+    assert_eq!(names(cx, &page).len(), 100);
+    assert_eq!(past_top(cx, &page), px(0.));
+
+    scroll_to_item(cx, &s, &page, 50);
+    assert!(past_top(cx, &page) > px(0.));
+    cx.update(|cx| page.update(cx, |p, cx| p.set_sort(MapSort::MostPlayed, cx)));
+    support::settle(cx, s.win);
+    assert_eq!(past_top(cx, &page), px(0.));
+}
+
+#[gpui_kit::test]
+fn the_serveme_rows_keep_their_place_across_a_source_round_trip(cx: &mut TestAppContext) {
+    let (s, page) = long_shell(cx, 600);
+    scroll_to_item(cx, &s, &page, 300);
+    let before = past_top(cx, &page);
+    assert!(before > px(0.));
+
+    support::click_id(cx, s.win, ids::store_source_chip(Page::Maps, "all"));
+    support::settle(cx, s.win);
+    let all = cx.update(|cx| {
+        let page = page.read(cx);
+        page.all().expect("All").grid().scrolled_past_top()
+    });
+    assert_eq!(all, px(0.), "All opens at its own place, the top");
+
+    support::click_id(cx, s.win, ids::store_source_chip(Page::Maps, "serveme"));
+    support::settle(cx, s.win);
+    assert_eq!(past_top(cx, &page), before);
+    assert!(support::present(cx, s.win, ids::map_row("bulk_0300")));
 }

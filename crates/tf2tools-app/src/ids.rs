@@ -3058,10 +3058,8 @@ pub const MAPS_SORT: &str = "maps-sort";
 pub const MAPS_COUNT: &str = "maps-count";
 /// Fetches serveme.tf's map list again.
 pub const MAPS_REFRESH: &str = "maps-refresh";
-/// The Maps page's row list.
+/// The serveme.tf source's rows, which scroll with the page.
 pub const MAPS_LIST: &str = "maps-list";
-/// The map list's scrollbar, in a gutter just right of the rows.
-pub const MAPS_LIST_SCROLLBAR: &str = "maps-list-scrollbar";
 /// Labelled "Getting the map list..." or "No maps match your search" when no row shows.
 pub const MAPS_EMPTY: &str = "maps-empty";
 /// The text of a failed map list fetch.
