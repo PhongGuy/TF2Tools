@@ -82,6 +82,7 @@ pub struct Shell {
     _hub_subscriptions: Option<[Subscription; 2]>,
     /// The logs.tf sync observation, which redraws the header's logs.tf ring.
     _logs_subscription: Subscription,
+    /// The maps and GameBanana add-ons sync observations, which redraw their header rings.
     _catalogue_subscriptions: [Option<Subscription>; 2],
     /// The updater observation and failure-toast subscription, while an updater is installed.
     _update_subscriptions: Option<[Subscription; 2]>,
@@ -262,14 +263,14 @@ impl Shell {
         }
     }
 
-    // Asks off the UI thread whether TF2 runs, hands every answer to a live Graphics page for its
-    // banner and redraws when the answer changed. Only a found TF2 is asked about.
     // Any sync started, ticked or ended: recompute which ring slots the header keeps.
     fn sync_changed(&mut self, cx: &mut Context<Self>) {
         self.ring_slots = ring_slots::refresh(&self.ring_slots, cx);
         cx.notify();
     }
 
+    // Asks off the UI thread whether TF2 runs, hands every answer to a live Graphics page for its
+    // banner and redraws when the answer changed. Only a found TF2 is asked about.
     fn recheck_running(cx: &mut Context<Self>) {
         if tf2_state(cx).read(cx).install().is_none() {
             return;
