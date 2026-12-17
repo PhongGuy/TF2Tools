@@ -470,6 +470,7 @@ sound_store:
   pack:
     choose: "Choose sounds"
     description: "Play any sound in %{file}, then pick the ones to add."
+    description_no_play: "Pick the sounds in %{file} to add."
     download: "Download selected (%{count})"
     in_library_part: "%{held} of %{total} in library"
     select_all: "Select all"

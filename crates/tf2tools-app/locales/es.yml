@@ -493,6 +493,7 @@ sound_store:
   pack:
     choose: "Elegir sonidos"
     description: "Reproduce cualquier sonido de %{file} y luego elige los que quieras añadir."
+    description_no_play: "Elige los sonidos de %{file} que quieras añadir."
     download: "Descargar selección (%{count})"
     in_library_part: "%{held} de %{total} en la biblioteca"
     select_all: "Seleccionar todo"
