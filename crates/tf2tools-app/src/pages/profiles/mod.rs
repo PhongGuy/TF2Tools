@@ -67,6 +67,7 @@ use crate::store_download::StoreDownloads;
 use crate::widgets::card_grid::{CardGrid, fill_unless_grid};
 use crate::widgets::dialog_frame::DialogFrame;
 use crate::widgets::scroll::{scroll_area, scroll_beside};
+use crate::widgets::tip::tip;
 
 /// A card below its 16:9 picture: padding, the name, five slot lines, the buttons and the border
 /// (12 + 20 + 10 + 5 x 20 + 4 x 6 + 10 + 36 + 14 + 2).
@@ -788,6 +789,7 @@ fn seed_draft(
     window: &mut Window,
     cx: &mut App,
 ) {
+    editor.update(cx, |e, _| e.set_seed(seed.clone()));
     editor.update(cx, |e, cx| match seed {
         NewProfileSeed::Hud(hud) => {
             e.set_mode(SlotKind::Hud, Mode::Set, cx);
@@ -1497,6 +1499,7 @@ fn card_picture(
 }
 
 // One slot's line: its icon and the card text, muted and italic when the slot is left alone.
+// The slot's name is the icon's tooltip and leads the line's label.
 fn card_line(id: &ProfileId, slot: SlotKind, text: String, left: bool, cx: &App) -> AnyElement {
     let theme = cx.theme();
     let icon = match slot {
@@ -1508,8 +1511,13 @@ fn card_line(id: &ProfileId, slot: SlotKind, text: String, left: bool, cx: &App)
     };
     h_flex()
         .id(ids::profile_card_line(id, slot.key()))
-        .aria_label(text.clone())
+        .aria_label(tr!(
+            "profiles.card.line",
+            slot = slot.label(),
+            text = text.as_str()
+        ))
         .test_support()
+        .tooltip(tip(ids::PROFILE_CARD_LINE_TIP, slot.label()))
         .h(px(20.))
         .gap_2()
         .min_w_0()
