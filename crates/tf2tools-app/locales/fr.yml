@@ -2948,6 +2948,7 @@ messages:
       damaged: "Le téléchargement a été endommagé. Réessayez."
       disk: "Impossible d'enregistrer le téléchargement. Vérifiez qu'il reste de l'espace disque et que TF2Tools peut écrire dans son dossier, puis réessayez."
       unusable: "Ce téléchargement ne contient rien que TF2Tools puisse utiliser. Choisissez un autre fichier."
+      not_a_full_hud: "Ce téléchargement n'est pas un HUD complet. Il ressemble à un correctif pour un autre HUD, donc TF2Tools ne peut pas l'ajouter seul."
       locked: "Ce téléchargement est protégé par un mot de passe, donc TF2Tools ne peut pas l'ouvrir."
       unpack: "Le téléchargement n'a pas pu être décompressé. Réessayez, ou choisissez un autre fichier."
       unpack_too_large: "Une fois décompressé, ce téléchargement dépasse ce que TF2Tools autorise, il n'a donc pas été installé."
