@@ -1062,6 +1062,10 @@ confirm:
     title: "mastercomfig needed"
     body: "This add-on needs mastercomfig. Install both?"
     ok: "Install both"
+  take_over_mastercomfig:
+    title: "Take over mastercomfig?"
+    body: "TF2Tools manages this mastercomfig from now on. Your preset and the settings in your modules.cfg carry over, the old modules.cfg is kept as modules.cfg.bak, and your other cfg files aren't touched."
+    ok: "Take over"
   import_modules_cfg:
     title: "Bring in your modules.cfg?"
     body: "Its settings are read in; anything TF2Tools can't read stays in modules.cfg.bak."
@@ -3258,7 +3262,7 @@ graphics:
     saves: "Every change saves at once."
     outside: "mastercomfig %{version} is installed outside TF2Tools"
     outside_unknown: "mastercomfig is installed outside TF2Tools"
-    take_over_hint: "Take over to pick a preset and change settings here."
+    take_over_hint: "TF2Tools didn't install this mastercomfig. Take it over to pick a preset and change settings here; your preset and settings carry over and your own cfg files stay."
     install: "Install mastercomfig"
     update_to: "Update to %{version}"
     check: "Check for updates"

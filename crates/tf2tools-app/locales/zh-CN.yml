@@ -1084,6 +1084,10 @@ confirm:
     title: "需要 mastercomfig"
     body: "此插件需要 mastercomfig。要同时安装两者吗？"
     ok: "同时安装"
+  take_over_mastercomfig:
+    title: "接管 mastercomfig？"
+    body: "从现在起由 TF2Tools 管理此 mastercomfig。你的预设和 modules.cfg 中的设置会保留，旧的 modules.cfg 保存为 modules.cfg.bak，你的其他 cfg 文件不会被改动。"
+    ok: "接管"
   import_modules_cfg:
     title: "导入你的 modules.cfg？"
     body: "会读取其中的设置；TF2Tools 无法读取的内容保留在 modules.cfg.bak 中。"
@@ -3280,7 +3284,7 @@ graphics:
     saves: "每项更改都会立即保存。"
     outside: "mastercomfig %{version} 并非通过 TF2Tools 安装"
     outside_unknown: "mastercomfig 并非通过 TF2Tools 安装"
-    take_over_hint: "接管后即可在此选择预设并更改设置。"
+    take_over_hint: "此 mastercomfig 不是由 TF2Tools 安装的。接管后即可在此选择预设并更改设置；你的预设和设置会保留，你自己的 cfg 文件也会保留。"
     install: "安装 mastercomfig"
     update_to: "更新到 %{version}"
     check: "检查更新"

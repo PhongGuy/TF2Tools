@@ -499,40 +499,55 @@ impl GraphicsPage {
         );
     }
 
+    // Asks first, like remove; only a confirmed answer takes over, reading the TF2 folder then.
     fn take_over(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let tf2 = match require_tf2(cx) {
-            Ok(tf2) => tf2,
-            Err(err) => return toast_error(window, cx, &err),
-        };
-        let failed = tr!("messages.action.take_over_mastercomfig");
-        let log = Logged::new("take_over", failed.clone());
-        self.run(
-            move |s| {
-                // A cached catalog of the hand-installed version lets take-over keep only real
-                // modules; without one it reads every module-shaped line.
-                let catalog = match s.library.mastercomfig_status(&tf2) {
-                    Ok(MastercomfigStatus::Outside { version: Some(v) }) => {
-                        s.store.cached_mastercomfig_catalog(&v)
+        let answer = confirm(Confirm::take_over_mastercomfig(), window, cx);
+        let win = self.win;
+        cx.spawn(async move |page, cx| {
+            if !answer.recv().await.unwrap_or(false) {
+                return;
+            }
+            let _ = page.update(cx, |page, cx| {
+                let tf2 = match require_tf2(cx) {
+                    Ok(tf2) => tf2,
+                    Err(err) => {
+                        let _ = win.update(cx, |_, window, cx| toast_error(window, cx, &err));
+                        return;
                     }
-                    _ => None,
                 };
-                let taken = s
-                    .library
-                    .take_over_mastercomfig(&tf2, catalog.as_ref())
-                    .map_err(|e| describe_take_over(&e).into_op(failed))?;
-                let mut text = tr!("graphics.toast.taken_over");
-                let mut details = plural("graphics.activity.imported", taken.imported() as u64);
-                if let Some(note) = unrecognised_note(taken.unrecognised_lines()) {
-                    text = format!("{text} {note}").into();
-                    details = format!("{details} {note}").into();
-                }
-                let title = tr!("graphics.toast.taken_over_title");
-                let row = (title.to_string(), Some(details.to_string()));
-                Ok(((title, text), row))
-            },
-            log,
-            cx,
-        );
+                let failed = tr!("messages.action.take_over_mastercomfig");
+                let log = Logged::new("take_over", failed.clone());
+                page.run(
+                    move |s| {
+                        // A cached catalog of the hand-installed version lets take-over keep only
+                        // real modules; without one it reads every module-shaped line.
+                        let catalog = match s.library.mastercomfig_status(&tf2) {
+                            Ok(MastercomfigStatus::Outside { version: Some(v) }) => {
+                                s.store.cached_mastercomfig_catalog(&v)
+                            }
+                            _ => None,
+                        };
+                        let taken = s
+                            .library
+                            .take_over_mastercomfig(&tf2, catalog.as_ref())
+                            .map_err(|e| describe_take_over(&e).into_op(failed))?;
+                        let mut text = tr!("graphics.toast.taken_over");
+                        let mut details =
+                            plural("graphics.activity.imported", taken.imported() as u64);
+                        if let Some(note) = unrecognised_note(taken.unrecognised_lines()) {
+                            text = format!("{text} {note}").into();
+                            details = format!("{details} {note}").into();
+                        }
+                        let title = tr!("graphics.toast.taken_over_title");
+                        let row = (title.to_string(), Some(details.to_string()));
+                        Ok(((title, text), row))
+                    },
+                    log,
+                    cx,
+                );
+            });
+        })
+        .detach();
     }
 
     // Asks first; only a confirmed answer removes, and the TF2 folder is read once answered.
