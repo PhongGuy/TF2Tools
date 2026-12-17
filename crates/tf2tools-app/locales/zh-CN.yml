@@ -3127,7 +3127,16 @@ header:
       sounds: "正在同步音效：%{done} / %{total}"
       crosshairs: "正在同步准星：%{done} / %{total}"
       gamebanana_huds: "正在同步 GameBanana HUD：%{done} / %{total}"
-      store: "正在同步商店：%{done} / %{total}"
+      addons: "正在同步 mastercomfig 插件：%{done} / %{total}"
+      gamebanana_addons: "正在同步 GameBanana 插件：%{done} / %{total}"
+      gamebanana_maps: "正在同步 GameBanana 地图：%{done} / %{total}"
+    starting:
+      sounds: "正在同步音效…"
+      crosshairs: "正在同步准星…"
+      gamebanana_huds: "正在同步 GameBanana HUD…"
+      addons: "正在同步 mastercomfig 插件…"
+      gamebanana_addons: "正在同步 GameBanana 插件…"
+      gamebanana_maps: "正在同步 GameBanana 地图…"
 
 activity_log:
   clear_all: "全部清除"

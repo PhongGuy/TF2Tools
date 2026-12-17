@@ -3128,7 +3128,16 @@ header:
       sounds: "Sincronizando sonidos: %{done} / %{total}"
       crosshairs: "Sincronizando miras: %{done} / %{total}"
       gamebanana_huds: "Sincronizando HUDs de GameBanana: %{done} / %{total}"
-      store: "Sincronizando tienda: %{done} / %{total}"
+      addons: "Sincronizando add-ons de mastercomfig: %{done} / %{total}"
+      gamebanana_addons: "Sincronizando add-ons de GameBanana: %{done} / %{total}"
+      gamebanana_maps: "Sincronizando mapas de GameBanana: %{done} / %{total}"
+    starting:
+      sounds: "Sincronizando sonidos..."
+      crosshairs: "Sincronizando miras..."
+      gamebanana_huds: "Sincronizando HUDs de GameBanana..."
+      addons: "Sincronizando add-ons de mastercomfig..."
+      gamebanana_addons: "Sincronizando add-ons de GameBanana..."
+      gamebanana_maps: "Sincronizando mapas de GameBanana..."
 
 activity_log:
   clear_all: "Borrar todo"

@@ -24,11 +24,13 @@ use gpui_kit::{
 
 use tf2tools_core::{CrosshairId, CrosshairRef, HudEntry, HudId, ProfileId};
 
+use crate::addons_sync::addons_sync;
 use crate::audio::player::show_idle;
 use crate::i18n::tr;
 use crate::keymap::ToggleSidebar;
 use crate::local_messages::describe_settings;
 use crate::logs_sync::logs_sync;
+use crate::maps_sync::maps_sync;
 use crate::pages::addon_store::AddonStorePage;
 use crate::pages::addons::AddonsPage;
 use crate::pages::crosshair_maker::CrosshairMakerPage;
@@ -76,6 +78,7 @@ pub struct Shell {
     _hub_subscriptions: Option<[Subscription; 2]>,
     /// The logs.tf sync observation, which redraws the header's logs.tf ring.
     _logs_subscription: Subscription,
+    _catalogue_subscriptions: [Option<Subscription>; 2],
     /// The updater observation and failure-toast subscription, while an updater is installed.
     _update_subscriptions: Option<[Subscription; 2]>,
     /// The download toasts' "Show in library" clicks meant for this window.
@@ -170,6 +173,11 @@ impl Shell {
                 }),
             ]
         });
+        // The GameBanana catalogues sync outside the hub, and the header draws their rings too.
+        let catalogue_subscriptions = [
+            maps_sync(cx).map(|m| cx.observe(&m, |_, _, cx| cx.notify())),
+            addons_sync(cx).map(|a| cx.observe(&a, |_, _, cx| cx.notify())),
+        ];
         // The header's logs.tf ring reads the app-wide sync, created here so the ring always has one.
         let logs = logs_sync(cx);
         let logs_subscription = cx.observe(&logs, |_, _, cx| cx.notify());
@@ -217,6 +225,7 @@ impl Shell {
             preloaded_huds: huds,
             _hub_subscriptions: hub_subscriptions,
             _logs_subscription: logs_subscription,
+            _catalogue_subscriptions: catalogue_subscriptions,
             _update_subscriptions: update_subscriptions,
             _show_in_library: show_in_library,
             _crash_subscription: crash_subscription,

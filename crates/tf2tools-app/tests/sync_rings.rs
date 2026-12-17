@@ -1,16 +1,24 @@
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::{Bounds, Entity, TestAppContext, point, px, size};
 use tf2tools_app::ids;
+use tf2tools_app::pages::settings::SYNC_CARDS;
 use tf2tools_app::services::Tf2State;
 use tf2tools_app::shell::route::Page;
 use tf2tools_app::shell::{nav_icon, ring_icon};
-use tf2tools_app::sync::{SyncHub, SyncSummary};
+use tf2tools_app::sync::{SyncHub, SyncRow, SyncSummary};
 use tf2tools_app::widgets::sync_ring::{
     RING_RADIUS, RING_SIZE, RING_STROKE, RingColors, SPIN_PERIOD, cap_centres, spin_arc,
 };
-use tf2tools_core::StoreKind;
+use tf2tools_core::{CatalogueKind, StoreKind};
 
 use crate::support;
+
+const GB_ADDONS: SyncRow = SyncRow::Catalogue(CatalogueKind::GameBananaAddons);
+const GB_MAPS: SyncRow = SyncRow::Catalogue(CatalogueKind::GameBananaMaps);
+
+fn row_ring(row: SyncRow) -> gpui_kit::ElementId {
+    ids::keyed(ids::SYNC_RING, row.slug())
+}
 
 fn start(cx: &mut TestAppContext, hub: &Entity<SyncHub>, kind: StoreKind) {
     assert!(
@@ -54,10 +62,81 @@ fn a_running_kind_shows_its_ring_with_fetched_over_total(cx: &mut TestAppContext
         Some("Syncing Sounds: 120 / 1000")
     );
     start(cx, &hub, StoreKind::Addons);
-    assert!(
-        !support::present(cx, s.win, ids::sync_ring(StoreKind::Addons)),
-        "addons sync without a ring"
+    let addons = runs.try_recv().unwrap();
+    addons.report(2, 9);
+    support::next_repaint(cx);
+    assert_eq!(
+        support::label_of(cx, s.win, ids::sync_ring(StoreKind::Addons)).as_deref(),
+        Some("Syncing mastercomfig add-ons: 2 / 9")
     );
+}
+
+#[gpui_kit::test]
+fn a_started_sync_spins_without_a_count_until_its_first_page(cx: &mut TestAppContext) {
+    let env = support::env();
+    let (hub, _runs) = support::fake_hub(cx);
+    let s = support::shell_window(cx, &env, Tf2State::Missing { saved: None });
+    start(cx, &hub, StoreKind::Sounds);
+    support::next_repaint(cx);
+    let label = support::label_of(cx, s.win, ids::sync_ring(StoreKind::Sounds));
+    assert_eq!(label.as_deref(), Some("Syncing Sounds..."));
+    assert!(!label.unwrap().chars().any(|c| c.is_ascii_digit()));
+}
+
+// The GameBanana catalogues sync outside the hub, so their rings read their own syncs.
+#[gpui_kit::test]
+fn maps_and_gamebanana_addon_syncs_show_rings(cx: &mut TestAppContext) {
+    let env = support::env();
+    let (_hub, _runs) = support::fake_hub(cx);
+    let (maps, map_runs) = support::maps::fake_maps_sync(cx);
+    let (addons, addon_runs) = support::addons::fake_addons_sync(cx);
+    let s = support::shell_window(cx, &env, Tf2State::Missing { saved: None });
+    cx.update(|cx| {
+        maps.update(cx, |m, cx| m.start(false, cx));
+        addons.update(cx, |a, cx| a.start(false, cx));
+    });
+    let map_run = map_runs.try_recv().unwrap();
+    let addon_run = addon_runs.try_recv().unwrap();
+    map_run.report(3, 40);
+    addon_run.report(3, 40);
+    for (row, want) in [
+        (GB_MAPS, "Syncing GameBanana maps: 3 / 40"),
+        (GB_ADDONS, "Syncing GameBanana add-ons: 3 / 40"),
+    ] {
+        support::wait_hub(cx, want, |cx| {
+            support::label_of(cx, s.win, row_ring(row)).as_deref() == Some(want)
+        });
+        assert!(
+            support::bounds_of(cx, s.win, ids::keyed("sync-ring-icon", row.slug())).is_some(),
+            "{row:?}"
+        );
+    }
+}
+
+#[gpui_kit::test]
+fn the_rings_follow_the_stores_card_order(cx: &mut TestAppContext) {
+    let env = support::env();
+    let (hub, _runs) = support::fake_hub(cx);
+    let (maps, _map_runs) = support::maps::fake_maps_sync(cx);
+    let (addons, _addon_runs) = support::addons::fake_addons_sync(cx);
+    let s = support::shell_window(cx, &env, Tf2State::Missing { saved: None });
+    cx.update(|cx| {
+        hub.update(cx, |h, cx| h.start_all(cx));
+        maps.update(cx, |m, cx| m.start(false, cx));
+        addons.update(cx, |a, cx| a.start(false, cx));
+    });
+    support::next_repaint(cx);
+    let xs: Vec<_> = SYNC_CARDS
+        .iter()
+        .map(|(row, _, _)| support::bounds_of(cx, s.win, row_ring(*row)).expect("a ring"))
+        .collect();
+    assert_eq!(xs.len(), 7);
+    for pair in xs.windows(2) {
+        assert!(pair[0].origin.x < pair[1].origin.x, "{pair:?}");
+    }
+    let badge = support::bounds_of(cx, s.win, ids::TF2_BADGE).unwrap();
+    let last = xs.last().unwrap();
+    assert!(last.origin.x + last.size.width <= badge.origin.x);
 }
 
 #[gpui_kit::test]
