@@ -805,7 +805,7 @@ fn the_gamebanana_card_image_starts_at_its_top_edge(cx: &mut TestAppContext) {
 // v5's card body: px-6 under a gap-6 and over a py-6 inside the 1 px border, so the button sits
 // 25 px from the card's sides and bottom.
 #[gpui_kit::test]
-fn the_gamebanana_card_pads_24_px_like_v5(cx: &mut TestAppContext) {
+fn the_gamebanana_card_body_pads_24_px(cx: &mut TestAppContext) {
     let env = support::env();
     let server = support::StoreServer::start();
     let (win, page) = open(cx, &env, &server);
