@@ -484,6 +484,7 @@ sound_store:
   pack:
     choose: "Sounds auswählen"
     description: "Spiel einen Sound aus %{file} ab und wähle dann die aus, die du hinzufügen willst."
+    description_no_play: "Wähle die Sounds aus %{file} aus, die du hinzufügen willst."
     download: "Auswahl herunterladen (%{count})"
     in_library_part: "%{held} von %{total} in der Bibliothek"
     select_all: "Alle auswählen"

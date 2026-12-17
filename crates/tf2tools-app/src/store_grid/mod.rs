@@ -1170,14 +1170,15 @@ impl StoreGrid {
 
     // v5's states for a store with no rows: skeletons until the first page and counts land and
     // while a sync (or the re-read after it) runs, then "Could not load" with Retry. A filled
-    // store whose query found nothing says so, even during a sync, until a match lands. Rows,
+    // store whose query found nothing says so, even during a sync, until a match lands; only a
+    // bare category waits for the sync (`awaits_sync`). Rows,
     // or a failed read (the inline error line speaks for it), show the grid as it is.
     fn body(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         if self.shows_cards() {
             return self.cards_grid(cx);
         }
         // Only a new query clears `loaded`, so the re-reads of a sync keep the card steady.
-        if self.total.is_some_and(|total| total > 0) {
+        if self.total.is_some_and(|total| total > 0) && !self.awaits_sync() {
             return self.no_match_card(cx);
         }
         // The card has no measured width before it draws, so take v5's viewport breakpoints.
@@ -1223,6 +1224,17 @@ impl StoreGrid {
         !self.feed.items().is_empty()
             || self.error.is_some()
             || (self.total.is_some_and(|total| total > 0) && !self.loaded)
+    }
+
+    // A category alone is a fixed slice of the store, and a running sync has not listed all of
+    // it yet, so its empty result is still loading. A search, tag or Favorites is the player's
+    // own question, which the rows so far answer.
+    fn awaits_sync(&self) -> bool {
+        self.syncing
+            && self.category.is_some()
+            && self.search.trim().is_empty()
+            && self.tag.is_none()
+            && !self.favorites_only
     }
 
     fn no_match_card(&self, cx: &mut Context<Self>) -> AnyElement {
