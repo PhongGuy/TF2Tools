@@ -29,9 +29,8 @@ use crate::i18n::{self, Phrase, tr};
 use crate::ids;
 use crate::local_messages::{describe_library, describe_store_status};
 use crate::pages::common::{
-    SkeletonTop, badge_rows, card_frame, card_top_radius, empty_state_card,
-    removable_filter_badge, skeleton_cards,
-    tag_button,
+    SkeletonTop, badge_rows, card_frame, card_top_radius, empty_state_card, removable_filter_badge,
+    skeleton_cards, tag_button,
 };
 use crate::remote_images::{ImageKey, RemoteImage, RemoteImages};
 use crate::services::{OpError, run_blocking};
