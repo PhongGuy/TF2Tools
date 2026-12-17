@@ -137,8 +137,9 @@ pub struct MapsPage {
     /// Bumped by every load; a load that lands under an older generation is dropped.
     load_generation: u64,
     list: ListState,
-    /// The page's scroll on the GameBanana source, which moves the toolbar and the cards together.
-    gb_scroll: ScrollHandle,
+    /// The page's scroll on the All and GameBanana sources, which moves the toolbar and the cards
+    /// together.
+    page_scroll: ScrollHandle,
     search: Entity<InputState>,
     sort_select: Labels,
     source: MapsSource,
@@ -214,7 +215,7 @@ impl MapsPage {
             downloading: None,
             load_generation: 0,
             list: ListState::new(0, ListAlignment::Top, px(400.)),
-            gb_scroll: ScrollHandle::new(),
+            page_scroll: ScrollHandle::new(),
             search,
             sort_select,
             source: MapsSource::All,
@@ -332,7 +333,7 @@ impl MapsPage {
             self.set_source_hidden(left, true, cx);
         }
         if source == MapsSource::GameBanana && self.gamebanana.is_none() {
-            let scroll = self.gb_scroll.clone();
+            let scroll = self.page_scroll.clone();
             self.gamebanana = Some(cx.new(|cx| {
                 let mut tab = GbMapsTab::new(window, cx);
                 tab.set_page(scroll);
@@ -341,7 +342,7 @@ impl MapsPage {
         }
         if source == MapsSource::All && self.all.is_none() {
             let compact = Rc::clone(&self.compact);
-            let all = MapsAll::new(
+            let mut all = MapsAll::new(
                 &self.rows,
                 self.rows_version,
                 self.loaded,
@@ -349,6 +350,7 @@ impl MapsPage {
                 window,
                 cx,
             );
+            all.set_page(self.page_scroll.clone());
             self.all = Some(all);
         }
         // A source the page hid when it went away wakes when the player picks it.
@@ -915,12 +917,12 @@ impl Render for MapsPage {
             .gap_4()
             .child(self.source_strip(cx));
         self.compact.set(window.viewport_size().width < WIDE_WINDOW);
-        // Only one source renders, so the tab's ids never meet the list's. The GameBanana cards
-        // scroll with the page, so the info line and the toolbar scroll away above them.
+        // Only one source renders, so the tab's ids never meet the list's. The All and GameBanana
+        // cards scroll with the page, so the lines and the toolbar above them scroll away.
         if self.source == MapsSource::GameBanana {
             let page = page
                 .relative()
-                .track_scroll(&self.gb_scroll)
+                .track_scroll(&self.page_scroll)
                 .overflow_y_scroll()
                 .child(
                     div()
@@ -931,7 +933,7 @@ impl Render for MapsPage {
                         .child(tr!("maps.gb.info")),
                 )
                 .child(v_flex().flex_1().children(self.gamebanana.clone()));
-            return scroll_area(ids::page_scrollbar(Page::Maps), &self.gb_scroll, page)
+            return scroll_area(ids::page_scrollbar(Page::Maps), &self.page_scroll, page)
                 .size_full()
                 .into_any_element();
         }
@@ -948,7 +950,7 @@ impl Render for MapsPage {
             && self.loaded
             && !self.syncing
             && cx.has_global::<MapListSource>();
-        // All draws like the serveme.tf source, its search above, its grid scrolling itself.
+        // All draws its search above one grid of both sections, which grows with its rows.
         if self.source == MapsSource::All
             && let Some(all) = self.all.as_mut()
         {
@@ -960,7 +962,10 @@ impl Render for MapsPage {
                 .child(search_input(all.search_input(), ids::STORE_SEARCH_CLEAR, muted, cx).h_9());
             let banner = all.sync_banner(cx);
             let grid = all.render_grid(!missing, serveme_empty, serveme_refresh, cx);
-            return page
+            let page = page
+                .relative()
+                .track_scroll(&self.page_scroll)
+                .overflow_y_scroll()
                 .child(search)
                 .children(banner)
                 .when(missing, |page| {
@@ -970,15 +975,15 @@ impl Render for MapsPage {
                 .child(
                     div()
                         .id(ids::STORE_GRID_AREA)
-                        .flex_1()
-                        .min_h_0()
                         .on_hover(cx.listener(|page, over: &bool, _, cx| {
                             if let Some(all) = &page.all {
                                 all.set_pointer_over(*over, cx);
                             }
                         }))
                         .child(grid),
-                )
+                );
+            return scroll_area(ids::page_scrollbar(Page::Maps), &self.page_scroll, page)
+                .size_full()
                 .into_any_element();
         }
         let body = if self.shown.is_empty() {

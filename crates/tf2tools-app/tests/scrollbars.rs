@@ -652,6 +652,32 @@ fn at_1280x800_the_curated_tab_scrolls_as_one_with_one_bar(cx: &mut TestAppConte
     );
 }
 
+#[gpui_kit::test]
+fn at_1280x800_the_hud_store_all_tab_scrolls_as_one_with_one_bar(cx: &mut TestAppContext) {
+    let env = support::env();
+    let s = support::shell_window(cx, &env, found(&env));
+    seed_curated_huds(&env);
+    resize(cx, &s, 1280., 800.);
+    open_curated(cx, &s);
+    support::click_id(cx, s.win, ids::store_source_chip(Page::HudStore, "all"));
+    support::settle(cx, s.win);
+    let card = ids::store_card(
+        StoreKind::CuratedHuds,
+        &StoreItemId::Curated("hud00".into()),
+    );
+    support::wait_real(cx, "the All cards", |cx| {
+        support::present(cx, s.win, card.clone())
+    });
+    support::scroll::assert_one_bar(
+        cx,
+        s.win,
+        ids::page(Page::HudStore),
+        ids::page_scrollbar(Page::HudStore),
+        ids::STORE_GRID,
+        card,
+    );
+}
+
 /// Seeds 12 hitsounds and opens the Sound Store on them; the most liked, 12, leads.
 fn open_sound_store(
     cx: &mut TestAppContext,

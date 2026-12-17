@@ -243,6 +243,7 @@ mod restart_helper;
 mod scheduler_lock_order;
 mod scrollbars;
 mod sectioned_grid;
+mod sectioned_grid_page;
 mod services;
 mod session_downloads;
 mod settings;

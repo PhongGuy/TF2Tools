@@ -210,7 +210,8 @@ fn a_long_addon_name_gets_the_header_and_the_version_its_own_line(cx: &mut TestA
     );
 }
 
-// The store renders every card unvirtualized, so its grid div must scroll a long list itself.
+// The store renders every card unvirtualized and the page scrolls the long list. The wheel goes
+// over the first card: the grid runs past the window, so its center is off screen.
 #[gpui_kit::test]
 fn a_long_addon_store_scrolls(cx: &mut TestAppContext) {
     let env = support::env();
@@ -231,7 +232,7 @@ fn a_long_addon_store_scrolls(cx: &mut TestAppContext) {
     let before = support::bounds_of(cx, w.win, first.clone()).expect("drawn");
     cx.update_window(w.win, |_, win, cx| {
         let down = ScrollDelta::Pixels(point(px(0.), px(-500.)));
-        win.scroll(ids::STORE_GRID, down, cx)
+        win.scroll(first.clone(), down, cx)
     })
     .unwrap();
     let after = support::bounds_of(cx, w.win, first).expect("drawn");
@@ -496,30 +497,69 @@ fn the_store_stays_syncing_until_the_post_sync_reload_lands(cx: &mut TestAppCont
     assert!(!cx.update(|cx| w.page.read(cx).is_syncing(cx)));
 }
 
-// The bar sits in a gutter beside the cards, so the last column keeps its full width.
-#[gpui_kit::test]
-fn a_long_addon_store_shows_a_bar_beside_its_cards(cx: &mut TestAppContext) {
-    use support::scroll::{assert_bar_beside, assert_clear_of_bar, assert_track_scrolls};
-    let env = support::env();
-    let server = support::StoreServer::start();
+/// Thirty seeded mastercomfig add-ons, `addon_store_window` on the mastercomfig chip.
+fn long_store(
+    cx: &mut TestAppContext,
+    env: &support::Env,
+    server: &support::StoreServer,
+) -> (support::AddonStoreWindow, Vec<String>) {
     let assets: Vec<String> = (0..30)
         .map(|i| format!("mastercomfig-addon-a{i:02}.vpk"))
         .collect();
     let uri = server.uri();
     let rows = assets.clone();
-    let w = support::addon_store_window(cx, &env, &server, found(&env), move |env, _| {
+    let w = support::addon_store_window(cx, env, server, found(env), move |env, _| {
         let rows: Vec<(&str, &str, &str)> = rows
             .iter()
             .map(|a| (a.as_str(), "Addon", "9.100.1"))
             .collect();
         support::seed_addons(env, &uri, &rows);
     });
-    let bar = ids::grid_scrollbar(ids::STORE_GRID);
-    assert_bar_beside(cx, w.win, ids::STORE_GRID, bar.clone());
-    // Three columns at 1200 px: the third card ends the first row at the grid's right edge.
-    let third = ids::store_card(A, &addon(&assets[2]));
-    assert_clear_of_bar(cx, w.win, third, bar.clone());
-    assert_track_scrolls(cx, w.win, bar, ids::store_card(A, &addon(&assets[0])));
+    (w, assets)
+}
+
+// The mastercomfig cards grow the page, so the page's one bar scrolls them with the chips.
+#[gpui_kit::test]
+fn a_long_mastercomfig_tab_scrolls_with_the_page_on_one_bar(cx: &mut TestAppContext) {
+    use support::scroll::assert_clear_of_bar;
+    let (env, server) = (support::env(), support::StoreServer::start());
+    let (w, assets) = long_store(cx, &env, &server);
+    support::scroll::assert_one_bar(
+        cx,
+        w.win,
+        ids::page(Page::AddonStore),
+        ids::page_scrollbar(Page::AddonStore),
+        ids::STORE_GRID,
+        ids::store_card(A, &addon(&assets[0])),
+    );
+    // Three columns at 1200 px: the third card ends the first row clear of the page bar.
+    assert_clear_of_bar(
+        cx,
+        w.win,
+        ids::store_card(A, &addon(&assets[2])),
+        ids::page_scrollbar(Page::AddonStore),
+    );
+}
+
+// All's sections draw as one block in the page, so it too scrolls on the page's one bar.
+#[gpui_kit::test]
+fn a_long_all_tab_scrolls_with_the_page_on_one_bar(cx: &mut TestAppContext) {
+    let (env, server) = (support::env(), support::StoreServer::start());
+    let (w, assets) = long_store(cx, &env, &server);
+    support::click_id(cx, w.win, ids::store_source_chip(Page::AddonStore, "all"));
+    support::settle(cx, w.win);
+    let card = ids::store_card(A, &addon(&assets[0]));
+    support::wait_real(cx, "the All cards", |cx| {
+        support::present(cx, w.win, card.clone())
+    });
+    support::scroll::assert_one_bar(
+        cx,
+        w.win,
+        ids::page(Page::AddonStore),
+        ids::page_scrollbar(Page::AddonStore),
+        ids::STORE_GRID,
+        card,
+    );
 }
 
 #[gpui_kit::test]

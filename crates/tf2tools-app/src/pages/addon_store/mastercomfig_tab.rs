@@ -13,7 +13,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, Context, Entity, EventEmitter, FontWeight, HighlightStyle,
     InteractiveElement as _, InteractiveText, IntoElement, ParentElement as _, Pixels, Render,
-    ScrollHandle, StatefulInteractiveElement as _, Styled as _, StyledText, Subscription, Task,
+    StatefulInteractiveElement as _, Styled as _, StyledText, Subscription, Task,
     TestSupportExt as _, UnderlineStyle, WeakEntity, Window, div, px, transparent_black,
 };
 use tf2tools_core::{AddonName, Favorite, StoreItem, StoreItemId};
@@ -34,7 +34,6 @@ use crate::store_download::{StoreDownloads, download_button, format_bytes};
 use crate::store_messages::read_failed;
 use crate::sync::sync_hub;
 use crate::widgets::card_grid::{SHELL_CHROME_WIDTH, columns_for, stretch_rows};
-use crate::widgets::scroll::scroll_beside;
 use crate::widgets::store_error::store_error_line;
 use crate::widgets::{clamp_lines, labelled};
 
@@ -59,8 +58,6 @@ pub struct MastercomfigTab {
     /// An addon run ended and its reload has not landed; the tab still reads as syncing.
     sync_reload_pending: bool,
     load: Option<Task<()>>,
-    /// The card grid's scroll.
-    scroll: ScrollHandle,
     /// Set while the page is away; it then skips reloads and rereads on return.
     hidden: bool,
     favorites_only: bool,
@@ -122,7 +119,6 @@ impl MastercomfigTab {
             hub_running,
             sync_reload_pending: false,
             load: None,
-            scroll: ScrollHandle::new(),
             hidden: false,
             favorites_only: false,
             shown: None,
@@ -521,21 +517,15 @@ impl MastercomfigTab {
                 addon_card(item, state, installing, blocked, page.clone(), false, cx)
             })
             .collect();
+        // The cards grow the page, whose scroll moves them with the header above.
         Some(
-            scroll_beside(
-                ids::grid_scrollbar(ids::STORE_GRID),
-                &self.scroll,
-                div()
-                    .id(ids::STORE_GRID)
-                    .test_support()
-                    .size_full()
-                    .track_scroll(&self.scroll)
-                    .overflow_y_scroll()
-                    .child(stretch_rows(cards, columns))
-                    .children(missing.map(|missing| div().pt_6().child(missing))),
-            )
-            .size_full()
-            .into_any_element(),
+            div()
+                .id(ids::STORE_GRID)
+                .test_support()
+                .w_full()
+                .child(stretch_rows(cards, columns))
+                .children(missing.map(|missing| div().pt_6().child(missing)))
+                .into_any_element(),
         )
     }
 }
@@ -544,18 +534,13 @@ impl Render for MastercomfigTab {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let viewport_width = window.viewport_size().width;
         v_flex()
-            .size_full()
+            .w_full()
             .gap_6()
             .children(self.no_tf2(cx))
             .child(self.header(cx))
             .child(self.info(cx))
             .children(self.error_line(cx))
-            .child(
-                div()
-                    .flex_1()
-                    .min_h_0()
-                    .children(self.body(viewport_width, cx)),
-            )
+            .child(div().children(self.body(viewport_width, cx)))
     }
 }
 

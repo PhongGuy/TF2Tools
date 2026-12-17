@@ -9,9 +9,10 @@ use gpui_kit::TestSupportExt as _;
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    AnyElement, App, Bounds, Element, GlobalElementId, InspectorElementId, LayoutId, Pixels,
-    ScrollHandle, SharedString, Window, canvas, div, point, px,
+    AnyElement, App, Pixels, ScrollHandle, SharedString, Window, canvas, div, point, px,
 };
+
+use crate::widgets::lazy_rows::LazyRows;
 
 /// v5's `gap-4` between cards and between rows.
 pub const GRID_GAP: Pixels = px(16.);
@@ -421,73 +422,5 @@ impl CardGrid {
         )
         .absolute()
         .size_full()
-    }
-}
-
-type BuildRows = Box<dyn FnOnce(&mut Window, &mut App) -> AnyElement>;
-
-/// An element whose child is built at layout, so the builder runs once the page's render has
-/// returned its leases.
-struct LazyRows {
-    build: Option<BuildRows>,
-}
-
-impl LazyRows {
-    fn new(build: impl FnOnce(&mut Window, &mut App) -> AnyElement + 'static) -> Self {
-        Self {
-            build: Some(Box::new(build)),
-        }
-    }
-}
-
-impl Element for LazyRows {
-    type RequestLayoutState = AnyElement;
-    type PrepaintState = ();
-
-    fn id(&self) -> Option<gpui_kit::ElementId> {
-        None
-    }
-
-    fn source_location(&self) -> Option<&'static std::panic::Location<'static>> {
-        None
-    }
-
-    fn request_layout(
-        &mut self,
-        _: Option<&GlobalElementId>,
-        _: Option<&InspectorElementId>,
-        window: &mut Window,
-        cx: &mut App,
-    ) -> (LayoutId, AnyElement) {
-        let mut child = match self.build.take() {
-            Some(build) => build(window, cx),
-            None => div().into_any_element(),
-        };
-        (child.request_layout(window, cx), child)
-    }
-
-    fn prepaint(
-        &mut self,
-        _: Option<&GlobalElementId>,
-        _: Option<&InspectorElementId>,
-        _: Bounds<Pixels>,
-        child: &mut AnyElement,
-        window: &mut Window,
-        cx: &mut App,
-    ) {
-        child.prepaint(window, cx);
-    }
-
-    fn paint(
-        &mut self,
-        _: Option<&GlobalElementId>,
-        _: Option<&InspectorElementId>,
-        _: Bounds<Pixels>,
-        child: &mut AnyElement,
-        _: &mut (),
-        window: &mut Window,
-        cx: &mut App,
-    ) {
-        child.paint(window, cx);
     }
 }

@@ -1177,8 +1177,8 @@ pub fn page_scrollbar(page: Page) -> ElementId {
     ElementId::Name(format!("page-scrollbar-{}", page.slug()).into())
 }
 
-/// The scrollbar of the card grid `grid`, in a gutter just right of its cards:
-/// "grid-scrollbar:<grid>".
+/// A card grid's own scrollbar: "grid-scrollbar:<grid>". Grids scroll with their page now, so
+/// tests use it to check that no grid draws a bar of its own.
 pub fn grid_scrollbar(grid: &str) -> ElementId {
     keyed("grid-scrollbar", grid)
 }
