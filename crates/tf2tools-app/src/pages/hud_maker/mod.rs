@@ -3024,12 +3024,21 @@ impl HudMakerPage {
         self.editor().is_none_or(|e| !e.is_dirty()) && self.typed_name == self.saved_name
     }
 
-    /// True when Save would run now: a HUD is open, it has a name, and no save, install or
-    /// history job holds it.
+    /// True when Save would run now: a HUD is open, it has a name, something differs from the
+    /// saved HUD, and no save, install or history job holds it.
     pub fn can_save(&self, cx: &gpui_kit::App) -> bool {
         matches!(self.load, Load::Ready(_))
             && !self.trimmed_name(cx).is_empty()
+            && !self.saved_unchanged(cx)
             && !(self.saving || self.installing || self.history_busy)
+    }
+
+    // True when the library HUD matches the editor exactly, the name included, so Save has
+    // nothing to write and Install has the very HUD on screen. A HUD never saved is no match.
+    fn saved_unchanged(&self, cx: &gpui_kit::App) -> bool {
+        self.saved_hud.is_some()
+            && self.editor().is_some_and(|e| !e.is_dirty())
+            && self.trimmed_name(cx) == self.saved_name
     }
 
     /// Saves as Save does, then runs `proceed` once the save lands; a save that fails or finds
@@ -3201,9 +3210,9 @@ impl HudMakerPage {
         .detach();
     }
 
-    // The name field with the taken-name line under it, then Save and, once there is a HUD to
-    // save over, Save as new; both wait for a running save or install. Each is its own item in
-    // the toolbar's row, so a narrow toolbar wraps between them.
+    // The name field with the taken-name line under it, then Save, which waits for a change to
+    // save, and Install; both wait for a running save or install. Each is its own item in the
+    // toolbar's row, so a narrow toolbar wraps between them.
     fn save_row(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let name = self.trimmed_name(cx);
         let error = self
@@ -3239,7 +3248,7 @@ impl HudMakerPage {
                 b.accessibility_label(tr!("crosshair_maker.saving"))
             })
             .loading(saving_over)
-            .disabled(name.is_empty() || self.saving || self.installing || self.history_busy)
+            .disabled(!self.can_save(cx))
             .on_click(cx.listener(|page, _, window, cx| page.save(false, window, cx)));
         let install = Button::new(ids::HUD_MAKER_INSTALL)
             .primary()
@@ -3291,13 +3300,9 @@ impl HudMakerPage {
         Some(button.into_any_element())
     }
 
-    // True when the library HUD matches the editor exactly, the name included, and TF2 is found.
+    // True when the saved HUD is the one on screen, no save runs and TF2 is found.
     fn can_install(&self, cx: &gpui_kit::App) -> bool {
-        self.saved_hud.is_some()
-            && !self.saving
-            && self.editor().is_some_and(|e| !e.is_dirty())
-            && self.trimmed_name(cx) == self.saved_name
-            && require_tf2(cx).is_ok()
+        self.saved_unchanged(cx) && !self.saving && require_tf2(cx).is_ok()
     }
 
     // Installs the saved HUD through the library's install, the same job the HUDs page runs
