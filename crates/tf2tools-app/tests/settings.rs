@@ -322,6 +322,39 @@ fn a_typed_path_is_logged_whether_saved_or_refused(cx: &mut TestAppContext) {
     assert_eq!(saved.level(), tf2tools_core::LogLevel::Info);
 }
 
+// A rejected path stays in the field for the player to fix, so the field says why it was not
+// saved, still after a return to Settings, until the text changes.
+#[gpui_kit::test]
+fn a_rejected_path_says_why_under_the_field_until_it_changes(cx: &mut TestAppContext) {
+    let env = support::env();
+    let found = Tf2State::Found(Tf2Install::from_path(&env.game).unwrap());
+    let s = support::shell_window(cx, &env, found);
+    s.services.db.set_tf2_path(Some(&env.game)).unwrap();
+    let page = open_settings(cx, &s);
+    assert!(!support::present(cx, s.win, ids::SETTINGS_PATH_ERROR));
+    let nowhere = env.tmp.path().join("nowhere").display().to_string();
+    set_path(cx, &s, &page, &nowhere);
+    commit_path(cx, &s);
+    support::wait_real(cx, "the inline error", |cx| {
+        support::present(cx, s.win, ids::SETTINGS_PATH_ERROR)
+    });
+    let said =
+        "This folder isn't a TF2 install. Pick the folder TF2 is installed in, then try again.";
+    assert_eq!(
+        support::label_of(cx, s.win, ids::SETTINGS_PATH_ERROR).as_deref(),
+        Some(said)
+    );
+    support::click_id(cx, s.win, ids::nav(Page::Huds));
+    open_settings(cx, &s);
+    assert_eq!(path_value(cx, &page), nowhere);
+    assert_eq!(
+        support::label_of(cx, s.win, ids::SETTINGS_PATH_ERROR).as_deref(),
+        Some(said)
+    );
+    set_path(cx, &s, &page, &format!("{nowhere}x"));
+    assert!(!support::present(cx, s.win, ids::SETTINGS_PATH_ERROR));
+}
+
 #[gpui_kit::test]
 fn an_emptied_path_keeps_the_saved_path(cx: &mut TestAppContext) {
     let env = support::env();
