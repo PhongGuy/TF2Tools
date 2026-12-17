@@ -48,7 +48,7 @@ use crate::mature::MatureAddons;
 use crate::notices::{self, Notice};
 use crate::pages::logs_tf::list::MAX_WIDTH;
 use crate::picker::PickKind;
-use crate::services::{Services, Tf2State, run_blocking, tf2_state};
+use crate::services::{OpError, Services, Tf2State, run_blocking, tf2_state};
 use crate::shell::CONTENT_PADDING;
 use crate::shell::route::Page;
 use crate::shell::toast::{ToastKind, error_label, toast, toast_error};
@@ -1003,6 +1003,13 @@ impl SettingsPage {
     // The path input keeps its placeholder text, so it takes the new language's by hand.
     fn pick_language(&mut self, code: &str, window: &mut Window, cx: &mut Context<Self>) {
         let applied = i18n::apply(code);
+        if let Some(language) = i18n::LANGUAGES.iter().find(|l| l.code == applied) {
+            let message = tr!("settings.activity.language", language = language.name);
+            activity::record(
+                cx,
+                NewLogEntry::new(LogLevel::Info, "settings", "language", message.to_string()),
+            );
+        }
         self.path.update(cx, |input, cx| {
             input.set_placeholder(tr!("settings.tf2.placeholder"), window, cx)
         });
@@ -1061,12 +1068,16 @@ impl SettingsPage {
             return;
         }
         let saving = run_blocking(cx, move |s| {
-            let install = Tf2Install::from_path(Path::new(&path))
-                .map_err(|e| describe_tf2_folder(&e).into_op(tr!("messages.action.save_failed")))?;
-            s.db.set_tf2_path(Some(install.game_dir()))
-                .map_err(|e| describe_settings(&e).into_op(tr!("messages.action.save_failed")))?;
-            write_updated(s);
-            Ok(install)
+            let saved = Tf2Install::from_path(Path::new(&path))
+                .map_err(|e| describe_tf2_folder(&e).into_op(tr!("messages.action.save_failed")))
+                .and_then(|install| {
+                    s.db.set_tf2_path(Some(install.game_dir())).map_err(|e| {
+                        describe_settings(&e).into_op(tr!("messages.action.save_failed"))
+                    })?;
+                    Ok(install)
+                });
+            write_path_row(s, &path, saved.as_ref().err());
+            saved
         });
         self.busy = Some(Busy::Save);
         cx.notify();
@@ -1131,6 +1142,26 @@ impl SettingsPage {
         })
         .detach();
     }
+}
+
+// Notes a typed TF2 folder in the activity log: the folder when saved, or why it was refused.
+fn write_path_row(s: &Services, path: &str, failure: Option<&OpError>) {
+    let entry = match failure {
+        None => NewLogEntry::new(
+            LogLevel::Info,
+            "settings",
+            "tf2_path",
+            tr!("settings.activity.tf2_path", path = path).to_string(),
+        ),
+        Some(err) => NewLogEntry::new(
+            LogLevel::Error,
+            "settings",
+            "tf2_path",
+            tr!("settings.activity.tf2_path_failed", path = path).to_string(),
+        )
+        .with_details(err.description().to_string()),
+    };
+    activity::write(s, &entry);
 }
 
 // Notes a saved settings change in the activity log.

@@ -90,6 +90,9 @@ settings:
     installs: { one: "Найдена %{count} установка; выберите нужную ниже", few: "Найдено %{count} установки; выберите нужную ниже", many: "Найдено %{count} установок; выберите нужную ниже" }
   activity:
     updated: "Настройки обновлены"
+    tf2_path: "Папка TF2 установлена: %{path}"
+    tf2_path_failed: "Не удалось использовать %{path} как папку TF2"
+    language: "Язык изменён на %{language}"
 
 updater:
   status:
@@ -3132,11 +3135,13 @@ header:
 
 activity_log:
   clear_all: "Очистить"
+  clear_filters: "Сбросить фильтры"
   cleared: "Журнал очищен"
   details: "Подробности"
   empty:
     title: "Записей нет"
     hint: "Здесь появятся действия, которые вы выполняете в TF2Tools"
+    filtered: "Нет записей, подходящих под эти фильтры"
   filter:
     all_categories: "Все категории"
     all_levels: "Все уровни"

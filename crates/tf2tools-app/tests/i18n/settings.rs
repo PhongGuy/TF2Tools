@@ -111,6 +111,32 @@ fn picking_russian_switches_settings_at_once_and_saves_it(cx: &mut TestAppContex
     });
 }
 
+// A language change is a Settings action, so the Activity Log records it in the new language.
+#[gpui_kit::test]
+fn a_language_change_is_logged(cx: &mut TestAppContext) {
+    let _guard = LocaleGuard::hold();
+    let env = support::env();
+    let s = support::shell_window(cx, &env, Tf2State::Missing { saved: None });
+    open_settings(cx, &s);
+    pick(cx, s.win, "de");
+    pick(cx, s.win, "en");
+    // Each row is written by its own background task, so they are found by text, not order.
+    let row = |text: &str| {
+        support::log_rows(&s.services)
+            .into_iter()
+            .find(|row| row.message() == text)
+    };
+    support::wait_real(cx, "both language rows", |_| {
+        row("Sprache auf Deutsch (preview) geändert").is_some()
+            && row("Language changed to English").is_some()
+    });
+    let english = row("Language changed to English").unwrap();
+    assert_eq!(
+        (english.category(), english.action()),
+        ("settings", "language")
+    );
+}
+
 #[test]
 fn russian_counts_take_their_plural_forms() {
     let _guard = LocaleGuard::switch("ru");

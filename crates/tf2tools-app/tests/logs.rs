@@ -90,6 +90,29 @@ fn an_empty_log_says_so(cx: &mut TestAppContext) {
     assert!(!support::present(cx, s.win, ids::LOGS_MORE));
 }
 
+// A filter that matches nothing says so and offers to clear it; an empty log offers nothing.
+#[gpui_kit::test]
+fn a_filter_with_no_matches_offers_clear_filters(cx: &mut TestAppContext) {
+    let env = support::env();
+    let s = support::shell_window(cx, &env, missing());
+    let page = open_logs(cx, &s);
+    assert!(!support::present(cx, s.win, ids::LOGS_CLEAR_FILTERS));
+    append(&s, LogLevel::Info, "hud", "install", "a hud row");
+    filter(cx, &page, Some("sound"), Some(LogLevel::Error));
+    assert_eq!(
+        support::label_of(cx, s.win, ids::LOGS_EMPTY).as_deref(),
+        Some("No entries match these filters")
+    );
+    support::click_id(cx, s.win, ids::LOGS_CLEAR_FILTERS);
+    support::wait_real(cx, "the unfiltered load", |cx| {
+        cx.update(|cx| page.read(cx).is_loaded())
+    });
+    support::settle(cx, s.win);
+    assert_eq!(cx.update(|cx| page.read(cx).category()), None);
+    assert_eq!(cx.update(|cx| page.read(cx).level()), None);
+    assert_eq!(shown(cx, &page), ["a hud row"]);
+}
+
 #[gpui_kit::test]
 fn the_empty_state_stays_while_a_reload_runs(cx: &mut TestAppContext) {
     let env = support::env();

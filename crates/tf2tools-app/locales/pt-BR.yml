@@ -116,6 +116,9 @@ settings:
     installs: { one: "%{count} instalação encontrada; escolha uma abaixo", other: "%{count} instalações encontradas; escolha uma abaixo" }
   activity:
     updated: "Configurações atualizadas"
+    tf2_path: "Pasta do TF2 definida como %{path}"
+    tf2_path_failed: "Não foi possível usar %{path} como pasta do TF2"
+    language: "Idioma alterado para %{language}"
 
 updater:
   status:
@@ -3158,11 +3161,13 @@ header:
 
 activity_log:
   clear_all: "Limpar tudo"
+  clear_filters: "Limpar filtros"
   cleared: "Registros limpos"
   details: "Detalhes"
   empty:
     title: "Nenhum registro encontrado"
     hint: "As atividades aparecem aqui conforme você usa o TF2Tools"
+    filtered: "Nenhum registro corresponde a estes filtros"
   filter:
     all_categories: "Todas"
     all_levels: "Todos"
