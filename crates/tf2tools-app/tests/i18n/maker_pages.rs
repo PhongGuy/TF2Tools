@@ -666,6 +666,41 @@ fn toolbar_and_meter_row_fit_at_800_by_600(cx: &mut TestAppContext, lang: &str) 
     }
 }
 
+// At 1280x800 with the default docks, the toolbar in `lang` keeps every control on its first row.
+fn docked_toolbar_fits_one_row_at_1280(cx: &mut TestAppContext, lang: &str) {
+    let _guard = LocaleGuard::switch(lang);
+    let (_env, s, _page) = open_maker(cx);
+    cx.simulate_window_resize(s.win, gpui_kit::size(px(1280.), px(800.)));
+    support::settle(cx, s.win);
+    assert!(
+        support::present(cx, s.win, ids::HUD_MAKER_PANEL_BODY),
+        "{lang}: the side panel is not docked open"
+    );
+    let row = [
+        ids::HUD_MAKER_SCREEN_MENU,
+        ids::HUD_MAKER_UNDO,
+        ids::HUD_MAKER_NAME,
+        ids::HUD_MAKER_SAVE,
+        ids::HUD_MAKER_INSTALL,
+        ids::HUD_MAKER_ZOOM,
+        ids::HUD_MAKER_MORE,
+        ids::HUD_MAKER_TOOLBAR_COLLAPSE,
+    ]
+    .map(|id| (id, support::bounds_of(cx, s.win, id).unwrap()));
+    let first = row[1].1.top();
+    for (id, b) in &row {
+        assert!(
+            (b.top() - first).abs() <= px(1.),
+            "{lang}: {id} wrapped to a second row: {row:?}"
+        );
+    }
+}
+
+#[gpui_kit::test]
+fn the_chinese_docked_toolbar_fits_one_row_at_1280(cx: &mut TestAppContext) {
+    docked_toolbar_fits_one_row_at_1280(cx, "zh-CN");
+}
+
 #[gpui_kit::test]
 fn the_english_toolbar_and_meter_row_fit_at_800_by_600(cx: &mut TestAppContext) {
     toolbar_and_meter_row_fit_at_800_by_600(cx, "en");
