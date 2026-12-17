@@ -1251,6 +1251,7 @@ sounds:
     add_to_profile: "添加到配置文件"
     add: "添加音效"
     importing: "正在导入…"
+    browse_store: "浏览商店"
   menu:
     hitsound_in: "作为命中音效加入"
     killsound_in: "作为击杀音效加入"

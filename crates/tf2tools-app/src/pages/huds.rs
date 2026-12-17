@@ -32,7 +32,8 @@ use tf2tools_core::{
 };
 
 use super::common::{
-    ORANGE_500, SM_ICON_PX, badge_of, card_frame, needs_tf2, no_tf2_notice, styled_tag_button,
+    ORANGE_500, SM_ICON_PX, badge_of, card_frame, library_empty_state, needs_tf2, no_tf2_notice,
+    styled_tag_button,
 };
 use crate::activity;
 use crate::font_check::FontCheckSession;
@@ -2233,38 +2234,8 @@ fn empty_library(searching: bool, actions: Option<AnyElement>, cx: &App) -> AnyE
             tr!("huds.empty.body"),
         )
     };
-    let muted = cx.theme().muted_foreground;
-    card_frame(cx)
-        .py_6()
-        .child(
-            v_flex().items_center().px_6().py_8().child(
-                v_flex()
-                    .items_center()
-                    .py_12()
-                    .child(
-                        Icon::new(IconName::PackageOpen)
-                            .with_size(Size::Size(px(48.)))
-                            .text_color(muted)
-                            .mb_4(),
-                    )
-                    .child(labelled(
-                        div().text_lg().font_weight(FontWeight::SEMIBOLD),
-                        id,
-                        title,
-                    ))
-                    .child(
-                        div()
-                            .mt_1()
-                            .max_w(px(384.))
-                            .text_sm()
-                            .text_center()
-                            .text_color(muted)
-                            .child(description),
-                    )
-                    .children(actions.map(|row| div().mt_4().child(row))),
-            ),
-        )
-        .into_any_element()
+    let icon = IconName::PackageOpen;
+    library_empty_state(id, icon, title, Some(description), actions, cx)
 }
 
 impl HudsPage {

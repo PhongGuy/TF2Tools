@@ -1229,6 +1229,7 @@ sounds:
     add_to_profile: "Add to profile"
     add: "Add Sound"
     importing: "Importing..."
+    browse_store: "Browse Store"
   menu:
     hitsound_in: "Hitsound in"
     killsound_in: "Killsound in"

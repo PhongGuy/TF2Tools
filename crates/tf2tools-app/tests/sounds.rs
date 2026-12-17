@@ -526,6 +526,78 @@ fn an_empty_library_says_so(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn the_search_sits_beside_add_sound(cx: &mut TestAppContext) {
+    let env = support::env();
+    let s = support::shell_window(cx, &env, found(&env));
+    let _page = open_sounds(cx, &s);
+    let search = support::bounds_of(cx, s.win, ids::SOUNDS_SEARCH).unwrap();
+    let add = support::bounds_of(cx, s.win, ids::SOUNDS_ADD).unwrap();
+    assert_eq!(search.center().y, add.center().y, "one row");
+    assert!(search.right() <= add.left(), "{search:?} left of {add:?}");
+    assert!(search.size.width <= px(256.));
+}
+
+#[gpui_kit::test]
+fn an_empty_library_offers_add_sound_and_browse_store(cx: &mut TestAppContext) {
+    let env = support::env();
+    let s = support::shell_window(cx, &env, found(&env));
+    let _page = open_sounds(cx, &s);
+    assert_eq!(
+        support::label_of(cx, s.win, ids::SOUNDS_EMPTY_ADD).as_deref(),
+        Some("Add Sound")
+    );
+    assert_eq!(
+        support::label_of(cx, s.win, ids::SOUNDS_EMPTY_BROWSE).as_deref(),
+        Some("Browse Store")
+    );
+    support::click_id(cx, s.win, ids::SOUNDS_EMPTY_BROWSE);
+    assert_eq!(cx.update(|cx| s.shell.read(cx).page()), Page::SoundStore);
+}
+
+#[gpui_kit::test]
+fn a_sound_search_that_matches_nothing_offers_no_buttons(cx: &mut TestAppContext) {
+    let env = support::env();
+    let s = support::shell_window(cx, &env, found(&env));
+    seed(&s, &env, "Ding", "wav", &wav(441));
+    let page = open_sounds(cx, &s);
+    search(cx, &s, &page, "zzz");
+    assert!(support::present(cx, s.win, ids::SOUNDS_NO_MATCH));
+    assert!(!support::present(cx, s.win, ids::SOUNDS_EMPTY_ADD));
+    assert!(!support::present(cx, s.win, ids::SOUNDS_EMPTY_BROWSE));
+}
+
+#[gpui_kit::test]
+fn add_sound_on_the_empty_library_imports_like_the_header_button(cx: &mut TestAppContext) {
+    let env = support::env();
+    let path = env.tmp.path().join("Classic Ding.wav");
+    std::fs::write(&path, wav(441)).unwrap();
+    let picker = Arc::new(ScriptedPicker::new([path]));
+    let s = support::shell_window_with(
+        cx,
+        &env,
+        found(&env),
+        Arc::clone(&picker),
+        support::no_steam(),
+    );
+    let _page = open_sounds(cx, &s);
+    support::click_id(cx, s.win, ids::SOUNDS_EMPTY_ADD);
+    support::wait_real(cx, "the import toast", |cx| {
+        support::present(cx, s.win, ids::TOAST)
+    });
+    assert_eq!(
+        support::label_of(cx, s.win, ids::TOAST).as_deref(),
+        Some("Sound imported. Classic Ding added to your library")
+    );
+    assert_eq!(picker.asked(), vec![PickKind::SoundFile]);
+    let sounds = s.services.library.list_sounds().unwrap();
+    assert!(support::present(
+        cx,
+        s.win,
+        ids::sound_card(sounds[0].folder_name())
+    ));
+}
+
+#[gpui_kit::test]
 fn search_filters_by_name_ignoring_case(cx: &mut TestAppContext) {
     let env = support::env();
     let s = support::shell_window(cx, &env, found(&env));

@@ -1227,6 +1227,7 @@ sounds:
     add_to_profile: "Добавить в профиль"
     add: "Добавить звук"
     importing: "Импорт..."
+    browse_store: "В магазин"
   menu:
     hitsound_in: "Как хитсаунд"
     killsound_in: "Как килсаунд"

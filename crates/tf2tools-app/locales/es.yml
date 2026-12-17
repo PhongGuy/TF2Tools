@@ -1252,6 +1252,7 @@ sounds:
     add_to_profile: "Añadir a un perfil"
     add: "Añadir sonido"
     importing: "Importando..."
+    browse_store: "Explorar la tienda"
   menu:
     hitsound_in: "Hitsound en"
     killsound_in: "Killsound en"
