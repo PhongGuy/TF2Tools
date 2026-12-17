@@ -122,6 +122,10 @@ fn download_message(kind: StoreKind, err: &DownloadError) -> SharedString {
         DownloadError::Database { .. } | DownloadError::Import(ImportError::Database { .. }) => {
             library_update()
         }
+        // A patch for another HUD has no info.vdf of its own, so it names that case.
+        DownloadError::Import(ImportError::NotAHud { .. }) => {
+            tr!("messages.store.download.not_a_full_hud")
+        }
         DownloadError::NoUsableFiles { .. }
         | DownloadError::MemberRefused { .. }
         | DownloadError::Import(_) => tr!("messages.store.download.unusable"),

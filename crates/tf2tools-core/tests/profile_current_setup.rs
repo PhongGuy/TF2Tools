@@ -80,12 +80,18 @@ fn the_current_setup_reads_the_installed_items() {
 #[test]
 fn no_hud_is_none_and_a_hud_the_library_cannot_name_is_leave() {
     let env = library_env();
-    assert_eq!(env.lib.current_setup(&env.tf2).unwrap().hud, SlotMode::None);
+    let none = env.lib.current_setup(&env.tf2).unwrap();
+    assert_eq!(none.hud, SlotMode::None);
+    assert!(none.other_huds.is_empty());
     write_file(&env.tf2.custom_dir().join("foreign/info.vdf"), b"x");
-    assert_eq!(
-        env.lib.current_setup(&env.tf2).unwrap().hud,
-        SlotMode::Leave
-    );
+    let one = env.lib.current_setup(&env.tf2).unwrap();
+    assert_eq!(one.hud, SlotMode::Leave);
+    assert_eq!(one.other_huds, ["foreign"]);
+    // A second HUD folder is named beside it, sorted.
+    write_file(&env.tf2.custom_dir().join("another/info.vdf"), b"x");
+    let two = env.lib.current_setup(&env.tf2).unwrap();
+    assert_eq!(two.hud, SlotMode::Leave);
+    assert_eq!(two.other_huds, ["another", "foreign"]);
 }
 
 #[test]

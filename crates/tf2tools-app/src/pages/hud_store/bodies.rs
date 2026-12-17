@@ -181,7 +181,12 @@ pub fn gamebanana_link(item: &StoreItem) -> Option<AnyElement> {
         return None;
     };
     (!url.is_empty()).then(|| {
-        link_button("gamebanana", "GameBanana", gamebanana_page(url, *id)).into_any_element()
+        link_button(
+            "gamebanana",
+            tr!("addon_detail.open"),
+            gamebanana_page(url, *id),
+        )
+        .into_any_element()
     })
 }
 

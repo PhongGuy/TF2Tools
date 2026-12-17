@@ -29,6 +29,7 @@ settings:
     title: "Idioma"
     description: "O idioma em que o TF2Tools mostra os textos"
     note: "As partes do TF2Tools ainda não traduzidas ficam em inglês."
+    preview: "%{name} (prévia)"
   app_updates:
     title: "Atualizações do app"
     version: "Versão atual: v%{version}"
@@ -48,6 +49,9 @@ settings:
     hours: { one: "%{count} hora", other: "%{count} horas" }
     days: { one: "%{count} dia", other: "%{count} dias" }
     days_hours: "%{days}d %{hours}h"
+  mature:
+    title: "Conteúdo adulto"
+    description: "Add-ons que o GameBanana marca como adultos"
   addons:
     mature: "Mostrar add-ons com conteúdo adulto"
   storage:
@@ -306,6 +310,7 @@ common:
     progress_no_total: "Baixando... %{done}"
   duration:
     played_minutes: "%{minutes}\u00A0min"
+    played_under_minute: "<1\u00A0min"
     played_hours_minutes: "%{hours}\u00A0h %{minutes}\u00A0min"
     minutes: "%{minutes}\u00A0min"
     hours: "%{hours}\u00A0h"
@@ -333,7 +338,7 @@ addon_store:
     outdated: "Desatualizado"
   badge:
     update: "Atualização"
-    installed: "Instalado"
+    installed: "No TF2"
   info: "Estes add-ons funcionam melhor com uma predefinição do mastercomfig instalada. Baixe os add-ons para a sua biblioteca e depois instale-os na página Add-ons."
   heading: "Add-ons do mastercomfig de desempenho e conveniência"
   no_tf2: "Defina a pasta do TF2 nas Configurações para instalar add-ons."
@@ -444,6 +449,7 @@ store_download:
     show_in_library: "Ver na biblioteca"
   stayed: "%{message} Ainda na sua biblioteca: %{items}."
   unknown_item: "um item"
+  busy_tip: "Outro download está em andamento. Você pode iniciar este quando ele terminar."
 
 store_detail:
   button:
@@ -491,6 +497,7 @@ sound_store:
   pack:
     choose: "Escolher sons"
     description: "Toque qualquer som de %{file} e depois escolha os que quer adicionar."
+    description_no_play: "Escolha os sons de %{file} que quer adicionar."
     download: "Baixar selecionados (%{count})"
     in_library_part: "%{held} de %{total} na biblioteca"
     select_all: "Selecionar tudo"
@@ -727,12 +734,12 @@ maps:
     none: "Nenhum mapa ainda. Clique em Recarregar para obter a lista do serveme.tf."
     no_match: "Nenhum mapa corresponde à sua busca"
   badge:
-    downloaded: "Baixado"
-    in_game: "Já está no TF2"
+    downloaded: "No TF2"
+    in_game: "No TF2"
     gone: "Não está mais no GameBanana"
-    not_installed: "Não instalado"
+    not_installed: "Não está no TF2"
     update: "Atualização"
-    installed: "Instalado"
+    installed: "No TF2"
   button:
     refresh: "Recarregar"
     refreshing: "Recarregando..."
@@ -756,7 +763,7 @@ maps:
       newest: "Mais recentes"
     show:
       all: "Todos os mapas"
-      installed: "Instalados"
+      installed: "No TF2"
     hint:
       search: "Tente outra busca."
       gamemode: "Tente outro modo de jogo."
@@ -843,7 +850,7 @@ profiles:
     addons: { help: "Quais add-ons ficam ligados.", leave: "Aplicar este perfil não mexe nos seus add-ons.", none: "Desliga todos os add-ons." }
   card:
     line: "%{slot}: %{text}"
-    leave: "Fica como está"
+    leave: "Deixar como está"
     hud_none: "O HUD próprio do TF2"
     sounds: "Acerto: %{hit}, abate: %{kill}"
     tf2_default: "O próprio do TF2"
@@ -1200,7 +1207,7 @@ huds:
     visit: "Visitar página"
     delete: "Excluir da biblioteca"
     install: "Instalar"
-    installed: "Instalado"
+    installed: "No TF2"
     add_to_profile: "Adicionar ao perfil"
     keep: "Manter uma cópia"
   card:
@@ -1274,7 +1281,7 @@ sounds:
     removed_hitsound: "Hitsound adicionado fora do TF2Tools removido sem manter"
     removed_killsound: "Killsound adicionado fora do TF2Tools removido sem manter"
   badge:
-    installed: "Instalado"
+    installed: "No TF2"
     none: "Nenhum"
   button:
     play: "Tocar"
@@ -1326,7 +1333,7 @@ addons:
   no_tf2: "Defina a pasta do TF2 nas configurações para gerenciar add-ons."
   count:
     none: "Nenhum add-on na biblioteca"
-    some: "%{library} na biblioteca, %{installed} instalados"
+    some: "%{library} na biblioteca, %{installed} no TF2"
   heading:
     installed: "Add-ons instalados"
     library: "Sua biblioteca"
@@ -1355,7 +1362,7 @@ addons:
   badge:
     gone: "Não está mais no GameBanana"
     update_available: "Atualização disponível"
-    not_installed: "Não instalado"
+    not_installed: "Não está no TF2"
   card:
     by: "por %{author}"
   toast:
@@ -1450,6 +1457,7 @@ widgets:
     addons: "Sincronizando add-ons do GameBanana..."
     addons_part: "Sincronizando add-ons do GameBanana: %{section}, seção %{step} de %{steps}..."
     partial: "Nem todos os itens foram carregados ainda."
+    count: "%{done} de %{total} verificados"
   store_error:
     retry: "Tentar de novo"
 
@@ -1560,7 +1568,7 @@ hud_maker:
     misfits: { one: "%{count} opção não se encaixa nesta versão do HUD.", other: "%{count} opções não se encaixam nesta versão do HUD." }
     restart: "Entra em vigor depois que o TF2 reiniciar."
     already_on: "Este HUD já faz isso."
-    get_viewmodels: "Baixe Transparent Viewmodels na Loja de add-ons primeiro."
+    viewmodels_store: "Baixar na Loja de add-ons"
     needs_viewmodels: "Requer Transparent Viewmodels. Baixe na Loja de add-ons e ative no fim das opções."
     turn_on_viewmodels: "Requer Transparent viewmodels ativado no fim das opções."
     no_tf2: "O TF2 não foi encontrado. Defina a pasta do TF2 nas Configurações para usar Transparent viewmodels."
@@ -2973,6 +2981,7 @@ messages:
       damaged: "O download chegou corrompido. Tente de novo."
       disk: "Não foi possível salvar o download. Verifique se há espaço livre no disco e se o TF2Tools pode gravar na pasta dele, e tente de novo."
       unusable: "Este download não tem nada que o TF2Tools possa usar. Escolha outro arquivo."
+      not_a_full_hud: "Este download não é um HUD completo. Parece ser um patch para outro HUD, então o TF2Tools não consegue adicioná-lo sozinho."
       locked: "Este download está protegido por senha, então o TF2Tools não consegue abri-lo."
       unpack: "Não foi possível descompactar o download. Tente de novo ou escolha outro arquivo."
       unpack_too_large: "Descompactado, este download fica maior do que o TF2Tools permite, então não foi instalado."
@@ -3168,15 +3177,17 @@ header:
   badge:
     connected: "TF2 conectado"
     missing: "TF2 não encontrado"
+    connected_tip: "TF2 encontrado em %{path}. O TF2Tools instala na pasta tf/custom."
+    missing_tip: "O TF2Tools não encontra o TF2. Defina a pasta dele nas Configurações."
   sync:
     curated: "Sincronizando HUDs selecionados..."
     progress:
-      sounds: "Sincronizando sons: %{done} / %{total}"
-      crosshairs: "Sincronizando miras: %{done} / %{total}"
-      gamebanana_huds: "Sincronizando HUDs do GameBanana: %{done} / %{total}"
-      addons: "Sincronizando add-ons do mastercomfig: %{done} / %{total}"
-      gamebanana_addons: "Sincronizando add-ons do GameBanana: %{done} / %{total}"
-      gamebanana_maps: "Sincronizando mapas do GameBanana: %{done} / %{total}"
+      sounds: "Sincronizando sons: %{done} de %{total} verificados"
+      crosshairs: "Sincronizando miras: %{done} de %{total} verificados"
+      gamebanana_huds: "Sincronizando HUDs do GameBanana: %{done} de %{total} verificados"
+      addons: "Sincronizando add-ons do mastercomfig: %{done} de %{total} verificados"
+      gamebanana_addons: "Sincronizando add-ons do GameBanana: %{done} de %{total} verificados"
+      gamebanana_maps: "Sincronizando mapas do GameBanana: %{done} de %{total} verificados"
     starting:
       sounds: "Sincronizando sons..."
       crosshairs: "Sincronizando miras..."

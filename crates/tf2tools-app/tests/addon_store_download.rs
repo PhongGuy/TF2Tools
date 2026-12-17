@@ -104,8 +104,7 @@ fn update_downloads_the_release_and_reinstalls_it(cx: &mut TestAppContext) {
     );
     support::click_id(cx, w.win, ids::store_download(A, &addon(FOOT)));
     support::wait_real(cx, "the reinstall", |cx| {
-        support::label_of(cx, w.win, ids::store_state(A, &addon(FOOT))).as_deref()
-            == Some("Installed")
+        support::label_of(cx, w.win, ids::store_state(A, &addon(FOOT))).as_deref() == Some("In TF2")
     });
     let name = AddonName::new(FOOT).unwrap();
     let updates = cx.update(AddonUpdates::global);
@@ -212,7 +211,7 @@ fn an_update_reinstalls_after_the_page_is_left(cx: &mut TestAppContext) {
     });
     assert_eq!(
         support::label_of(cx, s.win, ids::store_state(A, &StoreItemId::Addon(foot()))).as_deref(),
-        Some("Installed")
+        Some("In TF2")
     );
 }
 

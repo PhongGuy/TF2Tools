@@ -12,7 +12,7 @@ use gpui_kit::{
 };
 use tf2tools_core::{StoreCard, StoreItemId, StoreKind};
 
-use crate::gb_card::gamebanana_card;
+use crate::gb_card::{OpenCard, gamebanana_card};
 use crate::ids;
 use crate::library_mark::LibraryMark;
 use crate::pages::hud_store::bodies::gamebanana_body;
@@ -50,7 +50,7 @@ impl CrosshairStorePage {
             Rc::new(move |card, image, window, cx| {
                 let mark = LibraryMark::of(downloaded.in_library(card), card.partly_in_library);
                 let (page, id) = (page.clone(), card.id.clone());
-                let open = Rc::new(move |window: &mut Window, cx: &mut App| {
+                let open: OpenCard = Rc::new(move |window: &mut Window, cx: &mut App| {
                     if let Some(page) = page.upgrade() {
                         page.update(cx, |page, cx| page.open(&id, window, cx));
                     }
@@ -61,7 +61,9 @@ impl CrosshairStorePage {
                     image,
                     mark,
                     IconName::Crosshair,
+                    Rc::clone(&open),
                     open,
+                    false,
                     Rc::clone(&on_tag),
                     window,
                     cx,

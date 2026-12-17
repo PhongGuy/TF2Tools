@@ -143,7 +143,7 @@ fn the_stores_use_the_glossary_words() {
     assert_eq!(text("addon_store.offer.install").as_deref(), Some("安装"));
     assert_eq!(
         text("addon_store.badge.installed").as_deref(),
-        Some("已安装")
+        Some("已在 TF2 中")
     );
 }
 

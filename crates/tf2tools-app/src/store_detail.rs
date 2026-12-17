@@ -6,7 +6,9 @@ use std::rc::Rc;
 
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::tag::Tag;
-use gpui_kit::component::{ActiveTheme as _, Disableable as _, WindowExt as _, h_flex, v_flex};
+use gpui_kit::component::{
+    ActiveTheme as _, Disableable as _, Sizable as _, WindowExt as _, h_flex, v_flex,
+};
 use gpui_kit::{
     AnyElement, AnyWindowHandle, App, AppContext as _, Context, Entity, FocusHandle,
     InteractiveElement as _, IntoElement, ParentElement as _, Pixels, Render, ScrollHandle,
@@ -25,8 +27,8 @@ use crate::pages::common::badge_of;
 use crate::services::{Services, run_blocking};
 use crate::shell::toast::{ToastKind, toast};
 use crate::store_download::{
-    DownloadEvent, DownloadJob, DownloadTarget, StoreDownloads, download_bar, format_bytes,
-    progress_label,
+    DownloadEvent, DownloadTarget, StoreDownloads, busy_tip, download_bar, format_bytes,
+    library_page, progress_label, show_in_library, start_whole,
 };
 use crate::store_messages::{
     describe_files, details_failed_title, files_phrase, listing_stopped, listing_stopped_phrase,
@@ -61,6 +63,17 @@ pub struct DetailItem {
     pub id: StoreItemId,
     pub name: String,
     pub in_library: bool,
+}
+
+impl DetailItem {
+    /// The item as its download's buttons and toasts name it.
+    pub fn target(&self) -> DownloadTarget {
+        DownloadTarget {
+            kind: self.kind,
+            item: self.id.clone(),
+            name: self.name.clone(),
+        }
+    }
 }
 
 type BodyFn = Rc<dyn Fn(&StoreItem, &mut Window, &mut App) -> AnyElement>;
@@ -474,18 +487,7 @@ impl StoreDetail {
         let Some(file) = files.get(index) else {
             return false;
         };
-        let Some(downloads) = StoreDownloads::global(cx) else {
-            return false;
-        };
-        let target = DownloadTarget {
-            kind: self.item.kind,
-            item: self.item.id.clone(),
-            name: self.item.name.clone(),
-        };
-        let (file, win) = (file.clone(), self.win);
-        downloads.update(cx, |d, cx| {
-            d.start(target, file, DownloadJob::Whole, win, cx)
-        })
+        start_whole(self.item.target(), file.clone(), self.win, cx)
     }
 
     // A vanished item offers its files only once the check says they are still served.
@@ -531,12 +533,14 @@ impl StoreDetail {
         cx.notify();
     }
 
-    // One file row: its name and size, and its own Download button.
+    // One file row: its name and size, and its own Download button. `waiting` is `busy` for a
+    // download of another item, which the button then says on hover.
     fn file_row(
         &self,
         index: usize,
         file: &StoreFile,
         busy: bool,
+        waiting: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -550,7 +554,7 @@ impl StoreDetail {
             // Update mode picks the file that replaces the library HUD, owned or not.
             let label = tr!("store_detail.button.update_with");
             let file = file.clone();
-            Button::new(ids::store_file(index))
+            let button = Button::new(ids::store_file(index))
                 .label(label.clone())
                 .accessibility_label(label)
                 .primary()
@@ -558,7 +562,8 @@ impl StoreDetail {
                 .on_click(cx.listener(move |_, _, window, cx| {
                     pick(&file, window, cx);
                     window.close_dialog(cx);
-                }))
+                }));
+            busy_tip(button, waiting)
         } else {
             let curated = self.item.kind == StoreKind::CuratedHuds;
             // Curated re-downloads replace the HUD in place; a GameBanana item is owned once.
@@ -576,6 +581,7 @@ impl StoreDetail {
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.download(index, cx);
                 }));
+            let button = busy_tip(button, waiting && !owned_gb && !blocked);
             if whole {
                 button.secondary()
             } else {
@@ -600,7 +606,13 @@ impl StoreDetail {
             .into_any_element()
     }
 
-    fn files_section(&self, busy: bool, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+    fn files_section(
+        &self,
+        busy: bool,
+        waiting: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let muted = cx.theme().muted_foreground;
         match &self.files {
             // Held at the failure's height, one line and the Retry button, so the dialog keeps still.
@@ -636,7 +648,7 @@ impl StoreDetail {
                     files
                         .iter()
                         .enumerate()
-                        .map(|(i, file)| self.file_row(i, file, busy, window, cx)),
+                        .map(|(i, file)| self.file_row(i, file, busy, waiting, window, cx)),
                 )
                 .into_any_element(),
         }
@@ -693,7 +705,10 @@ impl Render for StoreDetail {
                 labelled(
                     div().text_sm().text_color(cx.theme().muted_foreground),
                     ids::STORE_DETAIL_AUTHOR,
-                    tr!("addon_store.card.by", author = a),
+                    tr!(
+                        "addon_store.card.by",
+                        author = crate::i18n::format::credit(&a)
+                    ),
                 )
             });
         // The progress covers the file rows in place, so nothing under them moves.
@@ -716,15 +731,31 @@ impl Render for StoreDetail {
             let mark = self.body.mark.as_ref()?;
             mark(row, window, cx)
         });
-        // The mark sits right after the name and the badge after it, 8 px apart as v5's row.
-        let badge = match (mark, badge) {
-            (None, badge) => badge.map(IntoElement::into_any_element),
-            (Some(mark), badge) => Some(
+        // An owned item offers the way to its library page; the click leaves the dialog first.
+        let show = library_page(self.item.kind).filter(|_| owned).map(|page| {
+            let win = self.win;
+            let label = tr!("store_download.toast.show_in_library");
+            Button::new(ids::STORE_DETAIL_SHOW)
+                .outline()
+                .small()
+                .label(label.clone())
+                .accessibility_label(label)
+                .on_click(move |_, window, cx| {
+                    window.close_dialog(cx);
+                    show_in_library(page, win, cx);
+                })
+        });
+        // The mark sits right after the name, then the badge and the button, 8 px apart as
+        // v5's row.
+        let badge = match (mark, badge, show) {
+            (None, badge, None) => badge.map(IntoElement::into_any_element),
+            (mark, badge, show) => Some(
                 h_flex()
                     .items_center()
                     .gap_2()
-                    .child(mark)
+                    .children(mark)
                     .children(badge)
+                    .children(show)
                     .into_any_element(),
             ),
         };
@@ -755,7 +786,7 @@ impl Render for StoreDetail {
             .child(
                 div()
                     .relative()
-                    .child(self.files_section(busy, window, cx))
+                    .child(self.files_section(busy, busy && !mine, window, cx))
                     .children(progress_el),
             )
             // A 16:9 box has no content height to defend, so a short window would squash it.

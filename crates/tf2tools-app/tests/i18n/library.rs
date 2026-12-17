@@ -29,7 +29,7 @@ use tf2tools_app::shell::route::Page;
 use tf2tools_app::sync_messages::describe_sync;
 use tf2tools_app::widgets::class_icon::class_short_name;
 use tf2tools_app::widgets::profile_menu::added_title;
-use tf2tools_app::widgets::sync_banner::maps_banner_text;
+use tf2tools_app::widgets::sync_banner::{banner_count, maps_banner_text};
 use tf2tools_core::{
     AddonSection, DraftItem, GbId, ProfileDraft, Provenance, SlotMode, SoundKind, StoreKind,
     SyncError, Tf2Install, TfClass, WeaponSlot,
@@ -707,32 +707,32 @@ fn sound_status_icon_reads(cx: &mut TestAppContext, lang: &str, installed: &str)
 
 #[gpui_kit::test]
 fn the_russian_sound_status_is_an_icon(cx: &mut TestAppContext) {
-    sound_status_icon_reads(cx, "ru", "В игре");
+    sound_status_icon_reads(cx, "ru", "В TF2");
 }
 
 #[gpui_kit::test]
 fn the_portuguese_sound_status_is_an_icon(cx: &mut TestAppContext) {
-    sound_status_icon_reads(cx, "pt-BR", "Instalado");
+    sound_status_icon_reads(cx, "pt-BR", "No TF2");
 }
 
 #[gpui_kit::test]
 fn the_spanish_sound_status_is_an_icon(cx: &mut TestAppContext) {
-    sound_status_icon_reads(cx, "es", "Instalado");
+    sound_status_icon_reads(cx, "es", "En TF2");
 }
 
 #[gpui_kit::test]
 fn the_german_sound_status_is_an_icon(cx: &mut TestAppContext) {
-    sound_status_icon_reads(cx, "de", "Installiert");
+    sound_status_icon_reads(cx, "de", "In TF2");
 }
 
 #[gpui_kit::test]
 fn the_french_sound_status_is_an_icon(cx: &mut TestAppContext) {
-    sound_status_icon_reads(cx, "fr", "Installé");
+    sound_status_icon_reads(cx, "fr", "Dans TF2");
 }
 
 #[gpui_kit::test]
 fn the_chinese_sound_status_is_an_icon(cx: &mut TestAppContext) {
-    sound_status_icon_reads(cx, "zh-CN", "已安装");
+    sound_status_icon_reads(cx, "zh-CN", "已在 TF2 中");
 }
 
 // At 800x600 a library sound card keeps play, delete, Hit and Kill inside the card in
@@ -1237,7 +1237,7 @@ fn the_addons_page_reads_in_russian(cx: &mut TestAppContext) {
     let _page = open_addons(cx, &s);
     assert_eq!(
         support::label_of(cx, s.win, ids::ADDONS_COUNT).as_deref(),
-        Some("В библиотеке: 1, установлено: 0")
+        Some("В библиотеке: 1, в TF2: 0")
     );
     assert_eq!(
         support::label_of(cx, s.win, ids::ADDONS_INSTALLED).as_deref(),
@@ -1439,10 +1439,7 @@ fn the_card_badges_read_in_russian(cx: &mut TestAppContext) {
     );
     let badge = |offer| CardBadge::of_offer(offer).map(|b| b.text.to_string());
     assert_eq!(badge(GbAddonOffer::Update).as_deref(), Some("Обновление"));
-    assert_eq!(
-        badge(GbAddonOffer::Installed).as_deref(),
-        Some("Установлено")
-    );
+    assert_eq!(badge(GbAddonOffer::Installed).as_deref(), Some("В TF2"));
     assert_eq!(badge(GbAddonOffer::Install), None);
 }
 
@@ -1459,6 +1456,13 @@ fn map_texts_read_in_russian() {
         maps_banner_text(true),
         "Синхронизация карт с GameBanana... Загружены ещё не все элементы."
     );
+    // The count stands alone at the banner's right, so it starts with a capital.
+    let tick = tf2tools_app::sync::SyncTick {
+        fetched: 50,
+        total: 6802,
+        part: None,
+    };
+    assert_eq!(banner_count(tick).as_deref(), Some("Проверено 50 из 6802"));
     assert_eq!(
         texts(&Confirm::remove_map("cp_alpha"))[..3],
         [

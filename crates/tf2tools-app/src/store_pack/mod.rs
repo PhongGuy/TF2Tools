@@ -34,7 +34,7 @@ use crate::previews::to_render_image;
 use crate::services::{OpError, Services, run_blocking};
 use crate::store_detail::DetailItem;
 use crate::store_download::{
-    DownloadEvent, DownloadJob, DownloadTarget, Progress, StoreDownloads, format_bytes,
+    DownloadEvent, DownloadJob, DownloadTarget, Progress, StoreDownloads, busy_tip, format_bytes,
     progress_label,
 };
 use crate::store_messages::{StoreFailure, describe_download, download_stopped};
@@ -471,7 +471,12 @@ impl PackDialog {
                 .children(lines)
         });
         let count = selection.count();
-        let busy = StoreDownloads::global(cx).is_some_and(|d| d.read(cx).is_busy());
+        // A download of this very pack shows its progress here, so only another item's is named.
+        let item = StoreItemId::GameBanana(self.target.gb);
+        let (busy, waiting) = StoreDownloads::global(cx).map_or((false, false), |d| {
+            let d = d.read(cx);
+            (d.is_busy(), d.holds(self.kind(), &item))
+        });
         let all = match selection.all_selected() {
             true => text::select_none(),
             false => text::select_all(),
@@ -486,13 +491,14 @@ impl PackDialog {
                     .disabled(!selection.any_selectable())
                     .on_click(cx.listener(|d, _, _, cx| d.toggle_all(cx))),
             )
-            .child(
+            .child(busy_tip(
                 Button::new(ids::STORE_PACK_DOWNLOAD)
                     .primary()
                     .label(text::download_selected(count))
                     .disabled(busy || count == 0)
                     .on_click(cx.listener(|d, _, window, cx| d.download_selected(window, cx))),
-            );
+                waiting && count > 0,
+            ));
         v_flex()
             .gap_4()
             .child(list)
@@ -505,6 +511,11 @@ impl PackDialog {
 impl Render for PackDialog {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let muted = cx.theme().muted_foreground;
+        // Until the pack lists a row with a play button, the line does not offer to play one.
+        let playable = self
+            .selection
+            .as_ref()
+            .is_some_and(|s| s.rows().iter().any(|row| row.previewable));
         let header = v_flex()
             .gap_2()
             .child(labelled(
@@ -512,12 +523,11 @@ impl Render for PackDialog {
                 ids::STORE_PACK_TITLE,
                 text::choose(self.kind()),
             ))
-            .child(
-                div()
-                    .text_sm()
-                    .text_color(muted)
-                    .child(text::description(self.kind(), self.target.file.file_name())),
-            );
+            .child(labelled(
+                div().text_sm().text_color(muted),
+                ids::STORE_PACK_DESCRIPTION,
+                text::description(self.kind(), self.target.file.file_name(), playable),
+            ));
         let body = match &self.state {
             PackState::Opening => Some(
                 labelled(
@@ -581,8 +591,8 @@ pub fn open_pack_dialog(
 }
 
 /// A store detail file row's "Choose sounds" or "Choose crosshairs" (`ids::store_pack_choose`):
-/// it opens that file's pack dialog with `flavour`, and waits while any download runs. A
-/// non-GameBanana item gets no button.
+/// it opens that file's pack dialog with `flavour`, and waits while any download runs, saying so
+/// on hover when it is another item's. A non-GameBanana item gets no button.
 pub fn choose_button(
     flavour: &PackFlavour,
     item: &DetailItem,
@@ -593,7 +603,10 @@ pub fn choose_button(
     let StoreItemId::GameBanana(gb) = item.id else {
         return None;
     };
-    let busy = StoreDownloads::global(cx).is_some_and(|d| d.read(cx).is_busy());
+    let (busy, waiting) = StoreDownloads::global(cx).map_or((false, false), |d| {
+        let d = d.read(cx);
+        (d.is_busy(), d.holds(item.kind, &item.id))
+    });
     let label = text::choose(file.kind());
     let target = PackTarget {
         gb,
@@ -610,7 +623,7 @@ pub fn choose_button(
         .on_click(move |_, window, cx| {
             open_pack_dialog(target.clone(), flavour.clone(), window, cx);
         });
-    Some(button.into_any_element())
+    Some(busy_tip(button, waiting).into_any_element())
 }
 
 // Runs on the tokio worker beside the open, so no thumbnail is converted during render.

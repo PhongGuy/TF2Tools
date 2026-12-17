@@ -728,6 +728,85 @@ fn a_sync_keeps_the_no_match_card_until_a_match_lands(cx: &mut TestAppContext) {
     run.finish(Ok(SyncSummary::default()));
 }
 
+// A syncing store has not listed every sound yet, so a category with no rows so far is still
+// loading; only the end of the sync makes it an empty answer.
+#[gpui_kit::test]
+fn a_sync_shows_loading_for_a_category_with_no_rows_yet(cx: &mut TestAppContext) {
+    let env = support::env();
+    let (hub, runs) = support::fake_hub(cx);
+    let config = StoreGridConfig::new(StoreKind::Sounds);
+    let (win, grid) = support::store_grid_window(cx, &env, config, |env| {
+        support::seed_sounds(env, &[(1, "Ding", "hitsound", None)])
+    });
+    loaded(cx, win, &grid);
+    cx.update(|cx| hub.update(cx, |h, cx| h.start(StoreKind::Sounds, false, cx)));
+    let run = runs.recv_timeout(Duration::from_secs(5)).unwrap();
+
+    cx.update(|cx| grid.update(cx, |g, cx| g.set_category(Some("killsound".into()), cx)));
+    support::wait_real(cx, "the empty category", |cx| {
+        cx.update(|cx| {
+            let g = grid.read(cx);
+            g.shown() == Some(0) && g.is_loaded() && !g.is_loading()
+        })
+    });
+    support::settle(cx, win);
+    assert!(!support::present(cx, win, ids::STORE_EMPTY));
+    assert_eq!(
+        support::label_of(cx, win, ids::STORE_SYNCING).as_deref(),
+        Some("Syncing sounds...")
+    );
+    assert_eq!(
+        support::label_of(cx, win, ids::STORE_COUNT).as_deref(),
+        Some(""),
+        "a count of 0 would call the category empty"
+    );
+
+    support::seed_sounds(&env, &[(2, "Boom", "killsound", None)]);
+    run.report(1, 5);
+    support::wait_hub(cx, "the first killsound", |cx| {
+        cx.update(|cx| grid.read(cx).shown() == Some(1) && !grid.read(cx).is_loading())
+    });
+    assert!(!support::present(cx, win, ids::STORE_SYNCING));
+    let card = ids::store_card(StoreKind::Sounds, &StoreItemId::GameBanana(GbId::new(2)));
+    assert!(support::present(cx, win, card));
+    run.finish(Ok(SyncSummary::default()));
+}
+
+// The wait ends with the sync: a category it never filled is then a real empty answer.
+#[gpui_kit::test]
+fn a_category_still_empty_when_its_sync_ends_says_no_match(cx: &mut TestAppContext) {
+    let env = support::env();
+    let (hub, runs) = support::fake_hub(cx);
+    let config = StoreGridConfig::new(StoreKind::Sounds);
+    let (win, grid) = support::store_grid_window(cx, &env, config, |env| {
+        support::seed_sounds(env, &[(1, "Ding", "hitsound", None)])
+    });
+    loaded(cx, win, &grid);
+    cx.update(|cx| hub.update(cx, |h, cx| h.start(StoreKind::Sounds, false, cx)));
+    let run = runs.recv_timeout(Duration::from_secs(5)).unwrap();
+    cx.update(|cx| grid.update(cx, |g, cx| g.set_category(Some("killsound".into()), cx)));
+    support::wait_real(cx, "the empty category", |cx| {
+        cx.update(|cx| {
+            let g = grid.read(cx);
+            g.shown() == Some(0) && g.is_loaded() && !g.is_loading()
+        })
+    });
+    support::settle(cx, win);
+    assert!(!support::present(cx, win, ids::STORE_EMPTY));
+
+    run.finish(Ok(SyncSummary::default()));
+    support::wait_hub(cx, "the sync's end", |cx| {
+        cx.update(|cx| !hub.read(cx).is_running(StoreKind::Sounds))
+    });
+    support::settle(cx, win);
+    assert!(support::present(cx, win, ids::STORE_EMPTY));
+    assert!(!support::present(cx, win, ids::STORE_SYNCING));
+    assert_eq!(
+        support::label_of(cx, win, ids::STORE_COUNT).as_deref(),
+        Some("0 of 1 sound")
+    );
+}
+
 #[gpui_kit::test]
 fn an_empty_store_says_it_could_not_load_even_under_a_search(cx: &mut TestAppContext) {
     let env = support::env();
@@ -1024,4 +1103,18 @@ fn steady_typing_searches_before_the_last_key(cx: &mut TestAppContext) {
         commits.len() >= 2,
         "one search for the whole burst: {commits:?}"
     );
+}
+
+// In a page as narrow as the smallest window's, the chip wraps under the search box and keeps
+// its text instead of shrinking to a few letters beside it.
+#[gpui_kit::test]
+fn a_tag_chip_keeps_its_text_in_a_narrow_page(cx: &mut TestAppContext) {
+    let env = support::env();
+    let (win, grid) = tagged_sound_grid(cx, &env);
+    loaded(cx, win, &grid);
+    cx.simulate_window_resize(win, gpui_kit::size(px(448.), px(600.)));
+    set_tag(cx, &grid, Some("Resolution: 1920x1080"));
+    wait_shown(cx, &grid, 0);
+    let chip = support::bounds_of(cx, win, ids::store_tag_filter(StoreKind::Sounds)).unwrap();
+    assert!(chip.size.width >= px(150.), "{chip:?}");
 }

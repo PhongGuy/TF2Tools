@@ -278,7 +278,6 @@ pub fn keep_dialog(
             let muted = cx.theme().muted_foreground;
             frame
                 .apply(dialog, &*window, &*cx)
-                .close_button(false)
                 .on_ok(answer(ExternalAnswer::Keep))
                 .on_cancel(answer(ExternalAnswer::Cancel))
                 .child(

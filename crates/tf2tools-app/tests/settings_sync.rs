@@ -390,6 +390,44 @@ fn progress_ticks_do_not_redraw_settings(cx: &mut TestAppContext) {
     support::wait_hub(cx, "Settings to redraw at the end", |_| redraws.get() > 0);
 }
 
+// A sync stores rows page by page, so the row's count follows it instead of waiting for the end.
+#[gpui_kit::test]
+fn a_running_sync_keeps_its_cached_count_current(cx: &mut TestAppContext) {
+    let env = support::env();
+    let (s, hub, runs) = shell(cx, &env);
+    open_settings(cx, &s);
+    assert!(cx.update(|cx| hub.update(cx, |h, cx| h.start(StoreKind::Crosshairs, false, cx))));
+    let run = runs.try_recv().unwrap();
+    support::seed_crosshairs(&env, 1..=8, 0, false);
+    run.report(8, 158);
+    support::wait_hub(cx, "the first page's count", |cx| {
+        status(cx, &s, StoreKind::Crosshairs) == "8 items cached. Last synced: Never"
+    });
+    // A page inside the same second is covered by the trailing read.
+    support::seed_crosshairs(&env, 9..=12, 0, false);
+    run.report(12, 158);
+    support::wait_hub(cx, "the second page's count", |cx| {
+        status(cx, &s, StoreKind::Crosshairs) == "12 items cached. Last synced: Never"
+    });
+    run.finish(Ok(SyncSummary::default()));
+}
+
+#[gpui_kit::test]
+fn a_running_catalogue_sync_keeps_its_cached_count_current(cx: &mut TestAppContext) {
+    let env = support::env();
+    let (s, _hub, _runs) = shell(cx, &env);
+    let (maps, maps_runs) = support::maps::fake_maps_sync(cx);
+    open_settings(cx, &s);
+    assert!(cx.update(|cx| maps.update(cx, |m, cx| m.start(false, cx))));
+    let run = maps_runs.try_recv().unwrap();
+    support::maps::seed_maps(&env);
+    run.report(3, 40);
+    support::wait_hub(cx, "the first page's count", |cx| {
+        status(cx, &s, GB_MAPS) == "3 items cached. Last synced: Never"
+    });
+    run.finish(Ok(SyncSummary::default()));
+}
+
 const OFFLINE: &str =
     ". Sync failed: Couldn't reach GameBanana. Check your internet connection and try again.";
 
@@ -605,7 +643,7 @@ fn resync_all_is_disabled_without_a_sync_hub(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn the_stores_card_holds_the_rows_then_the_cache_and_mature_controls(cx: &mut TestAppContext) {
+fn the_stores_card_holds_the_rows_then_the_cache_control(cx: &mut TestAppContext) {
     let env = support::env();
     let (s, _hub, _runs) = shell(cx, &env);
     open_settings(cx, &s);
@@ -615,11 +653,7 @@ fn the_stores_card_holds_the_rows_then_the_cache_and_mature_controls(cx: &mut Te
             .iter()
             .map(|(kind, ..)| ids::settings_sync(*kind)),
     );
-    order.extend([
-        ids::SETTINGS_CACHE_LABEL.into(),
-        ids::SETTINGS_CACHE.into(),
-        ids::SETTINGS_MATURE_ADDONS.into(),
-    ]);
+    order.extend([ids::SETTINGS_CACHE_LABEL.into(), ids::SETTINGS_CACHE.into()]);
     let tops: Vec<_> = order
         .iter()
         .map(|id| {

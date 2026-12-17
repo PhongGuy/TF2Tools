@@ -28,12 +28,12 @@ fn cards_carry_the_librarys_state(cx: &mut TestAppContext) {
     let page = open_maps(cx, &s);
     open_gamebanana(cx, &s, &page);
     support::wait_real(cx, "the badges", |cx| {
-        badge(cx, s.win, 10).as_deref() == Some("Installed")
+        badge(cx, s.win, 10).as_deref() == Some("In TF2")
     });
     assert_eq!(badge(cx, s.win, 11).as_deref(), Some("Update"));
     assert_eq!(
         badge(cx, s.win, 12).as_deref(),
-        Some("Not installed"),
+        Some("Not in TF2"),
         "a missing folder beats an update"
     );
     assert_eq!(
@@ -79,7 +79,7 @@ fn an_install_badges_its_card(cx: &mut TestAppContext) {
     });
     support::click_id(cx, s.win, ids::ADDON_DETAIL_INSTALL);
     support::wait_real(cx, "the badge", |cx| {
-        badge(cx, s.win, 12).as_deref() == Some("Installed")
+        badge(cx, s.win, 12).as_deref() == Some("In TF2")
     });
 }
 

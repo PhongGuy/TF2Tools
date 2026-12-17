@@ -24,6 +24,10 @@ pub const HEADER_SLOT: &str = "header-slot";
 /// The header's own row, left of any window buttons the title bar draws on this platform.
 pub const HEADER_ROW: &str = "header-row";
 pub const TF2_BADGE: &str = "tf2-badge";
+/// The TF2 badge's tooltip, saying where TF2 was found or how to set it.
+pub const TF2_BADGE_TIP: &str = "tf2-badge-tip";
+/// A collapsed sidebar entry's tooltip, naming its page beside the icon.
+pub const NAV_TIP: &str = "nav-tip";
 /// The header's "Play TF2" button, shown while TF2 is found; disabled while TF2 runs.
 pub const PLAY_TF2: &str = "play-tf2";
 /// One per running kind except Addons, labelled "Syncing {store}: {fetched} / {total}" or "Syncing Curated HUDs...".
@@ -396,8 +400,11 @@ pub const HUD_MAKER_HUD_OPTIONS: &str = "hud-maker-hud-options";
 pub const HUD_MAKER_HUD_OPTIONS_MISFITS: &str = "hud-maker-hud-options-misfits";
 /// A selected part's section of the copy's own options that change it.
 pub const HUD_MAKER_PART_OPTIONS: &str = "hud-maker-part-options";
-/// The Options panel's Transparent viewmodels switch, or the note saying where to get the addon.
+/// The Options panel's Transparent viewmodels switch; without the addon, the button that opens
+/// the Add-on Store; without TF2, the note saying so.
 pub const HUD_MAKER_VIEWMODELS: &str = "hud-maker-viewmodels";
+/// The Transparent viewmodels option's name beside the button that opens the Add-on Store.
+pub const HUD_MAKER_VIEWMODELS_LABEL: &str = "hud-maker-viewmodels-label";
 /// The selected part's name in the side panel's title bar.
 pub const HUD_MAKER_PANEL_PART: &str = "hud-maker-panel-part";
 /// When the selected part shows in game, from its panel's rule.
@@ -782,6 +789,8 @@ pub const STORE_DETAIL_BODY: &str = "store-detail-body";
 pub const STORE_DETAIL_SCROLLBAR: &str = "store-detail-scrollbar";
 /// The detail dialog's "In Library" badge; present only when owned.
 pub const STORE_DETAIL_BADGE: &str = "store-detail-badge";
+/// The detail dialog's "Show in library" button beside the badge; present only when owned.
+pub const STORE_DETAIL_SHOW: &str = "store-detail-show";
 /// The detail dialog's verified check after a curated HUD's name; present only when verified.
 pub const STORE_DETAIL_VERIFIED: &str = "store-detail-verified";
 /// The verified check's tooltip content.
@@ -904,7 +913,7 @@ pub const ADDON_DETAIL_OUTDATED: &str = "addon-detail-outdated";
 pub const ADDON_DETAIL_BODY: &str = "addon-detail-body";
 /// The scrollbar beside `ADDON_DETAIL_BODY`.
 pub const ADDON_DETAIL_SCROLLBAR: &str = "addon-detail-scrollbar";
-/// The add-on detail's Install, Update, "Install again" or "Installed" button.
+/// The add-on detail's Install, Update, "Install again" or "In TF2" button.
 pub const ADDON_DETAIL_INSTALL: &str = "addon-detail-install";
 /// The add-on detail's download progress, labelled with its text.
 pub const ADDON_DETAIL_PROGRESS: &str = "addon-detail-progress";
@@ -918,6 +927,8 @@ pub const ADDON_DETAIL_REMOVE: &str = "addon-detail-remove";
 pub const ADDON_DETAIL_MAPS: &str = "addon-detail-maps";
 /// The Settings "Show mature add-ons" switch.
 pub const SETTINGS_MATURE_ADDONS: &str = "settings-mature-addons";
+/// Labelled with the title of Settings' Mature content card.
+pub const SETTINGS_MATURE_TITLE: &str = "settings-mature-title";
 /// The Settings "Show nicknames in match logs" switch.
 pub const SETTINGS_LOG_NICKNAMES: &str = "settings-log-nicknames";
 /// Wraps the Settings "Keep full logs for" select.
@@ -1090,7 +1101,7 @@ pub fn profile_rail(slot: &str) -> ElementId {
     keyed("profile-rail", slot)
 }
 
-/// A rail link's Set, None or Left as is badge: "profile-rail-badge:<slot>".
+/// A rail link's Set, None or Leave as is badge: "profile-rail-badge:<slot>".
 pub fn profile_rail_badge(slot: &str) -> ElementId {
     keyed("profile-rail-badge", slot)
 }
@@ -1716,7 +1727,7 @@ pub fn hud_install(folder: &str) -> ElementId {
     keyed("hud-install", folder)
 }
 
-/// The disabled "Installed" mark that takes Install's place on the active HUD's card.
+/// The disabled "In TF2" mark that takes Install's place on the active HUD's card.
 pub fn hud_active(folder: &str) -> ElementId {
     keyed("hud-active", folder)
 }
@@ -1872,7 +1883,7 @@ pub fn sound_slot(kind: SoundKind) -> ElementId {
     keyed("sound-slot", kind.name())
 }
 
-/// A slot's status badge, labelled "Installed" or "None".
+/// A slot's status badge, labelled "In TF2" or "None".
 pub fn sound_slot_status(kind: SoundKind) -> ElementId {
     keyed("sound-slot-status", kind.name())
 }
@@ -2337,6 +2348,12 @@ pub fn hud_maker_line_up(name: &str) -> ElementId {
 /// that a click selects: "hud-maker-crumb:<key>".
 pub fn hud_maker_crumb(key: &PartKey) -> ElementId {
     keyed("hud-maker-crumb", key.as_str())
+}
+
+/// The chevron leading from step `key` of the panel title's way down to the next step:
+/// "hud-maker-crumb-chevron:<key>".
+pub fn hud_maker_crumb_chevron(key: &PartKey) -> ElementId {
+    keyed("hud-maker-crumb-chevron", key.as_str())
 }
 
 /// The clip a part paints inside on the HUD Maker canvas, its box cut to its parents and the
@@ -3090,7 +3107,7 @@ pub const MAPS_GB_SEARCH_CLEAR: &str = "maps-gb-search-clear";
 pub const MAPS_GB_SORT: &str = "maps-gb-sort";
 /// Wraps the GameBanana maps gamemode select.
 pub const MAPS_GB_GAMEMODE: &str = "maps-gb-gamemode";
-/// Wraps the GameBanana maps Show select ("All maps" or "Installed").
+/// Wraps the GameBanana maps Show select ("All maps" or "In TF2").
 pub const MAPS_GB_SHOW: &str = "maps-gb-show";
 /// The GameBanana maps card grid.
 pub const MAPS_GB_GRID: &str = "maps-gb-grid";
@@ -3704,7 +3721,7 @@ pub fn map_remove(name: &str) -> ElementId {
     keyed("map-remove", name)
 }
 
-/// A row's state, labelled "Downloaded" or "In game": "map-state:<name>".
+/// A row's state, labelled "In TF2": "map-state:<name>".
 pub fn map_state(name: &str) -> ElementId {
     keyed("map-state", name)
 }
@@ -3739,7 +3756,7 @@ pub fn addon_gb_card_outdated(section: &str, id: GbId) -> ElementId {
     keyed("addon-gb-card-outdated", &format!("{section}:{id}"))
 }
 
-/// A GameBanana add-on card's "Installed" or "Update" badge: "addon-gb-card-badge:<section>:<id>".
+/// A GameBanana add-on card's "In TF2" or "Update" badge: "addon-gb-card-badge:<section>:<id>".
 pub fn addon_gb_card_badge(section: &str, id: GbId) -> ElementId {
     keyed("addon-gb-card-badge", &format!("{section}:{id}"))
 }
@@ -3794,7 +3811,7 @@ pub fn addons_gb_open(id: GbId) -> ElementId {
     keyed("addons-gb-open", &id.to_string())
 }
 
-/// The card's state tag ("No longer on GameBanana", "Update available" or "Not installed"),
+/// The card's state tag ("No longer on GameBanana", "Update available" or "Not in TF2"),
 /// absent when installed and current: "addons-gb-tag:<id>".
 pub fn addons_gb_tag(id: GbId) -> ElementId {
     keyed("addons-gb-tag", &id.to_string())
@@ -3935,6 +3952,8 @@ pub fn payload_check(index: usize) -> ElementId {
 pub const STORE_PACK: &str = "store-pack";
 /// The pack dialog's title, "Choose sounds".
 pub const STORE_PACK_TITLE: &str = "store-pack-title";
+/// The line under the pack dialog's title, labelled with its text.
+pub const STORE_PACK_DESCRIPTION: &str = "store-pack-description";
 /// The pack dialog's download progress while the pack opens, labelled with the progress text.
 pub const STORE_PACK_PROGRESS: &str = "store-pack-progress";
 /// The pack dialog's open failure, labelled with the message.

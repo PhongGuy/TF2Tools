@@ -30,6 +30,7 @@ settings:
     title: "Langue"
     description: "La langue dans laquelle TF2Tools affiche son texte"
     note: "Les parties de TF2Tools pas encore traduites restent en anglais."
+    preview: "%{name} (aperçu)"
   app_updates:
     title: "Mises à jour"
     version: "Version actuelle\u00A0: v%{version}"
@@ -49,6 +50,9 @@ settings:
     hours: { one: "%{count} heure", other: "%{count} heures" }
     days: { one: "%{count} jour", other: "%{count} jours" }
     days_hours: "%{days}\u00A0j %{hours}\u00A0h"
+  mature:
+    title: "Contenu pour adultes"
+    description: "Add-ons que GameBanana marque pour adultes"
   addons:
     mature: "Afficher les add-ons pour adultes"
   storage:
@@ -307,6 +311,7 @@ common:
     progress_no_total: "Téléchargement... %{done}"
   duration:
     played_minutes: "%{minutes}\u00A0min"
+    played_under_minute: "<1\u00A0min"
     played_hours_minutes: "%{hours}\u00A0h %{minutes}\u00A0min"
     minutes: "%{minutes}\u00A0min"
     hours: "%{hours}\u00A0h"
@@ -334,7 +339,7 @@ addon_store:
     outdated: "Obsolète"
   badge:
     update: "Mise à jour"
-    installed: "Installé"
+    installed: "Dans TF2"
   info: "Ces add-ons fonctionnent mieux avec un préréglage mastercomfig installé. Téléchargez les add-ons dans votre bibliothèque, puis installez-les depuis la page Add-ons."
   heading: "Add-ons mastercomfig de performance et de confort"
   no_tf2: "Indiquez le dossier de TF2 dans les Paramètres pour installer des add-ons."
@@ -445,6 +450,7 @@ store_download:
     show_in_library: "Voir dans la bibliothèque"
   stayed: "%{message} Toujours dans votre bibliothèque\u00A0: %{items}."
   unknown_item: "un objet"
+  busy_tip: "Un autre téléchargement est en cours. Vous pourrez lancer celui-ci quand il sera terminé."
 
 store_detail:
   button:
@@ -492,6 +498,7 @@ sound_store:
   pack:
     choose: "Choisir des sons"
     description: "Écoutez n'importe quel son de %{file}, puis choisissez ceux à ajouter."
+    description_no_play: "Choisissez les sons de %{file} à ajouter."
     download: "Télécharger la sélection (%{count})"
     in_library_part: "%{held} sur %{total} dans la bibliothèque"
     select_all: "Tout sélectionner"
@@ -728,12 +735,12 @@ maps:
     none: "Aucune carte pour l'instant. Cliquez sur Actualiser pour obtenir la liste depuis serveme.tf."
     no_match: "Aucune carte ne correspond à votre recherche"
   badge:
-    downloaded: "Téléchargée"
-    in_game: "Déjà dans TF2"
+    downloaded: "Dans TF2"
+    in_game: "Dans TF2"
     gone: "Retirée de GameBanana"
-    not_installed: "Non installée"
+    not_installed: "Pas dans TF2"
     update: "Mise à jour"
-    installed: "Installée"
+    installed: "Dans TF2"
   button:
     refresh: "Actualiser"
     refreshing: "Actualisation..."
@@ -757,7 +764,7 @@ maps:
       newest: "Plus récentes"
     show:
       all: "Toutes"
-      installed: "Installées"
+      installed: "Dans TF2"
     hint:
       search: "Essayez une autre recherche."
       gamemode: "Essayez un autre mode de jeu."
@@ -844,7 +851,7 @@ profiles:
     addons: { help: "Quels add-ons sont activés.", leave: "Appliquer ce profil ne touchera pas à vos add-ons.", none: "Désactive tous les add-ons." }
   card:
     line: "%{slot}\u00A0: %{text}"
-    leave: "Laissé tel quel"
+    leave: "Laisser tel quel"
     hud_none: "Le HUD de TF2"
     sounds: "Touche\u00A0: %{hit}, élimination\u00A0: %{kill}"
     tf2_default: "Celui de TF2"
@@ -1201,7 +1208,7 @@ huds:
     visit: "Voir la page"
     delete: "Supprimer de la bibliothèque"
     install: "Installer"
-    installed: "Installé"
+    installed: "Dans TF2"
     add_to_profile: "Ajouter au profil"
     keep: "Conserver une copie"
   card:
@@ -1275,7 +1282,7 @@ sounds:
     removed_hitsound: "Hitsound ajouté hors de TF2Tools retiré sans copie"
     removed_killsound: "Killsound ajouté hors de TF2Tools retiré sans copie"
   badge:
-    installed: "Installé"
+    installed: "Dans TF2"
     none: "Aucun"
   button:
     play: "Lire"
@@ -1327,7 +1334,7 @@ addons:
   no_tf2: "Indiquez le dossier de TF2 dans les Paramètres pour gérer les add-ons."
   count:
     none: "Aucun add-on dans la bibliothèque"
-    some: "Bibliothèque\u00A0: %{library}, installés\u00A0: %{installed}"
+    some: "%{library} en bibliothèque, %{installed} dans TF2"
   heading:
     installed: "Add-ons installés"
     library: "Bibliothèque"
@@ -1356,7 +1363,7 @@ addons:
   badge:
     gone: "Retiré de GameBanana"
     update_available: "Mise à jour disponible"
-    not_installed: "Non installé"
+    not_installed: "Pas dans TF2"
   card:
     by: "par %{author}"
   toast:
@@ -1451,6 +1458,7 @@ widgets:
     addons: "Synchronisation des add-ons depuis GameBanana..."
     addons_part: "Synchronisation des add-ons depuis GameBanana\u00A0: %{section}, section %{step} sur %{steps}..."
     partial: "Tous les objets ne sont pas encore chargés."
+    count: "%{done} sur %{total} vérifiés"
   store_error:
     retry: "Réessayer"
 
@@ -1561,7 +1569,7 @@ hud_maker:
     misfits: { one: "%{count} option ne convient pas à cette version du HUD.", other: "%{count} options ne conviennent pas à cette version du HUD." }
     restart: "Prend effet après le redémarrage de TF2."
     already_on: "Ce HUD le fait déjà."
-    get_viewmodels: "Procurez-vous d'abord Transparent Viewmodels dans le Magasin d'add-ons."
+    viewmodels_store: "L'obtenir dans le Magasin d'add-ons"
     needs_viewmodels: "Nécessite Transparent Viewmodels. Procurez-le dans le Magasin d'add-ons, puis activez-le à la fin des options."
     turn_on_viewmodels: "Nécessite d'activer Viewmodels transparents à la fin des options."
     no_tf2: "TF2 est introuvable. Indiquez le dossier de TF2 dans les Paramètres pour utiliser les viewmodels transparents."
@@ -2974,6 +2982,7 @@ messages:
       damaged: "Le téléchargement a été endommagé. Réessayez."
       disk: "Impossible d'enregistrer le téléchargement. Vérifiez qu'il reste de l'espace disque et que TF2Tools peut écrire dans son dossier, puis réessayez."
       unusable: "Ce téléchargement ne contient rien que TF2Tools puisse utiliser. Choisissez un autre fichier."
+      not_a_full_hud: "Ce téléchargement n'est pas un HUD complet. Il ressemble à un correctif pour un autre HUD, donc TF2Tools ne peut pas l'ajouter seul."
       locked: "Ce téléchargement est protégé par un mot de passe, donc TF2Tools ne peut pas l'ouvrir."
       unpack: "Le téléchargement n'a pas pu être décompressé. Réessayez, ou choisissez un autre fichier."
       unpack_too_large: "Une fois décompressé, ce téléchargement dépasse ce que TF2Tools autorise, il n'a donc pas été installé."
@@ -3169,15 +3178,17 @@ header:
   badge:
     connected: "TF2 connecté"
     missing: "TF2 introuvable"
+    connected_tip: "TF2 trouvé dans %{path}. TF2Tools installe dans son dossier tf/custom."
+    missing_tip: "TF2Tools ne trouve pas TF2. Indiquez son dossier dans les Paramètres."
   sync:
     curated: "Synchronisation des HUD sélectionnés..."
     progress:
-      sounds: "Synchronisation des sons\u00A0: %{done} / %{total}"
-      crosshairs: "Synchronisation des viseurs\u00A0: %{done} / %{total}"
-      gamebanana_huds: "Synchronisation des HUD GameBanana\u00A0: %{done} / %{total}"
-      addons: "Synchronisation des add-ons mastercomfig\u00A0: %{done} / %{total}"
-      gamebanana_addons: "Synchronisation des add-ons GameBanana\u00A0: %{done} / %{total}"
-      gamebanana_maps: "Synchronisation des cartes GameBanana\u00A0: %{done} / %{total}"
+      sounds: "Synchronisation des sons\u00A0: %{done} sur %{total} vérifiés"
+      crosshairs: "Synchronisation des viseurs\u00A0: %{done} sur %{total} vérifiés"
+      gamebanana_huds: "Synchronisation des HUD GameBanana\u00A0: %{done} sur %{total} vérifiés"
+      addons: "Synchronisation des add-ons mastercomfig\u00A0: %{done} sur %{total} vérifiés"
+      gamebanana_addons: "Synchronisation des add-ons GameBanana\u00A0: %{done} sur %{total} vérifiés"
+      gamebanana_maps: "Synchronisation des cartes GameBanana\u00A0: %{done} sur %{total} vérifiés"
     starting:
       sounds: "Synchronisation des sons..."
       crosshairs: "Synchronisation des viseurs..."

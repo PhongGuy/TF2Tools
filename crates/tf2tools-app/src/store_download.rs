@@ -9,6 +9,7 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariant, ButtonVariants as _};
 use gpui_kit::component::progress::Progress as ProgressBar;
 use gpui_kit::component::{Disableable as _, v_flex};
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, AnyWindowHandle, App, AppContext as _, Context, Entity, EventEmitter, Global,
     InteractiveElement as _, IntoElement as _, ParentElement as _, SharedString, Styled as _,
@@ -175,11 +176,19 @@ pub enum DownloadEvent {
     },
 }
 
-/// A toast's "Show in library" click: the shell of window `win` opens `page`.
+/// A "Show in library" click on a toast or in the detail dialog: the shell of window `win`
+/// opens `page`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ShowInLibrary {
     pub page: Page,
     pub win: AnyWindowHandle,
+}
+
+/// Asks the shell of window `win` to open `page`, as every "Show in library" click does.
+pub fn show_in_library(page: Page, win: AnyWindowHandle, cx: &mut App) {
+    if let Some(downloads) = StoreDownloads::global(cx) {
+        downloads.update(cx, |_, cx| cx.emit(ShowInLibrary { page, win }));
+    }
 }
 
 /// The library page that lists what `kind`'s store downloads, if it has one.
@@ -344,6 +353,11 @@ impl StoreDownloads {
             .is_some_and(|t| t.kind == kind && &t.item == item)
     }
 
+    /// Whether a download other than `item`'s runs, so `item`'s buttons wait for it.
+    pub fn holds(&self, kind: StoreKind, item: &StoreItemId) -> bool {
+        self.is_busy() && !self.is_downloading(kind, item)
+    }
+
     /// The running download's latest progress; None before its first report or when idle.
     pub fn progress(&self) -> Option<Progress> {
         self.progress
@@ -458,11 +472,7 @@ impl StoreDownloads {
                 let action = ToastAction {
                     id: ids::STORE_DOWNLOAD_SHOW,
                     label: tr!("store_download.toast.show_in_library"),
-                    on_click: Rc::new(move |_, cx| {
-                        if let Some(downloads) = StoreDownloads::global(cx) {
-                            downloads.update(cx, |_, cx| cx.emit(ShowInLibrary { page, win }));
-                        }
-                    }),
+                    on_click: Rc::new(move |_, cx| show_in_library(page, win, cx)),
                 };
                 toast_with_action(window, cx, kind, title, description, action);
             }
@@ -478,6 +488,22 @@ impl StoreDownloads {
         }
         cx.notify();
     }
+}
+
+/// Starts the whole of `file` for `target`, toasting in `win`; false when a download already
+/// runs or the downloads are not installed.
+pub fn start_whole(
+    target: DownloadTarget,
+    file: StoreFile,
+    win: AnyWindowHandle,
+    cx: &mut App,
+) -> bool {
+    let Some(downloads) = StoreDownloads::global(cx) else {
+        return false;
+    };
+    downloads.update(cx, |d, cx| {
+        d.start(target, file, DownloadJob::Whole, win, cx)
+    })
 }
 
 /// Logs the raw error and returns its player message, naming what a failed rollback left in
@@ -528,8 +554,28 @@ pub fn download_variant(secondary: bool) -> ButtonVariant {
     }
 }
 
+/// `button` saying on hover that another download holds it shut, while `waiting`. A button
+/// shut for a reason of its own passes false, so the line never promises a start it cannot keep.
+pub fn busy_tip(button: Button, waiting: bool) -> Button {
+    button.when(waiting, |b| b.tooltip(tr!("store_download.busy_tip")))
+}
+
+/// What a resting card button is doing besides waiting for another download.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ButtonHold {
+    /// Nothing: the button starts a download, so it says on hover why it waits for another.
+    Free,
+    /// Shut by its page for a reason of its own.
+    Blocked,
+    /// Its own click is still being worked on, so it spins and takes no further click.
+    Working,
+    /// It only opens the item, so it waits without promising a start.
+    Opens,
+}
+
 /// A card's button: the progress label and bar while this item downloads, else a Button with
-/// `icon` labelled `rest`, disabled while another download runs or the caller's `blocked` holds.
+/// `icon` labelled `rest`, disabled while another download runs (which it says on hover) or the
+/// caller's `blocked` holds.
 /// Callers re-render by observing `StoreDownloads`.
 #[allow(clippy::too_many_arguments)]
 pub fn download_button(
@@ -539,6 +585,27 @@ pub fn download_button(
     rest: SharedString,
     secondary: bool,
     blocked: bool,
+    on_click: impl Fn(&mut Window, &mut App) + 'static,
+    cx: &App,
+) -> AnyElement {
+    let hold = if blocked {
+        ButtonHold::Blocked
+    } else {
+        ButtonHold::Free
+    };
+    download_button_held(kind, id, icon, rest, secondary, hold, on_click, cx)
+}
+
+/// `download_button` for a card whose resting button may also be `hold`'s working or
+/// open-only kind.
+#[allow(clippy::too_many_arguments)]
+pub fn download_button_held(
+    kind: StoreKind,
+    id: &StoreItemId,
+    icon: IconName,
+    rest: SharedString,
+    secondary: bool,
+    hold: ButtonHold,
     on_click: impl Fn(&mut Window, &mut App) + 'static,
     cx: &App,
 ) -> AnyElement {
@@ -569,12 +636,13 @@ pub fn download_button(
             )
             .into_any_element();
     }
-    Button::new(ids::store_download(kind, id))
+    let button = Button::new(ids::store_download(kind, id))
         .w_full()
         .icon(icon)
         .label(rest)
-        .disabled(busy || blocked)
+        .loading(hold == ButtonHold::Working)
+        .disabled(busy || hold == ButtonHold::Blocked)
         .with_variant(download_variant(secondary))
-        .on_click(move |_, window, cx| on_click(window, cx))
-        .into_any_element()
+        .on_click(move |_, window, cx| on_click(window, cx));
+    busy_tip(button, busy && hold == ButtonHold::Free).into_any_element()
 }

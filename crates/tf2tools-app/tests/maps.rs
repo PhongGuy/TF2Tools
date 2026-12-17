@@ -188,7 +188,7 @@ fn download_then_remove_a_map(cx: &mut TestAppContext) {
     assert_eq!(std::fs::read(map_file(&env, "1cp_cage")).unwrap(), bsp());
     assert_eq!(
         support::label_of(cx, s.win, ids::map_state("1cp_cage")).as_deref(),
-        Some("Downloaded")
+        Some("In TF2")
     );
 
     support::click_id(cx, s.win, ids::map_remove("1cp_cage"));
@@ -235,7 +235,7 @@ fn a_map_the_game_already_has_shows_already_in_tf2_without_actions(cx: &mut Test
     assert_eq!(state(cx, &page, "1cp_afkd"), Some(MapState::InGame));
     assert_eq!(
         support::label_of(cx, s.win, ids::map_state("1cp_afkd")).as_deref(),
-        Some("Already in TF2")
+        Some("In TF2")
     );
     assert!(!support::present(cx, s.win, ids::map_download("1cp_afkd")));
     assert!(!support::present(cx, s.win, ids::map_remove("1cp_afkd")));

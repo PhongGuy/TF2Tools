@@ -307,7 +307,7 @@ fn an_installed_library_wav_shows_its_name(cx: &mut TestAppContext) {
     let hit = SoundKind::Hitsound;
     assert_eq!(
         support::label_of(cx, s.win, ids::sound_slot_status(hit)).as_deref(),
-        Some("Installed")
+        Some("In TF2")
     );
     assert_eq!(
         support::label_of(cx, s.win, ids::sound_slot_name(hit)).as_deref(),
@@ -354,7 +354,7 @@ fn a_hand_placed_hitsound_says_it_came_from_outside_tf2tools(cx: &mut TestAppCon
     let hit = SoundKind::Hitsound;
     assert_eq!(
         support::label_of(cx, s.win, ids::sound_slot_status(hit)).as_deref(),
-        Some("Installed")
+        Some("In TF2")
     );
     assert_eq!(
         support::label_of(cx, s.win, ids::sound_slot_name(hit)).as_deref(),
@@ -438,7 +438,7 @@ fn the_slots_follow_tf2_state(cx: &mut TestAppContext) {
         })
     });
     support::wait_real(cx, "the installed slot", |cx| {
-        support::label_of(cx, s.win, ids::sound_slot_status(hit)).as_deref() == Some("Installed")
+        support::label_of(cx, s.win, ids::sound_slot_status(hit)).as_deref() == Some("In TF2")
     });
 }
 

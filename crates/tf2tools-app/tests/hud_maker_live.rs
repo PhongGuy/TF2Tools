@@ -92,8 +92,9 @@ fn saved_and_installed(
         .to_owned();
     let target = env.game.join("tf/custom").join(folder);
     support::wait_real(cx, "the install", |_| target.join("info.vdf").is_file());
+    // Install comes back once its job ends; Save stays off until the HUD changes.
     support::wait_real(cx, "the install to finish", |cx| {
-        !support::disabled_of(cx, s.win, ids::HUD_MAKER_SAVE)
+        !support::disabled_of(cx, s.win, ids::HUD_MAKER_INSTALL)
     });
     support::settle(cx, s.win);
     target
