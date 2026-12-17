@@ -236,7 +236,11 @@ fn a_hand_install_is_taken_over_with_its_own_preset(cx: &mut TestAppContext) {
     let page = open_graphics(cx, &s);
     assert_eq!(
         label(cx, &s, ids::GRAPHICS_DETAIL).as_deref(),
-        Some("Take over to pick a preset and change settings here.")
+        Some(
+            "TF2Tools didn't install this mastercomfig. Take it over to pick a preset and \
+             change settings here; your preset and settings carry over and your own cfg files \
+             stay."
+        )
     );
     assert!(!support::present(
         cx,
@@ -244,9 +248,37 @@ fn a_hand_install_is_taken_over_with_its_own_preset(cx: &mut TestAppContext) {
         ids::graphics_preset(Preset::Low)
     ));
     support::click_id(cx, s.win, ids::GRAPHICS_TAKE_OVER);
+    support::click_id(cx, s.win, ids::CONFIRM_OK);
     support::wait_real(cx, "the take over", |cx| installed(cx, &page, "9.99.0"));
     assert!(selected(cx, &s, Preset::Low));
     assert_eq!(hook(&env), "preset=low\n");
+}
+
+#[gpui_kit::test]
+fn take_over_asks_first_and_cancel_changes_nothing(cx: &mut TestAppContext) {
+    let env = support::env();
+    let s = support::shell_window(cx, &env, found(&env));
+    std::fs::write(env.game.join(BASE), support::mastercomfig_base("9.99.0")).unwrap();
+    let modules = env.game.join("tf/cfg/overrides/modules.cfg");
+    std::fs::create_dir_all(modules.parent().unwrap()).unwrap();
+    std::fs::write(&modules, "lod=low\n").unwrap();
+    let page = open_graphics(cx, &s);
+    support::click_id(cx, s.win, ids::GRAPHICS_TAKE_OVER);
+    assert!(support::present(cx, s.win, ids::CONFIRM_DIALOG));
+    assert_eq!(
+        support::label_of(cx, s.win, ids::CONFIRM_DESCRIPTION).as_deref(),
+        Some(
+            "TF2Tools manages this mastercomfig from now on. Your preset and the settings in \
+             your modules.cfg carry over, the old modules.cfg is kept as modules.cfg.bak, and \
+             your other cfg files aren't touched."
+        )
+    );
+    support::click_id(cx, s.win, ids::CONFIRM_CANCEL);
+    support::settle(cx, s.win);
+    idle(cx, &page);
+    assert_eq!(std::fs::read_to_string(&modules).unwrap(), "lod=low\n");
+    assert!(!modules.with_extension("cfg.bak").exists());
+    assert!(support::present(cx, s.win, ids::GRAPHICS_TAKE_OVER));
 }
 
 #[gpui_kit::test]
@@ -259,6 +291,7 @@ fn taking_over_imports_the_players_modules_cfg_and_names_what_it_left_out(cx: &m
     std::fs::write(&modules, "lod=low\nexec mine\n").unwrap();
     let page = open_graphics(cx, &s);
     support::click_id(cx, s.win, ids::GRAPHICS_TAKE_OVER);
+    support::click_id(cx, s.win, ids::CONFIRM_OK);
     support::wait_real(cx, "the take over", |cx| installed(cx, &page, "9.99.0"));
     toasted(cx, &s, "kept only in modules.cfg.bak: exec mine.");
     let lod = cx.update(|cx| page.read(cx).choices().and_then(|c| c.get("lod").cloned()));
@@ -530,6 +563,7 @@ fn taking_over_is_kept_in_the_activity_log_with_the_settings_it_imported(cx: &mu
     std::fs::write(&modules, "lod=low\nwater=low\nexec mine\n").unwrap();
     let _page = open_graphics(cx, &s);
     support::click_id(cx, s.win, ids::GRAPHICS_TAKE_OVER);
+    support::click_id(cx, s.win, ids::CONFIRM_OK);
     let (level, message, details) = graphics_row(cx, "take_over");
     assert_eq!(
         (level, message.as_str()),
@@ -551,6 +585,7 @@ fn a_failed_take_over_is_kept_in_the_activity_log(cx: &mut TestAppContext) {
     // The base goes after the page showed it, so the take over finds nothing to take.
     std::fs::remove_file(env.game.join(BASE)).unwrap();
     support::click_id(cx, s.win, ids::GRAPHICS_TAKE_OVER);
+    support::click_id(cx, s.win, ids::CONFIRM_OK);
     let (level, message, details) = graphics_row(cx, "take_over");
     assert_eq!(
         (level, message.as_str()),
