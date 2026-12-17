@@ -372,7 +372,7 @@ fn a_download_deleted_while_away_reads_download_again(cx: &mut TestAppContext) {
         ids::store_source_chip(Page::HudStore, "gamebanana"),
     );
     gamebanana(cx, &page);
-    support::click_id(cx, s.win, ids::store_download(GB, &gb(7)));
+    support::click_id(cx, s.win, ids::store_card(GB, &gb(7)));
     support::wait_real(cx, "the file row", |cx| {
         support::present(cx, s.win, ids::store_file(0))
     });

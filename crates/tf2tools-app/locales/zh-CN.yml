@@ -442,6 +442,7 @@ store_download:
     show_in_library: "在库中查看"
   stayed: "%{message} 仍在库中：%{items}。"
   unknown_item: "一个物品"
+  busy_tip: "另一个下载正在进行。完成后即可开始此下载。"
 
 store_detail:
   button:
@@ -2971,6 +2972,7 @@ messages:
       damaged: "下载的文件在传输中损坏。请重试。"
       disk: "无法保存下载的文件。请确保磁盘有可用空间且 TF2Tools 可以写入其文件夹，然后重试。"
       unusable: "此下载中没有 TF2Tools 可用的内容。请选择其他文件。"
+      not_a_full_hud: "此下载不是完整的 HUD。它看起来是其他 HUD 的补丁，因此 TF2Tools 无法单独添加。"
       locked: "此下载受密码保护，因此 TF2Tools 无法打开。"
       unpack: "无法解压下载的文件。请重试，或选择其他文件。"
       unpack_too_large: "此下载解压后超出了 TF2Tools 允许的大小，因此未安装。"

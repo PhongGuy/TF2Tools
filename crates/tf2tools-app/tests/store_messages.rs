@@ -21,6 +21,7 @@ const DL_DISK: &str = "Couldn't save the download. Make sure your disk has free 
 const DL_LIBRARY: &str = "TF2Tools couldn't update your library. Restart TF2Tools and try again.";
 const DL_STOPPED: &str = "The download stopped before it finished. Try again.";
 const DL_UNUSABLE: &str = "This download has nothing TF2Tools can use. Pick another file.";
+const DL_NOT_A_FULL_HUD: &str = "This download isn't a full HUD. It looks like a patch for another HUD, so TF2Tools can't add it on its own.";
 const DL_LOCKED: &str = "This download is locked with a password, so TF2Tools can't open it.";
 const DL_UNPACK: &str = "The download couldn't be unpacked. Try again, or pick another file.";
 const DL_TOO_BIG_UNPACKED: &str =
@@ -192,7 +193,7 @@ fn download_cases() -> Vec<(StoreKind, DownloadError, &'static str)> {
             DownloadError::Import(ImportError::NotAHud {
                 path: PathBuf::from("/tmp/x"),
             }),
-            DL_UNUSABLE,
+            DL_NOT_A_FULL_HUD,
         ),
         (
             StoreKind::Sounds,

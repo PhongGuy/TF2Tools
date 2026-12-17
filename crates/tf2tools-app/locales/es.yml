@@ -443,6 +443,7 @@ store_download:
     show_in_library: "Ver en la biblioteca"
   stayed: "%{message} Aún en tu biblioteca: %{items}."
   unknown_item: "un objeto"
+  busy_tip: "Hay otra descarga en curso. Podrás iniciar esta cuando termine."
 
 store_detail:
   button:
@@ -2972,6 +2973,7 @@ messages:
       damaged: "La descarga llegó dañada. Inténtalo de nuevo."
       disk: "No se pudo guardar la descarga. Asegúrate de que tu disco tenga espacio libre y de que TF2Tools pueda escribir en su carpeta, e inténtalo de nuevo."
       unusable: "Esta descarga no tiene nada que TF2Tools pueda usar. Elige otro archivo."
+      not_a_full_hud: "Esta descarga no es un HUD completo. Parece un parche para otro HUD, así que TF2Tools no puede añadirla por sí sola."
       locked: "Esta descarga está protegida con contraseña, así que TF2Tools no puede abrirla."
       unpack: "No se pudo descomprimir la descarga. Inténtalo de nuevo o elige otro archivo."
       unpack_too_large: "Esta descarga ocupa al descomprimirse más de lo que TF2Tools permite, así que no se instaló."

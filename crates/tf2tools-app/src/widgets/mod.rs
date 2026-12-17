@@ -8,6 +8,7 @@ pub mod detail_header;
 pub mod dialog_frame;
 pub mod file_drop;
 pub mod label_option;
+pub(crate) mod lazy_rows;
 pub mod loadout_board;
 pub mod profile_menu;
 pub mod scroll;

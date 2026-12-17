@@ -782,6 +782,8 @@ pub const STORE_DETAIL_BODY: &str = "store-detail-body";
 pub const STORE_DETAIL_SCROLLBAR: &str = "store-detail-scrollbar";
 /// The detail dialog's "In Library" badge; present only when owned.
 pub const STORE_DETAIL_BADGE: &str = "store-detail-badge";
+/// The detail dialog's "Show in library" button beside the badge; present only when owned.
+pub const STORE_DETAIL_SHOW: &str = "store-detail-show";
 /// The detail dialog's verified check after a curated HUD's name; present only when verified.
 pub const STORE_DETAIL_VERIFIED: &str = "store-detail-verified";
 /// The verified check's tooltip content.
@@ -1171,8 +1173,8 @@ pub fn page_scrollbar(page: Page) -> ElementId {
     ElementId::Name(format!("page-scrollbar-{}", page.slug()).into())
 }
 
-/// The scrollbar of the card grid `grid`, in a gutter just right of its cards:
-/// "grid-scrollbar:<grid>".
+/// A card grid's own scrollbar: "grid-scrollbar:<grid>". Grids scroll with their page now, so
+/// tests use it to check that no grid draws a bar of its own.
 pub fn grid_scrollbar(grid: &str) -> ElementId {
     keyed("grid-scrollbar", grid)
 }
