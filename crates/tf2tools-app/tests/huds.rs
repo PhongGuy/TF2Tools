@@ -436,7 +436,7 @@ fn the_active_huds_card_shows_installed_not_install(cx: &mut TestAppContext) {
     assert!(support::disabled_of(cx, s.win, ids::hud_active("budhud")));
     assert_eq!(
         support::label_of(cx, s.win, ids::hud_active("budhud")).as_deref(),
-        Some("Installed")
+        Some("In TF2")
     );
     // Another library HUD still offers Install, to switch to it.
     assert!(support::present(cx, s.win, ids::hud_install("m0rehud")));

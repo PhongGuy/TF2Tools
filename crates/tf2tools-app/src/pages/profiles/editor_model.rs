@@ -584,7 +584,7 @@ pub struct CardLine {
     pub left: bool,
 }
 
-/// What each slot of `profile` does, in page order: "Left as is" for Leave, TF2's own for
+/// What each slot of `profile` does, in page order: "Leave as is" for Leave, TF2's own for
 /// None, and the Set content in a few words.
 pub fn card_lines(profile: &Profile, addon_name: &dyn Fn(&AddonName) -> String) -> [CardLine; 5] {
     SlotKind::ALL.map(|slot| {
@@ -930,7 +930,12 @@ fn hud_rows(s: &mut Summary, profile: &Profile, current: &CurrentSetup) {
             to.is_some_and(|t| t.folder_name() == h.folder_name()),
         ),
         SlotMode::None => (none_text(SlotKind::Hud), to.is_none()),
-        SlotMode::Leave | _ => (tr!("profiles.summary.other_hud").into(), false),
+        // An outside HUD goes by its folder, the only name it has; the phrase covers a scan
+        // that named none.
+        SlotMode::Leave | _ if current.other_huds.is_empty() => {
+            (tr!("profiles.summary.other_hud").into(), false)
+        }
+        SlotMode::Leave | _ => (current.other_huds.join(", "), false),
     };
     if !same {
         let to = to.map_or_else(|| none_text(SlotKind::Hud), |h| h.name().to_owned());

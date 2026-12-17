@@ -104,6 +104,9 @@ fn an_unreachable_logs_tf_with_nothing_saved_asks_to_try_again() {
 #[test]
 fn grid_numbers_format_like_the_spec() {
     assert_eq!(time_played_text(0), "0m");
+    assert_eq!(time_played_text(1), "<1m");
+    assert_eq!(time_played_text(59), "<1m");
+    assert_eq!(time_played_text(60), "1m");
     assert_eq!(time_played_text(1559), "25m");
     assert_eq!(time_played_text(5400), "1h 30m");
     assert_eq!(one_decimal(0.6), "0.6");

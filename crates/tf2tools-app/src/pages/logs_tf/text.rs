@@ -302,8 +302,12 @@ pub fn fetch_phrase(error: &LogsFetchError) -> Option<Phrase> {
     }
 }
 
-/// Time on a class, rounded down to whole minutes: "45m", "1h 30m", "0m".
+/// Time on a class, rounded down to whole minutes: "45m", "1h 30m". Under a minute reads
+/// "<1m", so a class someone touched never shows as zero; no time at all stays "0m".
 pub fn time_played_text(seconds: u64) -> String {
+    if (1..60).contains(&seconds) {
+        return tr!("common.duration.played_under_minute").to_string();
+    }
     format::hours_minutes(seconds / 60).to_string()
 }
 

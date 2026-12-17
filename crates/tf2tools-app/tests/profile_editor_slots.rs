@@ -50,7 +50,7 @@ fn the_rail_badges_follow_each_slot_mode(cx: &mut TestAppContext) {
         .collect();
     assert_eq!(
         badges,
-        ["Set", "Set", "TF2's own", "Left as is", "Left as is"]
+        ["Set", "Set", "TF2's own", "Leave as is", "Leave as is"]
     );
     assert_eq!(
         support::selected_of(cx, s.win, ids::profile_slot_mode("crosshairs", "none")),

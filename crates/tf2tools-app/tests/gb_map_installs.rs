@@ -426,7 +426,7 @@ fn a_folder_deleted_outside_the_app_reads_not_installed_when_the_tab_opens_again
     idle(cx);
     let badge = ids::addon_gb_card_badge("maps", GbId::new(10));
     support::wait_real(cx, "the Installed badge", |cx| {
-        support::label_of(cx, s.win, badge.clone()).as_deref() == Some("Installed")
+        support::label_of(cx, s.win, badge.clone()).as_deref() == Some("In TF2")
     });
     std::fs::remove_dir_all(folder(&env, 10, "cp_alpha")).unwrap();
     // Leaving Maps and coming back is the tab opening again.
@@ -434,7 +434,7 @@ fn a_folder_deleted_outside_the_app_reads_not_installed_when_the_tab_opens_again
     support::settle(cx, s.win);
     support::click_id(cx, s.win, ids::nav(Page::Maps));
     support::wait_real(cx, "the Not installed badge", |cx| {
-        support::label_of(cx, s.win, badge.clone()).as_deref() == Some("Not installed")
+        support::label_of(cx, s.win, badge.clone()).as_deref() == Some("Not in TF2")
     });
     support::click_id(cx, s.win, ids::addon_gb_card("maps", GbId::new(10)));
     support::wait_real(cx, "Install again", |cx| {

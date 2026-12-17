@@ -1082,7 +1082,7 @@ pub fn profile_rail(slot: &str) -> ElementId {
     keyed("profile-rail", slot)
 }
 
-/// A rail link's Set, None or Left as is badge: "profile-rail-badge:<slot>".
+/// A rail link's Set, None or Leave as is badge: "profile-rail-badge:<slot>".
 pub fn profile_rail_badge(slot: &str) -> ElementId {
     keyed("profile-rail-badge", slot)
 }

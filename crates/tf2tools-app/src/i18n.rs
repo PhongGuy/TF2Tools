@@ -14,6 +14,20 @@ pub mod names;
 pub struct Language {
     pub code: &'static str,
     pub name: &'static str,
+    /// Whether the translation is still marked as a preview.
+    pub preview: bool,
+}
+
+impl Language {
+    /// What the language picker shows: the name, marked "(preview)" in the current language
+    /// while the translation is one.
+    pub fn label(&self) -> SharedString {
+        if self.preview {
+            tr!("settings.language.preview", name = self.name)
+        } else {
+            self.name.into()
+        }
+    }
 }
 
 /// Every language with a catalogue in `locales/`, English first.
@@ -21,30 +35,37 @@ pub const LANGUAGES: &[Language] = &[
     Language {
         code: "en",
         name: "English",
+        preview: false,
     },
     Language {
         code: "ru",
-        name: "Русский (preview)",
+        name: "Русский",
+        preview: true,
     },
     Language {
         code: "pt-BR",
-        name: "Português do Brasil (preview)",
+        name: "Português do Brasil",
+        preview: true,
     },
     Language {
         code: "es",
-        name: "Español (preview)",
+        name: "Español",
+        preview: true,
     },
     Language {
         code: "de",
-        name: "Deutsch (preview)",
+        name: "Deutsch",
+        preview: true,
     },
     Language {
         code: "fr",
-        name: "Français (preview)",
+        name: "Français",
+        preview: true,
     },
     Language {
         code: "zh-CN",
-        name: "简体中文 (preview)",
+        name: "简体中文",
+        preview: true,
     },
 ];
 
@@ -578,17 +599,20 @@ mod tests {
 
     #[test]
     fn english_comes_first_and_every_catalogue_is_offered() {
-        let names: Vec<(&str, &str)> = LANGUAGES.iter().map(|l| (l.code, l.name)).collect();
+        let names: Vec<(&str, &str, bool)> = LANGUAGES
+            .iter()
+            .map(|l| (l.code, l.name, l.preview))
+            .collect();
         assert_eq!(
             names,
             [
-                ("en", "English"),
-                ("ru", "Русский (preview)"),
-                ("pt-BR", "Português do Brasil (preview)"),
-                ("es", "Español (preview)"),
-                ("de", "Deutsch (preview)"),
-                ("fr", "Français (preview)"),
-                ("zh-CN", "简体中文 (preview)")
+                ("en", "English", false),
+                ("ru", "Русский", true),
+                ("pt-BR", "Português do Brasil", true),
+                ("es", "Español", true),
+                ("de", "Deutsch", true),
+                ("fr", "Français", true),
+                ("zh-CN", "简体中文", true)
             ]
         );
         let offered: BTreeSet<&str> = LANGUAGES.iter().map(|l| l.code).collect();
@@ -1862,11 +1886,6 @@ mod tests {
             "pages/addon_store/mod.rs",
             "GameBanana",
             "a proper noun, the source chip",
-        ),
-        (
-            "pages/hud_store/bodies.rs",
-            "GameBanana",
-            "a proper noun, the link button",
         ),
         ("pages/hud_store/bodies.rs", "Discord", SOCIAL_BRAND),
         ("pages/hud_store/bodies.rs", "Steam", SOCIAL_BRAND),

@@ -27,6 +27,7 @@ settings:
     title: "语言"
     description: "TF2Tools 显示文字所用的语言"
     note: "TF2Tools 尚未翻译的部分将以英文显示。"
+    preview: "%{name}（预览）"
   app_updates:
     title: "应用更新"
     version: "当前版本：v%{version}"
@@ -298,6 +299,7 @@ common:
     progress_no_total: "正在下载… %{done}"
   duration:
     played_minutes: "%{minutes}分钟"
+    played_under_minute: "<1分钟"
     played_hours_minutes: "%{hours}小时%{minutes}分"
     minutes: "%{minutes}分钟"
     hours: "%{hours}小时"
@@ -325,7 +327,7 @@ addon_store:
     outdated: "已过时"
   badge:
     update: "更新"
-    installed: "已安装"
+    installed: "已在 TF2 中"
   info: "这些插件搭配已安装的 mastercomfig 预设效果最佳。先将插件下载到库中，再在插件页面安装。"
   heading: "mastercomfig 性能与易用性插件"
   no_tf2: "请在设置中指定 TF2 文件夹以安装插件。"
@@ -702,12 +704,12 @@ maps:
     none: "还没有地图。点击“刷新”从 serveme.tf 获取列表。"
     no_match: "没有符合搜索的地图"
   badge:
-    downloaded: "已下载"
-    in_game: "TF2 中已有"
+    downloaded: "已在 TF2 中"
+    in_game: "已在 TF2 中"
     gone: "已不在 GameBanana 上"
-    not_installed: "未安装"
+    not_installed: "不在 TF2 中"
     update: "更新"
-    installed: "已安装"
+    installed: "已在 TF2 中"
   button:
     refresh: "刷新"
     refreshing: "正在刷新…"
@@ -731,7 +733,7 @@ maps:
       newest: "最新"
     show:
       all: "全部地图"
-      installed: "已安装"
+      installed: "已在 TF2 中"
     hint:
       search: "试试其他搜索词。"
       gamemode: "试试其他游戏模式。"
@@ -1175,7 +1177,7 @@ huds:
     visit: "访问页面"
     delete: "从库中删除"
     install: "安装"
-    installed: "已安装"
+    installed: "已在 TF2 中"
     add_to_profile: "添加到配置文件"
   card:
     update_available: "有可用更新"
@@ -1245,7 +1247,7 @@ sounds:
     removed_hitsound: "已移除在 TF2Tools 之外添加的命中音效，未保留副本"
     removed_killsound: "已移除在 TF2Tools 之外添加的击杀音效，未保留副本"
   badge:
-    installed: "已安装"
+    installed: "已在 TF2 中"
     none: "无"
   button:
     play: "播放"
@@ -1296,7 +1298,7 @@ addons:
   no_tf2: "请在设置中指定 TF2 文件夹以管理插件。"
   count:
     none: "库中没有插件"
-    some: "库中 %{library} 个，已安装 %{installed} 个"
+    some: "库中 %{library} 个，TF2 中 %{installed} 个"
   heading:
     installed: "已安装的插件"
     library: "我的库"
@@ -1325,7 +1327,7 @@ addons:
   badge:
     gone: "已不在 GameBanana 上"
     update_available: "有可用更新"
-    not_installed: "未安装"
+    not_installed: "不在 TF2 中"
   card:
     by: "作者：%{author}"
   toast:

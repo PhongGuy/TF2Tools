@@ -104,6 +104,21 @@ pub fn month_day_year(d: NaiveDate) -> SharedString {
     )
 }
 
+/// An author line without the stores' placeholder name: "Unknown, Hypnotize" reads
+/// "Hypnotize". A line naming nobody else is returned as it is.
+pub fn credit(author: &str) -> String {
+    let named: Vec<&str> = author
+        .split(',')
+        .map(str::trim)
+        .filter(|name| !name.is_empty() && !name.eq_ignore_ascii_case("unknown"))
+        .collect();
+    if named.is_empty() {
+        author.to_owned()
+    } else {
+        named.join(", ")
+    }
+}
+
 /// Time played, in compact units: "45m", "1h 30m".
 pub fn hours_minutes(total_minutes: u64) -> SharedString {
     let (hours, minutes) = (total_minutes / 60, total_minutes % 60);
@@ -233,9 +248,9 @@ mod tests {
     use chrono::NaiveDate;
 
     use super::{
-        Scale, bytes, compact_count, compact_parts, compact_step, date_time, day_month_year,
-        decimal_point, group_with, grouped, hours_minutes, month_day_year, month_name,
-        numeric_date, scale_bytes, seconds, tenths, time_left, with_point,
+        Scale, bytes, compact_count, compact_parts, compact_step, credit, date_time,
+        day_month_year, decimal_point, group_with, grouped, hours_minutes, month_day_year,
+        month_name, numeric_date, scale_bytes, seconds, tenths, time_left, with_point,
     };
 
     fn day(y: i32, m: u32, d: u32) -> NaiveDate {
@@ -359,6 +374,19 @@ mod tests {
                 "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"
             ]
         );
+    }
+
+    #[test]
+    fn a_credit_drops_the_placeholder_beside_a_real_name() {
+        assert_eq!(credit("Unknown, Hypnotize"), "Hypnotize");
+        assert_eq!(
+            credit("Hypnotize, unknown,  Wiethoofd"),
+            "Hypnotize, Wiethoofd"
+        );
+        assert_eq!(credit("Unknown"), "Unknown");
+        assert_eq!(credit("Unknown Soldier"), "Unknown Soldier");
+        assert_eq!(credit("raysfire"), "raysfire");
+        assert_eq!(credit(""), "");
     }
 
     #[test]

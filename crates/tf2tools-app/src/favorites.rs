@@ -363,7 +363,10 @@ fn missing_card(kind: StoreKind, favorite: &Favorite, cx: &App) -> AnyElement {
                                     .text_sm()
                                     .text_color(theme.muted_foreground),
                                 ids::store_missing_author(kind, id),
-                                tr!("addon_store.card.by", author = favorite.author()),
+                                tr!(
+                                    "addon_store.card.by",
+                                    author = crate::i18n::format::credit(favorite.author())
+                                ),
                             )
                         })),
                 )

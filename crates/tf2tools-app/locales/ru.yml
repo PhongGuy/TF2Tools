@@ -3,6 +3,7 @@ settings:
     title: "Язык"
     description: "Язык, на котором TF2Tools показывает текст"
     note: "Ещё не переведённые части TF2Tools остаются на английском."
+    preview: "%{name} (предварительная версия)"
   app_updates:
     title: "Обновления приложения"
     version: "Текущая версия: v%{version}"
@@ -274,6 +275,7 @@ common:
     progress_no_total: "Скачивание... %{done}"
   duration:
     played_minutes: "%{minutes}\u00A0мин"
+    played_under_minute: "<1\u00A0мин"
     played_hours_minutes: "%{hours}\u00A0ч %{minutes}\u00A0мин"
     minutes: "%{minutes}\u00A0мин"
     hours: "%{hours}\u00A0ч"
@@ -301,7 +303,7 @@ addon_store:
     outdated: "Устарело"
   badge:
     update: "Обновление"
-    installed: "Установлено"
+    installed: "В TF2"
   info: "Эти дополнения лучше всего работают с установленным пресетом mastercomfig. Скачайте дополнения в библиотеку, затем установите их на странице «Дополнения»."
   heading: "Дополнения mastercomfig для производительности и удобства"
   no_tf2: "Укажите папку TF2 в настройках, чтобы устанавливать дополнения."
@@ -678,12 +680,12 @@ maps:
     none: "Карт пока нет. Нажмите «Обновить», чтобы получить список с serveme.tf."
     no_match: "Нет карт по вашему запросу"
   badge:
-    downloaded: "Скачана"
-    in_game: "Уже в TF2"
+    downloaded: "В TF2"
+    in_game: "В TF2"
     gone: "Нет на GameBanana"
-    not_installed: "Не установлена"
+    not_installed: "Не в TF2"
     update: "Обновление"
-    installed: "Установлена"
+    installed: "В TF2"
   button:
     refresh: "Обновить"
     refreshing: "Обновление..."
@@ -707,7 +709,7 @@ maps:
       newest: "Новые"
     show:
       all: "Все карты"
-      installed: "Установлены"
+      installed: "В TF2"
     hint:
       search: "Попробуйте другой запрос."
       gamemode: "Попробуйте другой режим."
@@ -794,7 +796,7 @@ profiles:
     addons: { help: "Какие дополнения включены.", leave: "Применение этого профиля не тронет ваши дополнения.", none: "Выключает все дополнения." }
   card:
     line: "%{slot}: %{text}"
-    leave: "Остаётся как есть"
+    leave: "Не трогать"
     hud_none: "Стандартный HUD TF2"
     sounds: "Попадание: %{hit}, убийство: %{kill}"
     tf2_default: "Стандартный в TF2"
@@ -1151,7 +1153,7 @@ huds:
     visit: "Открыть страницу"
     delete: "Удалить из библиотеки"
     install: "Установить"
-    installed: "Установлен"
+    installed: "В TF2"
     add_to_profile: "Добавить в профиль"
   card:
     update_available: "Доступно обновление"
@@ -1221,7 +1223,7 @@ sounds:
     removed_hitsound: "Хитсаунд, добавленный не через TF2Tools, удалён без копии"
     removed_killsound: "Киллсаунд, добавленный не через TF2Tools, удалён без копии"
   badge:
-    installed: "В игре"
+    installed: "В TF2"
     none: "Нет"
   button:
     play: "Воспроизвести"
@@ -1272,7 +1274,7 @@ addons:
   no_tf2: "Укажите папку TF2 в настройках, чтобы управлять дополнениями."
   count:
     none: "В библиотеке нет дополнений"
-    some: "В библиотеке: %{library}, установлено: %{installed}"
+    some: "В библиотеке: %{library}, в TF2: %{installed}"
   heading:
     installed: "Установленные дополнения"
     library: "Ваша библиотека"
@@ -1301,7 +1303,7 @@ addons:
   badge:
     gone: "Нет на GameBanana"
     update_available: "Доступно обновление"
-    not_installed: "Не установлено"
+    not_installed: "Не в TF2"
   card:
     by: "автор: %{author}"
   toast:

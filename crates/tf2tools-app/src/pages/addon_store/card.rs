@@ -243,7 +243,10 @@ pub fn gb_addon_card(
                                 .line_height(px(20.))
                                 .text_color(theme.muted_foreground),
                             ids::addon_gb_card_author(section, card.id),
-                            tr!("addon_store.card.by", author = card.author),
+                            tr!(
+                                "addon_store.card.by",
+                                author = crate::i18n::format::credit(&card.author)
+                            ),
                         ))
                         .children(tags),
                 )

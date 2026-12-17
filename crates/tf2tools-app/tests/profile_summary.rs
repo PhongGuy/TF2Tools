@@ -77,7 +77,7 @@ fn none_and_leave_cards_read_their_mode() {
         ]
     );
     let leave = card_lines(&f.every("Untouched", false), &label);
-    assert!(leave.iter().all(|l| l.text == "Left as is" && l.left));
+    assert!(leave.iter().all(|l| l.text == "Leave as is" && l.left));
 }
 
 #[test]
@@ -179,6 +179,27 @@ fn a_switch_lists_each_part_that_differs() {
         left_line(&s.left).as_deref(),
         Some("Stays as it is: Crosshairs.")
     );
+}
+
+#[test]
+fn a_hud_from_outside_is_named_by_its_folder() {
+    let f = fixture();
+    let custom = f.tf2().custom_dir();
+    let add = |folder: &str| {
+        std::fs::create_dir_all(custom.join(folder)).unwrap();
+        std::fs::write(custom.join(folder).join("info.vdf"), b"x").unwrap();
+    };
+    add("toonhud");
+    let current = f.s.library.current_setup(&f.tf2()).unwrap();
+    let s = summary(&f.every("Vanilla", true), &current, &label);
+    assert_eq!(
+        rows(&s).first(),
+        Some(&("hud", "HUD".into(), "toonhud", "TF2's own HUD"))
+    );
+    add("ahud");
+    let current = f.s.library.current_setup(&f.tf2()).unwrap();
+    let s = summary(&f.every("Vanilla", true), &current, &label);
+    assert_eq!(rows(&s)[0].2, "ahud, toonhud");
 }
 
 #[test]
