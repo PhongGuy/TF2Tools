@@ -202,6 +202,11 @@ impl CardGrid {
         Self { foot, ..self }
     }
 
+    /// Changes the foot of a grid already built, for a floating thing that comes and goes.
+    pub fn set_foot(&mut self, foot: Pixels) {
+        self.foot = foot;
+    }
+
     /// This grid laid out in as many columns of at least `min` as its width fits.
     pub fn with_min_card_width(self, min: Pixels) -> Self {
         Self {
