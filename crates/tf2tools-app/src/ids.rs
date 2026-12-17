@@ -232,6 +232,8 @@ pub const CROSSHAIRS_STATUS: &str = "crosshairs-status";
 pub const CROSSHAIRS_WAITING: &str = "crosshairs-waiting";
 /// The loadout board of class columns and slot rows.
 pub const CROSSHAIRS_BOARD: &str = "crosshairs-board";
+/// The line under the board explaining the dashed not-in-TF2 mark, present while a cell shows it.
+pub const CROSSHAIRS_BOARD_LEGEND: &str = "crosshairs-board-legend";
 /// The board's "Everything" corner button, assigning every weapon.
 pub const CROSSHAIRS_BOARD_EVERYTHING: &str = "crosshairs-board-everything";
 /// The Everything button's tooltip content.
@@ -244,6 +246,8 @@ pub const CROSSHAIRS_BOARD_RESET_ALL: &str = "crosshairs-board-reset-all";
 pub const CROSSHAIRS_UNDO: &str = "crosshairs-undo";
 /// The per-weapon panel of one board cell, labelled "{Class} {slot} weapons".
 pub const CROSSHAIRS_DETAILS: &str = "crosshairs-details";
+/// The per-weapon panel's hint, which asks for a pick first while nothing is picked.
+pub const CROSSHAIRS_DETAILS_HINT: &str = "crosshairs-details-hint";
 /// The per-weapon panel's "Reset to default" button.
 pub const CROSSHAIRS_DETAILS_RESET: &str = "crosshairs-details-reset";
 /// The per-weapon panel's "Close" button.

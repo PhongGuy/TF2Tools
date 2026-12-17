@@ -225,6 +225,48 @@ fn a_board_click_without_a_selection_asks_for_one(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn headers_do_nothing_until_a_crosshair_is_picked(cx: &mut TestAppContext) {
+    let env = support::env();
+    let s = support::shell_window(cx, &env, found(&env));
+    let _page = open(cx, &s);
+    support::click_id(cx, s.win, ids::loadout_class(TfClass::Pyro));
+    support::click_id(cx, s.win, ids::loadout_slot(WeaponSlot::Melee));
+    support::click_id(cx, s.win, ids::CROSSHAIRS_BOARD_EVERYTHING);
+    support::settle(cx, s.win);
+    assert!(!support::present(cx, s.win, ids::TOAST));
+    assert!(sorted_scripts(&s).is_empty());
+}
+
+#[gpui_kit::test]
+fn the_weapon_panel_hint_follows_the_pick(cx: &mut TestAppContext) {
+    use gpui_kit::{px, size};
+    let env = support::env();
+    let s = support::shell_window(cx, &env, found(&env));
+    // Opening the panel scrolls it into view; a window taller than the page keeps the
+    // gallery on screen for the pick that follows.
+    cx.simulate_window_resize(s.win, size(px(1600.), px(2400.)));
+    let _page = open(cx, &s);
+    support::click_id(
+        cx,
+        s.win,
+        ids::loadout_cell_menu(TfClass::Soldier, WeaponSlot::Primary),
+    );
+    support::settle(cx, s.win);
+    assert_eq!(
+        support::label_of(cx, s.win, ids::CROSSHAIRS_DETAILS_HINT).as_deref(),
+        Some(
+            "Pick a crosshair in the gallery first, then click a weapon to give it that crosshair"
+        )
+    );
+    select_first(cx, &s);
+    support::settle(cx, s.win);
+    assert_eq!(
+        support::label_of(cx, s.win, ids::CROSSHAIRS_DETAILS_HINT).as_deref(),
+        Some("Click a weapon to give it the picked crosshair")
+    );
+}
+
+#[gpui_kit::test]
 fn a_failed_board_assign_changes_no_weapon(cx: &mut TestAppContext) {
     let env = support::env();
     let s = support::shell_window(cx, &env, found(&env));

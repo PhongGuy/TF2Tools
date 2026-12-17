@@ -942,6 +942,7 @@ crosshairs_page:
     removed: "已从 TF2 移除。下次更改时会重新写入"
     failed: "无法保存到 TF2"
     not_yet: "尚未写入 TF2。下次更改时会写入"
+    partly: "部分武器尚未写入 TF2。下次更改时会写入"
     own: "TF2 正在使用自带的准星"
   skip:
     line: "已跳过 %{count} 项：%{list}"
@@ -986,12 +987,14 @@ crosshairs_page:
     default: "默认"
     mixed: "混合"
     not_in_tf2: "未写入 TF2"
+    legend_not_in_tf2: "尚未写入 TF2。在你下次更改前，TF2 会保留这些武器原来的准星"
   details:
     title:
       primary: "%{class} 主武器"
       secondary: "%{class} 副武器"
       melee: "%{class} 近战武器"
     hint: "点击武器，为其分配所选准星"
+    hint_pick_first: "先在图库中选择一个准星，再点击武器为其分配该准星"
   conflict:
     title: "检测到冲突"
     line: "：在“%{folder}”中发现准星脚本，可能会覆盖当前分配"

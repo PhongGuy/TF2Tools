@@ -943,6 +943,7 @@ crosshairs_page:
     removed: "Aus TF2 entfernt. Deine nächste Änderung bringt sie zurück"
     failed: "Speichern in TF2 fehlgeschlagen"
     not_yet: "Noch nicht in TF2. Deine nächste Änderung bringt sie hinein"
+    partly: "Einige Waffen sind noch nicht in TF2. Deine nächste Änderung bringt sie hinein"
     own: "TF2 nutzt seine eigenen Fadenkreuze"
   skip:
     line: "%{count} übersprungen: %{list}"
@@ -987,12 +988,14 @@ crosshairs_page:
     default: "Standard"
     mixed: "Gemischt"
     not_in_tf2: "Nicht in TF2"
+    legend_not_in_tf2: "Noch nicht in TF2. TF2 behält auf diesen Waffen, was es hatte, bis zu deiner nächsten Änderung"
   details:
     title:
       primary: "%{class}: Primärwaffe"
       secondary: "%{class}: Sekundärwaffe"
       melee: "%{class}: Nahkampfwaffe"
     hint: "Klicke auf eine Waffe, um ihr das gewählte Fadenkreuz zu geben"
+    hint_pick_first: "Wähle zuerst ein Fadenkreuz in der Galerie und klicke dann auf eine Waffe, um ihr dieses Fadenkreuz zu geben"
   conflict:
     title: "Konflikte erkannt"
     line: ": Fadenkreuz-Skripte in '%{folder}' gefunden — können deine Zuweisungen überschreiben"
