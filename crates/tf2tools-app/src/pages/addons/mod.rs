@@ -360,7 +360,8 @@ impl AddonsPage {
         let any_gb = gamebanana::shown(gb.read(cx).entries()).next().is_some();
         let gb_section =
             any_gb.then(|| gamebanana::gb_section(&gb, columns, card, rest, window, cx));
-        let mastercomfig = (!self.addons.is_empty()).then(|| self.mastercomfig(columns, cx));
+        let mastercomfig =
+            (!self.addons.is_empty()).then(|| self.mastercomfig(columns, card, window, cx));
         v_flex()
             .gap_6()
             .children(mastercomfig)
@@ -368,7 +369,13 @@ impl AddonsPage {
             .into_any_element()
     }
 
-    fn mastercomfig(&self, columns: usize, cx: &mut Context<Self>) -> AnyElement {
+    fn mastercomfig(
+        &self,
+        columns: usize,
+        card: Pixels,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let state = CardState {
             card,
             rest: self.is_any_busy(cx),
