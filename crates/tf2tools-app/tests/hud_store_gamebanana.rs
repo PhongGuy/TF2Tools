@@ -572,10 +572,10 @@ fn a_listing_card_shows_it_is_working_until_the_download_starts(cx: &mut TestApp
     });
     assert_eq!(listing(cx), None);
     assert_eq!(listings(&server), 1);
-    assert_eq!(
-        support::label_of(cx, win, ids::store_download(GB, &gb(7))).as_deref(),
-        Some("In Library")
-    );
+    // The folder lands before the download settles, so the button may still read "Extracting...".
+    support::wait_real(cx, "the card to read In Library", |cx| {
+        support::label_of(cx, win, ids::store_download(GB, &gb(7))).as_deref() == Some("In Library")
+    });
 }
 
 #[gpui_kit::test]
