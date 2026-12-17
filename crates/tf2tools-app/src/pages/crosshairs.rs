@@ -1507,7 +1507,7 @@ impl Render for CrosshairsPage {
         let board = v_flex()
             .gap_2()
             .child(board)
-            .when(marked, |b| b.child(board_legend(cx)))
+            .children(marked.then(|| board_legend(cx)))
             .into_any_element();
         let selection = self.selection_panel(background, cx);
         let main = if side_by_side {
