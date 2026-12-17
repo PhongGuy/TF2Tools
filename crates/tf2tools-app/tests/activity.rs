@@ -244,11 +244,11 @@ fn a_finished_sync_writes_its_row(cx: &mut TestAppContext) {
     let (hub, runs) = support::fake_hub(cx);
     cx.update(activity::watch_stores);
     cx.update(|cx| hub.update(cx, |h, cx| h.start(StoreKind::Sounds, true, cx)));
-    runs.try_recv().unwrap().finish(Ok(summary(false, 30, 30)));
+    runs.try_recv().unwrap().finish(Ok(summary(false, 34, 30)));
     support::wait_hub(cx, "the row", |_| support::log_rows(&services).len() == 1);
     assert_eq!(
         support::log_rows(&services)[0].message(),
-        "Synced 900 sounds from GameBanana"
+        "Synced 30 sounds from GameBanana"
     );
 }
 
