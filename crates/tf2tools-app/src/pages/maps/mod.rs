@@ -21,9 +21,9 @@ use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, Entity, FontWeight, Global, InteractiveElement as _,
-    IntoElement, ListAlignment, ListState, ParentElement as _, Pixels, Render, ScrollHandle,
-    SharedString, StatefulInteractiveElement as _, Styled as _, Subscription, TestSupportExt as _,
-    WeakEntity, Window, div, list, px,
+    IntoElement, ParentElement as _, Pixels, Point, Render, ScrollHandle, SharedString,
+    StatefulInteractiveElement as _, Styled as _, Subscription, TestSupportExt as _, WeakEntity,
+    Window, div, px,
 };
 use tf2tools_core::{LogLevel, MapState, NewLogEntry, StoreClient};
 
@@ -44,8 +44,9 @@ use crate::store_download::format_bytes;
 use crate::store_messages::{busy_text, busy_title};
 use crate::tokio_bridge;
 use crate::widgets::label_option::LabelOption;
-use crate::widgets::scroll::{scroll_area, scroll_beside};
+use crate::widgets::scroll::scroll_area;
 use crate::widgets::search::search_input;
+use crate::widgets::sectioned_grid::{Scroll, SectionLayout, SectionSpec, SectionedGrid};
 use crate::widgets::store_error::error_line;
 use crate::widgets::{Named as _, labelled};
 use all_view::MapsAll;
@@ -104,6 +105,15 @@ impl MapsSource {
         }
     }
 
+    // The source's place in `ORDER`, which is also its slot in the page's saved offsets.
+    fn slot(self) -> usize {
+        match self {
+            MapsSource::All => 0,
+            MapsSource::Serveme => 1,
+            MapsSource::GameBanana => 2,
+        }
+    }
+
     /// The source chip's label; the two sites are proper nouns and stay untranslated.
     pub fn title(self) -> SharedString {
         match self {
@@ -136,10 +146,13 @@ pub struct MapsPage {
     downloading: Option<Running>,
     /// Bumped by every load; a load that lands under an older generation is dropped.
     load_generation: u64,
-    list: ListState,
-    /// The page's scroll on the All and GameBanana sources, which moves the toolbar and the cards
-    /// together.
+    /// The serveme.tf rows as one untitled table in the page's scroll.
+    serveme: SectionedGrid,
+    /// The page's scroll, shared by the three sources; it moves the toolbar and the rows or
+    /// cards together.
     page_scroll: ScrollHandle,
+    /// Where each source was left, by `MapsSource::slot`, so a source returns to its own place.
+    offsets: [Point<Pixels>; 3],
     search: Entity<InputState>,
     sort_select: Labels,
     source: MapsSource,
@@ -201,6 +214,9 @@ impl MapsPage {
                 },
             ),
         ];
+        let page_scroll = ScrollHandle::new();
+        let serveme =
+            SectionedGrid::new(Page::Maps, ids::MAPS_LIST, Vec::new()).in_page(page_scroll.clone());
         let mut page = Self {
             rows: Vec::new(),
             rows_version: 0,
@@ -214,8 +230,9 @@ impl MapsPage {
             error: None,
             downloading: None,
             load_generation: 0,
-            list: ListState::new(0, ListAlignment::Top, px(400.)),
-            page_scroll: ScrollHandle::new(),
+            serveme,
+            page_scroll,
+            offsets: Default::default(),
             search,
             sort_select,
             source: MapsSource::All,
@@ -224,6 +241,7 @@ impl MapsPage {
             language: i18n::current(),
             _subscriptions: subscriptions,
         };
+        page.lay_serveme(Scroll::Top);
         // All is built at once, as the page opens on it; GameBanana's own tab waits for its chip.
         page.select_source(MapsSource::All, window, cx);
         page.reload(cx);
@@ -271,14 +289,15 @@ impl MapsPage {
         self.sort
     }
 
-    pub fn list_state(&self) -> &ListState {
-        &self.list
+    /// The serveme.tf source's rows.
+    pub fn serveme_grid(&self) -> &SectionedGrid {
+        &self.serveme
     }
 
     pub fn set_sort(&mut self, sort: MapSort, cx: &mut Context<Self>) {
         if sort != self.sort {
             self.sort = sort;
-            self.refilter(cx);
+            self.refilter(Scroll::Top, cx);
         }
     }
 
@@ -331,6 +350,10 @@ impl MapsPage {
         let left = std::mem::replace(&mut self.source, source);
         if left != source {
             self.set_source_hidden(left, true, cx);
+            // The sources share one scroll, so each keeps its own place across a switch. The
+            // page clamps a restored offset at layout.
+            self.offsets[left.slot()] = self.page_scroll.offset();
+            self.page_scroll.set_offset(self.offsets[source.slot()]);
         }
         if source == MapsSource::GameBanana && self.gamebanana.is_none() {
             let scroll = self.page_scroll.clone();
@@ -388,9 +411,33 @@ impl MapsPage {
     }
 
     // Brings All in line with the page's rows; All's search and a row load both come here.
+    // All's grid may move the page to keep its place, which it must not do while hidden.
     fn refresh_all(&mut self, cx: &mut Context<Self>) {
+        let offset = self.page_scroll.offset();
         if let Some(all) = self.all.as_mut() {
             all.follow_serveme(&self.rows, self.rows_version, self.loaded, cx);
+        }
+        if self.source != MapsSource::All {
+            self.page_scroll.set_offset(offset);
+        }
+    }
+
+    // Lays the serveme.tf rows out as one untitled table under their column titles. A hidden
+    // table leaves the page where the shown source has it; `Top` then applies on its return.
+    fn lay_serveme(&mut self, scroll: Scroll) {
+        let compact = Rc::clone(&self.compact);
+        let layout = SectionLayout::Table {
+            row_height: px(ROW_HEIGHT),
+        };
+        let spec = SectionSpec::new("serveme", "", layout, self.shown.len())
+            .caption(move |cx| Self::column_titles(compact.get(), cx).into_any_element());
+        let offset = self.page_scroll.offset();
+        self.serveme.set_sections(vec![spec], scroll);
+        if self.source != MapsSource::Serveme {
+            self.page_scroll.set_offset(offset);
+            if scroll == Scroll::Top {
+                self.offsets[MapsSource::Serveme.slot()] = Point::default();
+            }
         }
     }
 
@@ -430,11 +477,12 @@ impl MapsPage {
         )
     }
 
-    // Recomputes the shown rows from the search and sort, back at the top of the list.
-    fn refilter(&mut self, cx: &mut Context<Self>) {
+    // Recomputes the shown rows from the search and sort. A new search or sort passes `Top`
+    // and starts at the top of the rows; a reloaded list passes `Keep` and stays in place.
+    fn refilter(&mut self, scroll: Scroll, cx: &mut Context<Self>) {
         self.query = self.search.read(cx).value().to_string();
         self.shown = visible(&self.rows, &self.query, self.sort);
-        self.list.reset(self.shown.len());
+        self.lay_serveme(scroll);
         self.refresh_all(cx);
         cx.notify();
     }
@@ -469,7 +517,7 @@ impl MapsPage {
                     Err(err) => page.error = Some(Phrase::new(move || err.description())),
                 }
                 page.loaded = true;
-                page.refilter(cx);
+                page.refilter(Scroll::Keep, cx);
                 if !page.refreshed {
                     page.refresh(false, cx);
                 }
@@ -748,41 +796,41 @@ impl MapsPage {
         }
     }
 
-    fn empty_state(&self, cx: &App) -> impl IntoElement {
-        let text = self.empty_text();
+    fn empty_state(text: SharedString, cx: &App) -> AnyElement {
         // A line longer than the column wraps, centred, rather than spilling past it.
-        h_flex().justify_center().py_12().child(labelled(
-            div()
-                .min_w_0()
-                .text_center()
-                .text_sm()
-                .text_color(cx.theme().muted_foreground),
-            ids::MAPS_EMPTY,
-            text,
-        ))
+        h_flex()
+            .justify_center()
+            .py_12()
+            .child(labelled(
+                div()
+                    .min_w_0()
+                    .text_center()
+                    .text_sm()
+                    .text_color(cx.theme().muted_foreground),
+                ids::MAPS_EMPTY,
+                text,
+            ))
+            .into_any_element()
     }
 
-    // Each row reads its map from the page while the list lays out, so a frame builds only
-    // the rows on screen.
-    fn rows(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    // Each row reads its map from the page while the grid lays out, so a frame builds only
+    // the rows the page shows.
+    fn rows(&mut self, has_tf2: bool, cx: &mut Context<Self>) -> AnyElement {
         let this = cx.entity().downgrade();
-        let has_tf2 = !matches!(tf2_state(cx).read(cx), Tf2State::Missing { .. });
-        let rows = div().id(ids::MAPS_LIST).test_support().size_full().child(
-            list(self.list.clone(), move |ix, _, cx| {
-                let Some(page) = this.upgrade() else {
-                    return div().into_any_element();
-                };
-                let page = page.read(cx);
-                match page.shown.get(ix).and_then(|&i| page.rows.get(i)) {
-                    Some(map) => map_row(map, page, has_tf2, this.clone(), cx),
-                    None => div().into_any_element(),
-                }
-            })
-            .size_full(),
-        );
-        scroll_beside(ids::MAPS_LIST_SCROLLBAR, &self.list, rows)
-            .flex_1()
-            .min_h_0()
+        let item = move |_: usize, ix: usize, _: Pixels, _: &mut Window, cx: &mut App| {
+            let Some(page) = this.upgrade() else {
+                return div().into_any_element();
+            };
+            let page = page.read(cx);
+            match page.shown.get(ix).and_then(|&i| page.rows.get(i)) {
+                Some(map) => map_row(map, page, has_tf2, this.clone(), cx),
+                None => div().into_any_element(),
+            }
+        };
+        let text = self.empty_text();
+        let empty =
+            move |_: usize, _: &mut Window, cx: &mut App| Self::empty_state(text.clone(), cx);
+        self.serveme.render(item, empty)
     }
 }
 
@@ -939,7 +987,7 @@ impl Render for MapsPage {
         }
         // The box can change without an event (a value set by code), so it is compared here.
         if self.search.read(cx).value().as_ref() != self.query {
-            self.refilter(cx);
+            self.refilter(Scroll::Top, cx);
         }
         let missing = matches!(tf2_state(cx).read(cx), Tf2State::Missing { .. });
         // Computed first because `self.all.as_mut()` below holds a mutable borrow of the page
@@ -986,12 +1034,14 @@ impl Render for MapsPage {
                 .size_full()
                 .into_any_element();
         }
-        let body = if self.shown.is_empty() {
-            self.empty_state(cx).into_any_element()
-        } else {
-            self.rows(cx).into_any_element()
-        };
-        page.child(self.toolbar(cx))
+        // serveme.tf's rows scroll with the page as the other sources' cards do, under the
+        // page's one scrollbar.
+        let rows = self.rows(!missing, cx);
+        let page = page
+            .relative()
+            .track_scroll(&self.page_scroll)
+            .overflow_y_scroll()
+            .child(self.toolbar(cx))
             .when(missing, |page| {
                 page.child(no_tf2_warning(ids::MAPS_NO_TF2, tr!("maps.no_tf2"), cx))
             })
@@ -1002,13 +1052,9 @@ impl Render for MapsPage {
                     .text_color(cx.theme().muted_foreground)
                     .child(tr!("maps.serveme_info")),
             )
-            .child(
-                v_flex()
-                    .flex_1()
-                    .min_h_0()
-                    .child(Self::column_titles(self.compact.get(), cx))
-                    .child(body),
-            )
+            .child(rows);
+        scroll_area(ids::page_scrollbar(Page::Maps), &self.page_scroll, page)
+            .size_full()
             .into_any_element()
     }
 }
