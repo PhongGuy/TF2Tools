@@ -440,6 +440,8 @@ impl SectionedGrid {
             } else if scroll == Scroll::Top && self.scrolled_past_top() > px(0.) {
                 self.set_scrolled_past_top(px(0.));
             }
+            // The offset now describes the layout at this width.
+            self.laid_width = self.width.get();
         } else if let Some((item_ix, _)) = target {
             self.list.scroll_to(ListOffset {
                 item_ix,

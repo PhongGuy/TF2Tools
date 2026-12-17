@@ -361,8 +361,20 @@ fn top_lands_on_the_grid_top_and_a_shrink_at_the_bottom_still_draws(cx: &mut Tes
         support::present(cx, win, "b-9"),
         "the shrunk list's last card is drawn"
     );
+    // Grown back and scrolled deep, Top lands the page on the grid's top.
+    set(
+        cx,
+        &host,
+        vec![cards("a", 6, false), cards("b", 121, true)],
+        Scroll::Keep,
+    );
+    support::settle(cx, win);
     cx.update(|cx| host.read(cx).page.scroll_to_bottom());
     support::settle(cx, win);
+    assert!(
+        cx.update(|cx| host.read(cx).grid.scrolled_past_top()) > px(1000.),
+        "deep"
+    );
     set(
         cx,
         &host,
@@ -374,6 +386,7 @@ fn top_lands_on_the_grid_top_and_a_shrink_at_the_bottom_still_draws(cx: &mut Tes
         cx.update(|cx| host.read(cx).grid.scrolled_past_top()),
         px(0.)
     );
+    assert_eq!(offset(cx, &host), px(-HEADER));
     assert!(support::present(cx, win, ids::store_section(STORE, "a")));
     // Top with the header in view leaves the page where it is.
     cx.update(|cx| host.read(cx).page.set_offset(point(px(0.), px(-50.))));
