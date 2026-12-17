@@ -32,7 +32,7 @@ fn seed(env: &support::Env) {
 }
 
 #[gpui_kit::test]
-fn the_page_lists_sound_cards_under_v5_s_pills(cx: &mut TestAppContext) {
+fn the_page_lists_sound_cards_under_the_category_buttons(cx: &mut TestAppContext) {
     let env = support::env();
     let server = support::StoreServer::start();
     let w = support::sound_store_window(cx, &env, &server, seed);
@@ -49,7 +49,7 @@ fn the_page_lists_sound_cards_under_v5_s_pills(cx: &mut TestAppContext) {
     for slug in ["all", "hitsound", "killsound"] {
         assert!(
             support::present(cx, w.win, ids::store_category(slug)),
-            "pill {slug}"
+            "category {slug}"
         );
     }
     assert!(
@@ -406,9 +406,9 @@ fn pill_selected(
     support::checked_of(cx, win, ids::store_category(slug))
 }
 
-// v5's FilterBadge is a <button>: Tab reaches each pill, and Enter or Space picks it.
+// Each category is a button: Tab reaches it, and Enter or Space picks it.
 #[gpui_kit::test]
-fn the_category_pills_take_tab_focus_and_enter_or_space(cx: &mut TestAppContext) {
+fn the_category_buttons_take_tab_focus_and_enter_or_space(cx: &mut TestAppContext) {
     let env = support::env();
     let server = support::StoreServer::start();
     let w = support::sound_store_window(cx, &env, &server, seed);
@@ -603,6 +603,39 @@ fn a_category_with_no_match_says_so(cx: &mut TestAppContext) {
     );
 }
 
+// At the shell's content width in an 800 px window, the category group and Sort wrap instead of
+// running past the header's right edge.
+#[gpui_kit::test]
+fn the_filter_row_wraps_inside_a_narrow_page(cx: &mut TestAppContext) {
+    let env = support::env();
+    let server = support::StoreServer::start();
+    let w = support::sound_store_window(cx, &env, &server, seed);
+    cx.simulate_window_resize(
+        w.win,
+        gpui_kit::size(gpui_kit::px(544.), gpui_kit::px(600.)),
+    );
+    let header = support::bounds_of(cx, w.win, ids::STORE_HEADER).unwrap();
+    let controls: [gpui_kit::ElementId; 8] = [
+        ids::STORE_SEARCH.into(),
+        ids::store_favorites_filter(S),
+        ids::STORE_COUNT.into(),
+        ids::store_category("all"),
+        ids::store_category("hitsound"),
+        ids::store_category("killsound"),
+        ids::STORE_SORT_LABEL.into(),
+        ids::STORE_SORT.into(),
+    ];
+    for id in controls {
+        let b = support::bounds_of(cx, w.win, id.clone()).unwrap();
+        assert!(
+            b.left() >= header.left() && b.right() <= header.right(),
+            "{id:?} {b:?} leaves {header:?}"
+        );
+    }
+    let sort = support::bounds_of(cx, w.win, ids::STORE_SORT).unwrap();
+    assert_eq!(sort.right(), header.right(), "{sort:?} {header:?}");
+}
+
 // At the shell's content width in an 800 px window, the banner's count stays inside the banner,
 // beside its text, instead of running past the page's right padding.
 #[gpui_kit::test]
@@ -706,7 +739,7 @@ fn the_sound_store_shows_the_tag_chip_after_search(cx: &mut TestAppContext) {
 }
 
 // A category that matches nothing offers the same "Clear filters" as the other stores' no-match
-// cards; it puts the pills back on All and the sounds back in the grid.
+// cards; it puts the category back on All and the sounds back in the grid.
 #[gpui_kit::test]
 fn a_category_with_no_match_offers_clear_filters(cx: &mut TestAppContext) {
     let env = support::env();

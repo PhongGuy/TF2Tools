@@ -1171,6 +1171,39 @@ fn escape_and_the_clear_button_empty_the_search(cx: &mut TestAppContext) {
     assert_eq!(shown(cx, &tab), all, "clearing shows every HUD again");
 }
 
+// At 800x600 the OS group, the prerelease box, Clear and More filters wrap instead of running
+// past the header's right edge, with a facet chip on the search row too.
+#[gpui_kit::test]
+fn at_800_by_600_the_filter_row_wraps_inside_the_header(cx: &mut TestAppContext) {
+    let env = support::env();
+    let server = support::StoreServer::start();
+    let (win, _page, _tab) = open(cx, &env, &server);
+    support::click_id(cx, win, ids::store_card_tag(CURATED, &cid("rayshud"), 1));
+    cx.simulate_window_resize(win, size(px(800.), px(600.)));
+    let header = support::bounds_of(cx, win, ids::STORE_HEADER).unwrap();
+    let mut controls: Vec<gpui_kit::ElementId> = vec![
+        ids::STORE_SEARCH.into(),
+        ids::store_favorites_filter(StoreKind::CuratedHuds),
+        ids::store_facet_chip(Facet::Flag.key(), "minmode"),
+        ids::STORE_COUNT.into(),
+        ids::STORE_FILTER_OS_LABEL.into(),
+        ids::STORE_FILTER_PRERELEASE.into(),
+        ids::STORE_FILTER_CLEAR.into(),
+        ids::STORE_FILTER_MORE.into(),
+    ];
+    controls.extend(Os::ALL.map(|os| ids::store_filter_os(os.key())));
+    for id in controls {
+        let b = support::bounds_of(cx, win, id.clone())
+            .unwrap_or_else(|| panic!("{id:?} is not drawn"));
+        assert!(
+            b.left() >= header.left() && b.right() <= header.right(),
+            "{id:?} {b:?} leaves {header:?}"
+        );
+    }
+    let more = support::bounds_of(cx, win, ids::STORE_FILTER_MORE).unwrap();
+    assert_eq!(more.right(), header.right(), "{more:?} {header:?}");
+}
+
 // Favorites follows the search box on its row at every width, as on the other stores.
 #[gpui_kit::test]
 fn favorites_sits_beside_the_search_box_at_every_width(cx: &mut TestAppContext) {

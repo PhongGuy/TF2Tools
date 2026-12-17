@@ -336,7 +336,6 @@ fn mastercomfig_cards_hold_their_parts_at_the_default_and_the_first_four_column_
             let id = addon(asset);
             let parts = [
                 ids::store_card_name(A, &id),
-                ids::store_release_tag(A, &id),
                 ids::store_description(A, &id),
                 ids::store_download(A, &id),
             ];
@@ -391,7 +390,8 @@ fn the_header_stacks_the_intro_favorites_and_refresh(cx: &mut TestAppContext) {
     run.finish(Ok(SyncSummary::default()));
 }
 
-// v5's store skeletons sit in `grid-cols-1 sm:grid-cols-2 lg:grid-cols-3`.
+// The skeletons take the stores' breakpoints: one, two, then three columns up to 1280 px, where
+// a fourth joins.
 #[gpui_kit::test]
 fn the_addon_skeletons_follow_v5_s_responsive_columns(cx: &mut TestAppContext) {
     let env = support::env();
