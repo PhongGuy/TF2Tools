@@ -1433,6 +1433,7 @@ widgets:
     addons: "Синхронизация дополнений с GameBanana..."
     addons_part: "Синхронизация дополнений с GameBanana: %{section}, раздел %{step} из %{steps}..."
     partial: "Загружены ещё не все элементы."
+    count: "Проверено %{done} из %{total}"
   store_error:
     retry: "Повторить"
 
@@ -3157,12 +3158,12 @@ header:
   sync:
     curated: "Синхронизация HUD из подборки..."
     progress:
-      sounds: "Синхронизация звуков: %{done} / %{total}"
-      crosshairs: "Синхронизация прицелов: %{done} / %{total}"
-      gamebanana_huds: "Синхронизация HUD с GameBanana: %{done} / %{total}"
-      addons: "Синхронизация дополнений mastercomfig: %{done} / %{total}"
-      gamebanana_addons: "Синхронизация дополнений с GameBanana: %{done} / %{total}"
-      gamebanana_maps: "Синхронизация карт с GameBanana: %{done} / %{total}"
+      sounds: "Синхронизация звуков: проверено %{done} из %{total}"
+      crosshairs: "Синхронизация прицелов: проверено %{done} из %{total}"
+      gamebanana_huds: "Синхронизация HUD с GameBanana: проверено %{done} из %{total}"
+      addons: "Синхронизация дополнений mastercomfig: проверено %{done} из %{total}"
+      gamebanana_addons: "Синхронизация дополнений с GameBanana: проверено %{done} из %{total}"
+      gamebanana_maps: "Синхронизация карт с GameBanana: проверено %{done} из %{total}"
     starting:
       sounds: "Синхронизация звуков..."
       crosshairs: "Синхронизация прицелов..."

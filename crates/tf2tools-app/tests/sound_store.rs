@@ -147,12 +147,33 @@ fn the_banner_shows_while_sounds_sync(cx: &mut TestAppContext) {
     );
     assert_eq!(
         support::label_of(cx, w.win, ids::SYNC_BANNER_COUNT).as_deref(),
-        Some("120 / 1000")
+        Some("120 of 1000 checked")
     );
     run.finish(Ok(SyncSummary::default()));
     support::wait_hub(cx, "the banner to go", |cx| {
         !support::present(cx, w.win, ids::SYNC_BANNER)
     });
+}
+
+// Before the first page the sync knows no total, and "0 of 0 checked" says nothing.
+#[gpui_kit::test]
+fn the_banner_shows_no_count_until_the_total_is_known(cx: &mut TestAppContext) {
+    let env = support::env();
+    let server = support::StoreServer::start();
+    let (hub, runs) = support::fake_hub(cx);
+    let w = support::sound_store_window(cx, &env, &server, seed);
+    cx.update(|cx| hub.update(cx, |h, cx| h.start(S, false, cx)));
+    let run = runs.recv_timeout(Duration::from_secs(5)).unwrap();
+    support::next_repaint(cx);
+    assert!(support::present(cx, w.win, ids::SYNC_BANNER));
+    assert!(!support::present(cx, w.win, ids::SYNC_BANNER_COUNT));
+    run.report(50, 1000);
+    support::next_repaint(cx);
+    assert_eq!(
+        support::label_of(cx, w.win, ids::SYNC_BANNER_COUNT).as_deref(),
+        Some("50 of 1000 checked")
+    );
+    run.finish(Ok(SyncSummary::default()));
 }
 
 #[gpui_kit::test]

@@ -53,26 +53,24 @@ pub fn sync_entry(kind: StoreKind, summary: SyncSummary) -> Option<NewLogEntry> 
     if summary.fresh {
         return None;
     }
-    // GameBanana kinds count what this run fetched; the curated lists count every row, as v5.
-    let fetched = u64::from(summary.fetched);
+    // Every kind counts the rows its store holds afterwards, the figure Settings shows as
+    // cached; a walk fetches some items twice, so its fetched count runs higher.
+    let rows = summary.rows;
     let (category, message) = match kind {
-        StoreKind::GameBananaHuds => ("hud_store", plural("activity_log.row.synced.huds", fetched)),
+        StoreKind::GameBananaHuds => ("hud_store", plural("activity_log.row.synced.huds", rows)),
         StoreKind::Sounds => (
             "sound_store",
-            plural("activity_log.row.synced.sounds", fetched),
+            plural("activity_log.row.synced.sounds", rows),
         ),
         StoreKind::Crosshairs => (
             "crosshair_store",
-            plural("activity_log.row.synced.crosshairs", fetched),
+            plural("activity_log.row.synced.crosshairs", rows),
         ),
         StoreKind::Addons => (
             "addon_store",
-            plural("activity_log.row.synced.addons", summary.rows),
+            plural("activity_log.row.synced.addons", rows),
         ),
-        StoreKind::CuratedHuds | _ => (
-            "store",
-            plural("activity_log.row.synced.curated", summary.rows),
-        ),
+        StoreKind::CuratedHuds | _ => ("store", plural("activity_log.row.synced.curated", rows)),
     };
     Some(NewLogEntry::new(LogLevel::Info, category, "sync", message))
 }

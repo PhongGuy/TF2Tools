@@ -1459,6 +1459,7 @@ widgets:
     addons: "Sincronizando add-ons do GameBanana..."
     addons_part: "Sincronizando add-ons do GameBanana: %{section}, seção %{step} de %{steps}..."
     partial: "Nem todos os itens foram carregados ainda."
+    count: "%{done} de %{total} verificados"
   store_error:
     retry: "Tentar de novo"
 
@@ -3183,12 +3184,12 @@ header:
   sync:
     curated: "Sincronizando HUDs selecionados..."
     progress:
-      sounds: "Sincronizando sons: %{done} / %{total}"
-      crosshairs: "Sincronizando miras: %{done} / %{total}"
-      gamebanana_huds: "Sincronizando HUDs do GameBanana: %{done} / %{total}"
-      addons: "Sincronizando add-ons do mastercomfig: %{done} / %{total}"
-      gamebanana_addons: "Sincronizando add-ons do GameBanana: %{done} / %{total}"
-      gamebanana_maps: "Sincronizando mapas do GameBanana: %{done} / %{total}"
+      sounds: "Sincronizando sons: %{done} de %{total} verificados"
+      crosshairs: "Sincronizando miras: %{done} de %{total} verificados"
+      gamebanana_huds: "Sincronizando HUDs do GameBanana: %{done} de %{total} verificados"
+      addons: "Sincronizando add-ons do mastercomfig: %{done} de %{total} verificados"
+      gamebanana_addons: "Sincronizando add-ons do GameBanana: %{done} de %{total} verificados"
+      gamebanana_maps: "Sincronizando mapas do GameBanana: %{done} de %{total} verificados"
     starting:
       sounds: "Sincronizando sons..."
       crosshairs: "Sincronizando miras..."

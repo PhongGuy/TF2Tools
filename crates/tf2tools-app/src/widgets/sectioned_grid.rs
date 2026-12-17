@@ -804,8 +804,13 @@ fn page_row(
     }
 }
 
-// A section's title with its count beside it, as v5's store section headers.
+// A section's title with its count beside it, as v5's store section headers. A section with no
+// title draws only its caption, so a lone table shows its column titles and nothing above them.
 fn header(store: Page, spec: &SectionSpec, first: bool, cx: &App) -> impl IntoElement {
+    let caption = spec.caption.as_ref().map(|caption| caption(cx));
+    if spec.title.is_empty() {
+        return v_flex().w_full().children(caption);
+    }
     let muted = cx.theme().muted_foreground;
     let title = h_flex()
         .w_full()
@@ -836,5 +841,5 @@ fn header(store: Page, spec: &SectionSpec, first: bool, cx: &App) -> impl IntoEl
         .when(!first, |col| col.pt_6())
         .pb_4()
         .child(title)
-        .when_some(spec.caption.as_ref(), |col, caption| col.child(caption(cx)))
+        .children(caption)
 }
