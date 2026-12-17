@@ -11,7 +11,7 @@ use gpui_kit::component::button::{
 };
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::input::{InputEvent, InputState};
-use gpui_kit::component::{ActiveTheme as _, Disableable as _, Icon, Sizable as _, h_flex, v_flex};
+use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, Entity, FontWeight, InteractiveElement as _,
@@ -29,7 +29,8 @@ use crate::i18n::{self, Phrase, tr};
 use crate::ids;
 use crate::local_messages::{describe_library, describe_store_status};
 use crate::pages::common::{
-    SkeletonTop, badge_rows, card_frame, empty_state_card, skeleton_cards, tag_button,
+    SkeletonTop, badge_rows, card_frame, empty_state_card, removable_filter_badge, skeleton_cards,
+    tag_button,
 };
 use crate::remote_images::{ImageKey, RemoteImage, RemoteImages};
 use crate::services::{OpError, run_blocking};
@@ -44,10 +45,9 @@ use crate::widgets::card_grid::{
 use crate::widgets::labelled;
 use crate::widgets::search::search_input;
 use crate::widgets::store_error::store_error_line;
+use crate::widgets::store_header::StoreHeader;
 
 const KIND: StoreKind = StoreKind::CuratedHuds;
-// Below this window width the filter row has no room for Favorites.
-const NARROW_WINDOW: Pixels = px(1100.);
 /// v5's placeholder count while the store loads or a sync fills it.
 const SKELETON_CARDS: usize = 8;
 /// The 24 px top padding plus v5's gap-6 body of name block, flags and button under a card's
@@ -415,15 +415,11 @@ impl CuratedTab {
         self.refilter(cx);
     }
 
-    /// A chip's click: selects `value` on `facet`, never deselecting it, and opens the facet rows
-    /// so the selection shows.
+    /// A chip's click: selects `value` on `facet`, never deselecting it; the header shows it as
+    /// a removable chip.
     pub fn select_facet(&mut self, facet: Facet, value: &str, cx: &mut Context<Self>) {
         if !self.filter.is_selected(facet, value) {
             self.edit_filter(|f| f.toggle(facet, value), cx);
-        }
-        if !self.more {
-            self.more = true;
-            cx.notify();
         }
     }
 
@@ -449,20 +445,12 @@ impl CuratedTab {
         images.update(cx, |images, cx| images.want(&self.viewer, keys, cx));
     }
 
-    // v5's toolbar: count and search, then OS toggles, prereleases, Clear and More filters.
-    fn toolbar(&self, narrow: bool, cx: &mut Context<Self>) -> impl IntoElement {
+    // The shared store header: source line, search with Favorites and one chip per selected
+    // facet value, then OS toggles and prereleases left of Clear and More filters.
+    fn toolbar(&self, window: &mut Window, cx: &mut Context<Self>) -> StoreHeader {
         let muted = cx.theme().muted_foreground;
-        // Favorites belongs to the filter row; a narrow window has no room for it there, so it
-        // moves up beside the search box, where the other stores keep theirs.
         let favorites = favorites_toggle(ids::store_favorites_filter(KIND), self.favorites_only)
-            // Clear and More's height, so the filter row keeps v5's.
-            .h_8()
             .on_click(cx.listener(|tab, _, _, cx| tab.set_favorites_only(!tab.favorites_only, cx)));
-        let (by_search, by_filters) = if narrow {
-            (Some(favorites), None)
-        } else {
-            (None, Some(favorites))
-        };
         let count = if self.loaded {
             count_label(self.shown.len(), self.huds.len())
         } else {
@@ -495,132 +483,113 @@ impl CuratedTab {
                     cx,
                 );
             }));
-        // v5's gap-6 column: the search row, then the filter rows 24 px below.
-        v_flex()
-            .gap_6()
+        let os = h_flex()
+            .gap_2()
+            .items_center()
+            .child(labelled(
+                div()
+                    .text_sm()
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(muted),
+                ids::STORE_FILTER_OS_LABEL,
+                tr!("hud_store.filter.os"),
+            ))
             .child(
-                h_flex()
-                    .justify_between()
-                    .gap_4()
-                    .child(
-                        h_flex()
-                            .flex_1()
-                            .min_w_0()
-                            .gap_2()
-                            .items_center()
-                            .child(
-                                div()
-                                    .id(ids::STORE_SEARCH)
-                                    .test_support()
-                                    .flex_1()
-                                    .min_w(px(160.))
-                                    .max_w(px(288.))
-                                    .child(
-                                        search_input(
-                                            &self.search,
-                                            ids::STORE_SEARCH_CLEAR,
-                                            muted,
-                                            cx,
-                                        )
-                                        .h_9(),
-                                    ),
-                            )
-                            .children(by_search),
-                    )
-                    .child(labelled(
-                        div().text_sm().text_color(muted),
-                        ids::STORE_COUNT,
-                        count,
-                    )),
-            )
-            // v5's StoreFilters: the filter row, then the expanded facets 12 px below.
-            .child(
-                v_flex()
-                    .gap_3()
-                    .child(
-                        h_flex()
-                            .gap_4()
-                            .items_center()
-                            .flex_wrap()
-                            .child(
-                                h_flex()
-                                    .gap_2()
-                                    .items_center()
-                                    .child(labelled(
-                                        div()
-                                            .text_sm()
-                                            .font_weight(FontWeight::MEDIUM)
-                                            .text_color(muted),
-                                        ids::STORE_FILTER_OS_LABEL,
-                                        tr!("hud_store.filter.os"),
-                                    ))
-                                    .child(
-                                        div()
-                                            .id(ids::STORE_FILTER_OS_GROUP)
-                                            .test_support()
-                                            .child(os_group),
-                                    ),
-                            )
-                            .child(
-                                Checkbox::new(ids::STORE_FILTER_PRERELEASE)
-                                    .label(tr!("hud_store.filter.hide_prereleases"))
-                                    .checked(self.filter.hide_prerelease)
-                                    .on_click(cx.listener(|tab, checked: &bool, _, cx| {
-                                        let checked = *checked;
-                                        tab.edit_filter(|f| f.hide_prerelease = checked, cx);
-                                    })),
-                            )
-                            .child(
-                                h_flex()
-                                    .ml_auto()
-                                    .gap_2()
-                                    .children(by_filters)
-                                    // v5 offers Clear only under hasActiveFilters; Favorites counts.
-                                    // Without a filter an unseen stand-in keeps its room, so
-                                    // Favorites never moves.
-                                    .child(if self.filter.is_active() || self.favorites_only {
-                                        Button::new(ids::STORE_FILTER_CLEAR)
-                                            .ghost()
-                                            .icon(IconName::X)
-                                            .label(tr!("hud_store.filter.clear"))
-                                            .on_click(cx.listener(|tab, _, window, cx| {
-                                                tab.clear(window, cx)
-                                            }))
-                                            .into_any_element()
-                                    } else {
-                                        div()
-                                            .invisible()
-                                            .child(
-                                                Button::new(ids::STORE_FILTER_CLEAR_SPACE)
-                                                    .ghost()
-                                                    .icon(IconName::X)
-                                                    .label(tr!("hud_store.filter.clear"))
-                                                    .disabled(true),
-                                            )
-                                            .into_any_element()
-                                    })
-                                    .child(
-                                        Button::new(ids::STORE_FILTER_MORE)
-                                            .ghost()
-                                            .icon(if self.more {
-                                                IconName::ChevronUp
-                                            } else {
-                                                IconName::ChevronDown
-                                            })
-                                            .label(if self.more {
-                                                tr!("hud_store.filter.less")
-                                            } else {
-                                                tr!("hud_store.filter.more")
-                                            })
-                                            .on_click(cx.listener(|tab, _, _, cx| {
-                                                tab.more = !tab.more;
-                                                cx.notify();
-                                            })),
-                                    ),
-                            ),
-                    )
-                    .children(self.more.then(|| self.facet_rows(cx))),
-            )
+                div()
+                    .id(ids::STORE_FILTER_OS_GROUP)
+                    .test_support()
+                    .child(os_group),
+            );
+        let prerelease = Checkbox::new(ids::STORE_FILTER_PRERELEASE)
+            .label(tr!("hud_store.filter.hide_prereleases"))
+            .checked(self.filter.hide_prerelease)
+            .on_click(cx.listener(|tab, checked: &bool, _, cx| {
+                let checked = *checked;
+                tab.edit_filter(|f| f.hide_prerelease = checked, cx);
+            }));
+        let more = Button::new(ids::STORE_FILTER_MORE)
+            .ghost()
+            .icon(if self.more {
+                IconName::ChevronUp
+            } else {
+                IconName::ChevronDown
+            })
+            .label(if self.more {
+                tr!("hud_store.filter.less")
+            } else {
+                tr!("hud_store.filter.more")
+            })
+            .on_click(cx.listener(|tab, _, _, cx| {
+                tab.more = !tab.more;
+                cx.notify();
+            }));
+        let mut header =
+            StoreHeader::new()
+                .intro(labelled(
+                    div().text_sm().text_color(muted),
+                    ids::HUD_STORE_CURATED_SOURCE,
+                    tr!("hud_store.curated.source"),
+                ))
+                .search(
+                    div().id(ids::STORE_SEARCH).test_support().w_full().child(
+                        search_input(&self.search, ids::STORE_SEARCH_CLEAR, muted, cx).h_9(),
+                    ),
+                )
+                .favorites(favorites)
+                .count(labelled(
+                    div().text_sm().text_color(muted),
+                    ids::STORE_COUNT,
+                    count,
+                ))
+                .filter(os)
+                .filter(prerelease);
+        for chip in self.facet_chips(window, cx) {
+            header = header.chip(chip);
+        }
+        // v5 offers Clear only under hasActiveFilters; Favorites counts.
+        if self.filter.is_active() || self.favorites_only {
+            header = header.action(
+                Button::new(ids::STORE_FILTER_CLEAR)
+                    .ghost()
+                    .icon(IconName::X)
+                    .label(tr!("hud_store.filter.clear"))
+                    .on_click(cx.listener(|tab, _, window, cx| tab.clear(window, cx))),
+            );
+        }
+        header = header.action(more);
+        if self.more {
+            header = header.below(self.facet_rows(cx));
+        }
+        header
+    }
+
+    // One removable "{facet}: {value}" chip per selected facet value, so a filter picked on a
+    // card or in the facet rows shows, and comes off, without opening the rows.
+    fn facet_chips(&self, window: &mut Window, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let mut chips = Vec::new();
+        for facet in FACET_ROWS {
+            for value in self.filter.selected(facet) {
+                let this = cx.entity().downgrade();
+                let owned = value.clone();
+                let text = tr!(
+                    "store_grid.facet_chip",
+                    facet = facet_title(facet),
+                    value = value
+                );
+                let id = ids::store_facet_chip(facet.key(), value);
+                let chip = removable_filter_badge(id, text, window, cx)
+                    .max_w(px(240.))
+                    .cursor_pointer()
+                    .on_click(move |_, _, cx| {
+                        this.update(cx, |tab, cx| {
+                            tab.edit_filter(|f| f.toggle(facet, &owned), cx)
+                        })
+                        .ok();
+                    });
+                chips.push(chip.into_any_element());
+            }
+        }
+        chips
     }
 
     // One row of toggle chips per facet that has values.
@@ -1003,12 +972,7 @@ impl Render for CuratedTab {
         v_flex()
             .flex_1()
             .gap_6()
-            .child(labelled(
-                div().text_sm().text_color(cx.theme().muted_foreground),
-                ids::HUD_STORE_CURATED_SOURCE,
-                tr!("hud_store.curated.source"),
-            ))
-            .child(self.toolbar(viewport_width < NARROW_WINDOW, cx))
+            .child(self.toolbar(window, cx))
             .children(self.error_line(cx))
             .child(
                 fill_unless_grid(div().relative(), grid_shown, floor)

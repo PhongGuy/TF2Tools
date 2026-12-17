@@ -787,6 +787,7 @@ store_grid:
   loading: "正在加载…"
   tag: "标签：%{tag}"
   clear_tag: "清除标签"
+  facet_chip: "%{facet}：%{value}"
   sort:
     most_liked: "最多点赞"
     most_viewed: "最多浏览"

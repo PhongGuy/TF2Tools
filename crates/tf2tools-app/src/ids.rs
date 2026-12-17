@@ -825,8 +825,6 @@ pub const HUD_STORE_GAMEBANANA_SOURCE: &str = "hud-store-gamebanana-source";
 pub const STORE_FILTER_PRERELEASE: &str = "store-filter-prerelease";
 /// The curated tab's "Clear filters" button.
 pub const STORE_FILTER_CLEAR: &str = "store-filter-clear";
-/// The unseen stand-in that keeps "Clear filters" room while no filter is on.
-pub const STORE_FILTER_CLEAR_SPACE: &str = "store-filter-clear-space";
 /// The curated tab's "More filters" button; it shows or hides the facet chip rows.
 pub const STORE_FILTER_MORE: &str = "store-filter-more";
 /// The curated OS filter's "OS:" label.
@@ -2226,6 +2224,12 @@ pub fn store_filter_os(os: &str) -> ElementId {
 /// A curated facet chip: "store-filter:<facet>:<value>", the facet keyed by `Facet::key`.
 pub fn store_filter(facet: &str, value: &str) -> ElementId {
     keyed("store-filter", &format!("{facet}:{value}"))
+}
+
+/// A selected curated facet value's removable chip in the store header:
+/// "store-facet-chip:<facet>:<value>", keyed as `store_filter`.
+pub fn store_facet_chip(facet: &str, value: &str) -> ElementId {
+    keyed("store-facet-chip", &format!("{facet}:{value}"))
 }
 
 /// The detail dialog's item name: "store-detail-name".

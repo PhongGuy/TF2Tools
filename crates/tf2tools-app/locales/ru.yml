@@ -763,6 +763,7 @@ store_grid:
   loading: "Загрузка..."
   tag: "Тег: %{tag}"
   clear_tag: "Сбросить тег"
+  facet_chip: "%{facet}: %{value}"
   sort:
     most_liked: "Лайки"
     most_viewed: "Просмотры"
