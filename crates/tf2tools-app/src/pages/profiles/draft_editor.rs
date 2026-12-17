@@ -532,19 +532,24 @@ impl ProfileDraftEditor {
             }))
     }
 
-    // Scrolls the body so `slot`'s card is at the top; when narrow, just under the stuck rail
-    // row (child 1), so its title shows.
+    // Scrolls the body so `slot`'s card sits just under the stuck rail row (child 1) when
+    // narrow, or level with the pinned wide rail, a content padding below the top.
     fn jump(&mut self, slot: SlotKind, cx: &mut Context<Self>) {
         let item = self.cards_from + slot as usize;
         let measured = (self.scroll.bounds_for_item(item)).zip(self.scroll.bounds_for_item(1));
         match measured {
-            Some((card, rail)) if self.narrow => {
-                let top = card.top() - self.scroll.bounds().top() - rail.size.height;
+            Some((card, rail)) => {
+                let inset = if self.narrow {
+                    rail.size.height
+                } else {
+                    CONTENT_PADDING
+                };
+                let top = card.top() - self.scroll.bounds().top() - inset;
                 let y = top.max(px(0.)).min(self.scroll.max_offset().y);
                 let x = self.scroll.offset().x;
                 self.scroll.set_offset(point(x, -y));
             }
-            _ => self.scroll.scroll_to_top_of_item(item),
+            None => self.scroll.scroll_to_top_of_item(item),
         }
         cx.notify();
     }

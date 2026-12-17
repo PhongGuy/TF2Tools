@@ -179,6 +179,14 @@ impl CardGrid {
         }
     }
 
+    /// After a re-read, places the grid's top `y` above the viewport as `set_scrolled_past_top`
+    /// does; a page not scrolled past the grid's top shows its header, and stays where it is.
+    pub fn keep_anchor(&self, y: Pixels) {
+        if self.scrolled_past_top() > px(0.) {
+            self.set_scrolled_past_top(y);
+        }
+    }
+
     /// For a new query: `scroll_y = min(scroll_y, grid top)`, so a header in view stays.
     pub fn reset_scroll(&self) {
         if let Some(page) = &self.page

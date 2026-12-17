@@ -572,3 +572,27 @@ fn the_page_scrolls_its_weapons_panel_clear_of_the_sound_player(cx: &mut TestApp
         viewport.bottom() - panel.bottom()
     );
 }
+
+#[gpui_kit::test]
+fn closing_the_weapons_panel_scrolls_back_to_where_the_page_was(cx: &mut TestAppContext) {
+    use gpui_kit::{px, size};
+    let env = support::env();
+    let s = support::shell_window(cx, &env, found(&env));
+    cx.simulate_window_resize(s.win, size(px(1280.), px(800.)));
+    let _page = open(cx, &s);
+    let status = support::bounds_of(cx, s.win, ids::CROSSHAIRS_STATUS).unwrap();
+    let cell = ids::loadout_cell(TfClass::Scout, WeaponSlot::Melee);
+    cx.update_window(s.win, |_, w, cx| w.right_click(cell, cx))
+        .unwrap();
+    support::settle(cx, s.win);
+    let opened = support::bounds_of(cx, s.win, ids::CROSSHAIRS_STATUS).unwrap();
+    assert!(
+        opened.top() < status.top(),
+        "opening scrolled the panel into view: {opened:?}"
+    );
+    support::click_id(cx, s.win, ids::CROSSHAIRS_DETAILS_CLOSE);
+    assert_eq!(
+        support::bounds_of(cx, s.win, ids::CROSSHAIRS_STATUS).unwrap(),
+        status
+    );
+}

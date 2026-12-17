@@ -62,13 +62,18 @@ fn a_rail_click_scrolls_its_card_to_the_top(cx: &mut TestAppContext) {
     edit(cx, &s, &page, p.id());
     let body = support::bounds_of(cx, s.win, ids::PROFILE_EDITOR_BODY).unwrap();
     let at_top = |card: gpui_kit::Bounds<gpui_kit::Pixels>| {
-        card.top() >= body.top() - px(1.) && card.top() <= body.top() + CONTENT_PADDING + px(1.)
+        (card.top() - (body.top() + CONTENT_PADDING)).abs() <= px(1.)
     };
     let sounds = support::bounds_of(cx, s.win, ids::profile_slot("sounds")).unwrap();
     assert!(!at_top(sounds), "starts lower down: {sounds:?}");
     support::click_id(cx, s.win, ids::profile_rail("sounds"));
     let sounds = support::bounds_of(cx, s.win, ids::profile_slot("sounds")).unwrap();
     assert!(at_top(sounds), "{sounds:?} at the top of {body:?}");
+    let rail = support::bounds_of(cx, s.win, ids::PROFILE_RAIL).unwrap();
+    assert!(
+        (sounds.top() - rail.top()).abs() <= px(1.),
+        "{sounds:?} level with the rail {rail:?}"
+    );
     // The last card cannot reach the top, so its jump ends with it in view.
     let far = support::bounds_of(cx, s.win, ids::profile_slot("addons")).unwrap();
     assert!(far.top() > body.bottom(), "starts below the fold: {far:?}");

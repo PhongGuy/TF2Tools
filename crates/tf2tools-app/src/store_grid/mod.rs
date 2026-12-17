@@ -979,7 +979,7 @@ impl StoreGrid {
         });
         self.feed.reloaded(generation, items, end);
         if let Some(scroll_y) = scroll_y {
-            self.grid.set_scrolled_past_top(px(scroll_y));
+            self.grid.keep_anchor(px(scroll_y));
         }
         self.want_thumbnails(cx);
         self.count(cx);

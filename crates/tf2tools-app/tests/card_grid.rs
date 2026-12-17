@@ -536,6 +536,26 @@ fn scrolled_past_top_reads_and_moves_the_page_from_the_grid_top(cx: &mut TestApp
 }
 
 #[gpui_kit::test]
+fn keeping_the_anchor_leaves_a_page_that_shows_its_header(cx: &mut TestAppContext) {
+    let (win, host) = open_page(cx, 2000);
+    let offset = |cx: &mut TestAppContext| cx.update(|cx| host.read(cx).page.offset().y);
+    // The 200 px header partly in view: no anchor can move the page.
+    cx.update(|cx| host.read(cx).page.set_offset(point(px(0.), px(-50.))));
+    support::settle(cx, win);
+    for y in [px(0.), px(ROW * 2.)] {
+        cx.update(|cx| host.read(cx).grid.keep_anchor(y));
+        support::settle(cx, win);
+        assert_eq!(offset(cx), px(-50.), "anchor {y:?}");
+    }
+    // Scrolled into the grid, it places the grid's top as set_scrolled_past_top does.
+    cx.update(|cx| host.read(cx).grid.set_scrolled_past_top(px(ROW * 3.)));
+    support::settle(cx, win);
+    cx.update(|cx| host.read(cx).grid.keep_anchor(px(ROW * 5.)));
+    support::settle(cx, win);
+    assert_eq!(offset(cx), px(-(200. + ROW * 5.)));
+}
+
+#[gpui_kit::test]
 fn a_page_less_grids_scroll_helpers_do_nothing(cx: &mut TestAppContext) {
     support::init(cx);
     let grid = CardGrid::new("page-less");

@@ -224,3 +224,43 @@ fn a_search_lands_within_a_repaint_while_a_sync_reports_every_frame(cx: &mut Tes
     assert_eq!(cx.update(|cx| grid.read(cx).search().to_owned()), "Cross 7");
     run.finish(Ok(SyncSummary::default()));
 }
+
+#[gpui_kit::test]
+fn a_sync_requery_leaves_the_search_row_in_view(cx: &mut TestAppContext) {
+    let env = support::env();
+    let (hub, runs) = support::fake_hub(cx);
+    let config = StoreGridConfig::new(StoreKind::Crosshairs);
+    let (win, grid) = support::store_grid_window(cx, &env, config, |env| {
+        support::seed_crosshairs(env, 1..=150, 0, false)
+    });
+    support::wait_real(cx, "the grid", |cx| {
+        cx.update(|cx| grid.read(cx).is_loaded())
+    });
+    support::settle(cx, win);
+    pointer_out(cx, win);
+    let search = support::bounds_of(cx, win, ids::STORE_SEARCH).unwrap();
+
+    // New cards lead the re-read, so the old first card moves down two rows; the page must not
+    // follow it while the search row shows.
+    cx.update(|cx| hub.update(cx, |h, cx| h.start(StoreKind::Crosshairs, false, cx)));
+    let run = runs.recv_timeout(Duration::from_secs(5)).unwrap();
+    support::seed_crosshairs(&env, 1001..=1008, 5_000, false);
+    run.report(8, 158);
+    support::wait_hub(cx, "the re-query", |cx| {
+        cx.update(|cx| grid.read(cx).requeries() == 1)
+    });
+    support::settle(cx, win);
+    assert_eq!(
+        cx.update(|cx| grid.read(cx).cards()[0].name.clone()),
+        "Cross 1008"
+    );
+    assert_eq!(
+        cx.update(|cx| grid.read(cx).card_grid().scroll().offset().y),
+        px(0.)
+    );
+    assert_eq!(
+        support::bounds_of(cx, win, ids::STORE_SEARCH).unwrap(),
+        search
+    );
+    run.finish(Ok(SyncSummary::default()));
+}
