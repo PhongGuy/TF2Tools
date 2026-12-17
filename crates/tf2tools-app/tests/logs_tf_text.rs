@@ -876,15 +876,31 @@ fn the_demo_percent_is_whole_and_needs_a_size() {
 
 #[test]
 fn a_demo_is_saved_under_its_own_name() {
+    let time = 1_764_000_000;
+    let stamp = chrono::DateTime::from_timestamp(time, 0)
+        .unwrap()
+        .with_timezone(&chrono::Local)
+        .format("%Y%m%d-%H%M")
+        .to_string();
+    // demos.tf stamps the name on the server's clock; the saved name takes the row's time.
     assert_eq!(
-        demo_file_name("match-20261121-2109-cp_process_f12.dem", 7),
-        "match-20261121-2109-cp_process_f12.dem"
+        demo_file_name("match-20261121-2109-cp_process_f12.dem", 7, time),
+        format!("match-{stamp}-cp_process_f12.dem")
     );
-    assert_eq!(demo_file_name("a/b:c.dem", 7), "a_b_c.dem");
-    assert_eq!(demo_file_name("", 7), "demo_7.dem");
-    assert_eq!(demo_file_name(".dem", 7), "demo_7.dem");
-    assert_eq!(demo_file_name("...dem", 7), "demo_7.dem");
-    assert_eq!(demo_file_name(" . .dem", 7), "demo_7.dem");
+    assert_eq!(
+        demo_file_name("auto-20261121-2109.dem", 7, time),
+        format!("auto-{stamp}.dem")
+    );
+    assert_eq!(demo_file_name("pug_final.dem", 7, time), "pug_final.dem");
+    assert_eq!(
+        demo_file_name("ñame-20261121-2109.dem", 7, time),
+        format!("ñame-{stamp}.dem")
+    );
+    assert_eq!(demo_file_name("a/b:c.dem", 7, time), "a_b_c.dem");
+    assert_eq!(demo_file_name("", 7, time), "demo_7.dem");
+    assert_eq!(demo_file_name(".dem", 7, time), "demo_7.dem");
+    assert_eq!(demo_file_name("...dem", 7, time), "demo_7.dem");
+    assert_eq!(demo_file_name(" . .dem", 7, time), "demo_7.dem");
 }
 
 #[test]
@@ -932,4 +948,15 @@ fn demo_failures_read_in_player_words() {
             "demos.tf isn't responding right now. Try again later."
         );
     }
+}
+
+#[test]
+fn a_slow_steam_lookup_counts_its_wait_after_three_seconds() {
+    use std::time::Duration;
+    use tf2tools_app::pages::logs_tf::text::waiting_text;
+    assert_eq!(waiting_text(Duration::from_millis(2999)), None);
+    assert_eq!(
+        waiting_text(Duration::from_secs(12)).as_deref(),
+        Some("Still waiting for Steam (12 s)...")
+    );
 }

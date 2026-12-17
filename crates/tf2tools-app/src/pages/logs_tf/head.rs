@@ -13,7 +13,10 @@ use gpui_kit::{
     StatefulInteractiveElement as _, Styled as _, TestSupportExt as _, div, px,
 };
 
+use super::text::abbreviation_tip;
 use crate::i18n::tr;
+use crate::ids;
+use crate::widgets::tip::tip;
 
 // The arrow slot's size, an xsmall icon's.
 const ARROW: Pixels = px(12.);
@@ -43,7 +46,14 @@ pub(super) fn sortable(
         .when_some(sorted, |el, descending| {
             el.child(sort_arrow(arrow, descending))
         });
-    let text = div().id(title).test_support().child(label.clone());
+    // logs.tf's abbreviations spell themselves out on hover.
+    let text = div()
+        .id(title)
+        .test_support()
+        .when_some(abbreviation_tip(&label), |el, full| {
+            el.tooltip(tip(ids::LOGSTF_TIP, full))
+        })
+        .child(label.clone());
     let content = h_flex().flex_1().min_w_0().gap_0p5();
     let content = match align {
         Align::Start => content.child(text).child(slot),

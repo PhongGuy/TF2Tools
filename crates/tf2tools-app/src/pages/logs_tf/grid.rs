@@ -52,6 +52,7 @@ const LABEL_HEIGHT: f32 = 24.;
 /// The summary line for `logs` in `range` back from `newest` and the range slider, so the
 /// range is picked before the stats are read, then the class table in `sort`'s order. A played
 /// row opens its weapons; `selected` is highlighted with `weapons`, the open block, under it.
+/// With no class played there is no table: the no-logs line says it once instead.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn class_grid(
     averages: &[ClassAverage; 9],
@@ -68,7 +69,10 @@ pub(super) fn class_grid(
 ) -> impl IntoElement {
     let muted = cx.theme().muted_foreground;
     // The table comes after the picker, which takes `page`, so it is built first.
-    let table = class_table(averages, page.clone(), selected, sort, weapons, window, cx);
+    let table = averages
+        .iter()
+        .any(ClassAverage::played)
+        .then(|| class_table(averages, page.clone(), selected, sort, weapons, window, cx));
     v_flex()
         .gap_2()
         .child(
@@ -86,7 +90,7 @@ pub(super) fn class_grid(
                 }))
                 .child(range_picker(slider, page)),
         )
-        .child(table)
+        .children(table)
 }
 
 // The slider over its six stop labels; a label click picks its stop like a release there.
