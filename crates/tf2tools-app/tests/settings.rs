@@ -907,7 +907,7 @@ fn the_logs_tf_card_measures_the_cache_again_on_first_open(cx: &mut TestAppConte
     use tf2tools_app::logs_trim::LogsTrim;
     let env = support::env();
     let s = support::shell_window(cx, &env, Tf2State::Missing { saved: None });
-    cx.update(|cx| LogsTrim::global(cx));
+    cx.update(LogsTrim::global);
     support::wait_real(cx, "the startup trim pass", |cx| {
         cx.update(|cx| {
             let trim = LogsTrim::global(cx);
