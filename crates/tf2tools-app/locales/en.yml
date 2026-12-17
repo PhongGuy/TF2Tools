@@ -1542,7 +1542,7 @@ hud_maker:
     misfits: { one: "%{count} option doesn't fit this version of the HUD.", other: "%{count} options don't fit this version of the HUD." }
     restart: "Takes effect after TF2 restarts."
     already_on: "This HUD already does this."
-    get_viewmodels: "Get Transparent Viewmodels from the Add-on Store first."
+    viewmodels_store: "Get it in the Add-on Store"
     needs_viewmodels: "Needs Transparent Viewmodels. Get it from the Add-on Store, then turn it on at the end of the options."
     turn_on_viewmodels: "Needs Transparent viewmodels turned on at the end of the options."
     no_tf2: "TF2 wasn't found. Set the TF2 folder in Settings to use Transparent viewmodels."

@@ -400,8 +400,11 @@ pub const HUD_MAKER_HUD_OPTIONS: &str = "hud-maker-hud-options";
 pub const HUD_MAKER_HUD_OPTIONS_MISFITS: &str = "hud-maker-hud-options-misfits";
 /// A selected part's section of the copy's own options that change it.
 pub const HUD_MAKER_PART_OPTIONS: &str = "hud-maker-part-options";
-/// The Options panel's Transparent viewmodels switch, or the note saying where to get the addon.
+/// The Options panel's Transparent viewmodels switch; without the addon, the button that opens
+/// the Add-on Store; without TF2, the note saying so.
 pub const HUD_MAKER_VIEWMODELS: &str = "hud-maker-viewmodels";
+/// The Transparent viewmodels option's name beside the button that opens the Add-on Store.
+pub const HUD_MAKER_VIEWMODELS_LABEL: &str = "hud-maker-viewmodels-label";
 /// The selected part's name in the side panel's title bar.
 pub const HUD_MAKER_PANEL_PART: &str = "hud-maker-panel-part";
 /// When the selected part shows in game, from its panel's rule.
@@ -2343,6 +2346,12 @@ pub fn hud_maker_line_up(name: &str) -> ElementId {
 /// that a click selects: "hud-maker-crumb:<key>".
 pub fn hud_maker_crumb(key: &PartKey) -> ElementId {
     keyed("hud-maker-crumb", key.as_str())
+}
+
+/// The chevron leading from step `key` of the panel title's way down to the next step:
+/// "hud-maker-crumb-chevron:<key>".
+pub fn hud_maker_crumb_chevron(key: &PartKey) -> ElementId {
+    keyed("hud-maker-crumb-chevron", key.as_str())
 }
 
 /// The clip a part paints inside on the HUD Maker canvas, its box cut to its parents and the

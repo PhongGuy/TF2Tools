@@ -654,7 +654,8 @@ impl Render for Shell {
                     .clone()
                     .into_any_element()
             }
-            // Its Settings button asks for the Settings page by event, as Addons does below.
+            // Its buttons ask for another page by event; an open HUD with unsaved changes is
+            // asked about first, as a sidebar click would.
             Page::HudMaker => {
                 let pending = self.pending_hud.take();
                 self.hud_maker
@@ -666,8 +667,8 @@ impl Render for Shell {
                             }
                             page
                         });
-                        cx.subscribe(&page, |shell, _, nav: &NavigateTo, cx| {
-                            shell.navigate(nav.0, cx)
+                        cx.subscribe_in(&page, window, |shell, _, nav: &NavigateTo, window, cx| {
+                            shell.request_navigate(nav.0, window, cx)
                         })
                         .detach();
                         leave::register_hud_maker(page.downgrade(), cx);

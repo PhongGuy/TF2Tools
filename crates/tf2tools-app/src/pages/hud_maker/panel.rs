@@ -578,10 +578,10 @@ impl HudMakerPage {
             .into_any_element()
     }
 
-    // The parts enclosing the selection, outermost first, each a step that selects it and a
-    // chevron towards the part. A press stops at the step, so it never drags the panel. When
-    // the way is too long the outer steps give way with an ellipsis and their name as a tip,
-    // while the nearest parent stays whole.
+    // The parts enclosing the selection, outermost first, each a step that selects it, with a
+    // chevron from one step to the next and none after the last. A press stops at the step, so
+    // it never drags the panel. When the way is too long the outer steps give way with an
+    // ellipsis and their name as a tip, while the nearest parent stays whole.
     fn crumbs(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let Some(editor) = self.editor() else {
             return Vec::new();
@@ -600,6 +600,7 @@ impl HudMakerPage {
             .flat_map(|(key, name)| {
                 let whole = nearest.as_ref() == Some(&key);
                 let full = SharedString::from(name.clone());
+                let chevron_id = ids::hud_maker_crumb_chevron(&key);
                 let step = div()
                     .id(ids::hud_maker_crumb(&key))
                     .aria_label(full.clone())
@@ -621,11 +622,16 @@ impl HudMakerPage {
                         }),
                     )
                     .child(name);
-                let chevron = Icon::new(IconName::ChevronRight)
-                    .xsmall()
-                    .flex_none()
-                    .text_color(muted);
-                [step.into_any_element(), chevron.into_any_element()]
+                // The nearest parent is the last step, so nothing follows it.
+                let chevron = (!whole).then(|| {
+                    div()
+                        .id(chevron_id)
+                        .test_support()
+                        .flex_none()
+                        .child(Icon::new(IconName::ChevronRight).xsmall().text_color(muted))
+                        .into_any_element()
+                });
+                std::iter::once(step.into_any_element()).chain(chevron)
             })
             .collect()
     }
@@ -1188,7 +1194,7 @@ impl HudMakerPage {
             _ => mirror_place_tip(),
         };
         let button = Button::new(ids::HUD_MAKER_MIRROR)
-            .ghost()
+            .outline()
             .xsmall()
             .label(tr!("hud_maker.panel.mirror"))
             .disabled(!caps.mirror())
@@ -1534,7 +1540,7 @@ impl HudMakerPage {
     fn match_size_button(&self, cx: &mut Context<Self>) -> AnyElement {
         let picking = self.matching_size;
         let button = Button::new(ids::HUD_MAKER_MATCH_SIZE)
-            .ghost()
+            .outline()
             .xsmall()
             .label(if picking {
                 tr!("hud_maker.panel.pick_part")
