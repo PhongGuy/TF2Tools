@@ -792,6 +792,7 @@ store_grid:
   loading: "Chargement..."
   tag: "Tag\u00A0: %{tag}"
   clear_tag: "Retirer le tag"
+  facet_chip: "%{facet}\u00A0: %{value}"
   sort:
     most_liked: "Plus aimés"
     most_viewed: "Plus vus"

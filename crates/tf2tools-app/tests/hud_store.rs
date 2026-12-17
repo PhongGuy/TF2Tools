@@ -1030,20 +1030,24 @@ fn a_gamebanana_hud_reads_its_added_date_month_first() {
     assert_eq!(added_text(unix).as_deref(), Some("Added Nov 16, 2026"));
 }
 
+// A flag on a card filters the grid and shows as a removable chip beside the search box; the
+// More filters rows stay shut, and a click on the chip takes the filter off again.
 #[gpui_kit::test]
-fn a_curated_card_flag_selects_its_facet_and_never_clears_it(cx: &mut TestAppContext) {
+fn a_curated_card_flag_adds_a_removable_chip(cx: &mut TestAppContext) {
     let env = support::env();
     let server = support::StoreServer::start();
     let (win, _page, tab) = open(cx, &env, &server);
     support::click_id(cx, win, ids::STORE_FILTER_CLEAR);
+    let before = shown(cx, &tab);
+    assert_eq!(before, ["budhud", "rayshud"]);
     let rays = cid("rayshud");
-    support::click_id(cx, win, ids::store_card_tag(CURATED, &rays, 0));
+    support::click_id(cx, win, ids::store_card_tag(CURATED, &rays, 1));
     let has = |cx: &mut TestAppContext| {
         cx.update(|cx| {
             tab.read(cx)
                 .filter()
                 .selected(Facet::Flag)
-                .contains("menus")
+                .contains("minmode")
         })
     };
     assert!(has(cx));
@@ -1051,13 +1055,59 @@ fn a_curated_card_flag_selects_its_facet_and_never_clears_it(cx: &mut TestAppCon
         !support::present(cx, win, ids::STORE_DETAIL),
         "the card opened its detail"
     );
-    assert!(shown(cx, &tab).contains(&"rayshud".to_owned()));
-    assert!(
-        support::present(cx, win, ids::store_filter(Facet::Flag.key(), "menus")),
-        "the facet rows stayed shut"
+    let chip = ids::store_facet_chip(Facet::Flag.key(), "minmode");
+    assert_eq!(
+        support::label_of(cx, win, chip.clone()).as_deref(),
+        Some("Features: minmode")
     );
-    support::click_id(cx, win, ids::store_card_tag(CURATED, &rays, 0));
+    assert!(
+        !support::present(cx, win, ids::store_filter(Facet::Flag.key(), "minmode")),
+        "the facet rows opened"
+    );
+    assert_eq!(
+        support::label_of(cx, win, ids::STORE_FILTER_MORE).as_deref(),
+        Some("More filters")
+    );
+    // Only rayshud carries the flag.
+    assert_eq!(shown(cx, &tab), ["rayshud"]);
+    // The chip sits on the search row, after Favorites.
+    let search = support::bounds_of(cx, win, ids::STORE_SEARCH).unwrap();
+    let favorites =
+        support::bounds_of(cx, win, ids::store_favorites_filter(StoreKind::CuratedHuds)).unwrap();
+    let at = support::bounds_of(cx, win, chip.clone()).unwrap();
+    assert!(at.left() >= favorites.right(), "{at:?} after {favorites:?}");
+    assert!(at.top() >= search.top() && at.bottom() <= search.bottom());
+    support::click_id(cx, win, ids::store_card_tag(CURATED, &rays, 1));
     assert!(has(cx), "a second click cleared the flag");
+    support::click_id(cx, win, chip.clone());
+    assert!(!has(cx), "the chip kept its filter");
+    assert!(!support::present(cx, win, chip));
+    assert_eq!(shown(cx, &tab), before);
+}
+
+// A value picked in the More filters rows shows the same chip, which also takes it off.
+#[gpui_kit::test]
+fn a_facet_picked_in_more_filters_shows_its_chip(cx: &mut TestAppContext) {
+    let env = support::env();
+    let server = support::StoreServer::start();
+    let (win, _page, tab) = open(cx, &env, &server);
+    support::click_id(cx, win, ids::STORE_FILTER_CLEAR);
+    let chip = ids::store_facet_chip(Facet::Tag.key(), "minimal");
+    assert!(!support::present(cx, win, chip.clone()));
+    support::click_id(cx, win, ids::STORE_FILTER_MORE);
+    support::click_id(cx, win, ids::store_filter(Facet::Tag.key(), "minimal"));
+    assert_eq!(
+        support::label_of(cx, win, chip.clone()).as_deref(),
+        Some("Tags: minimal")
+    );
+    assert_eq!(shown(cx, &tab), ["rayshud".to_owned()]);
+    support::click_id(cx, win, chip.clone());
+    assert!(!support::present(cx, win, chip));
+    assert!(
+        support::present(cx, win, ids::store_filter(Facet::Tag.key(), "minimal")),
+        "the facet rows closed"
+    );
+    assert!(cx.update(|cx| tab.read(cx).filter().selected(Facet::Tag).is_empty()));
 }
 
 #[gpui_kit::test]
@@ -1121,31 +1171,62 @@ fn escape_and_the_clear_button_empty_the_search(cx: &mut TestAppContext) {
     assert_eq!(shown(cx, &tab), all, "clearing shows every HUD again");
 }
 
-// In the smallest window the filter row has no room for Favorites, so it sits by the search box.
+// At 800x600 the OS group, the prerelease box, Clear and More filters wrap instead of running
+// past the header's right edge, with a facet chip on the search row too.
 #[gpui_kit::test]
-fn at_800_by_600_favorites_sits_beside_the_search_box(cx: &mut TestAppContext) {
+fn at_800_by_600_the_filter_row_wraps_inside_the_header(cx: &mut TestAppContext) {
+    let env = support::env();
+    let server = support::StoreServer::start();
+    let (win, _page, _tab) = open(cx, &env, &server);
+    support::click_id(cx, win, ids::store_card_tag(CURATED, &cid("rayshud"), 1));
+    cx.simulate_window_resize(win, size(px(800.), px(600.)));
+    let header = support::bounds_of(cx, win, ids::STORE_HEADER).unwrap();
+    let mut controls: Vec<gpui_kit::ElementId> = vec![
+        ids::STORE_SEARCH.into(),
+        ids::store_favorites_filter(StoreKind::CuratedHuds),
+        ids::store_facet_chip(Facet::Flag.key(), "minmode"),
+        ids::STORE_COUNT.into(),
+        ids::STORE_FILTER_OS_LABEL.into(),
+        ids::STORE_FILTER_PRERELEASE.into(),
+        ids::STORE_FILTER_CLEAR.into(),
+        ids::STORE_FILTER_MORE.into(),
+    ];
+    controls.extend(Os::ALL.map(|os| ids::store_filter_os(os.key())));
+    for id in controls {
+        let b = support::bounds_of(cx, win, id.clone())
+            .unwrap_or_else(|| panic!("{id:?} is not drawn"));
+        assert!(
+            b.left() >= header.left() && b.right() <= header.right(),
+            "{id:?} {b:?} leaves {header:?}"
+        );
+    }
+    let more = support::bounds_of(cx, win, ids::STORE_FILTER_MORE).unwrap();
+    assert_eq!(more.right(), header.right(), "{more:?} {header:?}");
+}
+
+// Favorites follows the search box on its row at every width, as on the other stores.
+#[gpui_kit::test]
+fn favorites_sits_beside_the_search_box_at_every_width(cx: &mut TestAppContext) {
     let env = support::env();
     let server = support::StoreServer::start();
     let (win, _page, _tab) = open(cx, &env, &server);
     let favorites = ids::store_favorites_filter(StoreKind::CuratedHuds);
-    let wide = support::bounds_of(cx, win, favorites.clone()).unwrap();
-    let more = support::bounds_of(cx, win, ids::STORE_FILTER_MORE).unwrap();
-    assert_eq!(
-        wide.center().y,
-        more.center().y,
-        "on the filter row when wide"
-    );
-    cx.simulate_window_resize(win, size(px(800.), px(600.)));
-    let narrow = support::bounds_of(cx, win, favorites).unwrap();
-    let search = support::bounds_of(cx, win, ids::STORE_SEARCH).unwrap();
-    assert_eq!(
-        narrow.center().y,
-        search.center().y,
-        "beside the search box"
-    );
-    assert!(
-        narrow.left() >= search.right(),
-        "{narrow:?} after {search:?}"
-    );
-    assert!(search.size.width >= px(160.), "{search:?}");
+    for (width, height) in [(1400., 900.), (800., 600.)] {
+        cx.simulate_window_resize(win, size(px(width), px(height)));
+        let toggle = support::bounds_of(cx, win, favorites.clone()).unwrap();
+        let search = support::bounds_of(cx, win, ids::STORE_SEARCH).unwrap();
+        assert_eq!(toggle.size.height, px(36.), "at {width}");
+        assert_eq!(
+            toggle.center().y,
+            search.center().y,
+            "beside the search box at {width}"
+        );
+        assert_eq!(
+            toggle.left() - search.right(),
+            px(8.),
+            "{toggle:?} after {search:?} at {width}"
+        );
+        let count = support::bounds_of(cx, win, ids::STORE_COUNT).unwrap();
+        assert!(toggle.right() <= count.left(), "{toggle:?} {count:?}");
+    }
 }

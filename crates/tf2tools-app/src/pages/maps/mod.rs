@@ -48,6 +48,7 @@ use crate::widgets::scroll::scroll_area;
 use crate::widgets::search::search_input;
 use crate::widgets::sectioned_grid::{Scroll, SectionLayout, SectionSpec, SectionedGrid};
 use crate::widgets::store_error::error_line;
+use crate::widgets::store_header::StoreHeader;
 use crate::widgets::{Named as _, labelled};
 use all_view::MapsAll;
 use gb_tab::GbMapsTab;
@@ -688,62 +689,56 @@ impl MapsPage {
         .detach();
     }
 
-    fn toolbar(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    // serveme.tf's list in the shared store header: search and the count, with Sort and
+    // Refresh ending the same row at its right edge.
+    fn toolbar(&self, cx: &mut Context<Self>) -> StoreHeader {
         let theme = cx.theme();
         let muted = theme.muted_foreground;
         let syncing = self.syncing;
-        h_flex()
-            .flex_wrap()
+        let search = div()
+            .id(ids::MAPS_SEARCH)
+            .test_support()
+            .w_full()
+            .child(search_input(&self.search, ids::MAPS_SEARCH_CLEAR, muted, cx).h_9());
+        let count = labelled(
+            div().text_sm().text_color(muted),
+            ids::MAPS_COUNT,
+            count_label(self.shown.len(), self.rows.len()),
+        );
+        let sort = h_flex()
+            .gap_2()
             .items_center()
-            .gap_3()
             .child(
                 div()
-                    .id(ids::MAPS_SEARCH)
+                    .text_sm()
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(muted)
+                    .child(tr!("maps.sort.title")),
+            )
+            .child(
+                div()
+                    .id(ids::MAPS_SORT)
                     .test_support()
-                    .flex_1()
-                    .min_w(px(160.))
-                    .max_w(px(256.))
-                    .child(search_input(&self.search, ids::MAPS_SEARCH_CLEAR, muted, cx).h_9()),
-            )
-            .child(labelled(
-                div().text_sm().text_color(muted),
-                ids::MAPS_COUNT,
-                count_label(self.shown.len(), self.rows.len()),
-            ))
-            .child(div().flex_1())
-            .child(
-                h_flex()
-                    .gap_2()
-                    .items_center()
-                    .child(
-                        div()
-                            .text_sm()
-                            .font_weight(FontWeight::MEDIUM)
-                            .text_color(muted)
-                            .child(tr!("maps.sort.title")),
-                    )
-                    .child(
-                        div()
-                            .id(ids::MAPS_SORT)
-                            .test_support()
-                            .w(px(160.))
-                            .child(Select::new(&self.sort_select).h_9()),
-                    ),
-            )
-            .child(
-                Button::new(ids::MAPS_REFRESH)
-                    .outline()
-                    .icon(IconName::RefreshCw)
-                    .label(if syncing {
-                        tr!("maps.button.refreshing")
-                    } else {
-                        tr!("maps.button.refresh")
-                    })
-                    .loading(syncing)
-                    .loading_icon(IconName::RefreshCw)
-                    .disabled(syncing || !cx.has_global::<MapListSource>())
-                    .on_click(cx.listener(|page, _, _, cx| page.refresh(true, cx))),
-            )
+                    .w(px(160.))
+                    .child(Select::new(&self.sort_select).h_9()),
+            );
+        let refresh = Button::new(ids::MAPS_REFRESH)
+            .outline()
+            .icon(IconName::RefreshCw)
+            .label(if syncing {
+                tr!("maps.button.refreshing")
+            } else {
+                tr!("maps.button.refresh")
+            })
+            .loading(syncing)
+            .loading_icon(IconName::RefreshCw)
+            .disabled(syncing || !cx.has_global::<MapListSource>())
+            .on_click(cx.listener(|page, _, _, cx| page.refresh(true, cx)));
+        StoreHeader::new()
+            .search(search)
+            .count(count)
+            .sort(sort)
+            .action(refresh)
     }
 
     fn error_line(&self, cx: &mut Context<Self>) -> Option<impl IntoElement> {
@@ -1003,19 +998,20 @@ impl Render for MapsPage {
             && let Some(all) = self.all.as_mut()
         {
             let muted = cx.theme().muted_foreground;
-            let search = div()
-                .id(ids::STORE_SEARCH)
-                .test_support()
-                .w(px(288.))
-                .child(search_input(all.search_input(), ids::STORE_SEARCH_CLEAR, muted, cx).h_9());
-            let banner = all.sync_banner(cx);
+            let search =
+                div().id(ids::STORE_SEARCH).test_support().w_full().child(
+                    search_input(all.search_input(), ids::STORE_SEARCH_CLEAR, muted, cx).h_9(),
+                );
+            // The banner leads and the search row follows, as on every store tab.
+            let header = StoreHeader::new()
+                .banner(all.sync_banner(cx))
+                .search(search);
             let grid = all.render_grid(!missing, serveme_empty, serveme_refresh, cx);
             let page = page
                 .relative()
                 .track_scroll(&self.page_scroll)
                 .overflow_y_scroll()
-                .child(search)
-                .children(banner)
+                .child(header)
                 .when(missing, |page| {
                     page.child(no_tf2_warning(ids::MAPS_NO_TF2, tr!("maps.no_tf2"), cx))
                 })

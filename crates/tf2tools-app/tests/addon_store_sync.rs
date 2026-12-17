@@ -46,6 +46,7 @@ fn an_unsynced_section_offers_a_sync_and_shows_the_banner_while_it_runs(cx: &mut
         Some("Syncing add-ons from GameBanana...")
     );
     assert!(!support::present(cx, w.win, ids::ADDON_EMPTY));
+    support::assert_banner_over_search(cx, w.win, ids::ADDON_SEARCH);
     run.finish(Ok(DONE));
     support::wait_hub(cx, "the banner to go", |cx| {
         support::settle(cx, w.win);

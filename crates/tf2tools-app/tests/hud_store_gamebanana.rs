@@ -706,9 +706,10 @@ fn cards_and_the_detail_show_compact_counts(cx: &mut TestAppContext) {
     );
 }
 
-// v5's GameBanana toolbar: w-72 search left; count, then "Sort:" and a w-36 trigger, right.
+// The shared header: w-72 search left and the count right; "Sort:" and a w-36 trigger on the
+// next row's right.
 #[gpui_kit::test]
-fn the_toolbar_reads_search_left_then_count_and_sort_right_like_v5(cx: &mut TestAppContext) {
+fn the_header_reads_search_and_count_then_sort_on_the_next_row(cx: &mut TestAppContext) {
     let env = support::env();
     let server = support::StoreServer::start();
     let (win, page) = open(cx, &env, &server);
@@ -730,20 +731,32 @@ fn the_toolbar_reads_search_left_then_count_and_sort_right_like_v5(cx: &mut Test
         gpui_kit::size(gpui_kit::px(144.), gpui_kit::px(36.))
     );
     let one = gpui_kit::px(1.);
-    for b in [count, label, sort] {
-        assert!(
-            (support::mid_y(b) - support::mid_y(search)).abs() <= one,
-            "{b:?} {search:?}"
-        );
-    }
-    // Search alone on the left, the rest grouped on the right.
+    assert!(
+        (support::mid_y(count) - support::mid_y(search)).abs() <= one,
+        "{count:?} {search:?}"
+    );
+    // Search alone on the left with Favorites after it; the count at the row's right edge.
     assert!(
         count.left() - search.right() > gpui_kit::px(100.),
         "{search:?} {count:?}"
     );
+    // Sort has the next row, 24 px down, and ends where the count does.
     assert!(
-        (label.left() - count.right() - gpui_kit::px(16.)).abs() <= one,
-        "{count:?} {label:?}"
+        (sort.top() - search.bottom() - gpui_kit::px(24.)).abs() <= one,
+        "{search:?} {sort:?}"
+    );
+    assert!(
+        (support::mid_y(label) - support::mid_y(sort)).abs() <= one,
+        "{label:?} {sort:?}"
+    );
+    assert!(
+        (sort.right() - count.right()).abs() <= one,
+        "{sort:?} {count:?}"
+    );
+    let filters = support::bounds_of(cx, win, ids::STORE_HEADER_FILTERS).unwrap();
+    assert!(
+        (sort.right() - filters.right()).abs() <= one,
+        "{sort:?} {filters:?}"
     );
     assert!(
         (sort.left() - label.right() - gpui_kit::px(8.)).abs() <= one,
@@ -1061,18 +1074,18 @@ fn a_card_without_tags_puts_its_stats_under_the_header(cx: &mut TestAppContext) 
 }
 
 #[gpui_kit::test]
-// v5's gap-6 column puts the grid 24 px under the search row.
-fn the_grid_starts_24_px_under_the_search_like_v5(cx: &mut TestAppContext) {
+// v5's gap-6 column puts the grid 24 px under the header's last row, which holds Sort.
+fn the_grid_starts_24_px_under_the_sort_row(cx: &mut TestAppContext) {
     let env = support::env();
     let server = support::StoreServer::start();
     let (win, page) = open(cx, &env, &server);
     let _tab = gamebanana(cx, &page);
-    let search = support::bounds_of(cx, win, ids::STORE_SEARCH).unwrap();
+    let sort = support::bounds_of(cx, win, ids::STORE_SORT).unwrap();
     let card = support::bounds_of(cx, win, ids::store_card(GB, &gb(7))).unwrap();
     assert_eq!(
-        card.top() - search.bottom(),
+        card.top() - sort.bottom(),
         gpui_kit::px(24.),
-        "{card:?} under {search:?}"
+        "{card:?} under {sort:?}"
     );
 }
 
@@ -1097,6 +1110,11 @@ fn the_banner_shows_while_gamebanana_huds_sync(cx: &mut TestAppContext) {
         support::label_of(cx, win, ids::SYNC_BANNER_COUNT).as_deref(),
         Some("12 of 90 checked")
     );
+    // The source line leads, then the banner, then the search row.
+    support::assert_banner_over_search(cx, win, ids::STORE_SEARCH);
+    let source = support::bounds_of(cx, win, ids::HUD_STORE_GAMEBANANA_SOURCE).unwrap();
+    let banner = support::bounds_of(cx, win, ids::SYNC_BANNER).unwrap();
+    assert!(banner.top() > source.bottom(), "{banner:?} {source:?}");
     run.finish(Ok(SyncSummary::default()));
     support::wait_hub(cx, "the banner to go", |cx| {
         !support::present(cx, win, ids::SYNC_BANNER)

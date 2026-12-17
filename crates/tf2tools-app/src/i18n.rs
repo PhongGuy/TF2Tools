@@ -775,6 +775,7 @@ mod tests {
         "sounds.button.hit",
         "sounds.button.kill",
         "store_grid.tag",
+        "store_grid.facet_chip",
     ];
 
     #[test]
@@ -908,6 +909,7 @@ mod tests {
         "sound_store.category.killsounds",
         "sounds.button.hit",
         "sounds.button.kill",
+        "store_grid.facet_chip",
     ];
 
     #[test]
@@ -1088,6 +1090,7 @@ mod tests {
         "sounds.menu.hitsound_in",
         "sounds.menu.killsound_in",
         "store_grid.tag",
+        "store_grid.facet_chip",
         "addon_store.badge.installed",
         "maps.badge.downloaded",
         "maps.badge.in_game",
@@ -1681,6 +1684,7 @@ mod tests {
         "pages/hud_store/all_view.rs",
         "widgets/sync_banner.rs",
         "widgets/store_error.rs",
+        "widgets/store_header.rs",
         "pages/addon_store/card.rs",
         "store_grid/mod.rs",
         "store_grid/feed.rs",

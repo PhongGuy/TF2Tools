@@ -41,6 +41,7 @@ use crate::widgets::label_option::LabelOption;
 use crate::widgets::labelled;
 use crate::widgets::search::search_input;
 use crate::widgets::store_error::store_error_line;
+use crate::widgets::store_header::StoreHeader;
 use feed::{
     Feed, FeedItem as _, Gate, PAGE, REQUERY_INTERVAL, Throttle, anchored_scroll, first_visible,
     reload,
@@ -103,7 +104,7 @@ impl StoreGridConfig {
         }
     }
 
-    /// The grid draws no toolbar; its page places `search_row` and `sort_control` itself.
+    /// The grid draws no toolbar; its page draws the grid's `header` itself.
     pub fn external_toolbar(self) -> Self {
         Self {
             external_toolbar: true,
@@ -119,7 +120,7 @@ impl StoreGridConfig {
         }
     }
 
-    /// No search box: the toolbar row holds only the count and Sort, at its right.
+    /// No search box: the header keeps Favorites, the count and Sort.
     pub fn without_search(self) -> Self {
         Self {
             search: false,
@@ -1039,46 +1040,15 @@ impl StoreGrid {
     }
 
     fn search_box(&self, cx: &App) -> impl IntoElement {
-        div()
-            .id(ids::STORE_SEARCH)
-            .test_support()
-            .w(px(288.))
-            .child(
-                search_input(
-                    &self.search_input,
-                    ids::STORE_SEARCH_CLEAR,
-                    cx.theme().muted_foreground,
-                    cx,
-                )
-                .h_9(),
+        div().id(ids::STORE_SEARCH).test_support().w_full().child(
+            search_input(
+                &self.search_input,
+                ids::STORE_SEARCH_CLEAR,
+                cx.theme().muted_foreground,
+                cx,
             )
-    }
-
-    /// v5's search row: the 288 x 36 search box (`STORE_SEARCH`) and the active tag chip left,
-    /// the count (`STORE_COUNT`) right.
-    pub fn search_row(&self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        h_flex()
-            .justify_between()
-            .items_center()
-            .flex_wrap()
-            .gap_4()
-            .child(self.search_with_tag(window, cx))
-            .child(self.count_label(cx))
-            .into_any_element()
-    }
-
-    // The search box, the Favorites toggle and the tag chip, as one group so the count stays
-    // right; a grid without search keeps the toggle. A narrow page wraps the chip under them
-    // instead of squeezing its text away.
-    fn search_with_tag(&self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        h_flex()
-            .gap_2()
-            .items_center()
-            .min_w_0()
-            .flex_wrap()
-            .when(self.config.search, |row| row.child(self.search_box(cx)))
-            .child(self.favorites_toggle(cx))
-            .children(self.tag_chip(window, cx))
+            .h_9(),
+        )
     }
 
     fn favorites_toggle(&self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -1103,7 +1073,7 @@ impl StoreGrid {
     }
 
     /// "Sort:" (`STORE_SORT_LABEL`) 8 px before the 144 px select (`STORE_SORT`).
-    pub fn sort_control(&self, cx: &App) -> AnyElement {
+    fn sort_control(&self, cx: &App) -> AnyElement {
         // The kit's medium trigger is 32 px; `h_9` refines it to v5's 36.
         h_flex()
             .gap_2()
@@ -1126,23 +1096,21 @@ impl StoreGrid {
             .into_any_element()
     }
 
-    // v5's order: search left with count and Sort right; a grid without search keeps count and
-    // Sort at the right, since the top bar already names the page.
-    fn header(&self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let left = self.search_with_tag(window, cx).into_any_element();
-        let right = h_flex()
-            .gap_4()
-            .items_center()
-            .flex_wrap()
-            .child(self.count_label(cx))
-            .child(self.sort_control(cx));
-        h_flex()
-            .justify_between()
-            .items_center()
-            .flex_wrap()
-            .gap_4()
-            .child(left)
-            .child(right)
+    /// The grid's controls in the shared store header: search, Favorites, the tag chip and the
+    /// count, then Sort. An `external_toolbar` page adds its intro, banner and filters to it and
+    /// draws it above the grid.
+    pub fn header(&self, window: &mut Window, cx: &mut Context<Self>) -> StoreHeader {
+        let mut header = StoreHeader::new()
+            .favorites(self.favorites_toggle(cx))
+            .count(self.count_label(cx))
+            .sort(self.sort_control(cx));
+        if self.config.search {
+            header = header.search(self.search_box(cx));
+        }
+        if let Some(chip) = self.tag_chip(window, cx) {
+            header = header.chip(chip);
+        }
+        header
     }
 
     /// Retitles the search placeholder and the sort rows when the language changed since they
@@ -1367,6 +1335,7 @@ impl Render for StoreGrid {
             .w_full()
             .map(fill)
             .gap_6()
+            // A grid drawn without a page header around it brings its own controls.
             .when(!self.config.external_toolbar, |this| {
                 this.child(self.header(window, cx))
             })

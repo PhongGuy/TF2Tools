@@ -42,6 +42,7 @@ use crate::widgets::card_grid::{CardGrid, SHELL_CHROME_WIDTH, columns_for_store}
 use crate::widgets::label_option::LabelOption;
 use crate::widgets::search::search_input;
 use crate::widgets::store_error::error_line;
+use crate::widgets::store_header::StoreHeader;
 use crate::widgets::sync_banner::maps_sync_banner;
 
 /// The icon a map card shows without a thumbnail: the sidebar's Maps icon.
@@ -927,57 +928,46 @@ impl GbMapsTab {
         images.update(cx, |images, cx| images.want(&self.viewer, keys, cx));
     }
 
-    // The Add-on Store's toolbar without the weapon Select: search, then sort and gamemode.
-    fn toolbar(&self, cx: &App) -> impl IntoElement {
+    // The shared store header: the banner, the search box with Sort ending its row, then the
+    // gamemode and Show Selects below. Maps have no Favorites filter.
+    fn toolbar(&self, cx: &App) -> StoreHeader {
         let muted = cx.theme().muted_foreground;
         let select = |id: &'static str, width: f32, state: AnyElement| {
             div().id(id).test_support().w(px(width)).child(state)
         };
-        h_flex()
-            .flex_wrap()
+        let search =
+            div().id(ids::MAPS_GB_SEARCH).test_support().w_full().child(
+                search_input(&self.search_input, ids::MAPS_GB_SEARCH_CLEAR, muted, cx).h_9(),
+            );
+        let sort = h_flex()
+            .gap_2()
             .items_center()
-            .gap_4()
-            // The search box gives up width before a Select wraps, so the smallest window
-            // shows the four controls on two rows, not three.
             .child(
                 div()
-                    .id(ids::MAPS_GB_SEARCH)
-                    .test_support()
-                    .flex_1()
-                    .min_w(px(160.))
-                    .max_w(px(288.))
-                    .child(
-                        search_input(&self.search_input, ids::MAPS_GB_SEARCH_CLEAR, muted, cx)
-                            .h_9(),
-                    ),
-            )
-            .child(
-                h_flex()
-                    .gap_2()
-                    .items_center()
-                    .child(
-                        div()
-                            .text_sm()
-                            .font_weight(FontWeight::MEDIUM)
-                            .text_color(muted)
-                            .child(tr!("maps.sort.title")),
-                    )
-                    .child(select(
-                        ids::MAPS_GB_SORT,
-                        SORT_WIDTH,
-                        Select::new(&self.sort_select).h_9().into_any_element(),
-                    )),
+                    .text_sm()
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(muted)
+                    .child(tr!("maps.sort.title")),
             )
             .child(select(
+                ids::MAPS_GB_SORT,
+                SORT_WIDTH,
+                Select::new(&self.sort_select).h_9().into_any_element(),
+            ));
+        StoreHeader::new()
+            .banner(maps_sync_banner(!self.feed.items().is_empty(), cx))
+            .search(search)
+            .filter(select(
                 ids::MAPS_GB_GAMEMODE,
                 192.,
                 Select::new(&self.gamemode_select).h_9().into_any_element(),
             ))
-            .child(select(
+            .filter(select(
                 ids::MAPS_GB_SHOW,
                 SHOW_WIDTH,
                 Select::new(&self.show_select).h_9().into_any_element(),
             ))
+            .sort(sort)
     }
 
     // Cards fill the grid; before the first card, a pending first page shows skeletons. With
@@ -1130,7 +1120,6 @@ impl Render for GbMapsTab {
                 cx,
             )
         });
-        let banner = maps_sync_banner(!self.feed.items().is_empty(), cx);
         // The tab grows to fit its toolbar and the grid or the empty card; the Maps page
         // scrolls it, the cards included.
         v_flex()
@@ -1138,7 +1127,6 @@ impl Render for GbMapsTab {
             .flex_1()
             .gap_6()
             .child(self.toolbar(cx))
-            .children(banner)
             .children(error)
             .children(self.body(window, cx))
     }

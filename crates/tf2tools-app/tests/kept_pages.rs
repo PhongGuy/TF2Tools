@@ -176,7 +176,7 @@ fn the_sound_store_keeps_its_category_and_sort(cx: &mut TestAppContext) {
         Category::Killsounds
     );
     assert_eq!(
-        support::selected_of(cx, s.win, ids::store_category(Category::Killsounds.slug())),
+        support::checked_of(cx, s.win, ids::store_category(Category::Killsounds.slug())),
         Some(true)
     );
     assert_eq!(cx.update(|cx| grid.read(cx).sort()), StoreSort::Newest);

@@ -41,7 +41,9 @@ impl GameBananaTab {
         // A tag chip narrows this tab's grid to that tag, replacing any tag already set.
         let on_tag = tag_handler(cx.entity().downgrade(), |tab: &Self| &tab.grid);
         let (render, quick) = hud_card_renderer(downloaded.clone(), on_tag, cx);
-        let config = StoreGridConfig::new(KIND).image_card(px(293.));
+        let config = StoreGridConfig::new(KIND)
+            .image_card(px(293.))
+            .external_toolbar();
         let grid = cx.new(|cx| StoreGrid::new(config, render, window, cx));
         // The banner follows the hub's progress for this store and the grid's rows for its
         // suffix, so the page redraws when either changes.
@@ -155,20 +157,23 @@ pub fn hud_card_renderer(
 }
 
 impl Render for GameBananaTab {
-    // The source line leads, as on Curated; v5 puts the banner inside the GameBanana tab,
-    // above the grid's header row.
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    // The source line leads, as on Curated, then the banner, then the grid's search and sort.
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let has_rows = self.grid.read(cx).total() > Some(0);
-        v_flex()
-            .w_full()
-            .flex_1()
-            .gap_6()
-            .child(labelled(
+        let header = self
+            .grid
+            .update(cx, |grid, cx| grid.header(window, cx))
+            .intro(labelled(
                 div().text_sm().text_color(cx.theme().muted_foreground),
                 ids::HUD_STORE_GAMEBANANA_SOURCE,
                 tr!("hud_store.gamebanana.source"),
             ))
-            .children(sync_banner(KIND, has_rows, cx))
+            .banner(sync_banner(KIND, has_rows, cx));
+        v_flex()
+            .w_full()
+            .flex_1()
+            .gap_6()
+            .child(header)
             .child(self.grid.clone())
     }
 }

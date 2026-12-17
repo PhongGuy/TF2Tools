@@ -516,3 +516,27 @@ fn at_800_by_600_the_toolbar_takes_two_rows(cx: &mut TestAppContext) {
     let search = support::bounds_of(cx, s.win, ids::MAPS_GB_SEARCH).unwrap();
     assert!(search.size.width >= px(160.), "{search:?}");
 }
+
+// With room, Sort ends the search row at the header's right edge and the selects share the row
+// under it.
+#[gpui_kit::test]
+fn at_1400_sort_ends_the_search_row_and_the_selects_sit_under_it(cx: &mut TestAppContext) {
+    let (env, server) = (support::env(), support::StoreServer::start());
+    let s = maps_shell(cx, &env, &server);
+    seed_maps(&env);
+    cx.simulate_window_resize(s.win, gpui_kit::size(px(1400.), px(900.)));
+    let page = open_maps(cx, &s);
+    open_gamebanana(cx, &s, &page);
+    let at =
+        |cx: &mut TestAppContext, id: &'static str| support::bounds_of(cx, s.win, id).expect(id);
+    let header = at(cx, ids::STORE_HEADER);
+    let (search, sort) = (at(cx, ids::MAPS_GB_SEARCH), at(cx, ids::MAPS_GB_SORT));
+    let (mode, show) = (at(cx, ids::MAPS_GB_GAMEMODE), at(cx, ids::MAPS_GB_SHOW));
+    assert_eq!(search.size, gpui_kit::size(px(288.), px(36.)));
+    assert_eq!(sort.top(), search.top());
+    assert_eq!(sort.right(), header.right(), "{sort:?} {header:?}");
+    assert_eq!(mode.top() - search.bottom(), px(24.));
+    assert_eq!(mode.left(), search.left());
+    assert_eq!(show.top(), mode.top());
+    assert!(mode.right() < show.left());
+}

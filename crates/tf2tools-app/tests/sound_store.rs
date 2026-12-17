@@ -32,7 +32,7 @@ fn seed(env: &support::Env) {
 }
 
 #[gpui_kit::test]
-fn the_page_lists_sound_cards_under_v5_s_pills(cx: &mut TestAppContext) {
+fn the_page_lists_sound_cards_under_the_category_buttons(cx: &mut TestAppContext) {
     let env = support::env();
     let server = support::StoreServer::start();
     let w = support::sound_store_window(cx, &env, &server, seed);
@@ -49,7 +49,7 @@ fn the_page_lists_sound_cards_under_v5_s_pills(cx: &mut TestAppContext) {
     for slug in ["all", "hitsound", "killsound"] {
         assert!(
             support::present(cx, w.win, ids::store_category(slug)),
-            "pill {slug}"
+            "category {slug}"
         );
     }
     assert!(
@@ -59,9 +59,10 @@ fn the_page_lists_sound_cards_under_v5_s_pills(cx: &mut TestAppContext) {
     assert_eq!(cx.update(|cx| w.page.read(cx).category()), Category::All);
 }
 
-// v5: search left and count right; 24 px below, the pills left and Sort at the right edge.
+// Search left and count right; 24 px below, the joined category group left and Sort at the
+// right edge, every control 36 px tall.
 #[gpui_kit::test]
-fn the_search_row_sits_above_the_pills_and_sort_like_v5(cx: &mut TestAppContext) {
+fn the_search_row_sits_above_the_categories_and_sort(cx: &mut TestAppContext) {
     let env = support::env();
     let server = support::StoreServer::start();
     let w = support::sound_store_window(cx, &env, &server, seed);
@@ -72,11 +73,14 @@ fn the_search_row_sits_above_the_pills_and_sort_like_v5(cx: &mut TestAppContext)
     let kill = support::bounds_of(cx, w.win, ids::store_category("killsound")).unwrap();
     let label = support::bounds_of(cx, w.win, ids::STORE_SORT_LABEL).unwrap();
     let sort = support::bounds_of(cx, w.win, ids::STORE_SORT).unwrap();
+    let favorites = support::bounds_of(cx, w.win, ids::store_favorites_filter(S)).unwrap();
     let one = gpui_kit::px(1.);
     assert_eq!(search.size.width, gpui_kit::px(288.));
     assert!(search.right() < count.left(), "{search:?} {count:?}");
     assert!((support::mid_y(search) - support::mid_y(count)).abs() <= one);
-    // gap-6 between the rows; the 36 px (h_9) trigger is the second row's tallest child.
+    assert_eq!(favorites.left() - search.right(), gpui_kit::px(8.));
+    assert!((support::mid_y(search) - support::mid_y(favorites)).abs() <= one);
+    // gap-6 between the rows; every control on the second row is 36 px tall.
     assert!(
         (sort.top() - search.bottom() - gpui_kit::px(24.)).abs() <= one,
         "{search:?} {sort:?}"
@@ -87,13 +91,16 @@ fn the_search_row_sits_above_the_pills_and_sort_like_v5(cx: &mut TestAppContext)
             "{b:?} {sort:?}"
         );
     }
+    for b in [all, hit, kill, sort] {
+        assert_eq!(b.size.height, gpui_kit::px(36.), "{b:?}");
+    }
     assert!(
-        (hit.left() - all.right() - gpui_kit::px(4.)).abs() <= one,
-        "gap-1: {all:?} {hit:?}"
+        (hit.left() - all.right()).abs() <= one,
+        "joined: {all:?} {hit:?}"
     );
     assert!(
-        (kill.left() - hit.right() - gpui_kit::px(4.)).abs() <= one,
-        "gap-1: {hit:?} {kill:?}"
+        (kill.left() - hit.right()).abs() <= one,
+        "joined: {hit:?} {kill:?}"
     );
     assert!(kill.right() < label.left(), "{kill:?} {label:?}");
     assert!(
@@ -108,7 +115,7 @@ fn the_search_row_sits_above_the_pills_and_sort_like_v5(cx: &mut TestAppContext)
 }
 
 #[gpui_kit::test]
-fn a_category_pill_filters_the_grid(cx: &mut TestAppContext) {
+fn a_category_button_filters_the_grid(cx: &mut TestAppContext) {
     let env = support::env();
     let server = support::StoreServer::start();
     let w = support::sound_store_window(cx, &env, &server, seed);
@@ -149,6 +156,11 @@ fn the_banner_shows_while_sounds_sync(cx: &mut TestAppContext) {
         support::label_of(cx, w.win, ids::SYNC_BANNER_COUNT).as_deref(),
         Some("120 of 1000 checked")
     );
+    // The source line leads, then the banner, then the search row.
+    support::assert_banner_over_search(cx, w.win, ids::STORE_SEARCH);
+    let source = support::bounds_of(cx, w.win, ids::SOUND_STORE_SOURCE).unwrap();
+    let banner = support::bounds_of(cx, w.win, ids::SYNC_BANNER).unwrap();
+    assert!(banner.top() > source.bottom(), "{banner:?} {source:?}");
     run.finish(Ok(SyncSummary::default()));
     support::wait_hub(cx, "the banner to go", |cx| {
         !support::present(cx, w.win, ids::SYNC_BANNER)
@@ -385,17 +397,18 @@ fn the_play_button_sits_at_the_top_of_the_name_row_like_v5(cx: &mut TestAppConte
     assert_eq!(play.top(), name.top(), "{play:?} {name:?}");
 }
 
-fn pill_selected(
+fn category_pressed(
     cx: &mut TestAppContext,
     win: gpui_kit::AnyWindowHandle,
     slug: &str,
 ) -> Option<bool> {
-    support::selected_of(cx, win, ids::store_category(slug))
+    // The kit's button group reports a button's state as pressed (checked), not as selected.
+    support::checked_of(cx, win, ids::store_category(slug))
 }
 
-// v5's FilterBadge is a <button>: Tab reaches each pill, and Enter or Space picks it.
+// Each category is a button: Tab reaches it, and Enter or Space picks it.
 #[gpui_kit::test]
-fn the_category_pills_take_tab_focus_and_enter_or_space(cx: &mut TestAppContext) {
+fn the_category_buttons_take_tab_focus_and_enter_or_space(cx: &mut TestAppContext) {
     let env = support::env();
     let server = support::StoreServer::start();
     let w = support::sound_store_window(cx, &env, &server, seed);
@@ -410,25 +423,25 @@ fn the_category_pills_take_tab_focus_and_enter_or_space(cx: &mut TestAppContext)
     assert_eq!(cx.update(|cx| w.page.read(cx).category()), Category::All);
 }
 
-// v5's FilterBadge: 21 px badges, the chosen category filled, the others outline.
+// The categories are 36 px buttons in one group; the chosen one reads as pressed.
 #[gpui_kit::test]
-fn the_category_pills_are_v5_s_21_px_badges_and_keep_their_selection(cx: &mut TestAppContext) {
+fn the_category_buttons_are_36_px_and_keep_their_selection(cx: &mut TestAppContext) {
     let env = support::env();
     let server = support::StoreServer::start();
     let w = support::sound_store_window(cx, &env, &server, seed);
     for slug in ["all", "hitsound", "killsound"] {
-        let pill = support::bounds_of(cx, w.win, ids::store_category(slug)).expect(slug);
-        assert_eq!(pill.size.height, gpui_kit::px(21.), "{slug}");
+        let button = support::bounds_of(cx, w.win, ids::store_category(slug)).expect(slug);
+        assert_eq!(button.size.height, gpui_kit::px(36.), "{slug}");
     }
     assert_eq!(
         support::label_of(cx, w.win, ids::store_category("killsound")).as_deref(),
         Some("Killsounds")
     );
-    assert_eq!(pill_selected(cx, w.win, "all"), Some(true));
-    assert_eq!(pill_selected(cx, w.win, "killsound"), Some(false));
+    assert_eq!(category_pressed(cx, w.win, "all"), Some(true));
+    assert_eq!(category_pressed(cx, w.win, "killsound"), Some(false));
     support::click_id(cx, w.win, ids::store_category("killsound"));
-    assert_eq!(pill_selected(cx, w.win, "killsound"), Some(true));
-    assert_eq!(pill_selected(cx, w.win, "all"), Some(false));
+    assert_eq!(category_pressed(cx, w.win, "killsound"), Some(true));
+    assert_eq!(category_pressed(cx, w.win, "all"), Some(false));
     assert_eq!(
         cx.update(|cx| w.page.read(cx).category()),
         Category::Killsounds
@@ -590,6 +603,39 @@ fn a_category_with_no_match_says_so(cx: &mut TestAppContext) {
     );
 }
 
+// At the shell's content width in an 800 px window, the category group and Sort wrap instead of
+// running past the header's right edge.
+#[gpui_kit::test]
+fn the_filter_row_wraps_inside_a_narrow_page(cx: &mut TestAppContext) {
+    let env = support::env();
+    let server = support::StoreServer::start();
+    let w = support::sound_store_window(cx, &env, &server, seed);
+    cx.simulate_window_resize(
+        w.win,
+        gpui_kit::size(gpui_kit::px(544.), gpui_kit::px(600.)),
+    );
+    let header = support::bounds_of(cx, w.win, ids::STORE_HEADER).unwrap();
+    let controls: [gpui_kit::ElementId; 8] = [
+        ids::STORE_SEARCH.into(),
+        ids::store_favorites_filter(S),
+        ids::STORE_COUNT.into(),
+        ids::store_category("all"),
+        ids::store_category("hitsound"),
+        ids::store_category("killsound"),
+        ids::STORE_SORT_LABEL.into(),
+        ids::STORE_SORT.into(),
+    ];
+    for id in controls {
+        let b = support::bounds_of(cx, w.win, id.clone()).unwrap();
+        assert!(
+            b.left() >= header.left() && b.right() <= header.right(),
+            "{id:?} {b:?} leaves {header:?}"
+        );
+    }
+    let sort = support::bounds_of(cx, w.win, ids::STORE_SORT).unwrap();
+    assert_eq!(sort.right(), header.right(), "{sort:?} {header:?}");
+}
+
 // At the shell's content width in an 800 px window, the banner's count stays inside the banner,
 // beside its text, instead of running past the page's right padding.
 #[gpui_kit::test]
@@ -693,7 +739,7 @@ fn the_sound_store_shows_the_tag_chip_after_search(cx: &mut TestAppContext) {
 }
 
 // A category that matches nothing offers the same "Clear filters" as the other stores' no-match
-// cards; it puts the pills back on All and the sounds back in the grid.
+// cards; it puts the category back on All and the sounds back in the grid.
 #[gpui_kit::test]
 fn a_category_with_no_match_offers_clear_filters(cx: &mut TestAppContext) {
     let env = support::env();
@@ -721,7 +767,7 @@ fn a_category_with_no_match_offers_clear_filters(cx: &mut TestAppContext) {
     });
     assert_eq!(cx.update(|cx| w.page.read(cx).category()), Category::All);
     assert_eq!(
-        support::selected_of(cx, w.win, ids::store_category("all")),
+        support::checked_of(cx, w.win, ids::store_category("all")),
         Some(true)
     );
     assert!(support::present(cx, w.win, ids::store_card(S, &gb(1))));

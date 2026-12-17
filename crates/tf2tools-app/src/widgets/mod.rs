@@ -15,6 +15,7 @@ pub mod scroll;
 pub mod search;
 pub mod sectioned_grid;
 pub mod store_error;
+pub mod store_header;
 pub mod sync_banner;
 pub mod sync_ring;
 pub mod tip;

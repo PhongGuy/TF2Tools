@@ -231,6 +231,25 @@ pub fn bounds_of(
         .unwrap()
 }
 
+/// Asserts the sync banner shows above the search box `search`, both inside the store header.
+pub fn assert_banner_over_search(
+    cx: &mut TestAppContext,
+    win: AnyWindowHandle,
+    search: impl Into<ElementId>,
+) {
+    let banner = bounds_of(cx, win, tf2tools_app::ids::SYNC_BANNER).expect("the banner");
+    let search = bounds_of(cx, win, search).expect("the search box");
+    let header = bounds_of(cx, win, tf2tools_app::ids::STORE_HEADER).expect("the store header");
+    assert!(
+        banner.bottom() <= search.top(),
+        "{banner:?} is not above {search:?}"
+    );
+    assert!(
+        banner.top() >= header.top() && search.bottom() <= header.bottom(),
+        "{banner:?} and {search:?} are outside {header:?}"
+    );
+}
+
 /// Asserts the page draws no heading of its own: `first`, an element of the page's first row,
 /// starts at the page's padding (give or take a control's own inset of a few pixels), since the
 /// top bar already names the page.

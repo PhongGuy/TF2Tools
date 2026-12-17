@@ -11,7 +11,6 @@ use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::select::{Select, SelectEvent, SelectState};
 use gpui_kit::component::{ActiveTheme as _, IndexPath, h_flex, v_flex};
-use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, Entity, FontWeight, InteractiveElement as _,
     IntoElement, ParentElement as _, Render, ScrollHandle, SharedString,
@@ -50,6 +49,7 @@ use crate::widgets::label_option::LabelOption;
 use crate::widgets::labelled;
 use crate::widgets::search::search_input;
 use crate::widgets::store_error::{error_line, store_error_line};
+use crate::widgets::store_header::StoreHeader;
 use crate::widgets::sync_banner::addons_sync_banner;
 
 /// The icon an add-on card shows without a thumbnail.
@@ -1030,10 +1030,10 @@ impl CatalogueTab {
         Some(chip.into_any_element())
     }
 
-    // Two rows, so neither the tag chip nor the weapon Select moves the grid: search, Favorites
-    // and the chip, then the section, the sort, the category Select with a section chosen, and
-    // the weapon Select once a class has weapons, so it never opens empty.
-    fn toolbar(&self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+    // The shared store header: the banner, then search, Favorites and the tag chip, then the
+    // section, the category Select with a section chosen and the weapon Select once a class
+    // has weapons (so it never opens empty), with Sort at the right.
+    fn toolbar(&self, window: &mut Window, cx: &mut Context<Self>) -> StoreHeader {
         let muted = cx.theme().muted_foreground;
         let select = |id: &'static str, width: f32, state: AnyElement| {
             div().id(id).test_support().w(px(width)).child(state)
@@ -1049,83 +1049,70 @@ impl CatalogueTab {
             )
         };
         let key = self.section.map_or("all", AddonSection::key);
-        let search_row = h_flex()
-            .flex_wrap()
-            .items_center()
+        let search = div()
+            .id(ids::ADDON_SEARCH)
+            .test_support()
+            .w_full()
+            .child(search_input(&self.search_input, ids::ADDON_SEARCH_CLEAR, muted, cx).h_9());
+        let favorites = favorites_toggle(ids::addon_favorites_filter(key), self.favorites_only)
+            .on_click(cx.listener(|tab, _, _, cx| tab.set_favorites_only(!tab.favorites_only, cx)));
+        let section = h_flex()
             .gap_2()
-            .child(select(
-                ids::ADDON_SEARCH,
-                288.,
-                search_input(&self.search_input, ids::ADDON_SEARCH_CLEAR, muted, cx)
-                    .h_9()
-                    .into_any_element(),
-            ))
-            .child(
-                favorites_toggle(ids::addon_favorites_filter(key), self.favorites_only).on_click(
-                    cx.listener(|tab, _, _, cx| tab.set_favorites_only(!tab.favorites_only, cx)),
-                ),
-            )
-            .children(self.tag_chip(window, cx));
-        let selects_row = h_flex()
-            .flex_wrap()
             .items_center()
-            .gap_4()
-            .child(
+            .child(label(
+                ids::ADDON_SECTION_LABEL,
+                tr!("addon_store.section.title"),
+            ))
+            .child(select(
+                ids::ADDON_SECTION,
+                192.,
+                Select::new(&self.section_select).h_9().into_any_element(),
+            ));
+        let sort = h_flex()
+            .gap_2()
+            .items_center()
+            .child(label(ids::ADDON_SORT_LABEL, tr!("maps.sort.title")))
+            .child(select(
+                ids::ADDON_SORT,
+                SORT_WIDTH,
+                Select::new(&self.sort_select).h_9().into_any_element(),
+            ));
+        let mut header = StoreHeader::new()
+            .banner(addons_sync_banner(!self.feed.items().is_empty(), cx))
+            .search(search)
+            .favorites(favorites)
+            .filter(section)
+            .sort(sort);
+        if let Some(chip) = self.tag_chip(window, cx) {
+            header = header.chip(chip);
+        }
+        if self.section.is_some() {
+            header = header.filter(
                 h_flex()
                     .gap_2()
                     .items_center()
                     .child(label(
-                        ids::ADDON_SECTION_LABEL,
-                        tr!("addon_store.section.title"),
+                        ids::ADDON_CATEGORY_LABEL,
+                        tr!("addon_store.category.title"),
                     ))
                     .child(select(
-                        ids::ADDON_SECTION,
+                        ids::ADDON_CATEGORY,
                         192.,
-                        Select::new(&self.section_select).h_9().into_any_element(),
+                        Select::new(&self.category_select).h_9().into_any_element(),
                     )),
-            )
-            .child(
-                h_flex()
-                    .gap_2()
-                    .items_center()
-                    .child(label(ids::ADDON_SORT_LABEL, tr!("maps.sort.title")))
-                    .child(select(
-                        ids::ADDON_SORT,
-                        SORT_WIDTH,
-                        Select::new(&self.sort_select).h_9().into_any_element(),
-                    )),
-            )
-            .when(self.section.is_some(), |row| {
-                row.child(
-                    h_flex()
-                        .gap_2()
-                        .items_center()
-                        .child(label(
-                            ids::ADDON_CATEGORY_LABEL,
-                            tr!("addon_store.category.title"),
-                        ))
-                        .child(select(
-                            ids::ADDON_CATEGORY,
-                            192.,
-                            Select::new(&self.category_select).h_9().into_any_element(),
-                        )),
-                )
-            })
-            .when(!self.weapons.is_empty(), |row| {
-                row.child(select(
-                    ids::ADDON_WEAPON,
-                    192.,
-                    Select::new(&self.weapon_select)
-                        .h_9()
-                        .placeholder(tr!("addon_store.category.all_weapons"))
-                        .into_any_element(),
-                ))
-            });
-        v_flex()
-            .gap_4()
-            .child(search_row)
-            .child(selects_row)
-            .into_any_element()
+            );
+        }
+        if !self.weapons.is_empty() {
+            header = header.filter(select(
+                ids::ADDON_WEAPON,
+                192.,
+                Select::new(&self.weapon_select)
+                    .h_9()
+                    .placeholder(tr!("addon_store.category.all_weapons"))
+                    .into_any_element(),
+            ));
+        }
+        header
     }
 
     // Cards fill the grid; before the first card, a pending first page shows skeletons. An
@@ -1373,7 +1360,6 @@ impl Render for CatalogueTab {
                 cx,
             )
         });
-        let banner = addons_sync_banner(!self.feed.items().is_empty(), cx);
         // The tab grows to fit its toolbar and the grid or the empty card; the Add-on Store
         // page scrolls it, the cards included.
         v_flex()
@@ -1381,7 +1367,6 @@ impl Render for CatalogueTab {
             .flex_1()
             .gap_6()
             .child(toolbar)
-            .children(banner)
             .children(error)
             .children(self.body(window, cx))
     }

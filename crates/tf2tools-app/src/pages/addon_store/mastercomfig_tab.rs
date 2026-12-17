@@ -33,8 +33,9 @@ use crate::shell::route::{NavigateTo, Page};
 use crate::store_download::{StoreDownloads, download_button, format_bytes};
 use crate::store_messages::read_failed;
 use crate::sync::sync_hub;
-use crate::widgets::card_grid::{SHELL_CHROME_WIDTH, columns_for, stretch_rows};
+use crate::widgets::card_grid::{SHELL_CHROME_WIDTH, columns_for_store, stretch_rows};
 use crate::widgets::store_error::store_error_line;
+use crate::widgets::store_header::StoreHeader;
 use crate::widgets::{clamp_lines, labelled};
 
 /// v5's placeholder cards while the store loads or a sync fills it.
@@ -341,8 +342,9 @@ impl MastercomfigTab {
         missing.then(|| no_tf2_warning(ids::ADDON_STORE_NO_TF2, tr!("addon_store.no_tf2"), cx))
     }
 
-    // Release badge and subtitle on the left, Refresh on the right; the top bar names the page.
-    fn header(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    // The shared store header: the release badge over the subtitle, then Favorites where the
+    // other stores keep theirs (this list has no search), then Refresh at the right edge.
+    fn header(&self, cx: &mut Context<Self>) -> StoreHeader {
         let theme = cx.theme();
         let syncing = self.is_syncing();
         let tag = store_release(&self.items).map(|tag| {
@@ -353,48 +355,35 @@ impl MastercomfigTab {
                 tag.to_owned(),
             )
         });
-        h_flex()
-            .flex_wrap()
-            .items_center()
-            .justify_between()
-            .gap_4()
+        let intro = v_flex()
+            .gap_1()
+            .children(tag.map(|tag| h_flex().child(tag)))
             .child(
-                v_flex()
-                    .gap_1()
-                    .children(tag.map(|tag| h_flex().child(tag)))
-                    .child(
-                        div()
-                            .text_sm()
-                            .text_color(theme.muted_foreground)
-                            .child(tr!("addon_store.heading")),
-                    ),
-            )
-            .child(
-                h_flex()
-                    .gap_2()
-                    .child(
-                        favorites_toggle(ids::store_favorites_filter(KIND), self.favorites_only)
-                            // Refresh's height, so the header keeps v5's.
-                            .h_8()
-                            .on_click(cx.listener(|page, _, _, cx| {
-                                page.set_favorites_only(!page.favorites_only, cx)
-                            })),
-                    )
-                    .child(
-                        Button::new(ids::STORE_REFRESH)
-                            .outline()
-                            .icon(IconName::RefreshCw)
-                            .label(if syncing {
-                                tr!("addon_store.button.syncing")
-                            } else {
-                                tr!("addon_store.button.refresh")
-                            })
-                            .loading(syncing)
-                            .loading_icon(IconName::RefreshCw)
-                            .disabled(syncing)
-                            .on_click(cx.listener(|page, _, _, cx| page.refresh(cx))),
-                    ),
-            )
+                div()
+                    .text_sm()
+                    .text_color(theme.muted_foreground)
+                    .child(tr!("addon_store.heading")),
+            );
+        let favorites = favorites_toggle(ids::store_favorites_filter(KIND), self.favorites_only)
+            .on_click(
+                cx.listener(|page, _, _, cx| page.set_favorites_only(!page.favorites_only, cx)),
+            );
+        let refresh = Button::new(ids::STORE_REFRESH)
+            .outline()
+            .icon(IconName::RefreshCw)
+            .label(if syncing {
+                tr!("addon_store.button.syncing")
+            } else {
+                tr!("addon_store.button.refresh")
+            })
+            .loading(syncing)
+            .loading_icon(IconName::RefreshCw)
+            .disabled(syncing)
+            .on_click(cx.listener(|page, _, _, cx| page.refresh(cx)));
+        StoreHeader::new()
+            .intro(intro)
+            .favorites(favorites)
+            .action(refresh)
     }
 
     fn info(&self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -455,9 +444,10 @@ impl MastercomfigTab {
 
     // v5's states: skeletons before the first load and while a sync fills an empty store, the
     // WifiOff card when a good load found no addons and nothing syncs, else the cards. Both
-    // grids take v5's viewport breakpoints; the few dozen cards need no virtualization.
+    // grids take the stores' breakpoints, four columns at most; the few dozen cards need no
+    // virtualization.
     fn body(&self, viewport_width: Pixels, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let columns = columns_for(viewport_width - SHELL_CHROME_WIDTH);
+        let columns = columns_for_store(viewport_width - SHELL_CHROME_WIDTH, 4);
         let skeletons =
             |id, label| skeleton_cards(id, label, SKELETON_CARDS, columns, SkeletonTop::None, cx);
         if !self.loaded {

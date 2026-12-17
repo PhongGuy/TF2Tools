@@ -184,6 +184,7 @@ fn the_sync_banner_names_the_section_its_count_belongs_to(cx: &mut TestAppContex
         support::label_of(cx, win, ids::SYNC_BANNER_COUNT).as_deref(),
         Some("250 of 296 checked")
     );
+    support::assert_banner_over_search(cx, win, ids::STORE_SEARCH);
 }
 
 #[gpui_kit::test]

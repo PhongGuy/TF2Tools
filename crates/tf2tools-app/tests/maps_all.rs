@@ -291,6 +291,7 @@ fn a_running_sync_shows_the_maps_banner_over_all(cx: &mut TestAppContext) {
         support::label_of(cx, s.win, ids::SYNC_BANNER).as_deref(),
         Some("Syncing maps from GameBanana... Not all items loaded yet.")
     );
+    support::assert_banner_over_search(cx, s.win, ids::STORE_SEARCH);
     run.finish(Ok(SyncSummary::default()));
 }
 

@@ -1,4 +1,5 @@
-//! The Sound Store page: GameBanana sounds with v5's category pills and sync banner.
+//! The Sound Store page: GameBanana sounds under the shared store header, with a category
+//! group beside Sort.
 
 pub mod body;
 pub mod card;
@@ -6,7 +7,8 @@ pub mod model;
 
 use std::rc::Rc;
 
-use gpui_kit::component::{ActiveTheme as _, h_flex, v_flex};
+use gpui_kit::component::button::{Button, ButtonGroup};
+use gpui_kit::component::{ActiveTheme as _, Selectable as _, h_flex, v_flex};
 use gpui_kit::{
     App, AppContext as _, Context, Entity, FontWeight, InteractiveElement as _, IntoElement,
     ParentElement as _, Render, ScrollHandle, SharedString, StatefulInteractiveElement as _,
@@ -17,7 +19,6 @@ use tf2tools_core::{GbId, StoreCard, StoreItemId, StoreKind};
 use crate::audio::player::{PLAYER_CLEARANCE, PlayState, Player, sound_player};
 use crate::i18n::tr;
 use crate::ids;
-use crate::pages::common::filter_badge;
 use crate::shell::CONTENT_PADDING;
 use crate::shell::route::Page;
 use crate::store_download::SessionDownloads;
@@ -164,40 +165,25 @@ impl SoundStorePage {
         cx.notify();
     }
 
-    // "Category:" and v5's FilterBadge per category; the selected one is filled.
-    fn pills(&self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    // "Category:" before one joined outline group, as tall as the search box and Sort; the
+    // selected category reads as pressed.
+    fn categories(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let label = div()
             .text_sm()
             .font_weight(FontWeight::MEDIUM)
             .text_color(cx.theme().muted_foreground)
             .child(tr!("sound_store.category.title"));
-        let mut pill = |category: Category| {
-            filter_badge(
-                ids::store_category(category.slug()),
-                category == self.category,
-                category.label(),
-                window,
-                cx,
-            )
-            .cursor_pointer()
-            .on_click(cx.listener(move |page, _, _, cx| page.set_category(category, cx)))
+        let button = |category: Category| {
+            Button::new(ids::store_category(category.slug()))
+                .label(category.label())
+                .h(px(36.))
+                .selected(category == self.category)
+                .on_click(cx.listener(move |page, _, _, cx| page.set_category(category, cx)))
         };
-        let pills = h_flex()
-            .gap_1()
-            .items_center()
-            .children(Category::ALL.map(&mut pill));
-        h_flex().gap_2().items_center().child(label).child(pills)
-    }
-
-    // v5's filter row: the pills left and the grid's Sort pushed to the right edge.
-    fn filter_row(&self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let sort = self.grid.read(cx).sort_control(cx);
-        h_flex()
-            .flex_wrap()
-            .gap_4()
-            .items_center()
-            .child(self.pills(window, cx))
-            .child(div().ml_auto().child(sort))
+        let group = ButtonGroup::new(ids::SOUND_STORE_CATEGORIES)
+            .outline()
+            .children(Category::ALL.map(button));
+        h_flex().gap_2().items_center().child(label).child(group)
     }
 }
 
@@ -211,6 +197,18 @@ fn card_playing(player: &WeakEntity<Player>, card: &StoreCard, cx: &App) -> Opti
 
 impl Render for SoundStorePage {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // The source line leads, then the banner; the categories share the Sort row.
+        let has_rows = self.grid.read(cx).total() > Some(0);
+        let header = self
+            .grid
+            .update(cx, |grid, cx| grid.header(window, cx))
+            .intro(labelled(
+                div().text_sm().text_color(cx.theme().muted_foreground),
+                ids::SOUND_STORE_SOURCE,
+                tr!("sound_store.source"),
+            ))
+            .banner(sync_banner(KIND, has_rows, cx))
+            .filter(self.categories(cx));
         // As on HUDs, the page scrolls as a whole, the grid with it.
         let content = v_flex()
             .id(ids::page(Page::SoundStore))
@@ -221,14 +219,7 @@ impl Render for SoundStorePage {
             .overflow_y_scroll()
             .p(CONTENT_PADDING)
             .gap_6()
-            .children(sync_banner(KIND, self.grid.read(cx).total() > Some(0), cx))
-            .child(labelled(
-                div().text_sm().text_color(cx.theme().muted_foreground),
-                ids::SOUND_STORE_SOURCE,
-                tr!("sound_store.source"),
-            ))
-            .child(self.grid.update(cx, |grid, cx| grid.search_row(window, cx)))
-            .child(self.filter_row(window, cx))
+            .child(header)
             .child(self.grid.clone());
         scroll_area(ids::page_scrollbar(Page::SoundStore), &self.scroll, content).size_full()
     }

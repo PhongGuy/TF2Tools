@@ -31,6 +31,7 @@ use crate::sync::sync_hub;
 use crate::widgets::labelled;
 use crate::widgets::search::search_input;
 use crate::widgets::sectioned_grid::{Scroll, SectionLayout, SectionSpec, SectionedGrid};
+use crate::widgets::store_header::StoreHeader;
 
 const STORE: Page = Page::HudStore;
 /// The section keys, in section order.
@@ -400,7 +401,7 @@ impl Render for AllView {
         let search = div()
             .id(ids::STORE_SEARCH)
             .test_support()
-            .w(px(288.))
+            .w_full()
             .child(search_input(&self.search, ids::STORE_SEARCH_CLEAR, muted, cx).h_9());
 
         let cards = self.curated.read(cx).cards();
@@ -455,7 +456,8 @@ impl Render for AllView {
 
         // The pointer over the cards holds GameBanana's sync re-reads, as on the GameBanana tab,
         // so no card moves under it. The grid grows with its rows and the page scrolls it.
-        v_flex().w_full().gap_6().child(search).child(
+        let header = StoreHeader::new().search(search);
+        v_flex().w_full().gap_6().child(header).child(
             div()
                 .id(ids::STORE_GRID_AREA)
                 .on_hover(cx.listener(|view, over: &bool, _, cx| {

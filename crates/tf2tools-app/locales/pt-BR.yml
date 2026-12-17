@@ -791,6 +791,7 @@ store_grid:
   loading: "Carregando..."
   tag: "Tag: %{tag}"
   clear_tag: "Limpar tag"
+  facet_chip: "%{facet}: %{value}"
   sort:
     most_liked: "Curtidas"
     most_viewed: "Mais vistos"
