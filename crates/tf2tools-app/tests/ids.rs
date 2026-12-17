@@ -799,6 +799,7 @@ fn addon_store_chip_and_card_ids_are_keyed_by_source_and_item() {
         name(ids::addon_gb_card_placeholder("maps", GbId::new(7))),
         "addon-gb-card-placeholder:maps:7"
     );
+    assert_eq!(ids::STORE_DETAIL_RESOLUTIONS, "store-detail-resolutions");
     assert_eq!(
         name(ids::addon_gb_card_rank("guis", GbId::new(3))),
         "addon-gb-card-rank:guis:3"

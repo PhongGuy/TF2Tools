@@ -2042,6 +2042,12 @@ pub fn store_card_tags(kind: StoreKind, id: &StoreItemId) -> ElementId {
     keyed("store-card-tags", &store_key(kind, id))
 }
 
+/// A store card's one-line list of resolutions: "store-card-resolutions:<slug>:<id>", keyed as
+/// `store_card`.
+pub fn store_card_resolutions(kind: StoreKind, id: &StoreItemId) -> ElementId {
+    keyed("store-card-resolutions", &store_key(kind, id))
+}
+
 /// A Sound Store card's category badge: "store-card-category:<slug>:<id>".
 pub fn store_card_category(kind: StoreKind, id: &StoreItemId) -> ElementId {
     keyed("store-card-category", &store_key(kind, id))
@@ -2234,6 +2240,8 @@ pub fn store_views(kind: StoreKind, id: &StoreItemId) -> ElementId {
 pub const STORE_DETAIL_LIKES: &str = "store-detail-likes";
 /// The open detail dialog's view count.
 pub const STORE_DETAIL_VIEWS: &str = "store-detail-views";
+/// The open detail dialog's list of resolutions, labelled with its text.
+pub const STORE_DETAIL_RESOLUTIONS: &str = "store-detail-resolutions";
 /// The sound detail's category badge, labelled with the category.
 pub const STORE_DETAIL_CATEGORY: &str = "store-detail-category";
 /// The sound detail's "Added <date>" line, labelled with its text.
