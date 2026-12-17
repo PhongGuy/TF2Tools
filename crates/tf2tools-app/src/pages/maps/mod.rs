@@ -139,7 +139,7 @@ pub struct MapsPage {
     list: ListState,
     /// The page's scroll on the All and GameBanana sources, which moves the toolbar and the cards
     /// together.
-    gb_scroll: ScrollHandle,
+    page_scroll: ScrollHandle,
     search: Entity<InputState>,
     sort_select: Labels,
     source: MapsSource,
@@ -215,7 +215,7 @@ impl MapsPage {
             downloading: None,
             load_generation: 0,
             list: ListState::new(0, ListAlignment::Top, px(400.)),
-            gb_scroll: ScrollHandle::new(),
+            page_scroll: ScrollHandle::new(),
             search,
             sort_select,
             source: MapsSource::All,
@@ -333,7 +333,7 @@ impl MapsPage {
             self.set_source_hidden(left, true, cx);
         }
         if source == MapsSource::GameBanana && self.gamebanana.is_none() {
-            let scroll = self.gb_scroll.clone();
+            let scroll = self.page_scroll.clone();
             self.gamebanana = Some(cx.new(|cx| {
                 let mut tab = GbMapsTab::new(window, cx);
                 tab.set_page(scroll);
@@ -350,7 +350,7 @@ impl MapsPage {
                 window,
                 cx,
             );
-            all.set_page(self.gb_scroll.clone());
+            all.set_page(self.page_scroll.clone());
             self.all = Some(all);
         }
         // A source the page hid when it went away wakes when the player picks it.
@@ -922,7 +922,7 @@ impl Render for MapsPage {
         if self.source == MapsSource::GameBanana {
             let page = page
                 .relative()
-                .track_scroll(&self.gb_scroll)
+                .track_scroll(&self.page_scroll)
                 .overflow_y_scroll()
                 .child(
                     div()
@@ -933,7 +933,7 @@ impl Render for MapsPage {
                         .child(tr!("maps.gb.info")),
                 )
                 .child(v_flex().flex_1().children(self.gamebanana.clone()));
-            return scroll_area(ids::page_scrollbar(Page::Maps), &self.gb_scroll, page)
+            return scroll_area(ids::page_scrollbar(Page::Maps), &self.page_scroll, page)
                 .size_full()
                 .into_any_element();
         }
@@ -964,7 +964,7 @@ impl Render for MapsPage {
             let grid = all.render_grid(!missing, serveme_empty, serveme_refresh, cx);
             let page = page
                 .relative()
-                .track_scroll(&self.gb_scroll)
+                .track_scroll(&self.page_scroll)
                 .overflow_y_scroll()
                 .child(search)
                 .children(banner)
@@ -982,7 +982,7 @@ impl Render for MapsPage {
                         }))
                         .child(grid),
                 );
-            return scroll_area(ids::page_scrollbar(Page::Maps), &self.gb_scroll, page)
+            return scroll_area(ids::page_scrollbar(Page::Maps), &self.page_scroll, page)
                 .size_full()
                 .into_any_element();
         }

@@ -225,3 +225,62 @@ fn leaving_all_by_a_card_chip_releases_its_pointer_hold(cx: &mut TestAppContext)
     });
     run.finish(Ok(tf2tools_app::sync::SyncSummary::default()));
 }
+
+// A chip clicked deep in All opens its source at the top, so the source's chips and the
+// facet it just selected show instead of the middle of a long list.
+#[gpui_kit::test]
+fn a_flag_deep_in_all_opens_curated_at_the_top(cx: &mut TestAppContext) {
+    use gpui_kit::px;
+    use tf2tools_app::widgets::sectioned_grid::SectionRow;
+    let env = support::env();
+    let server = support::StoreServer::start();
+    let huds: Vec<String> = (1..=40).map(|i| format!("hud{i:02}")).collect();
+    let seeded = huds.clone();
+    let (win, page) = support::store_window(
+        cx,
+        &env,
+        &server,
+        move |env| {
+            for id in &seeded {
+                support::seed_curated(
+                    env,
+                    id,
+                    id,
+                    "raysfire",
+                    None,
+                    r#"{"flags":["menus"],"traits":{"os":["windows","mac","linux"]}}"#,
+                );
+            }
+            support::seed_gb_huds(env, &[(7, "FlawHUD")]);
+        },
+        HudStorePage::new,
+    );
+    wait_all(cx, &page);
+    support::settle(cx, win);
+    let all = cx.update(|cx| page.read(cx).all()).expect("the All view");
+    // The last curated row at the top of the view, well past the page's chips.
+    let row = cx.update(|cx| {
+        all.read(cx)
+            .grid()
+            .rows()
+            .iter()
+            .rposition(|r| matches!(r, SectionRow::Cards { section: 0, .. }))
+            .expect("curated rows")
+    });
+    cx.update(|cx| {
+        let grid = all.read(cx).grid();
+        grid.set_scrolled_past_top(grid.row_top(row).unwrap());
+    });
+    support::settle(cx, win);
+    let last = cx
+        .update(|cx| all.read(cx).curated().read(cx).shown_ids().last().cloned())
+        .expect("curated cards");
+    let id = StoreItemId::Curated(last);
+    support::click_id(cx, win, ids::store_card_tag(StoreKind::CuratedHuds, &id, 0));
+    assert_eq!(source(cx, &page), HudStoreSource::Curated);
+    support::settle(cx, win);
+    assert_eq!(
+        cx.update(|cx| page.read(cx).page_scroll().offset().y),
+        px(0.)
+    );
+}

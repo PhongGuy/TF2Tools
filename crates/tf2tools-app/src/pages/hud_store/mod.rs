@@ -11,7 +11,7 @@ use gpui_kit::component::{Selectable as _, v_flex};
 use gpui_kit::{
     AppContext as _, Context, Entity, InteractiveElement as _, IntoElement, ParentElement as _,
     Render, ScrollHandle, StatefulInteractiveElement as _, Styled as _, Subscription,
-    TestSupportExt as _, Window, px,
+    TestSupportExt as _, Window, point, px,
 };
 
 use crate::i18n::tr;
@@ -165,6 +165,9 @@ impl HudStorePage {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        // The sources share the page scroll; the chip came from deep in All, so the source
+        // opens at the top with its chips and the applied filter in view.
+        self.scroll.set_offset(point(px(0.), px(0.)));
         match event.clone() {
             AllViewEvent::Tag(tag) => {
                 self.select(HudStoreSource::GameBanana, window, cx);
