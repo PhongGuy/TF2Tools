@@ -112,6 +112,8 @@ pub const SETTINGS_LANGUAGE_NOTE: &str = "settings-language-note";
 pub const SETTINGS_PATH: &str = "settings-path";
 /// The tooltip showing the whole TF2 path over its field.
 pub const SETTINGS_PATH_TIP: &str = "settings-path-tip";
+/// Why the typed TF2 path was not saved, labelled with its text; present while the field holds it.
+pub const SETTINGS_PATH_ERROR: &str = "settings-path-error";
 pub const SETTINGS_BROWSE: &str = "settings-browse";
 pub const SETTINGS_DETECT: &str = "settings-detect";
 /// Wraps the install select; present only when Auto-detect found 2 or more installs.
