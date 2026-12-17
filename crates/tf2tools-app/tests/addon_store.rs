@@ -83,7 +83,7 @@ fn the_page_shows_v5_s_header_and_card_states(cx: &mut TestAppContext) {
     );
     assert_eq!(
         support::label_of(cx, w.win, ids::store_state(A, &addon(TUT))).as_deref(),
-        Some("Installed")
+        Some("In TF2")
     );
     assert!(
         !support::present(cx, w.win, ids::store_download(A, &addon(TUT))),

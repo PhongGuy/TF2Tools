@@ -5,7 +5,7 @@ use tf2tools_core::{AddonEntry, StoreItem};
 
 use crate::i18n::{counted_plural, format, tr};
 
-/// What an addon card offers: a Download or Update button, or an In Library or Installed badge.
+/// What an addon card offers: a Download or Update button, or an In Library or In TF2 badge.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AddonState {
     Download,
@@ -31,7 +31,7 @@ impl AddonState {
     }
 }
 
-/// v5's order: Update (installed, store tag differs), Installed, In Library, else Download.
+/// v5's order: Update (installed, store tag differs), In TF2, In Library, else Download.
 pub fn addon_state(entry: Option<&AddonEntry>) -> AddonState {
     match entry {
         Some(e) if e.is_installed() && e.update_available() => AddonState::Update,

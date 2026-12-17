@@ -2104,7 +2104,10 @@ fn hud_card(
             labelled(
                 byline,
                 ids::hud_author(folder),
-                tr!("huds.card.by", author = hud.author()),
+                tr!(
+                    "huds.card.by",
+                    author = crate::i18n::format::credit(hud.author())
+                ),
             )
         }),
     };

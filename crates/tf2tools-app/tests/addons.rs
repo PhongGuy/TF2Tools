@@ -88,7 +88,7 @@ fn installed_and_library_addons_go_to_their_sections(cx: &mut TestAppContext) {
     assert_eq!(cx.update(|cx| page.read(cx).addons().len()), 2);
     assert_eq!(
         support::label_of(cx, s.win, ids::ADDONS_COUNT).as_deref(),
-        Some("2 in library, 1 installed")
+        Some("2 in library, 1 in TF2")
     );
     assert_eq!(
         support::label_of(cx, s.win, ids::addon_card(&name(FOOT))).as_deref(),
@@ -169,7 +169,7 @@ fn without_tf2_the_page_warns_and_lists_everything_as_library(cx: &mut TestAppCo
     assert!(support::present(cx, s.win, ids::ADDONS_NO_TF2));
     assert_eq!(
         support::label_of(cx, s.win, ids::ADDONS_COUNT).as_deref(),
-        Some("1 in library, 0 installed")
+        Some("1 in library, 0 in TF2")
     );
     assert!(support::present(cx, s.win, ids::ADDONS_INSTALLED_EMPTY));
     assert!(support::present(cx, s.win, ids::addon_card(&name(FOOT))));
@@ -810,7 +810,7 @@ fn uninstall_keeps_the_card_and_install_puts_it_back_without_a_download(cx: &mut
     crate::gb_addon_installs::toast_is(cx, s.win, "Add-on removed from TF2. Unplugged");
     assert!(!support::present(cx, s.win, ids::CONFIRM_DESCRIPTION));
     support::wait_real(cx, "the not installed tag", |cx| {
-        support::label_of(cx, s.win, ids::addons_gb_tag(id)).as_deref() == Some("Not installed")
+        support::label_of(cx, s.win, ids::addons_gb_tag(id)).as_deref() == Some("Not in TF2")
     });
     assert!(support::present(cx, s.win, ids::addons_gb_card(id)));
     assert!(!file.exists());
@@ -877,7 +877,7 @@ fn a_hand_deleted_addon_offers_install_again(cx: &mut TestAppContext) {
     std::fs::remove_file(env.game.join("tf/custom/tf2tools-gb-5-back.vpk")).unwrap();
     let _page = open_addons(cx, &s);
     support::wait_real(cx, "the not installed tag", |cx| {
-        support::label_of(cx, s.win, ids::addons_gb_tag(id)).as_deref() == Some("Not installed")
+        support::label_of(cx, s.win, ids::addons_gb_tag(id)).as_deref() == Some("Not in TF2")
     });
     support::click_id(cx, s.win, ids::addons_gb_install(id));
     crate::gb_addon_installs::toast_is(cx, s.win, "Add-on installed. Back");
@@ -896,7 +896,7 @@ fn install_again_without_a_library_copy_downloads_it(cx: &mut TestAppContext) {
     let _page = open_addons(cx, &s);
     let id = tf2tools_core::GbId::new(14);
     support::wait_real(cx, "the not installed tag", |cx| {
-        support::label_of(cx, s.win, ids::addons_gb_tag(id)).as_deref() == Some("Not installed")
+        support::label_of(cx, s.win, ids::addons_gb_tag(id)).as_deref() == Some("Not in TF2")
     });
     support::click_id(cx, s.win, ids::addons_gb_install(id));
     support::wait_real(cx, "the installed card", |cx| {
@@ -1038,7 +1038,7 @@ fn a_gamebanana_row_with_an_unknown_section_is_not_counted(cx: &mut TestAppConte
     });
     assert_eq!(
         support::label_of(cx, s.win, ids::ADDONS_COUNT).as_deref(),
-        Some("1 in library, 1 installed")
+        Some("1 in library, 1 in TF2")
     );
 }
 

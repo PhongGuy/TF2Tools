@@ -163,7 +163,7 @@ fn a_map_detail_installs_lists_the_maps_and_removes(cx: &mut TestAppContext) {
     assert!(!support::present(cx, s.win, ids::ADDON_DETAIL_MAPS));
     support::click_id(cx, s.win, ids::ADDON_DETAIL_INSTALL);
     support::wait_real(cx, "installed", |cx| {
-        install_label(cx, s.win).as_deref() == Some("Installed")
+        install_label(cx, s.win).as_deref() == Some("In TF2")
     });
     let folder = env.game.join("tf/custom/tf2tools-gb-10-cp_alpha");
     assert!(folder.join("maps/cp_alpha.bsp").is_file());
@@ -207,7 +207,7 @@ fn installed_header(
     });
     support::click_id(cx, s.win, ids::ADDON_DETAIL_INSTALL);
     support::wait_real(cx, "installed", |cx| {
-        install_label(cx, s.win).as_deref() == Some("Installed")
+        install_label(cx, s.win).as_deref() == Some("In TF2")
             && support::present(cx, s.win, ids::ADDON_DETAIL_REMOVE)
     });
     // Sized once installed, so the grid and the dialog open at the usual size first.

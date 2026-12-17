@@ -127,7 +127,7 @@ fn a_language_change_is_logged(cx: &mut TestAppContext) {
             .find(|row| row.message() == text)
     };
     support::wait_real(cx, "both language rows", |_| {
-        row("Sprache auf Deutsch (preview) geändert").is_some()
+        row("Sprache auf Deutsch geändert").is_some()
             && row("Language changed to English").is_some()
     });
     let english = row("Language changed to English").unwrap();
@@ -135,6 +135,21 @@ fn a_language_change_is_logged(cx: &mut TestAppContext) {
         (english.category(), english.action()),
         ("settings", "language")
     );
+}
+
+#[test]
+fn the_preview_mark_is_in_the_language_being_read() {
+    let label = |code: &str| {
+        let language = i18n::LANGUAGES.iter().find(|l| l.code == code).unwrap();
+        language.label().to_string()
+    };
+    let german = LocaleGuard::switch("de");
+    assert_eq!(label("ru"), "Русский (Vorschau)");
+    assert_eq!(label("de"), "Deutsch (Vorschau)");
+    assert_eq!(label("en"), "English");
+    drop(german);
+    let _english = LocaleGuard::switch("en");
+    assert_eq!(label("ru"), "Русский (preview)");
 }
 
 #[test]

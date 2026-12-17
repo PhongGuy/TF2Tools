@@ -949,7 +949,10 @@ fn curated_card(
                                         .text_sm()
                                         .line_height(px(20.))
                                         .text_color(theme.muted_foreground)
-                                        .child(tr!("addon_store.card.by", author = hud.author)),
+                                        .child(tr!(
+                                            "addon_store.card.by",
+                                            author = crate::i18n::format::credit(&hud.author)
+                                        )),
                                 ),
                         ),
                 )

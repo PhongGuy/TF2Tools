@@ -327,11 +327,10 @@ fn gb_card(
                         .child(name),
                 )
                 .children((!entry.author().is_empty()).then(|| {
-                    div()
-                        .text_sm()
-                        .text_color(muted)
-                        .truncate()
-                        .child(tr!("addons.card.by", author = entry.author()))
+                    div().text_sm().text_color(muted).truncate().child(tr!(
+                        "addons.card.by",
+                        author = crate::i18n::format::credit(entry.author())
+                    ))
                 }))
                 .children(tag),
         )
