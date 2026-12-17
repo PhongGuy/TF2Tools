@@ -935,7 +935,9 @@ pub const LOGS_CLEAR: &str = "logs-clear";
 pub const LOGS_LIST: &str = "logs-list";
 /// The log list's scrollbar, in a gutter just right of the rows.
 pub const LOGS_LIST_SCROLLBAR: &str = "logs-list-scrollbar";
-/// Labelled "No log entries found" when the filtered log is empty.
+/// The filtered empty state's button that resets both Activity Log filters.
+pub const LOGS_CLEAR_FILTERS: &str = "logs-clear-filters";
+/// Labelled "No log entries found" when the log is empty, or the filtered text when filters match nothing.
 pub const LOGS_EMPTY: &str = "logs-empty";
 /// The text of a failed log load.
 pub const LOGS_ERROR: &str = "logs-error";

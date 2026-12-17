@@ -114,6 +114,9 @@ settings:
     installs: { other: "找到 %{count} 个安装位置，请在下方选择一个" }
   activity:
     updated: "设置已更新"
+    tf2_path: "TF2 文件夹已设为 %{path}"
+    tf2_path_failed: "无法将 %{path} 用作 TF2 文件夹"
+    language: "语言已切换为 %{language}"
 
 updater:
   status:
@@ -3156,11 +3159,13 @@ header:
 
 activity_log:
   clear_all: "全部清除"
+  clear_filters: "清除筛选"
   cleared: "日志已清除"
   details: "详情"
   empty:
     title: "没有日志条目"
     hint: "使用 TF2Tools 时，活动会显示在这里"
+    filtered: "没有符合这些筛选条件的条目"
   filter:
     all_categories: "所有类别"
     all_levels: "所有级别"

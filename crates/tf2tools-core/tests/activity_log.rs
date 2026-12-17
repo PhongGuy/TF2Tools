@@ -95,6 +95,25 @@ fn a_category_also_matches_its_store_category_and_levels_filter() {
 }
 
 #[test]
+fn the_store_filter_matches_every_store_category() {
+    let (_tmp, _dir, log) = log_env();
+    for category in [
+        "hud",
+        "hud_store",
+        "sound_store",
+        "store",
+        "maps",
+        "storehouse",
+    ] {
+        add(&log, LogLevel::Info, category, category);
+    }
+    let store = log
+        .query(&LogQuery::new(50).with_category("store"))
+        .unwrap();
+    assert_eq!(messages(&store), ["store", "sound_store", "hud_store"]);
+}
+
+#[test]
 fn pages_follow_the_id_keyset() {
     let (_tmp, _dir, log) = log_env();
     for m in ["1", "2", "3", "4", "5"] {
