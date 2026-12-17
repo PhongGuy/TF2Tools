@@ -10,7 +10,7 @@ use tf2tools_app::pages::hud_store::gamebanana_tab::GameBananaTab;
 use tf2tools_app::pages::hud_store::{HudStorePage, HudStoreSource};
 use tf2tools_app::services::{Services, Tf2State};
 use tf2tools_app::shell::route::Page;
-use tf2tools_app::store_download::StoreDownloads;
+use tf2tools_app::store_download::{DownloadJob, DownloadTarget, StoreDownloads};
 use tf2tools_app::store_grid::SEARCH_DEBOUNCE;
 use tf2tools_app::sync::SyncSummary;
 use tf2tools_core::{GbId, Provenance, StoreItemId, StoreKind, Tf2Install};
@@ -415,6 +415,227 @@ fn a_click_on_a_one_file_card_still_opens_the_detail(cx: &mut TestAppContext) {
         support::present(cx, win, ids::store_file(0))
     });
     assert_eq!(fetches(&server), 0);
+}
+
+/// GameBanana Mod `gb_id` lists its one file `name` only after `delay`; the file itself is
+/// served at once.
+fn mount_slow_listing(server: &support::StoreServer, gb_id: u64, name: &str, delay: Duration) {
+    let body = support::hud_zip_bytes(name);
+    let url = format!("{}/dl/{gb_id}/0", server.uri());
+    let listing = serde_json::json!({
+        "_idRow": gb_id, "_sName": "item",
+        "_aFiles": [{
+            "_idRow": 1, "_sFile": format!("{name}.zip"), "_nFilesize": body.len(),
+            "_sDownloadUrl": url, "_sMd5Checksum": ""
+        }]
+    });
+    server.mount_bytes_after(
+        &format!("/apiv11/Mod/{gb_id}"),
+        serde_json::to_vec(&listing).unwrap(),
+        delay,
+    );
+    server.mount_bytes_after(&format!("/dl/{gb_id}/0"), body, Duration::ZERO);
+}
+
+/// Runs the app for `time` of real time, so a slow answer from the fake server can land.
+fn let_pass(cx: &mut TestAppContext, time: Duration) {
+    let until = std::time::Instant::now() + time;
+    support::wait_real(cx, "the time to pass", |_| {
+        std::time::Instant::now() >= until
+    });
+}
+
+const LISTING: Duration = Duration::from_millis(400);
+const LANDED: Duration = Duration::from_millis(900);
+
+#[gpui_kit::test]
+fn a_listing_that_lands_after_the_tab_is_left_does_nothing(cx: &mut TestAppContext) {
+    let env = support::env();
+    let server = support::StoreServer::start();
+    mount_slow_listing(&server, 7, "flawhud", LISTING);
+    let (win, page) = open(cx, &env, &server);
+    let _tab = gamebanana(cx, &page);
+    support::click_id(cx, win, ids::store_download(GB, &gb(7)));
+    support::click_id(cx, win, ids::store_source_chip(Page::HudStore, "curated"));
+    let_pass(cx, LANDED);
+    assert_eq!(fetches(&server), 0, "nothing downloads behind the player");
+    assert!(!support::present(cx, win, ids::STORE_DETAIL));
+    assert_eq!(library_folders(cx), ["toonhud"]);
+}
+
+#[gpui_kit::test]
+fn a_listing_that_lands_after_all_is_left_does_nothing(cx: &mut TestAppContext) {
+    let env = support::env();
+    let server = support::StoreServer::start();
+    mount_slow_listing(&server, 7, "flawhud", LISTING);
+    let (win, _page) = support::store_window(
+        cx,
+        &env,
+        &server,
+        |env| support::seed_gb_huds(env, &[(7, "FlawHUD")]),
+        HudStorePage::new,
+    );
+    support::wait_real(cx, "the card in All", |cx| {
+        support::present(cx, win, ids::store_download(GB, &gb(7)))
+    });
+    support::click_id(cx, win, ids::store_download(GB, &gb(7)));
+    support::wait_real(cx, "the button in All to ask for the files", |_| {
+        listings(&server) == 1
+    });
+    support::click_id(cx, win, ids::store_source_chip(Page::HudStore, "curated"));
+    let_pass(cx, LANDED);
+    assert_eq!(fetches(&server), 0, "nothing downloads behind the player");
+    assert!(!support::present(cx, win, ids::STORE_DETAIL));
+}
+
+#[gpui_kit::test]
+fn a_listing_that_lands_behind_an_open_detail_starts_nothing(cx: &mut TestAppContext) {
+    let env = support::env();
+    let server = support::StoreServer::start();
+    mount_slow_listing(&server, 7, "flawhud", LISTING);
+    let (win, page) = open(cx, &env, &server);
+    let _tab = gamebanana(cx, &page);
+    support::click_id(cx, win, ids::store_download(GB, &gb(7)));
+    support::click_id(cx, win, ids::store_card(GB, &gb(7)));
+    assert!(support::present(cx, win, ids::STORE_DETAIL));
+    let_pass(cx, LANDED);
+    assert_eq!(fetches(&server), 0, "the player picks in the dialog");
+    assert!(support::present(cx, win, ids::store_file(0)));
+    assert_eq!(library_folders(cx), ["toonhud"]);
+}
+
+#[gpui_kit::test]
+fn a_listing_that_lands_while_another_download_runs_leaves_the_card(cx: &mut TestAppContext) {
+    let env = support::env();
+    let server = support::StoreServer::start();
+    mount_slow_listing(&server, 7, "flawhud", LISTING);
+    server.mount_gb_files(
+        9,
+        &[("slow.zip", support::hud_zip_bytes("slowhud"))],
+        Duration::from_secs(2),
+    );
+    let (win, page) = open(cx, &env, &server);
+    let _tab = gamebanana(cx, &page);
+    let slow = {
+        let store = cx.update(|cx| cx.global::<Services>().store.clone());
+        let rt = cx.update(|cx| tf2tools_app::tokio_bridge::handle(cx));
+        rt.block_on(store.item_files(GB, &gb(9))).unwrap().remove(0)
+    };
+    support::click_id(cx, win, ids::store_download(GB, &gb(7)));
+    let dl = cx.update(|cx| StoreDownloads::global(cx)).unwrap();
+    let target = DownloadTarget {
+        kind: GB,
+        item: gb(9),
+        name: "Slow".into(),
+    };
+    assert!(cx.update(|cx| dl.update(cx, |d, cx| d.start(
+        target,
+        slow,
+        DownloadJob::Whole,
+        win,
+        cx
+    ))));
+    let_pass(cx, LANDED);
+    assert!(
+        !support::present(cx, win, ids::STORE_DETAIL),
+        "no dialog out of nowhere"
+    );
+    assert_eq!(fetches(&server), 0);
+    assert_eq!(
+        support::description_of(cx, win, ids::store_download(GB, &gb(7))).as_deref(),
+        Some("Another download is running. You can start this one when it finishes.")
+    );
+}
+
+#[gpui_kit::test]
+fn a_listing_card_shows_it_is_working_until_the_download_starts(cx: &mut TestAppContext) {
+    let env = support::env();
+    let server = support::StoreServer::start();
+    mount_slow_listing(&server, 7, "flawhud", LISTING);
+    let (win, page) = open(cx, &env, &server);
+    let tab = gamebanana(cx, &page);
+    let listing = |cx: &mut TestAppContext| cx.update(|cx| tab.read(cx).listing(cx));
+    assert_eq!(listing(cx), None);
+    support::click_id(cx, win, ids::store_download(GB, &gb(7)));
+    assert_eq!(listing(cx), Some(gb(7)));
+    // The redrawn button is inert while it works, so a second click asks for nothing.
+    support::click_id(cx, win, ids::store_download(GB, &gb(7)));
+    support::wait_real(cx, "the HUD in the library", |cx| {
+        library_folders(cx).contains(&"flawhud".to_owned())
+    });
+    assert_eq!(listing(cx), None);
+    assert_eq!(listings(&server), 1);
+    assert_eq!(
+        support::label_of(cx, win, ids::store_download(GB, &gb(7))).as_deref(),
+        Some("In Library")
+    );
+}
+
+#[gpui_kit::test]
+fn a_click_on_another_card_replaces_the_listing_in_flight(cx: &mut TestAppContext) {
+    let env = support::env();
+    let server = support::StoreServer::start();
+    mount_slow_listing(&server, 7, "flawhud", LISTING);
+    server.mount_gb_files(
+        9,
+        &[("ninehud.zip", support::hud_zip_bytes("ninehud"))],
+        Duration::ZERO,
+    );
+    let (win, page) = open_tagged(cx, &env, &server);
+    let tab = gamebanana(cx, &page);
+    support::click_id(cx, win, ids::store_download(GB, &gb(7)));
+    support::click_id(cx, win, ids::store_download(GB, &gb(9)));
+    support::wait_real(cx, "the second HUD in the library", |cx| {
+        library_folders(cx).contains(&"ninehud".to_owned())
+    });
+    let_pass(cx, LANDED);
+    assert_eq!(fetches(&server), 0, "the first card's listing was dropped");
+    assert_eq!(library_folders(cx), ["ninehud"]);
+    assert_eq!(cx.update(|cx| tab.read(cx).listing(cx)), None);
+}
+
+#[gpui_kit::test]
+fn an_owned_card_has_no_busy_tip_while_another_download_runs(cx: &mut TestAppContext) {
+    let env = support::env();
+    let server = support::StoreServer::start();
+    server.mount_gb_files(
+        9,
+        &[("slow.zip", support::hud_zip_bytes("slowhud"))],
+        Duration::from_secs(1),
+    );
+    let (win, page) = open(cx, &env, &server);
+    let tab = gamebanana(cx, &page);
+    let slow = {
+        let store = cx.update(|cx| cx.global::<Services>().store.clone());
+        let rt = cx.update(|cx| tf2tools_app::tokio_bridge::handle(cx));
+        rt.block_on(store.item_files(GB, &gb(9))).unwrap().remove(0)
+    };
+    let dl = cx.update(|cx| StoreDownloads::global(cx)).unwrap();
+    let target = DownloadTarget {
+        kind: GB,
+        item: gb(9),
+        name: "Slow".into(),
+    };
+    assert!(cx.update(|cx| dl.update(cx, |d, cx| d.start(
+        target,
+        slow,
+        DownloadJob::Whole,
+        win,
+        cx
+    ))));
+    cx.update(|cx| {
+        let grid = tab.read(cx).grid().clone();
+        grid.update(cx, |_, cx| cx.notify());
+    });
+    assert_eq!(
+        support::description_of(cx, win, ids::store_download(GB, &gb(7))).as_deref(),
+        Some("Another download is running. You can start this one when it finishes.")
+    );
+    assert_eq!(
+        support::description_of(cx, win, ids::store_download(GB, &gb(8))),
+        None,
+        "In Library starts nothing"
+    );
 }
 
 #[gpui_kit::test]

@@ -560,6 +560,19 @@ pub fn busy_tip(button: Button, waiting: bool) -> Button {
     button.when(waiting, |b| b.tooltip(tr!("store_download.busy_tip")))
 }
 
+/// What a resting card button is doing besides waiting for another download.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ButtonHold {
+    /// Nothing: the button starts a download, so it says on hover why it waits for another.
+    Free,
+    /// Shut by its page for a reason of its own.
+    Blocked,
+    /// Its own click is still being worked on, so it spins and takes no further click.
+    Working,
+    /// It only opens the item, so it waits without promising a start.
+    Opens,
+}
+
 /// A card's button: the progress label and bar while this item downloads, else a Button with
 /// `icon` labelled `rest`, disabled while another download runs (which it says on hover) or the
 /// caller's `blocked` holds.
@@ -572,6 +585,27 @@ pub fn download_button(
     rest: SharedString,
     secondary: bool,
     blocked: bool,
+    on_click: impl Fn(&mut Window, &mut App) + 'static,
+    cx: &App,
+) -> AnyElement {
+    let hold = if blocked {
+        ButtonHold::Blocked
+    } else {
+        ButtonHold::Free
+    };
+    download_button_held(kind, id, icon, rest, secondary, hold, on_click, cx)
+}
+
+/// `download_button` for a card whose resting button may also be `hold`'s working or
+/// open-only kind.
+#[allow(clippy::too_many_arguments)]
+pub fn download_button_held(
+    kind: StoreKind,
+    id: &StoreItemId,
+    icon: IconName,
+    rest: SharedString,
+    secondary: bool,
+    hold: ButtonHold,
     on_click: impl Fn(&mut Window, &mut App) + 'static,
     cx: &App,
 ) -> AnyElement {
@@ -606,8 +640,9 @@ pub fn download_button(
         .w_full()
         .icon(icon)
         .label(rest)
-        .disabled(busy || blocked)
+        .loading(hold == ButtonHold::Working)
+        .disabled(busy || hold == ButtonHold::Blocked)
         .with_variant(download_variant(secondary))
         .on_click(move |_, window, cx| on_click(window, cx));
-    busy_tip(button, busy && !blocked).into_any_element()
+    busy_tip(button, busy && hold == ButtonHold::Free).into_any_element()
 }

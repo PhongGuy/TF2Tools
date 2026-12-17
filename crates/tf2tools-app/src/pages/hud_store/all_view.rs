@@ -19,13 +19,14 @@ use tf2tools_core::{StoreItemId, StoreKind};
 use super::bodies::OnFacet;
 use super::curated::Facet;
 use super::curated_tab::{CuratedTab, card_height};
-use super::gamebanana_tab::hud_card_renderer;
+use super::gamebanana_tab::{hud_card_renderer, redraw_on_listing};
 use crate::i18n::tr;
 use crate::ids;
 use crate::shell::route::Page;
 use crate::store_detail::OnTag;
 use crate::store_download::SessionDownloads;
 use crate::store_grid::{StoreGrid, StoreGridConfig};
+use crate::store_quick_download::QuickDownload;
 use crate::sync::sync_hub;
 use crate::widgets::labelled;
 use crate::widgets::search::search_input;
@@ -81,6 +82,8 @@ pub struct AllView {
     search: Entity<InputState>,
     curated: Entity<CuratedTab>,
     gamebanana: Entity<StoreGrid>,
+    // The GameBanana cards' file listing in flight, dropped when the view hides.
+    quick: Entity<QuickDownload>,
     grid: SectionedGrid,
     built: Built,
     /// The item ranges the grid last drew, per section.
@@ -118,7 +121,7 @@ impl AllView {
                 cx.emit(AllViewEvent::Facet(facet, value.to_owned()))
             });
         });
-        let render = hud_card_renderer(downloaded.clone(), on_tag, cx);
+        let (render, quick) = hud_card_renderer(downloaded.clone(), on_tag, cx);
         let config = StoreGridConfig::new(StoreKind::GameBananaHuds).image_card(GB_TEXT_HEIGHT);
         let gamebanana = cx.new(|cx| StoreGrid::new(config, render, window, cx));
 
@@ -139,6 +142,7 @@ impl AllView {
             }),
         ];
         subscriptions.extend(downloaded.track(&gamebanana, cx));
+        subscriptions.push(redraw_on_listing(&quick, &gamebanana, cx));
 
         let mut grid = SectionedGrid::new(STORE, ids::STORE_GRID, Vec::new());
         let this = cx.entity().downgrade();
@@ -159,6 +163,7 @@ impl AllView {
             search,
             curated,
             gamebanana,
+            quick,
             grid,
             built: Built::default(),
             visible: Vec::new(),
@@ -201,6 +206,10 @@ impl AllView {
     /// Hides or shows both sources with the page; see their own `set_hidden`.
     pub fn set_hidden(&mut self, hidden: bool, cx: &mut Context<Self>) {
         self.hidden = hidden;
+        // A card's file listing in flight goes too, so nothing starts or opens behind the player.
+        if hidden {
+            self.quick.update(cx, |quick, cx| quick.cancel(cx));
+        }
         self.curated
             .update(cx, |tab, cx| tab.set_hidden(hidden, cx));
         // A chip click leaves All under a still pointer, so the cards never report it gone;

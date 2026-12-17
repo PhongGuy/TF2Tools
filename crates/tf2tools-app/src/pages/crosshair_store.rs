@@ -63,6 +63,7 @@ impl CrosshairStorePage {
                     IconName::Crosshair,
                     Rc::clone(&open),
                     open,
+                    false,
                     Rc::clone(&on_tag),
                     window,
                     cx,

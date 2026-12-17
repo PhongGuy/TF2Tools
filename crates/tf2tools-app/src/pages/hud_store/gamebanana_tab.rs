@@ -9,7 +9,7 @@ use gpui_kit::{
     App, AppContext as _, Context, Entity, IntoElement, ParentElement as _, Render, ScrollHandle,
     Styled as _, Subscription, Window, div, px,
 };
-use tf2tools_core::{StoreCard, StoreKind};
+use tf2tools_core::{StoreCard, StoreItemId, StoreKind};
 
 use super::bodies::gamebanana_body;
 use crate::gb_card::{OpenCard, gamebanana_card};
@@ -30,6 +30,7 @@ const KIND: StoreKind = StoreKind::GameBananaHuds;
 pub struct GameBananaTab {
     grid: Entity<StoreGrid>,
     downloaded: SessionDownloads,
+    quick: Entity<QuickDownload>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -39,7 +40,7 @@ impl GameBananaTab {
         let downloaded = SessionDownloads::new(KIND);
         // A tag chip narrows this tab's grid to that tag, replacing any tag already set.
         let on_tag = tag_handler(cx.entity().downgrade(), |tab: &Self| &tab.grid);
-        let render = hud_card_renderer(downloaded.clone(), on_tag, cx);
+        let (render, quick) = hud_card_renderer(downloaded.clone(), on_tag, cx);
         let config = StoreGridConfig::new(KIND).image_card(px(317.));
         let grid = cx.new(|cx| StoreGrid::new(config, render, window, cx));
         // The banner follows the hub's progress for this store and the grid's rows for its
@@ -50,9 +51,11 @@ impl GameBananaTab {
             .collect();
         subscriptions.push(cx.observe(&grid, |_, _, cx| cx.notify()));
         subscriptions.extend(downloaded.track(&grid, cx));
+        subscriptions.push(redraw_on_listing(&quick, &grid, cx));
         Self {
             grid,
             downloaded,
+            quick,
             _subscriptions: subscriptions,
         }
     }
@@ -68,9 +71,18 @@ impl GameBananaTab {
         &self.grid
     }
 
-    /// Hides or shows the tab's grid; see `StoreGrid::set_hidden`.
+    /// Hides or shows the tab's grid; see `StoreGrid::set_hidden`. Hiding also drops a card's
+    /// file listing in flight, so nothing starts or opens behind the player.
     pub fn set_hidden(&mut self, hidden: bool, cx: &mut Context<Self>) {
+        if hidden {
+            self.quick.update(cx, |quick, cx| quick.cancel(cx));
+        }
         self.grid.update(cx, |grid, cx| grid.set_hidden(hidden, cx));
+    }
+
+    /// The item whose files a card's Download button is listing now, if any.
+    pub fn listing(&self, cx: &App) -> Option<StoreItemId> {
+        self.quick.read(cx).listing().cloned()
     }
 
     /// Whether the library holds `card`, as the store read it or as downloaded this session.
@@ -79,15 +91,29 @@ impl GameBananaTab {
     }
 }
 
+/// Redraws `grid`'s cards whenever a card's file listing starts or ends.
+#[must_use = "dropping the subscription stops the cards showing a listing in flight"]
+pub fn redraw_on_listing<T: 'static>(
+    quick: &Entity<QuickDownload>,
+    grid: &Entity<StoreGrid>,
+    cx: &mut Context<T>,
+) -> Subscription {
+    let grid = grid.clone();
+    cx.observe(quick, move |_, _, cx| grid.update(cx, |_, cx| cx.notify()))
+}
+
 /// The GameBanana HUD card: a click on it opens the detail, and its Download button downloads
 /// a HUD with exactly one file at once, else opens the detail too; tag chips call `on_tag`.
+/// The caller redraws its grid with `redraw_on_listing` and cancels the returned listing when
+/// the cards are hidden.
 pub fn hud_card_renderer(
     downloaded: SessionDownloads,
     on_tag: OnTag,
     cx: &mut App,
-) -> CardRenderer {
+) -> (CardRenderer, Entity<QuickDownload>) {
     let quick = cx.new(|_| QuickDownload::default());
-    Rc::new(move |card, image, window, cx| {
+    let listing = quick.clone();
+    let render: CardRenderer = Rc::new(move |card, image, window, cx| {
         let in_library = downloaded.in_library(card);
         let item = DetailItem {
             kind: KIND,
@@ -119,11 +145,13 @@ pub fn hud_card_renderer(
             IconName::Paintbrush,
             open,
             download,
+            quick.read(cx).listing() == Some(&card.id),
             Rc::clone(&on_tag),
             window,
             cx,
         )
-    })
+    });
+    (render, listing)
 }
 
 impl Render for GameBananaTab {

@@ -729,21 +729,19 @@ impl Render for StoreDetail {
             mark(row, window, cx)
         });
         // An owned item offers the way to its library page; the click leaves the dialog first.
-        let show = library_page(self.item.kind)
-            .filter(|_| owned)
-            .map(|page| {
-                let win = self.win;
-                let label = tr!("store_download.toast.show_in_library");
-                Button::new(ids::STORE_DETAIL_SHOW)
-                    .outline()
-                    .small()
-                    .label(label.clone())
-                    .accessibility_label(label)
-                    .on_click(move |_, window, cx| {
-                        window.close_dialog(cx);
-                        show_in_library(page, win, cx);
-                    })
-            });
+        let show = library_page(self.item.kind).filter(|_| owned).map(|page| {
+            let win = self.win;
+            let label = tr!("store_download.toast.show_in_library");
+            Button::new(ids::STORE_DETAIL_SHOW)
+                .outline()
+                .small()
+                .label(label.clone())
+                .accessibility_label(label)
+                .on_click(move |_, window, cx| {
+                    window.close_dialog(cx);
+                    show_in_library(page, win, cx);
+                })
+        });
         // The mark sits right after the name, then the badge and the button, 8 px apart as
         // v5's row.
         let badge = match (mark, badge, show) {

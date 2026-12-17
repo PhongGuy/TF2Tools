@@ -20,7 +20,7 @@ use crate::library_mark::LibraryMark;
 use crate::pages::common::{badge_rows, card_frame, tag_button};
 use crate::remote_images::RemoteImage;
 use crate::store_detail::OnTag;
-use crate::store_download::download_button;
+use crate::store_download::{ButtonHold, download_button_held};
 use crate::widgets::labelled;
 
 /// v5 shows at most this many tags on a GameBanana card.
@@ -45,8 +45,8 @@ pub type OpenCard = Rc<dyn Fn(&mut Window, &mut App)>;
 /// A GameBanana store card as v5's HUD and crosshair stores draw it: the 16:9 thumbnail (else a
 /// muted area with `placeholder`), the name with a check when `mark` is whole, "by {author}", up
 /// to three tags, likes and views, and `download_button` reading `mark`'s label.
-/// A click on the card calls `open` and the button calls `download`; each tag is a button
-/// handing its text to `on_tag`.
+/// A click on the card calls `open` and the button calls `download`, spinning while `working`;
+/// each tag is a button handing its text to `on_tag`.
 #[expect(
     clippy::too_many_arguments,
     reason = "each argument is a separate part of the card"
@@ -59,6 +59,7 @@ pub fn gamebanana_card(
     placeholder: IconName,
     open: OpenCard,
     download: OpenCard,
+    working: bool,
     on_tag: OnTag,
     window: &mut Window,
     cx: &mut App,
@@ -115,13 +116,19 @@ pub fn gamebanana_card(
     );
     // Only a whole item is owned; a partly held pack still offers its files.
     let in_library = mark == LibraryMark::Whole;
-    let button = download_button(
+    // An owned item's button only opens it, so it promises no start while another downloads.
+    let hold = match (working, in_library) {
+        (true, _) => ButtonHold::Working,
+        (false, true) => ButtonHold::Opens,
+        (false, false) => ButtonHold::Free,
+    };
+    let button = download_button_held(
         kind,
         &card.id,
         mark.icon(),
         mark.label(),
         in_library,
-        false,
+        hold,
         move |window, cx| {
             // Kit buttons let clicks bubble, and the card behind would open the dialog too.
             cx.stop_propagation();
