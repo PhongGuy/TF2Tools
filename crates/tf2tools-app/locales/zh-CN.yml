@@ -2920,6 +2920,7 @@ messages:
     unknown_section: "TF2Tools 无法判断此插件应放在哪里。请将其移除，然后从插件商店重新安装。"
   huds:
     download_gone: "此 HUD 已不在 HUD 商店中。"
+    keep_gone: "此 HUD 已不在 TF2 中。"
   maps:
     read: "TF2Tools 无法读取其地图列表。请重启 TF2Tools，然后重试。"
   logs_tf:

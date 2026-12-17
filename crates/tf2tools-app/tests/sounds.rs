@@ -136,6 +136,23 @@ fn toasts_sit_above_the_idle_player(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn toasts_stay_down_on_an_idle_sounds_page(cx: &mut TestAppContext) {
+    let env = support::env();
+    let s = support::shell_window(cx, &env, found(&env));
+    open_sound_store(cx, &s);
+    let player_top = support::bounds_of(cx, s.win, ids::SOUND_PLAYER)
+        .unwrap()
+        .top();
+    let _page = open_sounds(cx, &s);
+    push_toast(cx, &s);
+    let toast = support::bounds_of(cx, s.win, ids::TOAST).unwrap();
+    assert!(
+        toast.bottom() > player_top,
+        "{toast:?} lifted over a hidden player"
+    );
+}
+
+#[gpui_kit::test]
 fn toasts_sit_above_the_playing_player(cx: &mut TestAppContext) {
     let env = support::env();
     let s = support::shell_window(cx, &env, found(&env));
@@ -563,7 +580,10 @@ fn the_search_sits_beside_add_sound(cx: &mut TestAppContext) {
     let add = support::bounds_of(cx, s.win, ids::SOUNDS_ADD).unwrap();
     assert_eq!(search.center().y, add.center().y, "one row");
     assert!(search.right() <= add.left(), "{search:?} left of {add:?}");
-    assert!(search.size.width <= px(256.));
+    assert!(
+        search.size.width > px(100.) && search.size.width <= px(256.),
+        "{search:?}"
+    );
 }
 
 #[gpui_kit::test]

@@ -1223,7 +1223,10 @@ fn keep_job(s: &Services, tf2: &Tf2Install, folder: &str) -> Result<Done, OpErro
     let mut huds =
         (s.library.external_huds(tf2)).map_err(|e| describe_library(&e).into_op(failed()))?;
     huds.retain(|hud| hud.folder_name() == folder);
-    let name = huds.first().map_or(folder, ExternalHud::name).to_owned();
+    // A card drawn before the folder left TF2 has nothing to copy, so it must not report a keep.
+    let Some(name) = huds.first().map(|hud| hud.name().to_owned()) else {
+        return Err(OpError::core(failed(), tr!("messages.huds.keep_gone")));
+    };
     let plan = ExternalPlan::from_answer(ExternalAnswer::Keep, huds).unwrap_or_default();
     plan.prepare(s, tf2, failed())?;
     Ok((

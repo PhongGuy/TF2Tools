@@ -2923,6 +2923,7 @@ messages:
     unknown_section: "TF2Tools ne sait pas où va cet add-on. Retirez-le, puis réinstallez-le depuis le Magasin d'add-ons."
   huds:
     download_gone: "Ce HUD n'est plus dans le Magasin de HUD."
+    keep_gone: "Ce HUD n'est plus dans TF2."
   maps:
     read: "TF2Tools n'a pas pu lire sa liste de cartes. Redémarrez TF2Tools et réessayez."
   logs_tf:

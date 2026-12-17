@@ -149,9 +149,7 @@ impl SoundsPage {
             load_generation: 0,
             player,
             search,
-            grid: CardGrid::new(ids::SOUNDS_GRID)
-                .with_foot(PLAYER_CLEARANCE)
-                .in_page(scroll.clone()),
+            grid: CardGrid::new(ids::SOUNDS_GRID).in_page(scroll.clone()),
             slots_width: Rc::new(Cell::new(px(1024.))),
             scroll,
             file_drop: FileDrop::default(),
@@ -1093,6 +1091,15 @@ impl SoundsPage {
 }
 
 impl SoundsPage {
+    // Room to keep under the page for the floating player: it shows here only while a sound
+    // plays, so an idle page keeps none.
+    fn player_clearance(&self, cx: &App) -> Pixels {
+        match self.player.read(cx).now_playing() {
+            Some(_) => PLAYER_CLEARANCE,
+            None => px(0.),
+        }
+    }
+
     // The "Your Library" row with the search beside Add Sound, then the grid of sounds whose
     // name holds the search text. The filter is read from the input on every render, so a
     // reload keeps it.
@@ -1154,7 +1161,7 @@ impl SoundsPage {
         };
         let muted = cx.theme().muted_foreground;
         let importing = self.busy == Some(Busy::Import);
-        let floor = CARD_HEIGHT + PLAYER_CLEARANCE;
+        let floor = CARD_HEIGHT + self.player_clearance(cx);
         v_flex()
             .map(|library| fill_unless_grid(library, grid_shown, floor))
             .gap_4()
@@ -1222,6 +1229,7 @@ impl SoundsPage {
 
 impl Render for SoundsPage {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.grid.set_foot(self.player_clearance(cx));
         // The canvas records the slot row's painted width; a change asks for another frame,
         // since a refresh requested while drawing is dropped.
         let measured = Rc::clone(&self.slots_width);

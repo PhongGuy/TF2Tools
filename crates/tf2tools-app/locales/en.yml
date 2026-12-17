@@ -2898,6 +2898,7 @@ messages:
     unknown_section: "TF2Tools can't tell where this add-on goes. Remove it, then install it again from the Add-on Store."
   huds:
     download_gone: "This HUD is no longer in the HUD Store."
+    keep_gone: "This HUD isn't in TF2 any more."
   maps:
     read: "TF2Tools couldn't read its map list. Restart TF2Tools and try again."
   logs_tf:

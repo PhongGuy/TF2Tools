@@ -161,6 +161,47 @@ fn an_external_hud_can_be_kept_in_the_library(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn keeping_a_hud_that_left_tf2_says_so(cx: &mut TestAppContext) {
+    let env = support::env();
+    place_external(&env, "myhud");
+    let s = support::shell_window(cx, &env, found(&env));
+    let _page = open_huds(cx, &s);
+    std::fs::remove_dir_all(env.game.join("tf/custom/myhud")).unwrap();
+    support::click_id(cx, s.win, ids::HUDS_INSTALLED_KEEP);
+    support::wait_real(cx, "the error toast", |cx| {
+        support::present(cx, s.win, ids::TOAST)
+    });
+    assert_eq!(
+        support::label_of(cx, s.win, ids::TOAST).as_deref(),
+        Some("Couldn't keep a copy. This HUD isn't in TF2 any more.")
+    );
+    assert!(s.services.library.list_huds().unwrap().is_empty());
+}
+
+#[gpui_kit::test]
+fn keep_a_copy_waits_out_its_own_copy(cx: &mut TestAppContext) {
+    let env = support::env();
+    place_external(&env, "myhud");
+    let s = support::shell_window(cx, &env, found(&env));
+    let _page = open_huds(cx, &s);
+    // The keep job stays queued until the executor next runs, so this frame lands mid-copy.
+    let (keep, uninstall) = cx
+        .update_window(s.win, |_, w, cx| {
+            w.click(ids::HUDS_INSTALLED_KEEP, cx);
+            w.render_frame(cx);
+            (
+                support::button_disabled(w, ids::HUDS_INSTALLED_KEEP),
+                support::button_disabled(w, ids::HUDS_UNINSTALL),
+            )
+        })
+        .unwrap();
+    assert!(keep && uninstall, "keep {keep}, uninstall {uninstall}");
+    support::wait_real(cx, "the keep toast", |cx| {
+        support::present(cx, s.win, ids::TOAST)
+    });
+}
+
+#[gpui_kit::test]
 fn a_managed_hud_offers_no_keep_a_copy(cx: &mut TestAppContext) {
     let env = support::env();
     let s = support::shell_window(cx, &env, found(&env));
