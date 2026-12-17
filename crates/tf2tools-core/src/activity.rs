@@ -149,7 +149,8 @@ impl LogQuery {
         }
     }
 
-    /// Only rows in `category` or its store category (`<category>_store`), as v5 filters.
+    /// Only rows in `category` or its store category (`<category>_store`), as v5 filters;
+    /// `store` takes every store category, so all store activity shows under it.
     #[must_use]
     pub fn with_category(mut self, category: impl Into<String>) -> Self {
         self.category = Some(category.into());
@@ -212,7 +213,8 @@ impl ActivityLog {
             .read(|conn| {
                 let mut stmt = conn.prepare_cached(
                     "SELECT id, timestamp, level, category, action, message, details FROM logs
-                     WHERE (?1 IS NULL OR category IN (?1, ?1 || '_store'))
+                     WHERE (?1 IS NULL OR category IN (?1, ?1 || '_store')
+                            OR (?1 = 'store' AND category LIKE '%\\_store' ESCAPE '\\'))
                        AND (?2 IS NULL OR level = ?2)
                        AND (?3 IS NULL OR id < ?3)
                      ORDER BY id DESC LIMIT ?4",

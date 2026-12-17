@@ -116,6 +116,9 @@ settings:
     installs: { one: "%{count} Installation gefunden; wähle unten eine aus", other: "%{count} Installationen gefunden; wähle unten eine aus" }
   activity:
     updated: "Einstellungen aktualisiert"
+    tf2_path: "TF2-Ordner auf %{path} gesetzt"
+    tf2_path_failed: "%{path} konnte nicht als TF2-Ordner verwendet werden"
+    language: "Sprache auf %{language} geändert"
 
 updater:
   status:
@@ -3159,11 +3162,13 @@ header:
 
 activity_log:
   clear_all: "Alle löschen"
+  clear_filters: "Filter zurücksetzen"
   cleared: "Logs gelöscht"
   details: "Details"
   empty:
     title: "Keine Logs gefunden"
     hint: "Hier erscheinen Aktivitäten, während du TF2Tools nutzt"
+    filtered: "Keine Logs passen zu diesen Filtern"
   filter:
     all_categories: "Alle Bereiche"
     all_levels: "Alle Typen"

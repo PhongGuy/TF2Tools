@@ -396,8 +396,15 @@ impl LogsPage {
         ))
     }
 
-    fn empty_state(cx: &App) -> impl IntoElement {
+    // An empty log tells the player activity will come; a filter that matches nothing says so
+    // and offers to clear it.
+    fn empty_state(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let muted = cx.theme().muted_foreground;
+        let filtered = self.category.is_some() || self.level.is_some();
+        let title = match filtered {
+            true => tr!("activity_log.empty.filtered"),
+            false => tr!("activity_log.empty.title"),
+        };
         v_flex()
             .items_center()
             .gap_2()
@@ -407,9 +414,34 @@ impl LogsPage {
             .child(labelled(
                 div().text_sm().font_weight(FontWeight::MEDIUM),
                 ids::LOGS_EMPTY,
-                tr!("activity_log.empty.title"),
+                title,
             ))
-            .child(div().text_xs().child(tr!("activity_log.empty.hint")))
+            .when(!filtered, |el| {
+                el.child(div().text_xs().child(tr!("activity_log.empty.hint")))
+            })
+            .when(filtered, |el| {
+                el.child(
+                    Button::new(ids::LOGS_CLEAR_FILTERS)
+                        .outline()
+                        .label(tr!("activity_log.clear_filters"))
+                        .on_click(
+                            cx.listener(|page, _, window, cx| page.clear_filters(window, cx)),
+                        ),
+                )
+            })
+    }
+
+    // Puts both selects back on their "All" rows and loads every row once.
+    fn clear_filters(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        for select in [&self.category_select, &self.level_select] {
+            select.update(cx, |select, cx| {
+                select.set_selected_index(Some(IndexPath::default()), window, cx)
+            });
+        }
+        self.category = None;
+        self.level = None;
+        self.expanded.clear();
+        self.reload(cx);
     }
 
     // Each card reads its row from the page while the list lays out, so a frame builds only
@@ -615,7 +647,7 @@ impl Render for LogsPage {
         let body = if let Some(error) = self.error_line(cx) {
             error.into_any_element()
         } else if self.landed && self.entries.is_empty() {
-            Self::empty_state(cx).into_any_element()
+            self.empty_state(cx).into_any_element()
         } else {
             self.rows(cx).into_any_element()
         };
