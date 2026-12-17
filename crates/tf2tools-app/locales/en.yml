@@ -1206,6 +1206,12 @@ sounds:
     note_replaced_killsound: "The old killsound was replaced without a copy."
     replaced_hitsound: "Replaced a hitsound added outside TF2Tools without keeping it"
     replaced_killsound: "Replaced a killsound added outside TF2Tools without keeping it"
+    description_remove_hitsound: "This removes a hitsound added outside TF2Tools from TF2. TF2Tools has no copy of it, so it can't come back unless you keep one."
+    description_remove_killsound: "This removes a killsound added outside TF2Tools from TF2. TF2Tools has no copy of it, so it can't come back unless you keep one."
+    note_removed_hitsound: "The old hitsound was removed without a copy."
+    note_removed_killsound: "The old killsound was removed without a copy."
+    removed_hitsound: "Removed a hitsound added outside TF2Tools without keeping it"
+    removed_killsound: "Removed a killsound added outside TF2Tools without keeping it"
   badge:
     installed: "Installed"
     none: "None"
