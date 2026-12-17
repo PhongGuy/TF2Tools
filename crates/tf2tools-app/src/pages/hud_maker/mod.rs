@@ -298,6 +298,9 @@ struct Opened {
     // For a HUD copy, the tf folder its files layer over, so a save can reopen them.
     copy_tf: Option<PathBuf>,
     notice: Option<ReopenNotice>,
+    // True for a reopened made HUD whose library copy is out of date: saved changes were left
+    // out, or TF2 updated the files it was built from.
+    resave_due: bool,
     // The added files' bytes of a reopened made HUD, the same files as fonts by source, and the
     // `CustomFontFiles` the HUD lists.
     assets: HudAssets,
@@ -602,6 +605,8 @@ pub struct HudMakerPage {
     // The library HUD Save writes over, and the name it was last saved under.
     saved_hud: Option<HudId>,
     saved_name: String,
+    // True from a reopen that found the library copy out of date until the next save lands.
+    resave_due: bool,
     // While the open HUD is a copy, the tf folder its files layer over.
     copy_tf: Option<PathBuf>,
     // The field's trimmed text, kept by an observer so `can_leave` needs no context.
@@ -771,6 +776,7 @@ impl HudMakerPage {
                 made: None,
                 copy_tf: None,
                 notice: None,
+                resave_due: false,
                 assets: HudAssets::new(),
                 asset_fonts: HashMap::new(),
                 fonts,
@@ -943,6 +949,7 @@ impl HudMakerPage {
             name_error: None,
             saved_hud: None,
             saved_name: String::new(),
+            resave_due: false,
             typed_name: String::new(),
             saving: false,
             saving_as_new: false,
@@ -1088,6 +1095,7 @@ impl HudMakerPage {
                 made: Some((entry.id().clone(), entry.name().to_owned())),
                 copy_tf,
                 notice,
+                resave_due: made.dropped() > 0 || made.tf2_updated(),
                 changes: made.changes().to_vec(),
                 assets: made.assets().clone(),
                 asset_fonts,
@@ -1174,6 +1182,7 @@ impl HudMakerPage {
             Ok(Ok(opened)) => {
                 self.loads = self.loads.wrapping_add(1);
                 self.copy_tf = opened.copy_tf;
+                self.resave_due = opened.resave_due;
                 if let Some((id, name)) = opened.made {
                     self.name
                         .update(cx, |input, cx| input.set_value(&name, window, cx));
@@ -3037,9 +3046,11 @@ impl HudMakerPage {
     }
 
     // True when the library HUD matches the editor exactly, the name included, so Save has
-    // nothing to write and Install has the very HUD on screen. A HUD never saved is no match.
+    // nothing to write and Install has the very HUD on screen. A HUD never saved is no match,
+    // nor is one whose reopen found the library copy out of date.
     fn saved_unchanged(&self, cx: &gpui_kit::App) -> bool {
         self.saved_hud.is_some()
+            && !self.resave_due
             && self.editor().is_some_and(|e| !e.is_dirty())
             && self.trimmed_name(cx) == self.saved_name
     }
@@ -3161,6 +3172,7 @@ impl HudMakerPage {
                                 page.land_saved_files(pristine, shown, &sent_choices_land);
                             }
                             page.saved_hud = Some(id);
+                            page.resave_due = false;
                             page.name_error = None;
                             if page.history_open {
                                 page.read_snapshots(cx);
