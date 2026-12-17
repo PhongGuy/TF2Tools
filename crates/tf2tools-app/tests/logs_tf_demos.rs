@@ -276,11 +276,8 @@ fn download_demo_saves_it_where_the_player_chose(cx: &mut TestAppContext) {
     assert!(said.starts_with("Demo downloaded"), "{said}");
     assert_eq!(std::fs::read(&path).unwrap(), demo);
     // The name keeps demos.tf's own, stamped with the demo's time on this computer's clock.
-    let suggested = tf2tools_app::pages::logs_tf::text::demo_file_name(
-        DEMO_NAME,
-        DEMO_ID,
-        SIXES_DATE + 60,
-    );
+    let suggested =
+        tf2tools_app::pages::logs_tf::text::demo_file_name(DEMO_NAME, DEMO_ID, SIXES_DATE + 60);
     assert!(suggested.ends_with("-cp_gullywash_f9.dem"), "{suggested}");
     assert_eq!(d.picker.suggested(), [suggested]);
     assert_eq!(d.picker.asked(), [PickKind::Demo]);
