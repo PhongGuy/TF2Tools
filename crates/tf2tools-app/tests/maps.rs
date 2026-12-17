@@ -6,7 +6,7 @@ use crate::support;
 use gpui_kit::{AppContext as _, Entity, TestAppContext, px};
 use tf2tools_app::ids;
 use tf2tools_app::pages::maps::model::MapSort;
-use tf2tools_app::pages::maps::{MapListSource, MapsPage};
+use tf2tools_app::pages::maps::{MapListSource, MapsPage, MapsSource};
 use tf2tools_app::services::Tf2State;
 use tf2tools_app::shell::route::Page;
 use tf2tools_core::{LogLevel, MapState, Tf2Install};
@@ -378,16 +378,22 @@ fn the_serveme_rows_keep_their_place_across_a_source_round_trip(cx: &mut TestApp
     let before = past_top(cx, &page);
     assert!(before > px(0.));
 
-    support::click_id(cx, s.win, ids::store_source_chip(Page::Maps, "all"));
-    support::settle(cx, s.win);
+    // The chips have scrolled out of view with the page, so the source is switched directly.
+    let show = |cx: &mut TestAppContext, source: MapsSource| {
+        cx.update_window(s.win, |_, window, cx| {
+            page.update(cx, |p, cx| p.select_source(source, window, cx))
+        })
+        .unwrap();
+        support::settle(cx, s.win);
+    };
+    show(cx, MapsSource::All);
     let all = cx.update(|cx| {
         let page = page.read(cx);
         page.all().expect("All").grid().scrolled_past_top()
     });
     assert_eq!(all, px(0.), "All opens at its own place, the top");
 
-    support::click_id(cx, s.win, ids::store_source_chip(Page::Maps, "serveme"));
-    support::settle(cx, s.win);
+    show(cx, MapsSource::Serveme);
     assert_eq!(past_top(cx, &page), before);
     assert!(support::present(cx, s.win, ids::map_row("bulk_0300")));
 }
