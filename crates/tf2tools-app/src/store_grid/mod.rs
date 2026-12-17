@@ -1068,12 +1068,14 @@ impl StoreGrid {
     }
 
     // The search box, the Favorites toggle and the tag chip, as one group so the count stays
-    // right; a grid without search keeps the toggle.
+    // right; a grid without search keeps the toggle. A narrow page wraps the chip under them
+    // instead of squeezing its text away.
     fn search_with_tag(&self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         h_flex()
             .gap_2()
             .items_center()
             .min_w_0()
+            .flex_wrap()
             .when(self.config.search, |row| row.child(self.search_box(cx)))
             .child(self.favorites_toggle(cx))
             .children(self.tag_chip(window, cx))

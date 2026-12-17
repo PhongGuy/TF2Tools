@@ -46,6 +46,8 @@ use crate::widgets::search::search_input;
 use crate::widgets::store_error::store_error_line;
 
 const KIND: StoreKind = StoreKind::CuratedHuds;
+// Below this window width the filter row has no room for Favorites.
+const NARROW_WINDOW: Pixels = px(1100.);
 /// v5's placeholder count while the store loads or a sync fills it.
 const SKELETON_CARDS: usize = 8;
 /// The 24 px top padding plus v5's gap-6 body of name block, flags and button under a card's
@@ -448,8 +450,19 @@ impl CuratedTab {
     }
 
     // v5's toolbar: count and search, then OS toggles, prereleases, Clear and More filters.
-    fn toolbar(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    fn toolbar(&self, narrow: bool, cx: &mut Context<Self>) -> impl IntoElement {
         let muted = cx.theme().muted_foreground;
+        // Favorites belongs to the filter row; a narrow window has no room for it there, so it
+        // moves up beside the search box, where the other stores keep theirs.
+        let favorites = favorites_toggle(ids::store_favorites_filter(KIND), self.favorites_only)
+            // Clear and More's height, so the filter row keeps v5's.
+            .h_8()
+            .on_click(cx.listener(|tab, _, _, cx| tab.set_favorites_only(!tab.favorites_only, cx)));
+        let (by_search, by_filters) = if narrow {
+            (Some(favorites), None)
+        } else {
+            (None, Some(favorites))
+        };
         let count = if self.loaded {
             count_label(self.shown.len(), self.huds.len())
         } else {
@@ -490,14 +503,29 @@ impl CuratedTab {
                     .justify_between()
                     .gap_4()
                     .child(
-                        div()
-                            .id(ids::STORE_SEARCH)
-                            .test_support()
-                            .w(px(288.))
+                        h_flex()
+                            .flex_1()
+                            .min_w_0()
+                            .gap_2()
+                            .items_center()
                             .child(
-                                search_input(&self.search, ids::STORE_SEARCH_CLEAR, muted, cx)
-                                    .h_9(),
-                            ),
+                                div()
+                                    .id(ids::STORE_SEARCH)
+                                    .test_support()
+                                    .flex_1()
+                                    .min_w(px(160.))
+                                    .max_w(px(288.))
+                                    .child(
+                                        search_input(
+                                            &self.search,
+                                            ids::STORE_SEARCH_CLEAR,
+                                            muted,
+                                            cx,
+                                        )
+                                        .h_9(),
+                                    ),
+                            )
+                            .children(by_search),
                     )
                     .child(labelled(
                         div().text_sm().text_color(muted),
@@ -546,19 +574,7 @@ impl CuratedTab {
                                 h_flex()
                                     .ml_auto()
                                     .gap_2()
-                                    .child(
-                                        favorites_toggle(
-                                            ids::store_favorites_filter(KIND),
-                                            self.favorites_only,
-                                        )
-                                        // Clear and More's height, so the filter row keeps v5's.
-                                        .h_8()
-                                        .on_click(
-                                            cx.listener(|tab, _, _, cx| {
-                                                tab.set_favorites_only(!tab.favorites_only, cx)
-                                            }),
-                                        ),
-                                    )
+                                    .children(by_filters)
                                     // v5 offers Clear only under hasActiveFilters; Favorites counts.
                                     // Without a filter an unseen stand-in keeps its room, so
                                     // Favorites never moves.
@@ -992,7 +1008,7 @@ impl Render for CuratedTab {
                 ids::HUD_STORE_CURATED_SOURCE,
                 tr!("hud_store.curated.source"),
             ))
-            .child(self.toolbar(cx))
+            .child(self.toolbar(viewport_width < NARROW_WINDOW, cx))
             .children(self.error_line(cx))
             .child(
                 fill_unless_grid(div().relative(), grid_shown, floor)

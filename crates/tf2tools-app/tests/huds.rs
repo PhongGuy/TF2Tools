@@ -1002,3 +1002,41 @@ fn escape_and_the_clear_button_empty_the_search(cx: &mut TestAppContext) {
         "clearing shows every HUD again"
     );
 }
+
+// At 800x600 a card is about 216 px wide: the link, profile menu and badge take a row of their
+// own, so the name gets the card's whole width.
+#[gpui_kit::test]
+fn at_800_by_600_a_hud_name_has_the_cards_width(cx: &mut TestAppContext) {
+    let env = support::env();
+    let s = support::shell_window(cx, &env, found(&env));
+    seed(&s.services, &env, "7hud-extended", Provenance::Local);
+    cx.simulate_window_resize(
+        s.win,
+        gpui_kit::size(gpui_kit::px(800.), gpui_kit::px(600.)),
+    );
+    let _page = revisit(cx, &s);
+    let card = support::bounds_of(cx, s.win, ids::hud_card("7hud-extended")).unwrap();
+    let badge = support::bounds_of(cx, s.win, ids::hud_badge("7hud-extended")).unwrap();
+    let install = support::bounds_of(cx, s.win, ids::hud_install("7hud-extended")).unwrap();
+    let delete = support::bounds_of(cx, s.win, ids::hud_delete("7hud-extended")).unwrap();
+    assert!(
+        card.size.width < gpui_kit::px(240.),
+        "a narrow card: {card:?}"
+    );
+    // A local card's text height plus the marks' row and its gap.
+    assert_eq!(card.size.height, gpui_kit::px(136. + 32. + 4.));
+    // The badge row is the card's first; the action row still ends inside the card.
+    assert!(
+        badge.bottom() <= card.top() + gpui_kit::px(24. + 32.),
+        "{badge:?}"
+    );
+    assert!(
+        badge.right() <= card.right() - gpui_kit::px(23.),
+        "{badge:?}"
+    );
+    assert!(install.bottom() <= card.bottom() && install.right() <= card.right());
+    assert!(
+        delete.left() >= card.left() + gpui_kit::px(23.),
+        "{delete:?}"
+    );
+}

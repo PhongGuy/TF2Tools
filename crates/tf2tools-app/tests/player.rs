@@ -341,3 +341,11 @@ fn toggle_with_on_the_playing_key_stops_without_starting_a_load(cx: &mut TestApp
     assert_eq!(playing(cx, &h), None);
     assert_eq!(h.audio.calls().last(), Some(&AudioCall::Stop));
 }
+
+#[gpui_kit::test]
+fn the_idle_player_is_narrower_in_a_small_window(cx: &mut TestAppContext) {
+    let h = host(cx, 50);
+    cx.simulate_window_resize(h.win, gpui_kit::size(px(800.), px(600.)));
+    let card = support::bounds_of(cx, h.win, ids::SOUND_PLAYER).unwrap();
+    assert_eq!((card.size.width, card.size.height), (px(176.), px(42.)));
+}
