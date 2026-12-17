@@ -66,7 +66,7 @@ pub struct CardBadge {
 
 impl CardBadge {
     /// The offer's badge in the current language, for the offers `GbAddonOffer::badge` names:
-    /// "Update" in the accent, or "Installed".
+    /// "Update" in the accent, or "In TF2".
     pub fn of_offer(offer: GbAddonOffer) -> Option<Self> {
         let text = match offer {
             GbAddonOffer::Update => tr!("addon_store.badge.update"),
@@ -80,7 +80,7 @@ impl CardBadge {
     }
 }
 
-/// A GameBanana add-on card: thumbnail, name (tagged with `badge`, "Installed" or "Update",
+/// A GameBanana add-on card: thumbnail, name (tagged with `badge`, "In TF2" or "Update",
 /// when given, else "Outdated" when obsolete), author and likes. A click calls `open`;
 /// with `reveal`, a "Mature" cover hides the thumbnail and a click on the cover calls
 /// `reveal` instead. A `star` rides the thumbnail's top right corner. With `on_tag`, a row of

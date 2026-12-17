@@ -3,7 +3,7 @@ settings:
     title: "Язык"
     description: "Язык, на котором TF2Tools показывает текст"
     note: "Ещё не переведённые части TF2Tools остаются на английском."
-    preview: "%{name} (предварительная версия)"
+    preview: "%{name} (бета)"
   app_updates:
     title: "Обновления приложения"
     version: "Текущая версия: v%{version}"

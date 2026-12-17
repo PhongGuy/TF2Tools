@@ -898,7 +898,7 @@ pub const ADDON_DETAIL_OUTDATED: &str = "addon-detail-outdated";
 pub const ADDON_DETAIL_BODY: &str = "addon-detail-body";
 /// The scrollbar beside `ADDON_DETAIL_BODY`.
 pub const ADDON_DETAIL_SCROLLBAR: &str = "addon-detail-scrollbar";
-/// The add-on detail's Install, Update, "Install again" or "Installed" button.
+/// The add-on detail's Install, Update, "Install again" or "In TF2" button.
 pub const ADDON_DETAIL_INSTALL: &str = "addon-detail-install";
 /// The add-on detail's download progress, labelled with its text.
 pub const ADDON_DETAIL_PROGRESS: &str = "addon-detail-progress";
@@ -1708,7 +1708,7 @@ pub fn hud_install(folder: &str) -> ElementId {
     keyed("hud-install", folder)
 }
 
-/// The disabled "Installed" mark that takes Install's place on the active HUD's card.
+/// The disabled "In TF2" mark that takes Install's place on the active HUD's card.
 pub fn hud_active(folder: &str) -> ElementId {
     keyed("hud-active", folder)
 }
@@ -1864,7 +1864,7 @@ pub fn sound_slot(kind: SoundKind) -> ElementId {
     keyed("sound-slot", kind.name())
 }
 
-/// A slot's status badge, labelled "Installed" or "None".
+/// A slot's status badge, labelled "In TF2" or "None".
 pub fn sound_slot_status(kind: SoundKind) -> ElementId {
     keyed("sound-slot-status", kind.name())
 }
@@ -3084,7 +3084,7 @@ pub const MAPS_GB_SEARCH_CLEAR: &str = "maps-gb-search-clear";
 pub const MAPS_GB_SORT: &str = "maps-gb-sort";
 /// Wraps the GameBanana maps gamemode select.
 pub const MAPS_GB_GAMEMODE: &str = "maps-gb-gamemode";
-/// Wraps the GameBanana maps Show select ("All maps" or "Installed").
+/// Wraps the GameBanana maps Show select ("All maps" or "In TF2").
 pub const MAPS_GB_SHOW: &str = "maps-gb-show";
 /// The GameBanana maps card grid.
 pub const MAPS_GB_GRID: &str = "maps-gb-grid";
@@ -3692,7 +3692,7 @@ pub fn map_remove(name: &str) -> ElementId {
     keyed("map-remove", name)
 }
 
-/// A row's state, labelled "Downloaded" or "In game": "map-state:<name>".
+/// A row's state, labelled "In TF2": "map-state:<name>".
 pub fn map_state(name: &str) -> ElementId {
     keyed("map-state", name)
 }
@@ -3727,7 +3727,7 @@ pub fn addon_gb_card_outdated(section: &str, id: GbId) -> ElementId {
     keyed("addon-gb-card-outdated", &format!("{section}:{id}"))
 }
 
-/// A GameBanana add-on card's "Installed" or "Update" badge: "addon-gb-card-badge:<section>:<id>".
+/// A GameBanana add-on card's "In TF2" or "Update" badge: "addon-gb-card-badge:<section>:<id>".
 pub fn addon_gb_card_badge(section: &str, id: GbId) -> ElementId {
     keyed("addon-gb-card-badge", &format!("{section}:{id}"))
 }
@@ -3782,7 +3782,7 @@ pub fn addons_gb_open(id: GbId) -> ElementId {
     keyed("addons-gb-open", &id.to_string())
 }
 
-/// The card's state tag ("No longer on GameBanana", "Update available" or "Not installed"),
+/// The card's state tag ("No longer on GameBanana", "Update available" or "Not in TF2"),
 /// absent when installed and current: "addons-gb-tag:<id>".
 pub fn addons_gb_tag(id: GbId) -> ElementId {
     keyed("addons-gb-tag", &id.to_string())

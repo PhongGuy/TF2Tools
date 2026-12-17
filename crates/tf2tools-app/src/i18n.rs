@@ -994,7 +994,7 @@ mod tests {
         "graphics.module.sprays.label",
         "graphics.module.vsync.label",
         "graphics.not_set_short",
-        // "Zoom" is the language's own loanword for a picture's close-up.
+        "Zoom",
         "graphics.pictures.zoom",
         "graphics.preset.ultra.label",
         "graphics.value.anim",
@@ -1085,6 +1085,13 @@ mod tests {
         "sounds.menu.hitsound_in",
         "sounds.menu.killsound_in",
         "store_grid.tag",
+        "addon_store.badge.installed",
+        "maps.badge.downloaded",
+        "maps.badge.in_game",
+        "maps.badge.installed",
+        "maps.gb.show.installed",
+        "huds.button.installed",
+        "sounds.badge.installed",
     ];
 
     #[test]

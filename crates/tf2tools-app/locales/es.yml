@@ -300,7 +300,7 @@ common:
     progress_no_total: "Descargando... %{done}"
   duration:
     played_minutes: "%{minutes} min"
-    played_under_minute: "<1\u00A0min"
+    played_under_minute: "<1 min"
     played_hours_minutes: "%{hours} h %{minutes} min"
     minutes: "%{minutes} min"
     hours: "%{hours} h"

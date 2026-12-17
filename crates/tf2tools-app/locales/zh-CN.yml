@@ -991,7 +991,7 @@ crosshairs_page:
       named: "应用到所有兵种的%{slot}武器"
     default: "默认"
     mixed: "混合"
-    not_in_tf2: "未写入 TF2"
+    not_in_tf2: "不在 TF2 中"
     legend_not_in_tf2: "尚未写入 TF2。在你下次更改前，TF2 会保留这些武器原来的准星"
   details:
     title:

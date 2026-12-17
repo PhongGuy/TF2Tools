@@ -112,6 +112,21 @@ fn picking_russian_switches_settings_at_once_and_saves_it(cx: &mut TestAppContex
 }
 
 #[test]
+fn the_preview_mark_is_in_the_language_being_read() {
+    let label = |code: &str| {
+        let language = i18n::LANGUAGES.iter().find(|l| l.code == code).unwrap();
+        language.label().to_string()
+    };
+    let german = LocaleGuard::switch("de");
+    assert_eq!(label("ru"), "Русский (Vorschau)");
+    assert_eq!(label("de"), "Deutsch (Vorschau)");
+    assert_eq!(label("en"), "English");
+    drop(german);
+    let _english = LocaleGuard::switch("en");
+    assert_eq!(label("ru"), "Русский (preview)");
+}
+
+#[test]
 fn russian_counts_take_their_plural_forms() {
     let _guard = LocaleGuard::switch("ru");
     let hours = [
