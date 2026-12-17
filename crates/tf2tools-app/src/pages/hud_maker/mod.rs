@@ -3228,7 +3228,8 @@ impl HudMakerPage {
     // The name field with the taken-name line under it, then Save, which waits for a change to
     // save, and Install; both wait for a running save or install. Each is its own item in the
     // toolbar's row, so a narrow toolbar wraps between them.
-    fn save_row(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
+    // In the toolbar's row the name is `flexible`; in the More menu's column it keeps its width.
+    fn save_row(&self, flexible: bool, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let name = self.trimmed_name(cx);
         let error = self
             .name_error
@@ -3244,13 +3245,16 @@ impl HudMakerPage {
                     .child(line.clone())
             });
         let saving_over = self.saving && !self.saving_as_new;
-        // The name asks the row for its least width and grows into what is left, so it gives
-        // way before the zoom and overflow menus wrap.
+        // A flexible name asks the row for its least width and grows into what is left, so it
+        // gives way before the zoom and overflow menus wrap.
         let name_field = v_flex()
-            .flex_grow(1.)
-            .flex_basis(NAME_MIN)
-            .min_w(NAME_MIN)
-            .max_w(NAME_MAX)
+            .when(flexible, |el| {
+                el.flex_grow(1.)
+                    .flex_basis(NAME_MIN)
+                    .min_w(NAME_MIN)
+                    .max_w(NAME_MAX)
+            })
+            .when(!flexible, |el| el.w(NAME_MAX))
             .gap_1()
             .child(
                 div()
@@ -4245,7 +4249,7 @@ impl HudMakerPage {
             .child(h_flex().gap_1().children(history))
             .children(
                 (!self.toolbar_compact())
-                    .then(|| self.save_row(cx))
+                    .then(|| self.save_row(true, cx))
                     .into_iter()
                     .flatten(),
             )

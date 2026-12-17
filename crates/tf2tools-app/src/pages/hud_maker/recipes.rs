@@ -398,7 +398,7 @@ impl HudMakerPage {
             .items_start()
             .children(
                 self.toolbar_compact()
-                    .then(|| self.save_row(cx))
+                    .then(|| self.save_row(false, cx))
                     .into_iter()
                     .flatten(),
             )

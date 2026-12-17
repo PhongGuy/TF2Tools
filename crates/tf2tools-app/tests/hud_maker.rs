@@ -4151,6 +4151,16 @@ fn a_narrow_toolbar_keeps_the_save_row_in_the_more_menu(cx: &mut TestAppContext)
             "{id} {b:?} in the toolbar {bar:?}"
         );
     }
+    // In the menu's column the name keeps its full width and the height of one input row.
+    let name = bounds(cx, &s, ids::HUD_MAKER_NAME).size;
+    assert_eq!(name.width, px(200.), "the name in More is {name:?}");
+    assert_eq!(name.height, px(32.), "the name in More is {name:?}");
+    let save = bounds(cx, &s, ids::HUD_MAKER_SAVE);
+    let field = bounds(cx, &s, ids::HUD_MAKER_NAME);
+    assert!(
+        save.top() - field.bottom() <= px(16.),
+        "Save {save:?} sits far under the name {field:?}"
+    );
     support::press(cx, s.win, "escape");
     resize(cx, &s, 1280., 800.);
     let bar = bounds(cx, &s, ids::HUD_MAKER_TOOLBAR);
