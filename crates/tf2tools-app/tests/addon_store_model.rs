@@ -54,7 +54,7 @@ fn labels_read_as_v5() {
     ]
     .map(AddonState::label)
     .into();
-    assert_eq!(labels, ["Download", "In Library", "Installed", "Update"]);
+    assert_eq!(labels, ["Download", "In Library", "In TF2", "Update"]);
     assert!(AddonState::Download.is_action() && AddonState::Update.is_action());
     assert!(!AddonState::Installed.is_action() && !AddonState::InLibrary.is_action());
     assert_eq!(downloads_label(0), "0 downloads");

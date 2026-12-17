@@ -28,6 +28,7 @@ settings:
     title: "Sprache"
     description: "Die Sprache, in der TF2Tools seine Texte anzeigt"
     note: "Noch nicht übersetzte Teile von TF2Tools erscheinen auf Englisch."
+    preview: "%{name} (Vorschau)"
   app_updates:
     title: "App-Updates"
     version: "Aktuelle Version: v%{version}"
@@ -305,6 +306,7 @@ common:
     progress_no_total: "Wird heruntergeladen... %{done}"
   duration:
     played_minutes: "%{minutes} Min."
+    played_under_minute: "<1 Min."
     played_hours_minutes: "%{hours} Std. %{minutes} Min."
     minutes: "%{minutes} Min."
     hours: "%{hours} Std."
@@ -332,7 +334,7 @@ addon_store:
     outdated: "Veraltet"
   badge:
     update: "Update"
-    installed: "Installiert"
+    installed: "In TF2"
   info: "Diese Add-ons funktionieren am besten mit einer installierten mastercomfig-Voreinstellung. Lade Add-ons in deine Bibliothek herunter und installiere sie dann auf der Add-ons-Seite."
   heading: "mastercomfig-Add-ons für Leistung und Komfort"
   no_tf2: "Lege den TF2-Ordner in den Einstellungen fest, um Add-ons zu installieren."
@@ -727,12 +729,12 @@ maps:
     none: "Noch keine Karten. Drücke Neu laden, um die Liste von serveme.tf zu holen."
     no_match: "Keine Karten passen zu deiner Suche"
   badge:
-    downloaded: "Heruntergeladen"
-    in_game: "Schon in TF2"
+    downloaded: "In TF2"
+    in_game: "In TF2"
     gone: "Nicht mehr auf GameBanana"
-    not_installed: "Nicht installiert"
+    not_installed: "Nicht in TF2"
     update: "Update"
-    installed: "Installiert"
+    installed: "In TF2"
   button:
     refresh: "Neu laden"
     refreshing: "Wird neu geladen..."
@@ -756,7 +758,7 @@ maps:
       newest: "Neueste"
     show:
       all: "Alle Karten"
-      installed: "Installiert"
+      installed: "In TF2"
     hint:
       search: "Probiere eine andere Suche."
       gamemode: "Probiere einen anderen Spielmodus."
@@ -843,7 +845,7 @@ profiles:
     addons: { help: "Welche Add-ons an sind.", leave: "Dieses Profil lässt deine Add-ons beim Anwenden in Ruhe.", none: "Schaltet alle Add-ons aus." }
   card:
     line: "%{slot}: %{text}"
-    leave: "Bleibt, wie es ist"
+    leave: "So lassen"
     hud_none: "Das HUD von TF2"
     sounds: "Treffer: %{hit}, Kill: %{kill}"
     tf2_default: "Von TF2"
@@ -1200,7 +1202,7 @@ huds:
     visit: "Seite besuchen"
     delete: "Aus Bibliothek löschen"
     install: "Installieren"
-    installed: "Installiert"
+    installed: "In TF2"
     add_to_profile: "Zum Profil hinzufügen"
   card:
     update_available: "Update verfügbar"
@@ -1270,7 +1272,7 @@ sounds:
     removed_hitsound: "Außerhalb von TF2Tools hinzugefügten Hitsound ohne Kopie entfernt"
     removed_killsound: "Außerhalb von TF2Tools hinzugefügten Killsound ohne Kopie entfernt"
   badge:
-    installed: "Installiert"
+    installed: "In TF2"
     none: "Keiner"
   button:
     play: "Abspielen"
@@ -1321,7 +1323,7 @@ addons:
   no_tf2: "Lege den TF2-Ordner in den Einstellungen fest, um Add-ons zu verwalten."
   count:
     none: "Keine Add-ons in der Bibliothek"
-    some: "%{library} in der Bibliothek, %{installed} installiert"
+    some: "%{library} in der Bibliothek, %{installed} in TF2"
   heading:
     installed: "Installierte Add-ons"
     library: "Bibliothek"
@@ -1350,7 +1352,7 @@ addons:
   badge:
     gone: "Nicht mehr auf GameBanana"
     update_available: "Update verfügbar"
-    not_installed: "Nicht installiert"
+    not_installed: "Nicht in TF2"
   card:
     by: "von %{author}"
   toast:

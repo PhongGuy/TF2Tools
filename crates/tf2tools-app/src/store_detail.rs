@@ -705,7 +705,10 @@ impl Render for StoreDetail {
                 labelled(
                     div().text_sm().text_color(cx.theme().muted_foreground),
                     ids::STORE_DETAIL_AUTHOR,
-                    tr!("addon_store.card.by", author = a),
+                    tr!(
+                        "addon_store.card.by",
+                        author = crate::i18n::format::credit(&a)
+                    ),
                 )
             });
         // The progress covers the file rows in place, so nothing under them moves.

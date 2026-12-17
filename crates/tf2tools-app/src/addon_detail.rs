@@ -598,7 +598,10 @@ impl Render for AddonDetail {
         let author = div()
             .text_sm()
             .text_color(muted)
-            .child(tr!("addon_store.card.by", author = author))
+            .child(tr!(
+                "addon_store.card.by",
+                author = crate::i18n::format::credit(&author)
+            ))
             .into_any_element();
         gallery_keys(v_flex(), &self.focus, &self.carousel)
             .id(ids::ADDON_DETAIL)

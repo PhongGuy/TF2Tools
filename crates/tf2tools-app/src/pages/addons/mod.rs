@@ -15,7 +15,7 @@ use gpui_kit::component::{
 };
 use gpui_kit::{
     AnyElement, AnyWindowHandle, App, AsyncApp, Context, ElementId, Entity, EventEmitter,
-    FontWeight, InteractiveElement as _, IntoElement, ParentElement, Render, ScrollHandle,
+    FontWeight, InteractiveElement as _, IntoElement, ParentElement, Pixels, Render, ScrollHandle,
     SharedString, StatefulInteractiveElement as _, Styled, Subscription, TestSupportExt as _,
     WeakEntity, Window, div, px,
 };
@@ -40,10 +40,9 @@ use crate::shell::confirm::{Confirm, confirm};
 use crate::shell::route::{NavigateTo, Page};
 use crate::shell::toast::{ToastKind, toast, toast_error};
 use crate::store_download::StoreDownloads;
-use crate::widgets::Named as _;
-use crate::widgets::card_grid::{SHELL_CHROME_WIDTH, columns_for, stretch_rows};
-use crate::widgets::labelled;
+use crate::widgets::card_grid::{SHELL_CHROME_WIDTH, cell_width, columns_for, stretch_rows};
 use crate::widgets::scroll::scroll_area;
+use crate::widgets::{Named as _, label_or_named, labelled};
 use model::{AddonAction, actions, count_line, movement_off, movement_on_text, needs_tf2};
 
 /// The Addons page. Built fresh on each visit; it reloads when TF2's state or the library changes.
@@ -354,12 +353,15 @@ impl AddonsPage {
 
     // The mastercomfig addons when there are any: "Installed Add-ons" (or its empty card), then
     // "Your Library" when anything is left over. Then the GameBanana add-ons, when any.
-    fn sections(&self, columns: usize, cx: &mut Context<Self>) -> AnyElement {
+    fn sections(&self, columns: usize, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let rest = self.is_any_busy(cx);
+        let card = cell_width(window.viewport_size().width - SHELL_CHROME_WIDTH, columns);
         let gb = self.gb.clone();
         let any_gb = gamebanana::shown(gb.read(cx).entries()).next().is_some();
-        let gb_section = any_gb.then(|| gamebanana::gb_section(&gb, columns, rest, cx));
-        let mastercomfig = (!self.addons.is_empty()).then(|| self.mastercomfig(columns, cx));
+        let gb_section =
+            any_gb.then(|| gamebanana::gb_section(&gb, columns, card, rest, window, cx));
+        let mastercomfig =
+            (!self.addons.is_empty()).then(|| self.mastercomfig(columns, card, window, cx));
         v_flex()
             .gap_6()
             .children(mastercomfig)
@@ -367,8 +369,15 @@ impl AddonsPage {
             .into_any_element()
     }
 
-    fn mastercomfig(&self, columns: usize, cx: &mut Context<Self>) -> AnyElement {
+    fn mastercomfig(
+        &self,
+        columns: usize,
+        card: Pixels,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let state = CardState {
+            card,
             rest: self.is_any_busy(cx),
             has_tf2: tf2_state(cx).read(cx).install().is_some(),
             installing: self
@@ -391,7 +400,7 @@ impl AddonsPage {
             .py_8()
             .into_any_element()
         } else {
-            rows(&installed, columns, &state, cx)
+            rows(&installed, columns, &state, window, cx)
         };
         v_flex()
             .gap_6()
@@ -404,7 +413,7 @@ impl AddonsPage {
                 section(
                     ids::ADDONS_LIBRARY,
                     tr!("addons.heading.library"),
-                    rows(&library, columns, &state, cx),
+                    rows(&library, columns, &state, window, cx),
                 )
             }))
             .into_any_element()
@@ -535,7 +544,7 @@ impl Render for AddonsPage {
                 self.empty_library(cx)
             } else {
                 let columns = columns_for(window.viewport_size().width - SHELL_CHROME_WIDTH);
-                self.sections(columns, cx)
+                self.sections(columns, window, cx)
             }
         });
         let content = v_flex()
@@ -611,17 +620,20 @@ fn rows(
     addons: &[&AddonEntry],
     columns: usize,
     state: &CardState,
+    window: &Window,
     cx: &mut Context<AddonsPage>,
 ) -> AnyElement {
     let cards = addons
         .iter()
-        .map(|addon| addon_card(addon, state, cx))
+        .map(|addon| addon_card(addon, state, window, cx))
         .collect();
     stretch_rows(cards, columns)
 }
 
 /// What every card's buttons depend on beyond the addon itself.
 struct CardState {
+    /// One card's width in the grid, which decides what its header and footer have room for.
+    card: Pixels,
     /// v5's `isAnyBusy`: every addon button rests.
     rest: bool,
     has_tf2: bool,
@@ -648,9 +660,27 @@ impl CardState {
     }
 }
 
+/// Below this card width the installed tag goes under the name, so the name keeps the row.
+pub(super) const ROOMY_CARD: Pixels = px(240.);
+
+/// The label width each of a footer's `labelled` buttons has on a card `card` wide, beside
+/// `icons` icon-only buttons; a label wider than this goes icon-only, so the row stays inside.
+pub(super) fn footer_label_budget(card: Pixels, labelled: usize, icons: usize) -> Pixels {
+    // The card's side padding, the row's gaps, a 32 px square per icon button, and a labelled
+    // button's own icon, gap and padding.
+    let (padding, gap, square, chrome) = (px(48.), px(8.), px(32.), px(52.));
+    let gaps = gap * (labelled + icons).saturating_sub(1) as f32;
+    (card - padding - gaps - square * icons as f32) / labelled.max(1) as f32 - chrome
+}
+
 // v5's library AddonCard: name with a check when installed and current, the installed tag,
 // the description, then the footer buttons `model::actions` picks for its state.
-fn addon_card(addon: &AddonEntry, state: &CardState, cx: &mut Context<AddonsPage>) -> AnyElement {
+fn addon_card(
+    addon: &AddonEntry,
+    state: &CardState,
+    window: &Window,
+    cx: &mut Context<AddonsPage>,
+) -> AnyElement {
     let (danger, primary, muted, theme_fg, border) = {
         let theme = cx.theme();
         (
@@ -666,6 +696,16 @@ fn addon_card(addon: &AddonEntry, state: &CardState, cx: &mut Context<AddonsPage
     let (installed, update) = (addon.is_installed(), addon.update_available());
     let footer = actions(installed, update);
     let beside_update = footer.contains(&AddonAction::Update);
+    // Delete is always an icon, and so is Uninstall beside Update; the rest carry labels
+    // while the card has room for them.
+    let icons = footer
+        .iter()
+        .filter(|&&a| a == AddonAction::Delete || (a == AddonAction::Uninstall && beside_update))
+        .count();
+    let budget = footer_label_budget(state.card, footer.len() - icons, icons);
+    let worded = |button: Button, text: SharedString| {
+        label_or_named(button.flex_1(), text, budget, window, cx)
+    };
     let disabled =
         |action: AddonAction| state.rest || (needs_tf2(action, installed) && !state.has_tf2);
     // Each handler gets its own copy of the addon's names, as the listener outlives this render.
@@ -695,21 +735,22 @@ fn addon_card(addon: &AddonEntry, state: &CardState, cx: &mut Context<AddonsPage
         None => footer
             .iter()
             .map(|&action| match action {
-                AddonAction::Update => Button::new(ids::addon_update(name))
-                    .primary()
-                    .flex_1()
-                    .icon(IconName::RefreshCw)
-                    .label(tr!("addons.button.update"))
-                    .disabled(disabled(action))
-                    .on_click(on(action))
-                    .into_any_element(),
+                AddonAction::Update => worded(
+                    Button::new(ids::addon_update(name))
+                        .primary()
+                        .icon(IconName::RefreshCw),
+                    tr!("addons.button.update"),
+                )
+                .disabled(disabled(action))
+                .on_click(on(action))
+                .into_any_element(),
                 AddonAction::Install => {
-                    let button = Button::new(ids::addon_install(name))
-                        .flex_1()
-                        .icon(IconName::Download)
-                        .label(tr!("addons.button.install"))
-                        .disabled(disabled(action))
-                        .on_click(on(action));
+                    let button = worded(
+                        Button::new(ids::addon_install(name)).icon(IconName::Download),
+                        tr!("addons.button.install"),
+                    )
+                    .disabled(disabled(action))
+                    .on_click(on(action));
                     // Install is the card's primary action unless Update takes that place.
                     if beside_update {
                         button.outline().into_any_element()
@@ -729,8 +770,7 @@ fn addon_card(addon: &AddonEntry, state: &CardState, cx: &mut Context<AddonsPage
                             .named(tr!("addons.button.uninstall"))
                             .into_any_element()
                     } else {
-                        let label = tr!("addons.button.uninstall");
-                        button.flex_1().label(label).into_any_element()
+                        worded(button, tr!("addons.button.uninstall")).into_any_element()
                     }
                 }
                 AddonAction::Delete => Button::new(ids::addon_delete(name))
@@ -768,34 +808,43 @@ fn addon_card(addon: &AddonEntry, state: &CardState, cx: &mut Context<AddonsPage
         .px_6()
         .py_6()
         .gap_6()
-        .child(
-            h_flex()
-                .items_start()
-                .justify_between()
-                .gap_2()
-                .pb_2()
+        .child({
+            let title = h_flex()
+                .min_w_0()
+                .flex_1()
+                .items_center()
+                .gap_1p5()
                 .child(
-                    h_flex()
-                        .min_w_0()
-                        .flex_1()
-                        .items_center()
-                        .gap_1p5()
-                        .child(
-                            div()
-                                .truncate()
-                                .line_height(px(16.))
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .child(addon.display_name().to_owned()),
-                        )
-                        .children(check),
+                    div()
+                        .truncate()
+                        .line_height(px(16.))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child(addon.display_name().to_owned()),
                 )
-                .child(div().flex_none().child(badge_of(
-                    ids::addon_tag(name),
-                    Tag::secondary().outline().text_color(theme_fg),
-                    border,
-                    addon.installed_tag().to_owned(),
-                ))),
-        )
+                .children(check);
+            let tag = h_flex().flex_none().child(badge_of(
+                ids::addon_tag(name),
+                Tag::secondary().outline().text_color(theme_fg),
+                border,
+                addon.installed_tag().to_owned(),
+            ));
+            if state.card < ROOMY_CARD {
+                v_flex()
+                    .min_w_0()
+                    .gap_1p5()
+                    .pb_2()
+                    .child(title.flex_none().w_full())
+                    .child(tag)
+            } else {
+                h_flex()
+                    .items_start()
+                    .justify_between()
+                    .gap_2()
+                    .pb_2()
+                    .child(title)
+                    .child(tag)
+            }
+        })
         .child(
             div().flex_1().pb_2().child(
                 div()

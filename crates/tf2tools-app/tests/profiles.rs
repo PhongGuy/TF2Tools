@@ -210,8 +210,8 @@ fn each_card_shows_its_five_slots(cx: &mut TestAppContext) {
             "HUD: rayshud",
             "Sounds: Hit: Classic Ding, kill: Bell",
             "Crosshairs: 1 weapon crosshair",
-            "Graphics: Left as is",
-            "Add-ons: Left as is"
+            "Graphics: Leave as is",
+            "Add-ons: Leave as is"
         ]
     );
     assert_eq!(
@@ -220,8 +220,8 @@ fn each_card_shows_its_five_slots(cx: &mut TestAppContext) {
             "HUD: TF2's own HUD",
             "Sounds: TF2's own sounds",
             "Crosshairs: TF2's own crosshairs",
-            "Graphics: Left as is",
-            "Add-ons: Left as is"
+            "Graphics: Leave as is",
+            "Add-ons: Leave as is"
         ]
     );
     assert_eq!(
