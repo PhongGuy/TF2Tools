@@ -468,6 +468,7 @@ sound_store:
   pack:
     choose: "Выбрать звуки"
     description: "Прослушайте любой звук из %{file}, затем выберите те, что хотите добавить."
+    description_no_play: "Выберите звуки из %{file}, которые хотите добавить."
     download: "Скачать выбранные (%{count})"
     in_library_part: "%{held} из %{total} в библиотеке"
     select_all: "Выбрать все"

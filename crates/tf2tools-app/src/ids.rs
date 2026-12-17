@@ -3943,6 +3943,8 @@ pub fn payload_check(index: usize) -> ElementId {
 pub const STORE_PACK: &str = "store-pack";
 /// The pack dialog's title, "Choose sounds".
 pub const STORE_PACK_TITLE: &str = "store-pack-title";
+/// The line under the pack dialog's title, labelled with its text.
+pub const STORE_PACK_DESCRIPTION: &str = "store-pack-description";
 /// The pack dialog's download progress while the pack opens, labelled with the progress text.
 pub const STORE_PACK_PROGRESS: &str = "store-pack-progress";
 /// The pack dialog's open failure, labelled with the message.

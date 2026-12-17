@@ -398,6 +398,23 @@ fn a_vpk_member_has_no_play_button(cx: &mut TestAppContext) {
     let (w, _dialog) = opened(cx, &env, &server, body);
     wait_rows(cx, &w);
     assert!(!support::present(cx, w.win, ids::store_pack_play(0)));
+    assert_eq!(
+        support::label_of(cx, w.win, ids::STORE_PACK_DESCRIPTION).as_deref(),
+        Some("Pick the sounds in pack.zip to add."),
+        "no row plays, so the line must not offer to"
+    );
+}
+
+#[gpui_kit::test]
+fn a_pack_with_a_playable_member_offers_to_play_it(cx: &mut TestAppContext) {
+    let env = support::env();
+    let server = support::StoreServer::start();
+    let (w, _dialog) = opened(cx, &env, &server, pack());
+    wait_rows(cx, &w);
+    assert_eq!(
+        support::label_of(cx, w.win, ids::STORE_PACK_DESCRIPTION).as_deref(),
+        Some("Play any sound in pack.zip, then pick the ones to add.")
+    );
 }
 
 #[gpui_kit::test]
