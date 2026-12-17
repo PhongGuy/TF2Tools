@@ -22,7 +22,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, AnyWindowHandle, App, AppContext as _, Context, Entity, Font, FontWeight, Hsla,
     InteractiveElement as _, IntoElement, ParentElement as _, Pixels, Render, ScrollHandle,
-    SharedString, StatefulInteractiveElement as _, Styled, Subscription, TestSupportExt as _,
+    SharedString, StatefulInteractiveElement as _, Styled, Subscription, Task, TestSupportExt as _,
     UniformListScrollHandle, Window, canvas, div, px, relative, rems, uniform_list,
 };
 
@@ -52,7 +52,8 @@ use crate::services::{OpError, Services, Tf2State, run_blocking, tf2_state};
 use crate::shell::CONTENT_PADDING;
 use crate::shell::route::Page;
 use crate::shell::toast::{ToastKind, error_label, toast, toast_error};
-use crate::sync::{SyncEvent, SyncRow, sync_hub};
+use crate::store_grid::feed::{Gate, REQUERY_INTERVAL, Throttle};
+use crate::sync::{SyncEvent, SyncRow, row_progress, sync_hub};
 use crate::updater::{self, updater};
 use crate::widgets::scroll::{BAR_WIDTH, scroll_area};
 use crate::widgets::tip::tip;
@@ -299,6 +300,12 @@ pub struct SettingsPage {
     last_failure: Option<SharedString>,
     /// What the page last drew of every row's sync, so progress ticks do not redraw it.
     hub_drawn: Vec<HubDrawn>,
+    /// Limits status reads under a running sync to one per `REQUERY_INTERVAL`, with one
+    /// trailing read.
+    status_throttle: Throttle,
+    status_trailing: Option<Task<()>>,
+    /// Every row's last seen `fetched`, so only a newly stored page asks for a status read.
+    sync_fetched: Vec<u32>,
     _hub: Vec<Subscription>,
     _updates: Option<Subscription>,
     _volume: [Subscription; 3],
@@ -360,6 +367,14 @@ fn drawn(cx: &App) -> Vec<HubDrawn> {
             let (running, failure) = row_state(row, cx).unwrap_or_default();
             (row, running, failure)
         })
+        .collect()
+}
+
+// Every row's `fetched` in card order, 0 while its sync is idle or not installed.
+fn fetched(cx: &App) -> Vec<u32> {
+    SYNC_CARDS
+        .iter()
+        .map(|&(row, _, _)| row_progress(row, cx).map_or(0, |tick| tick.fetched))
         .collect()
 }
 
@@ -507,13 +522,17 @@ impl SettingsPage {
         let nicknames = LogNicknames::global(cx);
         cx.observe(&nicknames, |_, _, cx| cx.notify()).detach();
         // The Resync buttons follow each sync's running flag and failure, so only a change
-        // there redraws; every ended run may have written a new stamp, so the statuses are
-        // read again, and storage measured again while shown. An uninstalled sync's Resync
-        // stays off.
+        // there redraws; a sync stores rows page by page, so each new page asks for a throttled
+        // status read; every ended run may have written a new stamp, so the statuses are read
+        // again, and storage measured again while shown. An uninstalled sync's Resync stays off.
         let hub_drawn_now = drawn(cx);
         let mut hub = Vec::new();
         if let Some(sync) = sync_hub(cx) {
-            hub.push(cx.observe(&sync, |page: &mut Self, _, cx| page.redraw_rows(cx)));
+            hub.push(
+                cx.observe_in(&sync, window, |page: &mut Self, _, window, cx| {
+                    page.sync_changed(window, cx)
+                }),
+            );
             hub.push(
                 cx.subscribe_in(&sync, window, |page, _, _: &SyncEvent, window, cx| {
                     page.sync_ended(window, cx)
@@ -521,7 +540,11 @@ impl SettingsPage {
             );
         }
         if let Some(maps) = maps_sync(cx) {
-            hub.push(cx.observe(&maps, |page: &mut Self, _, cx| page.redraw_rows(cx)));
+            hub.push(
+                cx.observe_in(&maps, window, |page: &mut Self, _, window, cx| {
+                    page.sync_changed(window, cx)
+                }),
+            );
             hub.push(
                 cx.subscribe_in(&maps, window, |page, _, _: &MapsSyncEvent, window, cx| {
                     page.sync_ended(window, cx)
@@ -529,7 +552,11 @@ impl SettingsPage {
             );
         }
         if let Some(addons) = addons_sync(cx) {
-            hub.push(cx.observe(&addons, |page: &mut Self, _, cx| page.redraw_rows(cx)));
+            hub.push(
+                cx.observe_in(&addons, window, |page: &mut Self, _, window, cx| {
+                    page.sync_changed(window, cx)
+                }),
+            );
             hub.push(cx.subscribe_in(
                 &addons,
                 window,
@@ -568,6 +595,9 @@ impl SettingsPage {
             sync_generation: 0,
             last_failure: None,
             hub_drawn: hub_drawn_now,
+            status_throttle: Throttle::new(REQUERY_INTERVAL),
+            status_trailing: None,
+            sync_fetched: fetched(cx),
             _hub: hub,
             _updates: updates,
             _volume: volume_bound,
@@ -629,6 +659,29 @@ impl SettingsPage {
             self.load(false, cx);
             self.pack.update(cx, |pack, cx| pack.measure(cx));
             self.trim.update(cx, |trim, cx| trim.request(cx));
+        }
+    }
+
+    // Any sync changed: the rows redraw if they must, and a newly stored page asks the throttle
+    // for a status read, so a row's cached count follows its running sync.
+    fn sync_changed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.redraw_rows(cx);
+        let now = fetched(cx);
+        let grew = (now.iter().zip(&self.sync_fetched)).any(|(now, was)| now != was && *now > 0);
+        self.sync_fetched = now;
+        if !grew {
+            return;
+        }
+        match self.status_throttle.request(cx.background_executor().now()) {
+            Gate::Now => self.load_sync(window, cx),
+            Gate::After(delay) => {
+                let timer = cx.background_executor().timer(delay);
+                self.status_trailing = Some(cx.spawn_in(window, async move |page, cx| {
+                    timer.await;
+                    let _ = page.update_in(cx, |page, window, cx| page.load_sync(window, cx));
+                }));
+            }
+            Gate::Pending => {}
         }
     }
 
@@ -707,8 +760,9 @@ impl SettingsPage {
 
     // Reads every store's and catalogue's status off the UI thread in one read; only the newest
     // read may land, so a slow read cannot overwrite a later one. A failed read toasts and keeps
-    // what was shown.
+    // what was shown. Only the first read and a changed status redraw the page.
     fn load_sync(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.status_throttle.ran(cx.background_executor().now());
         self.sync_generation += 1;
         let generation = self.sync_generation;
         let reading = run_blocking(cx, |s| {
@@ -724,11 +778,16 @@ impl SettingsPage {
                 if page.sync_generation != generation {
                     return;
                 }
-                match read {
+                let first = !std::mem::replace(&mut page.sync_loaded, true);
+                let changed = match read {
                     Ok((stores, catalogues)) => {
-                        page.sync_status = Some(stores);
-                        page.catalogue_status = Some(catalogues);
+                        let (stores, catalogues) = (Some(stores), Some(catalogues));
+                        let changed =
+                            page.sync_status != stores || page.catalogue_status != catalogues;
+                        page.sync_status = stores;
+                        page.catalogue_status = catalogues;
                         page.last_failure = None;
+                        changed
                     }
                     Err(err) => {
                         let label = Some(error_label(&err));
@@ -736,10 +795,12 @@ impl SettingsPage {
                             toast_error(window, cx, &err);
                             page.last_failure = label;
                         }
+                        false
                     }
+                };
+                if first || changed {
+                    cx.notify();
                 }
-                page.sync_loaded = true;
-                cx.notify();
             });
         })
         .detach();

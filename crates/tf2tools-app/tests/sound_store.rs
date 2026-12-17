@@ -147,7 +147,7 @@ fn the_banner_shows_while_sounds_sync(cx: &mut TestAppContext) {
     );
     assert_eq!(
         support::label_of(cx, w.win, ids::SYNC_BANNER_COUNT).as_deref(),
-        Some("120 / 1000")
+        Some("120 of 1000 checked")
     );
     run.finish(Ok(SyncSummary::default()));
     support::wait_hub(cx, "the banner to go", |cx| {

@@ -108,23 +108,23 @@ fn sync_rows_read_like_v5() {
         Some(info("store", "sync", "Synced 41 curated HUDs"))
     );
     assert_eq!(
-        sync_entry(StoreKind::GameBananaHuds, summary(false, 12, 900)),
-        Some(info("hud_store", "sync", "Synced 12 HUDs from GameBanana"))
+        sync_entry(StoreKind::GameBananaHuds, summary(false, 912, 900)),
+        Some(info("hud_store", "sync", "Synced 900 HUDs from GameBanana"))
     );
     assert_eq!(
-        sync_entry(StoreKind::Sounds, summary(false, 30, 900)),
+        sync_entry(StoreKind::Sounds, summary(false, 930, 900)),
         Some(info(
             "sound_store",
             "sync",
-            "Synced 30 sounds from GameBanana"
+            "Synced 900 sounds from GameBanana"
         ))
     );
     assert_eq!(
-        sync_entry(StoreKind::Crosshairs, summary(false, 5, 9)),
+        sync_entry(StoreKind::Crosshairs, summary(false, 98, 93)),
         Some(info(
             "crosshair_store",
             "sync",
-            "Synced 5 crosshairs from GameBanana"
+            "Synced 93 crosshairs from GameBanana"
         ))
     );
     assert_eq!(
@@ -248,7 +248,7 @@ fn a_finished_sync_writes_its_row(cx: &mut TestAppContext) {
     support::wait_hub(cx, "the row", |_| support::log_rows(&services).len() == 1);
     assert_eq!(
         support::log_rows(&services)[0].message(),
-        "Synced 30 sounds from GameBanana"
+        "Synced 900 sounds from GameBanana"
     );
 }
 

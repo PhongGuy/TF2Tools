@@ -1,6 +1,6 @@
 //! v5's muted sync banner for a GameBanana store or the maps or add-on catalogue: "Syncing
-//! {noun} from GameBanana...", the "{fetched} / {total}" count and a bar, shown only while that
-//! sync runs.
+//! {noun} from GameBanana...", the "{fetched} of {total} checked" count and a bar, shown only
+//! while that sync runs.
 
 use gpui_kit::component::progress::Progress;
 use gpui_kit::component::{ActiveTheme as _, h_flex, v_flex};
@@ -48,9 +48,11 @@ fn with_partial(syncing: SharedString, has_rows: bool) -> String {
     text
 }
 
-/// The banner's right-hand count: "{fetched} / {total}".
+/// The banner's right-hand count: "{fetched} of {total} checked". It counts listing entries the
+/// sync has read, which is not the number of items the store holds.
 pub fn banner_count(tick: SyncTick) -> String {
-    format!("{} / {}", tick.fetched, tick.total)
+    let (done, total) = (tick.fetched.to_string(), tick.total.to_string());
+    tr!("widgets.sync_banner.count", done = done, total = total).to_string()
 }
 
 /// The banner bar's fill in 0..=100; 0 while the total is still unknown.

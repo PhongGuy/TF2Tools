@@ -68,7 +68,7 @@ fn the_sync_rings_read_in_russian(cx: &mut TestAppContext) {
     support::next_repaint(cx);
     assert_eq!(
         label(cx, &s, ids::sync_ring(StoreKind::Sounds)).as_deref(),
-        Some("Синхронизация звуков: 120 / 1000")
+        Some("Синхронизация звуков: проверено 120 из 1000")
     );
     assert!(cx.update(|cx| hub.update(cx, |h, cx| h.start(StoreKind::CuratedHuds, false, cx))));
     assert_eq!(

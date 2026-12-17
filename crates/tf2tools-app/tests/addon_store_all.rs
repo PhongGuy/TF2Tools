@@ -166,7 +166,7 @@ fn the_sync_banner_names_the_section_its_count_belongs_to(cx: &mut TestAppContex
     );
     assert_eq!(
         support::label_of(cx, win, ids::SYNC_BANNER_COUNT).as_deref(),
-        Some("250 / 296")
+        Some("250 of 296 checked")
     );
 }
 
