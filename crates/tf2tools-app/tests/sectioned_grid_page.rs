@@ -146,8 +146,6 @@ fn extend(cx: &mut TestAppContext, host: &Entity<PageHost>, len: usize, more: bo
     });
 }
 
-// Used by the Keep and Top tests that follow.
-#[allow(dead_code)]
 fn set(
     cx: &mut TestAppContext,
     host: &Entity<PageHost>,
@@ -280,4 +278,112 @@ fn the_visible_hook_reports_each_drawn_sections_items(cx: &mut TestAppContext) {
     let at_end = seen.borrow().clone();
     assert_eq!(at_end.len(), 1, "{at_end:?}");
     assert_eq!((at_end[0].0, at_end[0].1.end), (1, 121));
+}
+
+#[gpui_kit::test]
+fn keep_with_the_header_in_view_leaves_the_page(cx: &mut TestAppContext) {
+    let (win, host) = open(cx, 1200., vec![cards("a", 6, false), cards("b", 121, true)]);
+    for at in [px(0.), px(-50.)] {
+        cx.update(|cx| host.read(cx).page.set_offset(point(px(0.), at)));
+        support::settle(cx, win);
+        set(
+            cx,
+            &host,
+            vec![cards("a", 14, false), cards("b", 130, true)],
+            Scroll::Keep,
+        );
+        support::settle(cx, win);
+        assert_eq!(offset(cx, &host), at);
+    }
+}
+
+#[gpui_kit::test]
+fn keep_holds_the_anchor_card_when_an_earlier_section_shrinks(cx: &mut TestAppContext) {
+    let (win, host) = open(
+        cx,
+        1200.,
+        vec![cards("a", 40, false), cards("b", 121, true)],
+    );
+    let row = row_of(cx, &host, 1, 40);
+    scroll_to_row(cx, win, &host, row, 10.);
+    let watched = support::bounds_of(cx, win, "b-40").unwrap();
+    set(
+        cx,
+        &host,
+        vec![cards("a", 2, false), cards("b", 121, true)],
+        Scroll::Keep,
+    );
+    support::settle(cx, win);
+    let now = support::bounds_of(cx, win, "b-40").expect("the anchor is drawn");
+    assert!(
+        (now.top() - watched.top()).abs() <= px(1.),
+        "{now:?} vs {watched:?}"
+    );
+    assert_eq!(
+        cx.update(|cx| host.read(cx).grid.first_visible()),
+        Some((1, 40))
+    );
+}
+
+#[gpui_kit::test]
+fn a_column_change_keeps_the_first_visible_card(cx: &mut TestAppContext) {
+    let (win, host) = open(cx, 1200., vec![cards("a", 6, false), cards("b", 121, true)]);
+    let row = row_of(cx, &host, 1, 40);
+    scroll_to_row(cx, win, &host, row, 0.);
+    assert_eq!(
+        cx.update(|cx| host.read(cx).grid.first_visible()),
+        Some((1, 40))
+    );
+    cx.simulate_window_resize(win, size(px(500.), px(900.)));
+    support::settle(cx, win);
+    assert_eq!(cx.update(|cx| host.read(cx).grid.columns()), 2);
+    assert_eq!(
+        cx.update(|cx| host.read(cx).grid.first_visible()),
+        Some((1, 40))
+    );
+    assert!(support::present(cx, win, "b-40"));
+}
+
+#[gpui_kit::test]
+fn top_lands_on_the_grid_top_and_a_shrink_at_the_bottom_still_draws(cx: &mut TestAppContext) {
+    let (win, host) = open(cx, 1200., vec![cards("a", 6, false), cards("b", 121, true)]);
+    cx.update(|cx| host.read(cx).page.scroll_to_bottom());
+    support::settle(cx, win);
+    set(
+        cx,
+        &host,
+        vec![cards("a", 6, false), cards("b", 10, false)],
+        Scroll::Keep,
+    );
+    support::settle(cx, win);
+    support::settle(cx, win);
+    assert!(
+        support::present(cx, win, "b-9"),
+        "the shrunk list's last card is drawn"
+    );
+    cx.update(|cx| host.read(cx).page.scroll_to_bottom());
+    support::settle(cx, win);
+    set(
+        cx,
+        &host,
+        vec![cards("a", 6, false), cards("b", 121, true)],
+        Scroll::Top,
+    );
+    support::settle(cx, win);
+    assert_eq!(
+        cx.update(|cx| host.read(cx).grid.scrolled_past_top()),
+        px(0.)
+    );
+    assert!(support::present(cx, win, ids::store_section(STORE, "a")));
+    // Top with the header in view leaves the page where it is.
+    cx.update(|cx| host.read(cx).page.set_offset(point(px(0.), px(-50.))));
+    support::settle(cx, win);
+    set(
+        cx,
+        &host,
+        vec![cards("a", 6, false), cards("b", 121, true)],
+        Scroll::Top,
+    );
+    support::settle(cx, win);
+    assert_eq!(offset(cx, &host), px(-50.));
 }

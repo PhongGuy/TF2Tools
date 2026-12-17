@@ -163,6 +163,8 @@ pub struct SectionedGrid {
     /// The column count `rows` was built with.
     built_columns: usize,
     width: Rc<Cell<Pixels>>,
+    /// The width the rows on screen were laid out at, which `width` runs ahead of after a resize.
+    laid_width: Pixels,
     /// The lowest and highest row index the list drew this frame, overdraw included.
     drawn: Rc<Cell<Option<(usize, usize)>>>,
     near_end: Rc<RefCell<Option<NearEndHook>>>,
@@ -200,6 +202,10 @@ struct Placed {
     body_height: Pixels,
 }
 
+/// Where a rebuild puts the view back: `(section, item, on a header or Empty row, offset into
+/// that row)`.
+type Kept = (usize, usize, bool, Pixels);
+
 type ItemFn = Rc<dyn Fn(usize, usize, Pixels, &mut Window, &mut App) -> AnyElement>;
 type EmptyFn = Rc<dyn Fn(usize, &mut Window, &mut App) -> AnyElement>;
 
@@ -211,6 +217,7 @@ impl SectionedGrid {
         let rows = section_rows(&sections, columns);
         let list = ListState::new(0, ListAlignment::Top, px(400.));
         list.reset(rows.len());
+        debug_assert_unique_keys(&sections);
         Self {
             store,
             id: id.into(),
@@ -219,6 +226,7 @@ impl SectionedGrid {
             rows: Rc::new(RefCell::new(rows)),
             built_columns: columns,
             width: Rc::new(Cell::new(width)),
+            laid_width: width,
             drawn: Rc::new(Cell::new(None)),
             near_end: Rc::new(RefCell::new(None)),
             fired_near_end: Rc::new(Cell::new(None)),
@@ -259,14 +267,44 @@ impl SectionedGrid {
 
     /// Row `row`'s top below the grid's top, from body arithmetic and measured header heights.
     pub fn row_top(&self, row: usize) -> Option<Pixels> {
-        let placed = self.placed();
+        self.row_span(self.width.get(), row).map(|(top, _)| top)
+    }
+
+    // Row `row`'s top and height at `width`.
+    fn row_span(&self, width: Pixels, row: usize) -> Option<(Pixels, Pixels)> {
+        let placed = self.placed_at(width);
         let section = placed.iter().rposition(|p| p.header_row <= row)?;
         let p = placed[section];
         match (row - p.header_row, p.rows) {
-            (0, _) => Some(p.header_top),
-            (1, None) => Some(p.body_top),
-            (j, Some((rows, height))) if j <= rows => Some(p.body_top + height * (j - 1) as f32),
+            (0, _) => Some((p.header_top, p.body_top - p.header_top)),
+            (1, None) => Some((p.body_top, p.body_height)),
+            (j, Some((rows, height))) if j <= rows => {
+                Some((p.body_top + height * (j - 1) as f32, height))
+            }
             _ => None,
+        }
+    }
+
+    // The row at the viewport's top as laid out on screen, and how far the page is into it.
+    // None without a page or sections.
+    fn page_anchor(&self) -> Option<(usize, Pixels)> {
+        self.page.as_ref()?;
+        let y = self.scrolled_past_top();
+        let placed = self.placed_at(self.laid_width);
+        let p = placed
+            .iter()
+            .rev()
+            .find(|p| p.header_top <= y)
+            .or(placed.first())?;
+        if y < p.body_top {
+            return Some((p.header_row, y - p.header_top));
+        }
+        match p.rows {
+            None => Some((p.header_row + 1, y - p.body_top)),
+            Some((rows, height)) => {
+                let j = (((y - p.body_top) / height).floor() as usize).min(rows - 1);
+                Some((p.header_row + 1 + j, y - p.body_top - height * j as f32))
+            }
         }
     }
 
@@ -277,9 +315,13 @@ impl SectionedGrid {
 
     // Each section's place in the grid at the built columns and the last measured width.
     fn placed(&self) -> Vec<Placed> {
+        self.placed_at(self.width.get())
+    }
+
+    fn placed_at(&self, width: Pixels) -> Vec<Placed> {
         let sections = self.sections.borrow();
         let columns = self.built_columns.max(1);
-        let cell = cell_width(self.width.get(), columns);
+        let cell = cell_width(width, columns);
         let headers = self.measured.headers.borrow();
         let empties = self.measured.empties.borrow();
         let mut placed = Vec::with_capacity(sections.len());
@@ -333,15 +375,22 @@ impl SectionedGrid {
     }
 
     /// Replaces every section and rebuilds the rows; `Keep` holds the first visible item
-    /// (clamped to its section's new length), `Top` scrolls to the first row.
+    /// (clamped to its section's new length), `Top` scrolls to the first row. In page mode a
+    /// page not scrolled past the grid's top stays put either way.
     pub fn set_sections(&mut self, sections: Vec<SectionSpec>, scroll: Scroll) {
+        debug_assert_unique_keys(&sections);
+        let kept = (scroll == Scroll::Keep).then(|| self.kept()).flatten();
         *self.sections.borrow_mut() = sections;
-        self.rebuild(scroll);
+        self.rebuild(scroll, kept);
     }
 
-    /// `(section, item)` of the first row the list shows; a header or empty row gives item 0.
+    /// `(section, item)` of the first row the list (or in page mode, the page) shows; a header
+    /// or empty row gives item 0.
     pub fn first_visible(&self) -> Option<(usize, usize)> {
-        let top = self.list.logical_scroll_top().item_ix;
+        let top = match self.page {
+            Some(_) => self.page_anchor()?.0,
+            None => self.list.logical_scroll_top().item_ix,
+        };
         self.rows.borrow().get(top).map(|row| match row {
             SectionRow::Cards { section, range } => (*section, range.start),
             SectionRow::Table { section, index } => (*section, *index),
@@ -355,25 +404,43 @@ impl SectionedGrid {
         *self.reported_visible.borrow_mut() = None;
     }
 
-    // Lays the rows out again from the sections at the built column count. `Keep` finds the
-    // row now holding the old first visible item, clamped into what the sections still have.
-    fn rebuild(&mut self, scroll: Scroll) {
+    // The place a Keep rebuild returns to, read from the rows and layout still on screen. In
+    // page mode a page not scrolled past the grid's top has none, so it stays put.
+    fn kept(&self) -> Option<Kept> {
+        let (row, into) = match self.page {
+            Some(_) if self.scrolled_past_top() <= px(0.) => return None,
+            Some(_) => self.page_anchor()?,
+            None => (self.list.logical_scroll_top().item_ix, px(0.)),
+        };
         let on_header = matches!(
-            self.rows
-                .borrow()
-                .get(self.list.logical_scroll_top().item_ix),
+            self.rows.borrow().get(row),
             Some(SectionRow::Header { .. } | SectionRow::Empty { .. })
         );
-        let kept = (scroll == Scroll::Keep)
-            .then(|| self.first_visible())
-            .flatten()
-            .map(|(section, item)| (section, item, on_header));
+        let (section, item) = self.first_visible()?;
+        Some((section, item, on_header, into))
+    }
+
+    // Lays the rows out again from the sections at the built column count, then returns to
+    // `kept`: the row now holding that item, clamped into what the sections still have. `Top`
+    // in page mode only lifts a page scrolled past the grid's top back to it.
+    fn rebuild(&mut self, scroll: Scroll, kept: Option<Kept>) {
         let rows = section_rows(&self.sections.borrow(), self.built_columns);
-        let target = kept.map(|kept| keep_row(&rows, &self.sections.borrow(), kept));
+        let target = kept.map(|(section, item, on_header, into)| {
+            let row = keep_row(&rows, &self.sections.borrow(), (section, item, on_header));
+            (row, into)
+        });
         self.list.reset(rows.len());
         *self.rows.borrow_mut() = rows;
         self.fired_near_end.set(None);
-        if let Some(item_ix) = target {
+        if self.page.is_some() {
+            let span =
+                target.and_then(|(row, into)| Some((self.row_span(self.width.get(), row)?, into)));
+            if let Some(((top, height), into)) = span {
+                self.set_scrolled_past_top(top + into.min(height));
+            } else if scroll == Scroll::Top && self.scrolled_past_top() > px(0.) {
+                self.set_scrolled_past_top(px(0.));
+            }
+        } else if let Some((item_ix, _)) = target {
             self.list.scroll_to(ListOffset {
                 item_ix,
                 offset_in_item: px(0.),
@@ -438,6 +505,7 @@ impl SectionedGrid {
         empty: impl Fn(usize, &mut Window, &mut App) -> AnyElement + 'static,
     ) -> AnyElement {
         self.rebuild_on_column_change();
+        self.laid_width = self.width.get();
         if let Some(page) = self.page.clone() {
             return self.render_in_page(page, Rc::new(item), Rc::new(empty));
         }
@@ -676,8 +744,9 @@ impl SectionedGrid {
         if columns == self.built_columns {
             return;
         }
+        let kept = self.kept();
         self.built_columns = columns;
-        self.rebuild(Scroll::Keep);
+        self.rebuild(Scroll::Keep, kept);
     }
 
     /// A canvas after the list: by its prepaint the list has drawn this frame's rows. The hook
@@ -745,6 +814,17 @@ fn keep_row(
             SectionRow::Empty { .. } => false,
         })
         .unwrap_or(0)
+}
+
+// Measured header heights are keyed by section key, so two sections must not share one.
+fn debug_assert_unique_keys(sections: &[SectionSpec]) {
+    debug_assert!(
+        sections
+            .iter()
+            .enumerate()
+            .all(|(i, s)| sections[..i].iter().all(|t| t.key != s.key)),
+        "section keys must be unique"
+    );
 }
 
 // Each section's items among the drawn rows, merged into one range per section in order.
