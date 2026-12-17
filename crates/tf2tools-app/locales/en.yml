@@ -309,6 +309,7 @@ addon_store:
     by: "by %{author}"
     mature: "Mature"
     outdated: "Outdated"
+    rank: "#%{rank}"
   badge:
     update: "Update"
     installed: "In TF2"

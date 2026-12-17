@@ -56,6 +56,15 @@ pub fn display_tags(tags: &[String]) -> Vec<&str> {
     free.into_iter().chain(attributes).collect()
 }
 
+/// The number a card shows under its author: the one its grid is sorted by.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CardStat {
+    /// The like count.
+    Likes,
+    /// The place by downloads, as "#12"; a card without a rank shows its likes.
+    DownloadRank,
+}
+
 /// What a click on the card does.
 pub type OpenAddon = Rc<dyn Fn(&mut Window, &mut App)>;
 
@@ -83,7 +92,8 @@ impl CardBadge {
 }
 
 /// A GameBanana add-on card: thumbnail (else the `placeholder` icon), name (tagged with `badge`, "In TF2" or "Update",
-/// when given, else "Outdated" when obsolete), author and likes. A click calls `open`;
+/// when given, else "Outdated" when obsolete), author and the number `stat` names. A click
+/// calls `open`;
 /// with `reveal`, a "Mature" cover hides the thumbnail and a click on the cover calls
 /// `reveal` instead. A `star` rides the thumbnail's top right corner. With `on_tag`, a row of
 /// up to three tag buttons sits under the author, each handing its tag to `on_tag`.
@@ -93,6 +103,7 @@ pub fn gb_addon_card(
     card: &AddonCard,
     image: Option<RemoteImage>,
     placeholder: IconName,
+    stat: CardStat,
     badge: Option<CardBadge>,
     open: OpenAddon,
     reveal: Option<OpenAddon>,
@@ -205,6 +216,27 @@ pub fn gb_addon_card(
             badge.text,
         ))
     });
+    let rank = card
+        .download_rank
+        .filter(|_| stat == CardStat::DownloadRank);
+    let number = match rank {
+        Some(rank) => h_flex()
+            .gap_1()
+            .items_center()
+            .child(Icon::new(IconName::Download).xsmall())
+            .child(labelled(
+                div(),
+                ids::addon_gb_card_rank(section, card.id),
+                tr!("addon_store.card.rank", rank = rank),
+            ))
+            .into_any_element(),
+        None => count_stat(
+            ids::addon_gb_card_likes(section, card.id),
+            IconName::ThumbsUp,
+            card.like_count,
+        )
+        .into_any_element(),
+    };
     card_frame(cx)
         .id(ids::addon_gb_card(section, card.id))
         .accessibility_id(ids::addon_gb_card(section, card.id).to_string())
@@ -271,11 +303,7 @@ pub fn gb_addon_card(
                         .text_xs()
                         .line_height(px(16.))
                         .text_color(theme.muted_foreground)
-                        .child(count_stat(
-                            ids::addon_gb_card_likes(section, card.id),
-                            IconName::ThumbsUp,
-                            card.like_count,
-                        )),
+                        .child(number),
                 ),
         )
         .into_any_element()

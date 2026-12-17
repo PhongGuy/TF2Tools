@@ -331,6 +331,7 @@ addon_store:
     by: "作者：%{author}"
     mature: "成人内容"
     outdated: "已过时"
+    rank: "第 %{rank} 名"
   badge:
     update: "更新"
     installed: "已在 TF2 中"

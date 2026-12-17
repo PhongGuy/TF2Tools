@@ -3753,6 +3753,11 @@ pub fn addon_gb_card_likes(section: &str, id: GbId) -> ElementId {
     keyed("addon-gb-card-likes", &format!("{section}:{id}"))
 }
 
+/// A GameBanana add-on card's place by downloads: "addon-gb-card-rank:<section>:<id>".
+pub fn addon_gb_card_rank(section: &str, id: GbId) -> ElementId {
+    keyed("addon-gb-card-rank", &format!("{section}:{id}"))
+}
+
 /// One section's GameBanana add-ons on the Addons page, titled: "addons-gb-group:<key>".
 pub fn addons_gb_group(key: &str) -> ElementId {
     keyed("addons-gb-group", key)

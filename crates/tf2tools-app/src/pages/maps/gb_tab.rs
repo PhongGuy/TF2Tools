@@ -28,7 +28,9 @@ use crate::ids;
 use crate::local_messages::describe_store_status;
 use crate::maps_sync::{MapsSync, MapsSyncEvent, maps_sync};
 use crate::mature::MatureAddons;
-use crate::pages::addon_store::card::{CardBadge, OpenAddon, card_height, gb_addon_card};
+use crate::pages::addon_store::card::{
+    CardBadge, CardStat, OpenAddon, card_height, gb_addon_card,
+};
 use crate::pages::addon_store::gamebanana_tab::CategoryOption;
 use crate::pages::common::{SkeletonTop, empty_state_with_action, skeleton_cards};
 use crate::remote_images::{ImageKey, RemoteImages};
@@ -385,12 +387,18 @@ impl GbMapsTab {
         window: &mut Window,
         cx: &mut App,
     ) -> AnyElement {
-        let (card, blurred, installs) = {
+        let (card, blurred, installs, stat) = {
             let tab = tab.read(cx);
             let Some(card) = tab.feed.items().get(ix) else {
                 return div().into_any_element();
             };
-            (card.card.clone(), tab.blurred(card), tab.installs.clone())
+            // The card's number is the one the grid is sorted by.
+            let stat = match tab.sort {
+                GbMapSort::MostDownloaded => CardStat::DownloadRank,
+                GbMapSort::Newest | _ => CardStat::Likes,
+            };
+            let blurred = tab.blurred(card);
+            (card.card.clone(), blurred, tab.installs.clone(), stat)
         };
         let image = card.thumbnail_url.as_deref().and_then(|url| {
             let key = if blurred {
@@ -419,6 +427,7 @@ impl GbMapsTab {
             &card,
             image,
             PLACEHOLDER,
+            stat,
             badge,
             open,
             reveal,

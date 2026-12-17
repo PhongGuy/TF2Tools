@@ -23,7 +23,7 @@ use tf2tools_core::{
     GbId, StoreItemId, StoreKind,
 };
 
-use super::card::{CardBadge, OpenAddon, card_height, gb_addon_card};
+use super::card::{CardBadge, CardStat, OpenAddon, card_height, gb_addon_card};
 use super::gamebanana_tab::{CategoryOption, category_rows, search_placeholder, weapon_rows};
 use crate::addon_detail::open_addon_detail;
 use crate::addons_sync::{AddonsSync, AddonsSyncEvent, addons_sync};
@@ -1265,12 +1265,18 @@ impl CatalogueTab {
     ) -> AnyElement {
         let card = {
             let tab = this.read(cx);
+            // The card's number is the one the grid is sorted by.
+            let stat = match tab.sort {
+                GbAddonSort::MostDownloaded => CardStat::DownloadRank,
+                GbAddonSort::Newest | GbAddonSort::MostLiked | _ => CardStat::Likes,
+            };
             tab.feed.items().get(ix).map(|card| {
                 let on_tag = tab.on_tag.clone();
-                (card.card.clone(), card.section, tab.blurred(card), on_tag)
+                let blurred = tab.blurred(card);
+                (card.card.clone(), card.section, blurred, on_tag, stat)
             })
         };
-        let Some((card, section, blurred, on_tag)) = card else {
+        let Some((card, section, blurred, on_tag, stat)) = card else {
             return div().into_any_element();
         };
         let weak = this.downgrade();
@@ -1315,6 +1321,7 @@ impl CatalogueTab {
             &card,
             image,
             PLACEHOLDER,
+            stat,
             badge,
             open,
             reveal,

@@ -381,6 +381,27 @@ fn the_sort_select_orders_newest_first(cx: &mut TestAppContext) {
     assert_eq!(cx.update(|cx| tab.read(cx).sort()), GbMapSort::Newest);
 }
 
+// Most downloaded is sorted by rank, so the card shows the rank; Newest shows likes.
+#[gpui_kit::test]
+fn a_map_card_shows_its_download_rank_only_under_most_downloaded(cx: &mut TestAppContext) {
+    let (env, server) = (support::env(), support::StoreServer::start());
+    let s = maps_shell(cx, &env, &server);
+    seed_maps(&env);
+    let page = open_maps(cx, &s);
+    let tab = open_gamebanana(cx, &s, &page);
+    let rank = |id| ids::addon_gb_card_rank("maps", GbId::new(id));
+    let likes = |id| ids::addon_gb_card_likes("maps", GbId::new(id));
+    assert_eq!(support::label_of(cx, s.win, rank(10)).as_deref(), Some("#1"));
+    assert_eq!(support::label_of(cx, s.win, rank(12)).as_deref(), Some("#3"));
+    assert!(!support::present(cx, s.win, likes(10)), "one number a card");
+    support::click_id(cx, s.win, ids::MAPS_GB_SORT);
+    support::click_id(cx, s.win, ids::select_option(ids::MAPS_GB_SORT, "Newest"));
+    support::wait_real(cx, "newest first", |cx| shown(cx, &tab) == [11, 10, 12]);
+    support::settle(cx, s.win);
+    assert_eq!(support::label_of(cx, s.win, likes(10)).as_deref(), Some("0"));
+    assert!(!support::present(cx, s.win, rank(10)), "one number a card");
+}
+
 #[gpui_kit::test]
 fn search_matches_name_or_author_locally_and_says_when_nothing_does(cx: &mut TestAppContext) {
     let (env, server) = (support::env(), support::StoreServer::start());

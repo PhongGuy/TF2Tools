@@ -333,6 +333,7 @@ addon_store:
     by: "por %{author}"
     mature: "Adulto"
     outdated: "Desatualizado"
+    rank: "nº %{rank}"
   badge:
     update: "Atualização"
     installed: "No TF2"

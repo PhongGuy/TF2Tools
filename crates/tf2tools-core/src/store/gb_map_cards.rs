@@ -4,7 +4,7 @@
 use rusqlite::types::Value;
 
 use super::StoreClient;
-use super::addon_catalog::AddonCard;
+use super::addon_catalog::{AddonCard, rank_of};
 use super::cards::{database, like_pattern, where_clause};
 use crate::GbId;
 use crate::error::QueryError;
@@ -136,7 +136,7 @@ impl StoreClient {
     /// One page of the synced maps catalogue or of the library's maps, read through the
     /// reader connection. Blocking.
     pub fn gb_map_cards(&self, q: &GbMapQuery) -> Result<Vec<GbMapCard>, QueryError> {
-        // Both queries share one column layout: 11 is the cursor key, 15 its group.
+        // Both queries share one column layout: 11 is the cursor key, 15 its group, 16 the rank.
         let (sql, params) = match q.show {
             GbMapShow::All => catalogue_sql(q),
             GbMapShow::Installed => installed_sql(q),
@@ -180,6 +180,7 @@ impl StoreClient {
                                 profile_url
                             },
                             tags: Vec::new(),
+                            download_rank: rank_of(r.get(16)?),
                         },
                         library,
                         in_catalogue: group == 0,
@@ -264,7 +265,8 @@ fn catalogue_sql(q: &GbMapQuery) -> (String, Vec<Value>) {
     let sql = format!(
         "SELECT m.gb_id, m.name, m.author, m.thumbnail_url, m.like_count, m.date_added,
                 m.category_id, m.category_name, m.obsolete, m.mature, m.profile_url,
-                {key}, l.installed, l.latest_file_date > l.file_date, l.gone, 0
+                {key}, l.installed, l.latest_file_date > l.file_date, l.gone, 0,
+                m.download_rank
          FROM store_gb_maps m{scan}
          LEFT JOIN library_gb_addons l ON l.gb_id = m.gb_id AND l.section = 'maps'{clause}
          ORDER BY {order} LIMIT ?"
@@ -303,7 +305,8 @@ fn installed_sql(q: &GbMapQuery) -> (String, Vec<Value>) {
     params.push(Value::Integer(i64::from(q.limit)));
     let sql = format!(
         "SELECT gb_id, name, author, thumbnail_url, like_count, date_added, category_id,
-                category_name, obsolete, mature, profile_url, k, installed, has_update, gone, grp
+                category_name, obsolete, mature, profile_url, k, installed, has_update, gone, grp,
+                download_rank
          FROM (SELECT l.gb_id, COALESCE(m.name, l.name) AS name,
                       COALESCE(m.author, l.author) AS author, m.thumbnail_url,
                       COALESCE(m.like_count, 0) AS like_count,
@@ -312,7 +315,7 @@ fn installed_sql(q: &GbMapQuery) -> (String, Vec<Value>) {
                       COALESCE(m.profile_url, '') AS profile_url,
                       COALESCE({key}, 0) AS k, l.installed,
                       l.latest_file_date > l.file_date AS has_update, l.gone,
-                      m.gb_id IS NULL AS grp
+                      m.gb_id IS NULL AS grp, m.download_rank
                FROM library_gb_addons l LEFT JOIN store_gb_maps m ON m.gb_id = l.gb_id{inner})
          {outer}
          ORDER BY grp, k, gb_id DESC LIMIT ?"
