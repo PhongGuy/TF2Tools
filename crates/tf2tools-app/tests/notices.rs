@@ -242,3 +242,49 @@ fn long_notice_lines_wrap_at_words_and_keep_every_word() {
     let cut = notices::wrap_lines(&"x".repeat(70), 30., |_| 1.);
     assert_eq!(cut, ["x".repeat(30), "x".repeat(30), "x".repeat(10)]);
 }
+
+/// Hard-wrapped prose joins into paragraphs so it wraps to the card, while lists, indented
+/// blocks, short lines and a heading that repeats the notice's title keep their shape.
+#[test]
+fn notice_prose_reflows_and_drops_its_repeated_title() {
+    let text = "GameBanana\n\n\
+        The HUDs, sounds, crosshairs and other items in the GameBanana stores, with their\n\
+        pictures and descriptions, come from GameBanana.\n\n\
+        - a list item that is long enough to look like hard-wrapped prose text\n\
+        - another item\n\n    indented code that is long enough to look like prose text\n    \
+        more code\nShort line\nnext";
+    let flowed = notices::reflow(text, "GameBanana");
+    let lines: Vec<&str> = flowed.lines().collect();
+    assert_eq!(
+        lines,
+        [
+            "The HUDs, sounds, crosshairs and other items in the GameBanana stores, with their \
+             pictures and descriptions, come from GameBanana.",
+            "",
+            "- a list item that is long enough to look like hard-wrapped prose text",
+            "- another item",
+            "",
+            "    indented code that is long enough to look like prose text",
+            "    more code",
+            "Short line",
+            "next",
+        ]
+    );
+    // A title the text does not repeat leaves the first line alone.
+    assert!(notices::reflow(text, "Other").starts_with("GameBanana\n"));
+}
+
+/// The shipped GameBanana notice reads as one paragraph per row under its own title.
+#[test]
+fn the_gamebanana_notice_wraps_to_the_card() {
+    let notice = notices::all()
+        .into_iter()
+        .find(|n| n.file() == "GameBanana-notice.txt")
+        .unwrap();
+    let lines = notice.lines(10_000., |_| 1.);
+    assert_ne!(lines[0], "GameBanana", "the title is not repeated");
+    assert!(
+        lines.iter().any(|l| l.chars().count() > 150),
+        "a paragraph keeps to one row when there is room: {lines:?}"
+    );
+}

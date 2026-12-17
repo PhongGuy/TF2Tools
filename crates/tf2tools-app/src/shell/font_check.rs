@@ -159,7 +159,6 @@ pub fn font_check_dialog(
                 .map(|(ix, label)| issue_row(ix, label.clone(), cx));
             frame
                 .apply(dialog, &*window, &*cx)
-                .close_button(false)
                 // Enter and Escape both take the safe choice; only a click installs.
                 .on_ok(answer(FontAnswer::Skip))
                 .on_cancel(answer(FontAnswer::Skip))

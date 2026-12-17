@@ -46,6 +46,9 @@ settings:
     hours: { other: "%{count} 小时" }
     days: { other: "%{count} 天" }
     days_hours: "%{days}天%{hours}小时"
+  mature:
+    title: "成人内容"
+    description: "GameBanana 标记为成人内容的插件"
   addons:
     mature: "显示成人插件"
   storage:
@@ -3134,6 +3137,8 @@ header:
   badge:
     connected: "TF2 已连接"
     missing: "未找到 TF2"
+    connected_tip: "已在 %{path} 找到 TF2。TF2Tools 会安装到其 tf/custom 文件夹。"
+    missing_tip: "TF2Tools 找不到 TF2。请在设置中指定其文件夹。"
   sync:
     curated: "正在同步精选 HUD…"
     progress:

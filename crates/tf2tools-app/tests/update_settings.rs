@@ -72,6 +72,10 @@ fn the_card_keeps_the_version_and_starts_up_to_date(cx: &mut TestAppContext) {
     );
     assert_eq!(status(cx, &c), some("Up to date"));
     assert_eq!(buttons(cx, &c), [some("Check for Updates"), None, None]);
+    // The card's buttons are the page's 32 px size, as Browse is.
+    let check = support::bounds_of(cx, c.s.win, ids::SETTINGS_UPDATE_CHECK).unwrap();
+    let browse = support::bounds_of(cx, c.s.win, ids::SETTINGS_BROWSE).unwrap();
+    assert_eq!(check.size.height, browse.size.height);
 }
 
 #[gpui_kit::test]

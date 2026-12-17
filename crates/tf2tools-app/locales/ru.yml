@@ -22,6 +22,9 @@ settings:
     hours: { one: "%{count} час", few: "%{count} часа", many: "%{count} часов" }
     days: { one: "%{count} день", few: "%{count} дня", many: "%{count} дней" }
     days_hours: "%{days} д %{hours} ч"
+  mature:
+    title: "Контент для взрослых"
+    description: "Дополнения, которые GameBanana помечает как контент для взрослых"
   addons:
     mature: "Показывать дополнения для взрослых"
   storage:
@@ -3110,6 +3113,8 @@ header:
   badge:
     connected: "TF2 подключена"
     missing: "TF2 не найдена"
+    connected_tip: "TF2 найден в %{path}. TF2Tools устанавливает в его папку tf/custom."
+    missing_tip: "TF2Tools не находит TF2. Укажите его папку в настройках."
   sync:
     curated: "Синхронизация HUD из подборки..."
     progress:

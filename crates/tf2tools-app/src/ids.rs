@@ -24,6 +24,10 @@ pub const HEADER_SLOT: &str = "header-slot";
 /// The header's own row, left of any window buttons the title bar draws on this platform.
 pub const HEADER_ROW: &str = "header-row";
 pub const TF2_BADGE: &str = "tf2-badge";
+/// The TF2 badge's tooltip, saying where TF2 was found or how to set it.
+pub const TF2_BADGE_TIP: &str = "tf2-badge-tip";
+/// A collapsed sidebar entry's tooltip, naming its page beside the icon.
+pub const NAV_TIP: &str = "nav-tip";
 /// The header's "Play TF2" button, shown while TF2 is found; disabled while TF2 runs.
 pub const PLAY_TF2: &str = "play-tf2";
 /// One per running kind except Addons, labelled "Syncing {store}: {fetched} / {total}" or "Syncing Curated HUDs...".
@@ -912,6 +916,8 @@ pub const ADDON_DETAIL_REMOVE: &str = "addon-detail-remove";
 pub const ADDON_DETAIL_MAPS: &str = "addon-detail-maps";
 /// The Settings "Show mature add-ons" switch.
 pub const SETTINGS_MATURE_ADDONS: &str = "settings-mature-addons";
+/// Labelled with the title of Settings' Mature content card.
+pub const SETTINGS_MATURE_TITLE: &str = "settings-mature-title";
 /// The Settings "Show nicknames in match logs" switch.
 pub const SETTINGS_LOG_NICKNAMES: &str = "settings-log-nicknames";
 /// Wraps the Settings "Keep full logs for" select.
