@@ -2096,11 +2096,6 @@ pub fn store_check(kind: StoreKind, id: &StoreItemId) -> ElementId {
     keyed("store-check", &store_key(kind, id))
 }
 
-/// A store card's release tag: "store-release-tag:<slug>:<id>", keyed as `store_card`.
-pub fn store_release_tag(kind: StoreKind, id: &StoreItemId) -> ElementId {
-    keyed("store-release-tag", &store_key(kind, id))
-}
-
 /// A store card's description: "store-description:<slug>:<id>", keyed as `store_card`.
 pub fn store_description(kind: StoreKind, id: &StoreItemId) -> ElementId {
     keyed("store-description", &store_key(kind, id))

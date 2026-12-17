@@ -40,11 +40,10 @@ use crate::widgets::{clamp_lines, labelled};
 /// v5's placeholder cards while the store loads or a sync fills it.
 const SKELETON_CARDS: usize = 6;
 
-/// A card's height in All: py-6 and the 1 px borders, the header (the 16 px name row, gap-1, the
-/// 21 px release pill on its own row) and pb-2, gap-6, two 22.5 px description lines with the
-/// 16 px size row (mt-2) and pb-2, gap-6, then the 32 px footer button.
-pub const MC_CARD_HEIGHT: Pixels =
-    px(50. + 16. + 4. + 21. + 8. + 24. + 45. + 8. + 16. + 8. + 24. + 32.);
+/// A card's height in All: py-6 and the 1 px borders, the 16 px name row and pb-2, gap-6, two
+/// 22.5 px description lines with the 16 px size row (mt-2) and pb-2, gap-6, then the 32 px
+/// footer button.
+pub const MC_CARD_HEIGHT: Pixels = px(50. + 16. + 8. + 24. + 45. + 8. + 16. + 8. + 24. + 32.);
 
 /// The mastercomfig source. It reloads when TF2's state changes or an addon sync ends.
 pub struct MastercomfigTab {
@@ -544,7 +543,7 @@ impl Render for MastercomfigTab {
     }
 }
 
-// v5's store AddonCard: name with a check when installed, the release tag, the description,
+// The store's add-on card: name with a check when installed, the description,
 // size and downloads, then a Download or Update button or an In Library or Installed badge.
 // `fixed` draws it at All's MC_CARD_HEIGHT with the description clamped to two lines.
 fn addon_card(
@@ -624,10 +623,9 @@ fn addon_card(
         .px_6()
         .py_6()
         .gap_6()
-        // The header gives the name its own row beside the star; the release pill sits below it.
+        // The header is the name's row with the star; the page's badge alone names the release.
         .child(
             v_flex()
-                .gap_1()
                 .pb_2()
                 .child(
                     h_flex()
@@ -670,15 +668,7 @@ fn addon_card(
                                 .items_center()
                                 .child(star),
                         ),
-                )
-                .children(item.release_tag().map(|tag| {
-                    div().flex_none().child(badge_of(
-                        ids::store_release_tag(KIND, &id),
-                        Tag::secondary().outline().text_color(theme.foreground),
-                        theme.border,
-                        tag.to_owned(),
-                    ))
-                })),
+                ),
         )
         .child(
             v_flex()

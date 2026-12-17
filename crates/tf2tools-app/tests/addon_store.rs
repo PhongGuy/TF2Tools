@@ -145,7 +145,6 @@ fn addon_store_cards_size_to_their_content(cx: &mut TestAppContext) {
     };
     let card = at(cx, ids::store_card(A, &id));
     let name = at(cx, ids::store_card_name(A, &id));
-    let tag = at(cx, ids::store_release_tag(A, &id));
     let desc = at(cx, ids::store_description(A, &id));
     let button = at(cx, ids::store_download(A, &id));
     assert_eq!(
@@ -153,12 +152,16 @@ fn addon_store_cards_size_to_their_content(cx: &mut TestAppContext) {
         px(25.),
         "the 1 px border plus py-6"
     );
+    // The page's badge alone names the release, so nothing sits between name and description.
     assert_eq!(
-        tag.top() - name.bottom(),
-        px(4.),
-        "the pill's row sits gap-1 under the name"
+        desc.top() - name.bottom(),
+        px(32.),
+        "header pb-2 then gap-6"
     );
-    assert_eq!(desc.top() - tag.bottom(), px(32.), "header pb-2 then gap-6");
+    assert_eq!(
+        support::label_of(cx, win, ids::ADDON_STORE_TAG).as_deref(),
+        Some("9.100.1")
+    );
     // mt-2, the 16 px stats line, content pb-2, gap-6: nothing else above Download.
     assert_eq!(button.top() - desc.bottom(), px(56.));
     for asset in [LOW, TUT] {
@@ -171,9 +174,9 @@ fn addon_store_cards_size_to_their_content(cx: &mut TestAppContext) {
     }
 }
 
-// A long name keeps the header row to itself; the release pill sits on its own line below.
+// A long name has the header row to itself, up to the star.
 #[gpui_kit::test]
-fn a_long_addon_name_gets_the_header_and_the_version_its_own_line(cx: &mut TestAppContext) {
+fn a_long_addon_name_gets_the_header_row(cx: &mut TestAppContext) {
     let env = support::env();
     let server = support::StoreServer::start();
     let uri = server.uri();
@@ -194,12 +197,7 @@ fn a_long_addon_name_gets_the_header_and_the_version_its_own_line(cx: &mut TestA
     let id = addon(FLAT);
     let card = at(cx, ids::store_card(A, &id));
     let name = at(cx, ids::store_card_name(A, &id));
-    let tag = at(cx, ids::store_release_tag(A, &id));
     let star = at(cx, ids::store_favorite(A, &id));
-    assert!(
-        tag.top() >= name.bottom(),
-        "the version sits under the name: {name:?} {tag:?}"
-    );
     assert!(
         star.left() - name.right() <= px(8.),
         "only the gap before the star: {name:?} {star:?}"
