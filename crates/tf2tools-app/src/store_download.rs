@@ -9,6 +9,7 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariant, ButtonVariants as _};
 use gpui_kit::component::progress::Progress as ProgressBar;
 use gpui_kit::component::{Disableable as _, v_flex};
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, AnyWindowHandle, App, AppContext as _, Context, Entity, EventEmitter, Global,
     InteractiveElement as _, IntoElement as _, ParentElement as _, SharedString, Styled as _,
@@ -344,6 +345,11 @@ impl StoreDownloads {
             .is_some_and(|t| t.kind == kind && &t.item == item)
     }
 
+    /// Whether a download other than `item`'s runs, so `item`'s buttons wait for it.
+    pub fn holds(&self, kind: StoreKind, item: &StoreItemId) -> bool {
+        self.is_busy() && !self.is_downloading(kind, item)
+    }
+
     /// The running download's latest progress; None before its first report or when idle.
     pub fn progress(&self) -> Option<Progress> {
         self.progress
@@ -528,8 +534,15 @@ pub fn download_variant(secondary: bool) -> ButtonVariant {
     }
 }
 
+/// `button` saying on hover that another download holds it shut, while `waiting`. A button
+/// shut for a reason of its own passes false, so the line never promises a start it cannot keep.
+pub fn busy_tip(button: Button, waiting: bool) -> Button {
+    button.when(waiting, |b| b.tooltip(tr!("store_download.busy_tip")))
+}
+
 /// A card's button: the progress label and bar while this item downloads, else a Button with
-/// `icon` labelled `rest`, disabled while another download runs or the caller's `blocked` holds.
+/// `icon` labelled `rest`, disabled while another download runs (which it says on hover) or the
+/// caller's `blocked` holds.
 /// Callers re-render by observing `StoreDownloads`.
 #[allow(clippy::too_many_arguments)]
 pub fn download_button(
@@ -569,12 +582,12 @@ pub fn download_button(
             )
             .into_any_element();
     }
-    Button::new(ids::store_download(kind, id))
+    let button = Button::new(ids::store_download(kind, id))
         .w_full()
         .icon(icon)
         .label(rest)
         .disabled(busy || blocked)
         .with_variant(download_variant(secondary))
-        .on_click(move |_, window, cx| on_click(window, cx))
-        .into_any_element()
+        .on_click(move |_, window, cx| on_click(window, cx));
+    busy_tip(button, busy && !blocked).into_any_element()
 }

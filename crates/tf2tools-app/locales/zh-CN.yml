@@ -439,6 +439,7 @@ store_download:
     show_in_library: "在库中查看"
   stayed: "%{message} 仍在库中：%{items}。"
   unknown_item: "一个物品"
+  busy_tip: "另一个下载正在进行。完成后即可开始此下载。"
 
 store_detail:
   button:

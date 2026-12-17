@@ -442,6 +442,7 @@ store_download:
     show_in_library: "Voir dans la bibliothèque"
   stayed: "%{message} Toujours dans votre bibliothèque\u00A0: %{items}."
   unknown_item: "un objet"
+  busy_tip: "Un autre téléchargement est en cours. Vous pourrez lancer celui-ci quand il sera terminé."
 
 store_detail:
   button:

@@ -261,6 +261,94 @@ fn a_running_download_disables_other_file_buttons(cx: &mut TestAppContext) {
     assert!(cx.update(|cx| d.update(cx, |d, cx| d.download(0, cx))));
 }
 
+const BUSY_TIP: &str = "Another download is running. You can start this one when it finishes.";
+
+#[gpui_kit::test]
+fn a_file_button_held_by_another_download_says_why(cx: &mut TestAppContext) {
+    let env = support::env();
+    let server = support::StoreServer::start();
+    server.mount_gb_files(
+        7,
+        &[("a.zip", support::hud_zip_bytes("ahud"))],
+        Duration::ZERO,
+    );
+    server.mount_gb_files(
+        8,
+        &[("b.zip", support::hud_zip_bytes("bhud"))],
+        Duration::from_millis(800),
+    );
+    let (win, _) = support::store_window(
+        cx,
+        &env,
+        &server,
+        |env| support::seed_gb_huds(env, &[(7, "A"), (8, "B")]),
+        |_, _| support::Blank,
+    );
+    let other = detail(cx, win, item(GB, gb(8), "B", false), false);
+    support::wait_real(cx, "B's files", |cx| {
+        support::present(cx, win, ids::store_file(0))
+    });
+    assert_eq!(
+        support::description_of(cx, win, ids::store_file(0)),
+        None,
+        "nothing runs"
+    );
+    assert!(cx.update(|cx| other.update(cx, |d, cx| d.download(0, cx))));
+    cx.update_window(win, |_, window, cx| window.close_dialog(cx))
+        .unwrap();
+    let d = detail(cx, win, item(GB, gb(7), "A", false), false);
+    support::wait_real(cx, "A's files", |cx| {
+        cx.update(|cx| matches!(d.read(cx).files(), FilesState::Ready(_)))
+    });
+    assert_eq!(
+        support::description_of(cx, win, ids::store_file(0)).as_deref(),
+        Some(BUSY_TIP)
+    );
+    let dl = downloads(cx);
+    support::wait_real(cx, "B to finish", |cx| {
+        cx.update(|cx| !dl.read(cx).is_busy())
+    });
+    assert_eq!(support::description_of(cx, win, ids::store_file(0)), None);
+}
+
+#[gpui_kit::test]
+fn an_owned_file_button_has_no_busy_tip(cx: &mut TestAppContext) {
+    let env = support::env();
+    let server = support::StoreServer::start();
+    server.mount_gb_files(
+        7,
+        &[("a.zip", support::hud_zip_bytes("ahud"))],
+        Duration::ZERO,
+    );
+    server.mount_gb_files(
+        8,
+        &[("b.zip", support::hud_zip_bytes("bhud"))],
+        Duration::from_millis(800),
+    );
+    let (win, _) = support::store_window(
+        cx,
+        &env,
+        &server,
+        |env| support::seed_gb_huds(env, &[(7, "A"), (8, "B")]),
+        |_, _| support::Blank,
+    );
+    let other = detail(cx, win, item(GB, gb(8), "B", false), false);
+    support::wait_real(cx, "B's files", |cx| {
+        support::present(cx, win, ids::store_file(0))
+    });
+    assert!(cx.update(|cx| other.update(cx, |d, cx| d.download(0, cx))));
+    cx.update_window(win, |_, window, cx| window.close_dialog(cx))
+        .unwrap();
+    let d = detail(cx, win, item(GB, gb(7), "A", true), false);
+    support::wait_real(cx, "A's files", |cx| {
+        cx.update(|cx| matches!(d.read(cx).files(), FilesState::Ready(_)))
+    });
+    let dl = downloads(cx);
+    assert!(cx.update(|cx| dl.read(cx).is_busy()), "B still runs");
+    assert!(support::disabled_of(cx, win, ids::store_file(0)));
+    assert_eq!(support::description_of(cx, win, ids::store_file(0)), None);
+}
+
 #[gpui_kit::test]
 fn a_curated_item_shows_its_data_and_one_archive(cx: &mut TestAppContext) {
     let env = support::env();

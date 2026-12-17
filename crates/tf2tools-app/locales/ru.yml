@@ -415,6 +415,7 @@ store_download:
     show_in_library: "Показать в библиотеке"
   stayed: "%{message} Всё ещё в библиотеке: %{items}."
   unknown_item: "элемент"
+  busy_tip: "Сейчас идёт другая загрузка. Эту можно будет начать, когда она завершится."
 
 store_detail:
   button:

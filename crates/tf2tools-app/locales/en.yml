@@ -417,6 +417,7 @@ store_download:
     show_in_library: "Show in library"
   stayed: "%{message} Still in your library: %{items}."
   unknown_item: "an item"
+  busy_tip: "Another download is running. You can start this one when it finishes."
 
 store_detail:
   button:

@@ -25,8 +25,8 @@ use crate::pages::common::badge_of;
 use crate::services::{Services, run_blocking};
 use crate::shell::toast::{ToastKind, toast};
 use crate::store_download::{
-    DownloadEvent, DownloadJob, DownloadTarget, StoreDownloads, download_bar, format_bytes,
-    progress_label,
+    DownloadEvent, DownloadJob, DownloadTarget, StoreDownloads, busy_tip, download_bar,
+    format_bytes, progress_label,
 };
 use crate::store_messages::{
     describe_files, details_failed_title, files_phrase, listing_stopped, listing_stopped_phrase,
@@ -531,12 +531,14 @@ impl StoreDetail {
         cx.notify();
     }
 
-    // One file row: its name and size, and its own Download button.
+    // One file row: its name and size, and its own Download button. `waiting` is `busy` for a
+    // download of another item, which the button then says on hover.
     fn file_row(
         &self,
         index: usize,
         file: &StoreFile,
         busy: bool,
+        waiting: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -550,7 +552,7 @@ impl StoreDetail {
             // Update mode picks the file that replaces the library HUD, owned or not.
             let label = tr!("store_detail.button.update_with");
             let file = file.clone();
-            Button::new(ids::store_file(index))
+            let button = Button::new(ids::store_file(index))
                 .label(label.clone())
                 .accessibility_label(label)
                 .primary()
@@ -558,7 +560,8 @@ impl StoreDetail {
                 .on_click(cx.listener(move |_, _, window, cx| {
                     pick(&file, window, cx);
                     window.close_dialog(cx);
-                }))
+                }));
+            busy_tip(button, waiting)
         } else {
             let curated = self.item.kind == StoreKind::CuratedHuds;
             // Curated re-downloads replace the HUD in place; a GameBanana item is owned once.
@@ -576,6 +579,7 @@ impl StoreDetail {
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.download(index, cx);
                 }));
+            let button = busy_tip(button, waiting && !owned_gb && !blocked);
             if whole {
                 button.secondary()
             } else {
@@ -600,7 +604,13 @@ impl StoreDetail {
             .into_any_element()
     }
 
-    fn files_section(&self, busy: bool, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+    fn files_section(
+        &self,
+        busy: bool,
+        waiting: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let muted = cx.theme().muted_foreground;
         match &self.files {
             // Held at the failure's height, one line and the Retry button, so the dialog keeps still.
@@ -636,7 +646,7 @@ impl StoreDetail {
                     files
                         .iter()
                         .enumerate()
-                        .map(|(i, file)| self.file_row(i, file, busy, window, cx)),
+                        .map(|(i, file)| self.file_row(i, file, busy, waiting, window, cx)),
                 )
                 .into_any_element(),
         }
@@ -755,7 +765,7 @@ impl Render for StoreDetail {
             .child(
                 div()
                     .relative()
-                    .child(self.files_section(busy, window, cx))
+                    .child(self.files_section(busy, busy && !mine, window, cx))
                     .children(progress_el),
             )
             // A 16:9 box has no content height to defend, so a short window would squash it.

@@ -440,6 +440,7 @@ store_download:
     show_in_library: "Ver en la biblioteca"
   stayed: "%{message} Aún en tu biblioteca: %{items}."
   unknown_item: "un objeto"
+  busy_tip: "Hay otra descarga en curso. Podrás iniciar esta cuando termine."
 
 store_detail:
   button:
