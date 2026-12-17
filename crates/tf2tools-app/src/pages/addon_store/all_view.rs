@@ -10,8 +10,9 @@ use gpui_kit::component::{ActiveTheme as _, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, Entity, EventEmitter, Hsla, InteractiveElement as _,
-    IntoElement, ParentElement as _, Pixels, Render, SharedString, StatefulInteractiveElement as _,
-    Styled as _, Subscription, TestSupportExt as _, Window, div, px,
+    IntoElement, ParentElement as _, Pixels, Render, ScrollHandle, SharedString,
+    StatefulInteractiveElement as _, Styled as _, Subscription, TestSupportExt as _, Window, div,
+    px,
 };
 use tf2tools_core::{AddonSection, GbId, StoreItem, StoreItemId};
 
@@ -168,6 +169,12 @@ impl AllView {
 
     pub fn gamebanana(&self) -> &Entity<CatalogueTab> {
         &self.gamebanana
+    }
+
+    /// Draws the sections as one block in `page`, the scroll handle of the page div this view
+    /// sits in, so the cards scroll with the page.
+    pub fn set_page(&mut self, page: ScrollHandle) {
+        self.grid.set_page(page);
     }
 
     pub fn grid(&self) -> &SectionedGrid {
@@ -450,17 +457,15 @@ impl Render for AllView {
         };
 
         // The pointer over the cards holds GameBanana's sync re-reads, as on its own chip, so
-        // no card moves under it.
+        // no card moves under it. The grid grows with its rows and the page scrolls it.
         v_flex()
-            .size_full()
+            .w_full()
             .gap_6()
             .child(search)
             .children(banner)
             .child(
                 div()
                     .id(ids::STORE_GRID_AREA)
-                    .flex_1()
-                    .min_h_0()
                     .on_hover(cx.listener(|view, over: &bool, _, cx| {
                         view.gamebanana
                             .update(cx, |tab, cx| tab.set_pointer_over(*over, cx));
