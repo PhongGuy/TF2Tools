@@ -878,6 +878,8 @@ profiles:
     pick_hud: "选择一个 HUD，或选择“无”"
     loading: "正在读取你当前的设置…"
     note_title: "已按你当前的设置填好"
+    note_seeded: "从 %{name} 开始"
+    note_seeded_body: "其余部分已按你当前的设置填好。起个名字并保存，或修改需要不同的地方。"
     hud_empty: "你的库里还没有 HUD。"
     xh_everywhere: "用于所有武器"
     xh_on: { other: "用于 %{count} 把武器" }

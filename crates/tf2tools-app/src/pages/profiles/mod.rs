@@ -789,6 +789,7 @@ fn seed_draft(
     window: &mut Window,
     cx: &mut App,
 ) {
+    editor.update(cx, |e, _| e.set_seed(seed.clone()));
     editor.update(cx, |e, cx| match seed {
         NewProfileSeed::Hud(hud) => {
             e.set_mode(SlotKind::Hud, Mode::Set, cx);

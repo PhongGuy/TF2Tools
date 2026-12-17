@@ -23,9 +23,9 @@ use tf2tools_core::{
     SoundId, SoundKind,
 };
 
-use super::ProfilesPage;
 use super::draft_slots::{Library, on_sound_confirm};
 use super::editor_model::{self, CurrentFill, Draft, Mode, NotCurrent, SaveBlock, SlotKind};
+use super::{NewProfileSeed, ProfilesPage};
 use crate::activity;
 use crate::audio::player::{Player, sound_player};
 use crate::i18n::tr;
@@ -145,6 +145,8 @@ pub struct ProfileDraftEditor {
     current: Option<Result<CurrentSetup, OpError>>,
     /// A Use current click is re-reading what is installed.
     reading_current: bool,
+    /// What a new draft from an "Add to profile" menu started with, for its note.
+    seed: Option<NewProfileSeed>,
     /// The rail stood in a row above the cards last frame.
     pub(super) narrow: bool,
     /// The Graphics rows put their controls under their text last frame.
@@ -248,6 +250,7 @@ impl ProfileDraftEditor {
             graphics,
             current: None,
             reading_current: false,
+            seed: None,
             narrow: false,
             rows_narrow: false,
             body_width: Rc::new(Cell::new(None)),
@@ -281,6 +284,20 @@ impl ProfileDraftEditor {
     // The page that hosts the editor; set once, right after it is built.
     pub(super) fn set_page(&mut self, page: WeakEntity<ProfilesPage>) {
         self.page = Some(page);
+    }
+
+    // Records what a new draft was seeded with, so its note names where it started.
+    pub(super) fn set_seed(&mut self, seed: NewProfileSeed) {
+        self.seed = Some(seed);
+    }
+
+    // The seed's display name; a crosshair's waits for the strip's catalog to load.
+    fn seed_name(&self, cx: &App) -> Option<String> {
+        match self.seed.as_ref()? {
+            NewProfileSeed::Hud(hud) => Some(hud.name().to_owned()),
+            NewProfileSeed::Sound(_, sound) => Some(sound.name().to_owned()),
+            NewProfileSeed::Crosshair(crosshair) => self.picker.read(cx).name_of(crosshair),
+        }
     }
 
     /// The Sounds body's select for `kind`.
@@ -492,10 +509,16 @@ impl ProfileDraftEditor {
         if self.saved.is_some() {
             return None;
         }
-        let (title, body) = (
-            tr!("profiles.editor.note_title"),
-            editor_model::new_draft_note(&self.baseline),
-        );
+        let (title, body) = match self.seed_name(cx) {
+            Some(name) => (
+                tr!("profiles.editor.note_seeded", name = name.as_str()),
+                tr!("profiles.editor.note_seeded_body").to_string(),
+            ),
+            None => (
+                tr!("profiles.editor.note_title"),
+                editor_model::new_draft_note(&self.baseline),
+            ),
+        };
         let theme = cx.theme();
         Some(
             v_flex()
@@ -638,8 +661,8 @@ impl ProfileDraftEditor {
                 .set_position(ix + 1, Mode::ALL.len())
                 .checked(checked)
                 .disabled(disabled)
-                .on_change(move |_, _, _, cx| {
-                    let _ = editor.update(cx, |e, cx| e.set_mode(slot, mode, cx));
+                .on_change(move |_, _, window, cx| {
+                    let _ = editor.update(cx, |e, cx| e.choose_mode(slot, mode, window, cx));
                 })
                 .flex()
                 .items_center()
@@ -662,6 +685,36 @@ impl ProfileDraftEditor {
             .test_support()
             .flex_none()
             .children(segments)
+    }
+
+    // The player's pick of `slot`'s mode. Sounds switched to Set with nothing picked starts
+    // from what is installed, when the last read has it and TF2Tools manages those sounds.
+    fn choose_mode(
+        &mut self,
+        slot: SlotKind,
+        mode: Mode,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.set_mode(slot, mode, cx) {
+            return;
+        }
+        let empty = self.draft.hit.is_none() && self.draft.kill.is_none();
+        if slot != SlotKind::Sounds || mode != Mode::Set || !empty {
+            return;
+        }
+        let Some(Ok(setup)) = &self.current else {
+            return;
+        };
+        let names = self.addon_names();
+        let name = |n: &AddonName| addon_display(&names, n);
+        if self
+            .draft
+            .use_current(SlotKind::Sounds, setup, &name)
+            .is_ok()
+        {
+            self.sync_sound_selects(window, cx);
+        }
     }
 
     // Reads what is installed off the UI thread. With `apply`, a click: the fresh read fills

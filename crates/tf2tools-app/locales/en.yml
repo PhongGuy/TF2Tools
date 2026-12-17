@@ -856,6 +856,8 @@ profiles:
     pick_hud: "Pick a HUD, or choose None"
     loading: "Reading what you have now…"
     note_title: "Filled in from what you have now"
+    note_seeded: "Starts with %{name}"
+    note_seeded_body: "The rest is filled in from what you have now. Name it and save, or change anything that should be different."
     hud_empty: "No HUDs in your library yet."
     xh_everywhere: "Put on every weapon"
     xh_on: { one: "On %{count} weapon", other: "On %{count} weapons" }
