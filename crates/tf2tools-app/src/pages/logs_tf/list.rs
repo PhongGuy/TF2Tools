@@ -13,8 +13,8 @@ use gpui_kit::{
 use tf2tools_core::{LogRow, LogState, SteamId};
 
 use super::text::{
-    date_time_text, duration_text, kapd_text, known_text, log_gone, log_pending, log_unreadable,
-    log_url, no_logs_text, per_min_text, profile_url,
+    abbreviation_tip, date_time_text, duration_text, kapd_text, known_text, log_gone, log_pending,
+    log_unreadable, log_url, no_logs_text, per_min_text, profile_url,
 };
 use super::{LogsTfPage, detail};
 use crate::i18n::tr;
@@ -23,7 +23,7 @@ use crate::services::Services;
 use crate::widgets::class_icon::class_icon;
 use crate::widgets::labelled;
 use crate::widgets::scroll::scroll_beside;
-use crate::widgets::tip::tip_box;
+use crate::widgets::tip::{tip, tip_box};
 
 /// The tracked player's own columns on each row, in logs.tf's order.
 pub const STAT_COLUMNS: [&str; 8] = ["K", "A", "D", "DA", "DA/M", "KA/D", "DT", "DT/M"];
@@ -206,6 +206,9 @@ pub(super) fn column_header(fit: Fit, cx: &App) -> impl IntoElement {
         .child(stat_block(fit, |_, title, base| {
             base.id(ids::logstf_head(title))
                 .test_support()
+                .when_some(abbreviation_tip(title), |el, full| {
+                    el.tooltip(tip(ids::LOGSTF_TIP, full))
+                })
                 .child(title)
                 .into_any_element()
         }))
@@ -282,6 +285,7 @@ fn log_item(
                         .id(ids::logstf_log_title(id))
                         .test_support()
                         .truncate()
+                        .tooltip(tip(ids::LOGSTF_TIP, row.title().to_owned()))
                         .child(row.title().to_owned()),
                 )
                 .when(!fit.map_column, |el| {
@@ -340,16 +344,24 @@ pub(crate) fn date_cell(base: Div, id: impl Into<ElementId>, date: i64) -> impl 
 }
 
 // The log's map in `base`, truncated with the full name in a tooltip; `base` sizes it as its
-// own column or styles it as a muted line under the title.
+// own column or styles it as a muted line under the title. A log without a map keeps the
+// line's height, so its row lines up with the rest.
 pub(crate) fn map_cell(base: Div, id: impl Into<ElementId>, map: &str) -> impl IntoElement {
     let map = SharedString::from(map.to_owned());
     let tip = map.clone();
+    let shown = if map.is_empty() {
+        SharedString::from("\u{a0}")
+    } else {
+        map.clone()
+    };
     base.id(id)
         .aria_label(map.clone())
         .truncate()
-        .tooltip(move |window, cx| tip_box(tip.clone()).build(window, cx))
+        .when(!map.is_empty(), |el| {
+            el.tooltip(move |window, cx| tip_box(tip.clone()).build(window, cx))
+        })
         .test_support()
-        .child(map)
+        .child(shown)
 }
 
 // A downloaded log's numbers for the player: length, classes, then the eight stat columns.
