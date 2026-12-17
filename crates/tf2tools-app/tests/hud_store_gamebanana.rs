@@ -562,7 +562,7 @@ fn the_banner_shows_while_gamebanana_huds_sync(cx: &mut TestAppContext) {
     );
     assert_eq!(
         support::label_of(cx, win, ids::SYNC_BANNER_COUNT).as_deref(),
-        Some("12 / 90")
+        Some("12 of 90 checked")
     );
     run.finish(Ok(SyncSummary::default()));
     support::wait_hub(cx, "the banner to go", |cx| {

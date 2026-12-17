@@ -1455,6 +1455,7 @@ widgets:
     addons: "Add-ons werden von GameBanana synchronisiert..."
     addons_part: "Add-ons werden von GameBanana synchronisiert: %{section}, Bereich %{step} von %{steps}..."
     partial: "Noch nicht alle Einträge geladen."
+    count: "%{done} von %{total} geprüft"
   store_error:
     retry: "Erneut versuchen"
 
@@ -3178,12 +3179,12 @@ header:
   sync:
     curated: "Kuratierte HUDs werden synchronisiert..."
     progress:
-      sounds: "Sounds werden synchronisiert: %{done} / %{total}"
-      crosshairs: "Fadenkreuze werden synchronisiert: %{done} / %{total}"
-      gamebanana_huds: "GameBanana-HUDs werden synchronisiert: %{done} / %{total}"
-      addons: "mastercomfig-Add-ons werden synchronisiert: %{done} / %{total}"
-      gamebanana_addons: "GameBanana-Add-ons werden synchronisiert: %{done} / %{total}"
-      gamebanana_maps: "GameBanana-Karten werden synchronisiert: %{done} / %{total}"
+      sounds: "Sounds werden synchronisiert: %{done} von %{total} geprüft"
+      crosshairs: "Fadenkreuze werden synchronisiert: %{done} von %{total} geprüft"
+      gamebanana_huds: "GameBanana-HUDs werden synchronisiert: %{done} von %{total} geprüft"
+      addons: "mastercomfig-Add-ons werden synchronisiert: %{done} von %{total} geprüft"
+      gamebanana_addons: "GameBanana-Add-ons werden synchronisiert: %{done} von %{total} geprüft"
+      gamebanana_maps: "GameBanana-Karten werden synchronisiert: %{done} von %{total} geprüft"
     starting:
       sounds: "Sounds werden synchronisiert..."
       crosshairs: "Fadenkreuze werden synchronisiert..."
