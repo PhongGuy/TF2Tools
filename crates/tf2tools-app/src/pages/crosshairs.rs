@@ -958,7 +958,11 @@ impl CrosshairsPage {
         let in_tf2 = self.installed.as_ref().is_some_and(|i| i.folder_exists());
         let sync = self.sync.read(cx);
         let (status, saving) = (sync.status().clone(), sync.is_saving());
-        let line = status.line(!self.assignments.is_empty(), self.loadout.waiting_count());
+        let line = status.line(
+            !self.assignments.is_empty(),
+            self.loadout.waiting_count(),
+            in_tf2,
+        );
         let theme = cx.theme();
         let muted = theme.muted_foreground;
         let icon = status.icon(self.loadout.waiting_count());

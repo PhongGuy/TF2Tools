@@ -423,6 +423,33 @@ fn saved_choices_not_in_tf2_say_so_on_the_line_and_the_board(cx: &mut TestAppCon
     assert!(support::disabled_of(cx, s.win, ids::CROSSHAIRS_UNINSTALL));
 }
 
+#[gpui_kit::test]
+fn saved_choices_partly_in_tf2_say_some_and_remove_stays_on(cx: &mut TestAppContext) {
+    let env = support::env();
+    let s = window(cx, &env, found(&env));
+    let first = s.services.builtins.all()[0].name().to_owned();
+    let crosshair = CrosshairRef::Builtin(first);
+    let tf2 = Tf2Install::from_path(&env.game).unwrap();
+    s.services
+        .library
+        .assign_many(&BoardTarget::Cell(TfClass::Scout, WeaponSlot::Primary).scripts(), &crosshair)
+        .unwrap();
+    s.services
+        .library
+        .apply_crosshairs(&tf2, &s.services.builtins)
+        .unwrap();
+    s.services
+        .library
+        .assign_many(&BoardTarget::Cell(TfClass::Soldier, WeaponSlot::Primary).scripts(), &crosshair)
+        .unwrap();
+    let _page = open(cx, &s);
+    assert_eq!(
+        line(cx, &s).as_deref(),
+        Some("Some weapons aren't in TF2 yet. Your next change puts them in")
+    );
+    assert!(!support::disabled_of(cx, s.win, ids::CROSSHAIRS_UNINSTALL));
+}
+
 #[test]
 fn only_a_status_with_the_board_in_tf2_shows_a_check() {
     use gpui_kit::assets::IconName;

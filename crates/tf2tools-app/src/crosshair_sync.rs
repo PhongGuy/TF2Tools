@@ -44,9 +44,10 @@ pub enum SyncStatus {
 }
 
 impl SyncStatus {
-    /// The page's quiet status line. `assigned` says whether any weapon has a crosshair and
-    /// `waiting` how many weapons an apply would change, both read when nothing applied yet.
-    pub fn line(&self, assigned: bool, waiting: usize) -> String {
+    /// The page's quiet status line. `assigned` says whether any weapon has a crosshair,
+    /// `waiting` how many weapons an apply would change and `in_tf2` whether the managed folder
+    /// exists, all read when nothing applied yet.
+    pub fn line(&self, assigned: bool, waiting: usize, in_tf2: bool) -> String {
         match self {
             SyncStatus::Saving => tr!("crosshairs_page.sync.saving"),
             SyncStatus::InGame => tr!("crosshairs_page.sync.in_game"),
@@ -55,6 +56,7 @@ impl SyncStatus {
             SyncStatus::WaitingForTf2 => tr!("crosshairs_page.sync.waiting"),
             SyncStatus::Removed => tr!("crosshairs_page.sync.removed"),
             SyncStatus::Failed => tr!("crosshairs_page.sync.failed"),
+            SyncStatus::Idle if waiting > 0 && in_tf2 => tr!("crosshairs_page.sync.partly"),
             SyncStatus::Idle if waiting > 0 => tr!("crosshairs_page.sync.not_yet"),
             SyncStatus::Idle if !assigned => tr!("crosshairs_page.sync.own"),
             SyncStatus::Idle => tr!("crosshairs_page.sync.in_game"),
