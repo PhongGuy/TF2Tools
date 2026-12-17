@@ -266,10 +266,10 @@ fn the_sound_card_badges_are_v5_s_21_px(cx: &mut TestAppContext) {
     );
 }
 
-// v5's sound card: py-6 puts a 24 px band above the 88 px header, then the body is px-6 under a
-// gap-6 and over the py-6.
+// The sound card's 88 px header starts at its top edge, inside the 1 px border; the body under
+// it is padded 24 px on every side.
 #[gpui_kit::test]
-fn the_sound_card_pads_24_px_like_v5(cx: &mut TestAppContext) {
+fn the_sound_card_header_starts_at_its_top_edge(cx: &mut TestAppContext) {
     let env = support::env();
     let server = support::StoreServer::start();
     let w = support::sound_store_window(cx, &env, &server, seed);
@@ -280,7 +280,7 @@ fn the_sound_card_pads_24_px_like_v5(cx: &mut TestAppContext) {
     let button = support::bounds_of(cx, w.win, ids::store_download(S, &id)).unwrap();
     assert_eq!(
         header.top() - card.top(),
-        gpui_kit::px(25.),
+        gpui_kit::px(1.),
         "{header:?} in {card:?}"
     );
     assert_eq!(header.size.height, gpui_kit::px(88.));
@@ -304,7 +304,7 @@ fn the_sound_card_pads_24_px_like_v5(cx: &mut TestAppContext) {
         gpui_kit::px(25.),
         "{button:?} in {card:?}"
     );
-    assert_eq!(card.size.height, gpui_kit::px(382.), "{card:?}");
+    assert_eq!(card.size.height, gpui_kit::px(358.), "{card:?}");
 }
 
 #[gpui_kit::test]
@@ -464,7 +464,7 @@ fn the_sound_card_caps_its_badges_at_two_rows(cx: &mut TestAppContext) {
         gpui_kit::px(25.),
         "{button:?} in {card:?}"
     );
-    assert_eq!(card.size.height, gpui_kit::px(382.), "{card:?}");
+    assert_eq!(card.size.height, gpui_kit::px(358.), "{card:?}");
 }
 
 #[gpui_kit::test]

@@ -21,7 +21,7 @@ use crate::counts::count_stat;
 use crate::favorites::favorite_star;
 use crate::i18n::tr;
 use crate::ids;
-use crate::pages::common::{badge_rows, card_frame, tag_badge, tag_button};
+use crate::pages::common::{badge_rows, card_frame, card_top_radius, tag_badge, tag_button};
 use crate::store_detail::{DetailItem, OnTag, open_detail};
 use crate::store_download::download_button;
 use crate::store_preview::play_preview;
@@ -96,6 +96,7 @@ pub(super) fn sound_card(
         Favorite::from_card(StoreKind::Sounds, card),
         cx,
     );
+    let top = card_top_radius(cx);
     let theme = cx.theme();
     let hover = crate::theme::card_hover(theme);
     // The muted header is the card's image area, so tests and the pilot find it by that id.
@@ -105,6 +106,7 @@ pub(super) fn sound_card(
         .flex_none()
         .w_full()
         .h(px(HEADER_HEIGHT))
+        .rounded_t(top)
         .relative()
         .bg(theme.muted)
         .flex()
@@ -137,9 +139,8 @@ pub(super) fn sound_card(
         .size_full()
         .flex()
         .flex_col()
+        // The header starts at the card's top edge, clipped to its rounded corners.
         .overflow_hidden()
-        // v5's card py-6: a 24 px band above the header, then the body's own p-6 below it.
-        .pt_6()
         .child(header)
         .child(
             v_flex()

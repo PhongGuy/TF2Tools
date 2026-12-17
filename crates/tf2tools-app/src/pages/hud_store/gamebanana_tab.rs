@@ -41,7 +41,7 @@ impl GameBananaTab {
         // A tag chip narrows this tab's grid to that tag, replacing any tag already set.
         let on_tag = tag_handler(cx.entity().downgrade(), |tab: &Self| &tab.grid);
         let (render, quick) = hud_card_renderer(downloaded.clone(), on_tag, cx);
-        let config = StoreGridConfig::new(KIND).image_card(px(317.));
+        let config = StoreGridConfig::new(KIND).image_card(px(293.));
         let grid = cx.new(|cx| StoreGrid::new(config, render, window, cx));
         // The banner follows the hub's progress for this store and the grid's rows for its
         // suffix, so the page redraws when either changes.

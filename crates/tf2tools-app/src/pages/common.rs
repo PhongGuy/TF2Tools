@@ -42,6 +42,12 @@ pub(crate) fn card_frame(cx: &App) -> Div {
         .shadow_sm()
 }
 
+/// The radius for a picture flush with a `card_frame`'s top: the frame's own, inside its border.
+/// A parent clips only to a rectangle, so the picture area and its image each take it.
+pub(crate) fn card_top_radius(cx: &App) -> Pixels {
+    cx.theme().radius_lg - px(1.)
+}
+
 // shadcn's Badge, as the header draws it, labelled with its text for the tests and the pilot.
 pub(crate) fn badge_of(
     id: impl Into<ElementId>,

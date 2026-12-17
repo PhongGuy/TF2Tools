@@ -651,11 +651,10 @@ fn the_curated_card_tags_are_v5_s_21_px_badges(cx: &mut TestAppContext) {
     );
 }
 
-// v5's Card is py-6 inside a 1 px border with a px-6 body under a gap-6: the screenshot starts
-// 25 px below the card's top and spans it edge to edge; the name starts 24 px below it and 25 px
-// in from the card's left.
+// The screenshot starts at the card's top edge, inside its 1 px border, and spans it edge to
+// edge; the px-6 body puts the name 24 px below it and 25 px in from the card's left.
 #[gpui_kit::test]
-fn the_curated_card_pads_24_px_like_v5(cx: &mut TestAppContext) {
+fn the_curated_card_image_starts_at_its_top_edge(cx: &mut TestAppContext) {
     let env = support::env();
     let server = support::StoreServer::start();
     let (win, _page, _tab) = open(cx, &env, &server);
@@ -667,7 +666,7 @@ fn the_curated_card_pads_24_px_like_v5(cx: &mut TestAppContext) {
     let button = support::bounds_of(cx, win, ids::store_download(CURATED, &rays)).unwrap();
     assert_eq!(
         image.top() - card.top(),
-        gpui_kit::px(25.),
+        gpui_kit::px(1.),
         "{image:?} in {card:?}"
     );
     assert_eq!(
@@ -691,7 +690,7 @@ fn the_curated_card_pads_24_px_like_v5(cx: &mut TestAppContext) {
         gpui_kit::px(25.),
         "{button:?} in {card:?}"
     );
-    assert_eq!(card.size.height, gpui_kit::px(415.5), "{card:?}");
+    assert_eq!(card.size.height, gpui_kit::px(391.5), "{card:?}");
 }
 
 #[gpui_kit::test]
@@ -935,7 +934,7 @@ fn the_curated_card_caps_its_flags_at_two_rows(cx: &mut TestAppContext) {
         gpui_kit::px(25.),
         "{button:?} in {card:?}"
     );
-    assert_eq!(card.size.height, gpui_kit::px(415.5), "{card:?}");
+    assert_eq!(card.size.height, gpui_kit::px(391.5), "{card:?}");
 }
 
 #[gpui_kit::test]

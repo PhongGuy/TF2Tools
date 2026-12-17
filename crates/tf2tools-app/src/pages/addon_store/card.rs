@@ -16,7 +16,9 @@ use crate::counts::count_stat;
 use crate::gb_addon_installs::GbAddonOffer;
 use crate::i18n::tr;
 use crate::ids;
-use crate::pages::common::{BADGE_HEIGHT, badge_of, badge_rows, card_frame, tag_button};
+use crate::pages::common::{
+    BADGE_HEIGHT, badge_of, badge_rows, card_frame, card_top_radius, tag_button,
+};
 use crate::remote_images::RemoteImage;
 use crate::store_detail::OnTag;
 use crate::widgets::labelled;
@@ -33,10 +35,10 @@ fn tag_row_height() -> Pixels {
     BADGE_HEIGHT + TAG_GAP
 }
 
-/// The card's height at `width`: `gb_card`'s pt-6, the 16:9 thumbnail and the text area, plus
+/// The card's height at `width`: the 16:9 thumbnail and the text area, plus
 /// one badge row when the card reserves a `tag_row`.
 pub fn card_height(width: Pixels, tag_row: bool) -> Pixels {
-    let base = px(24.) + width * (9. / 16.) + CARD_TEXT_HEIGHT;
+    let base = width * (9. / 16.) + CARD_TEXT_HEIGHT;
     if tag_row {
         base + tag_row_height()
     } else {
@@ -116,6 +118,7 @@ pub fn gb_addon_card(
             .min_h(BADGE_HEIGHT)
             .children(chips)
     });
+    let top = card_top_radius(cx);
     let theme = cx.theme();
     let hover = crate::theme::card_hover(theme);
     let shot = div()
@@ -125,6 +128,7 @@ pub fn gb_addon_card(
         .w_full()
         .aspect_ratio(16. / 9.)
         .overflow_hidden()
+        .rounded_t(top)
         .bg(theme.muted)
         .relative()
         .flex()
@@ -132,7 +136,12 @@ pub fn gb_addon_card(
         .justify_center();
     let shot = match image {
         Some(RemoteImage::Ready(image)) => {
-            shot.child(img(image).size_full().object_fit(ObjectFit::Cover))
+            shot.child(
+                img(image)
+                    .size_full()
+                    .object_fit(ObjectFit::Cover)
+                    .rounded_t(top),
+            )
         }
         _ => shot.child(
             Icon::new(IconName::Puzzle)
@@ -147,6 +156,7 @@ pub fn gb_addon_card(
             .test_support()
             .absolute()
             .inset_0()
+            .rounded_t(top)
             .items_center()
             .justify_center()
             .gap_2()
@@ -200,7 +210,6 @@ pub fn gb_addon_card(
         .size_full()
         .flex()
         .flex_col()
-        .pt_6()
         .overflow_hidden()
         .child(shot)
         .child(

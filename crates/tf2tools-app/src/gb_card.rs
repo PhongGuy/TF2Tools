@@ -17,7 +17,7 @@ use crate::favorites::favorite_star;
 use crate::i18n::tr;
 use crate::ids;
 use crate::library_mark::LibraryMark;
-use crate::pages::common::{badge_rows, card_frame, tag_button};
+use crate::pages::common::{badge_rows, card_frame, card_top_radius, tag_button};
 use crate::remote_images::RemoteImage;
 use crate::store_detail::OnTag;
 use crate::store_download::{ButtonHold, download_button_held};
@@ -26,8 +26,8 @@ use crate::widgets::labelled;
 /// v5 shows at most this many tags on a GameBanana card.
 const CARD_TAGS: usize = 3;
 
-/// The tag rows each store's fixed card height holds, matching v5's first screen at the pilot's
-/// 272 px column: GameBanana HUDs 470 px (three rows), Crosshairs 418 px (one row).
+/// The tag rows each store's fixed card height holds: three for GameBanana HUDs, one for
+/// Crosshairs.
 fn tag_rows(kind: StoreKind) -> usize {
     match kind {
         StoreKind::Crosshairs => 1,
@@ -79,6 +79,7 @@ pub fn gamebanana_card(
         Favorite::from_card(kind, card),
         cx,
     );
+    let top = card_top_radius(cx);
     let theme = cx.theme();
     let hover = crate::theme::card_hover(theme);
     let shot = div()
@@ -88,6 +89,7 @@ pub fn gamebanana_card(
         .w_full()
         .aspect_ratio(16. / 9.)
         .overflow_hidden()
+        .rounded_t(top)
         .relative()
         .bg(theme.muted)
         .flex()
@@ -95,7 +97,12 @@ pub fn gamebanana_card(
         .justify_center();
     let shot = match image {
         Some(RemoteImage::Ready(image)) => {
-            shot.child(img(image).size_full().object_fit(ObjectFit::Cover))
+            shot.child(
+                img(image)
+                    .size_full()
+                    .object_fit(ObjectFit::Cover)
+                    .rounded_t(top),
+            )
         }
         _ => shot.child(
             Icon::new(placeholder)
@@ -146,15 +153,14 @@ pub fn gamebanana_card(
         .size_full()
         .flex()
         .flex_col()
-        // v5's Card is py-6, so the image sits 24 px below the card's top edge.
-        .pt_6()
+        // The image starts at the card's top edge, clipped to its rounded corners.
         .overflow_hidden()
         .child(shot)
         .child(
             v_flex()
                 .flex_1()
                 .min_h_0()
-                // v5's px-6 body under the Card's gap-6 and over its py-6, its sections gap-6 apart.
+                // v5's px-6 body under the image, its sections gap-6 apart.
                 .p_6()
                 .gap_6()
                 // v5's CardHeader: 24 px name, 20 px author, its 6 px row gap and pb-2 below.

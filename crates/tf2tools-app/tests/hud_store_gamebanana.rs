@@ -781,7 +781,7 @@ fn the_gamebanana_card_tags_are_v5_s_21_px_badges(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn the_gamebanana_card_pads_24_px_above_its_image_like_v5(cx: &mut TestAppContext) {
+fn the_gamebanana_card_image_starts_at_its_top_edge(cx: &mut TestAppContext) {
     let env = support::env();
     let server = support::StoreServer::start();
     let (win, page) = open(cx, &env, &server);
@@ -790,7 +790,7 @@ fn the_gamebanana_card_pads_24_px_above_its_image_like_v5(cx: &mut TestAppContex
     let image = support::bounds_of(cx, win, ids::store_card_image(GB, &gb(7))).unwrap();
     assert_eq!(
         image.top() - card.top(),
-        gpui_kit::px(25.),
+        gpui_kit::px(1.),
         "{image:?} in {card:?}"
     );
 }
@@ -838,7 +838,7 @@ fn the_gamebanana_card_pads_24_px_like_v5(cx: &mut TestAppContext) {
         likes.bottom() + gpui_kit::px(8.) <= button.top(),
         "{likes:?} crowds {button:?}"
     );
-    assert_eq!(card.size.height, gpui_kit::px(465.5), "{card:?}");
+    assert_eq!(card.size.height, gpui_kit::px(441.5), "{card:?}");
 }
 
 #[gpui_kit::test]
@@ -907,7 +907,7 @@ fn three_long_tags_wrap_onto_three_rows_like_v5(cx: &mut TestAppContext) {
         likes.bottom() + gpui_kit::px(32.) <= button.top(),
         "{likes:?} crowds {button:?}"
     );
-    assert_eq!(card.size.height, gpui_kit::px(465.5), "{card:?}");
+    assert_eq!(card.size.height, gpui_kit::px(441.5), "{card:?}");
 }
 
 #[gpui_kit::test]
