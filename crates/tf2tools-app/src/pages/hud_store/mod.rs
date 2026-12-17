@@ -11,7 +11,7 @@ use gpui_kit::component::{Selectable as _, v_flex};
 use gpui_kit::{
     AppContext as _, Context, Entity, InteractiveElement as _, IntoElement, ParentElement as _,
     Render, ScrollHandle, StatefulInteractiveElement as _, Styled as _, Subscription,
-    TestSupportExt as _, Window, px,
+    TestSupportExt as _, Window, point, px,
 };
 
 use crate::i18n::tr;
@@ -95,7 +95,12 @@ impl HudStorePage {
         match source {
             HudStoreSource::All => {
                 if self.all.is_none() {
-                    let all = cx.new(|cx| AllView::new(window, cx));
+                    let scroll = self.scroll.clone();
+                    let all = cx.new(|cx| {
+                        let mut all = AllView::new(window, cx);
+                        all.set_page(scroll);
+                        all
+                    });
                     let routed = cx.subscribe_in(&all, window, Self::open_chip_source);
                     self._subscriptions.push(routed);
                     self.all = Some(all);
@@ -160,6 +165,9 @@ impl HudStorePage {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        // The sources share the page scroll; the chip came from deep in All, so the source
+        // opens at the top with its chips and the applied filter in view.
+        self.scroll.set_offset(point(px(0.), px(0.)));
         match event.clone() {
             AllViewEvent::Tag(tag) => {
                 self.select(HudStoreSource::GameBanana, window, cx);
@@ -215,8 +223,8 @@ impl Render for HudStorePage {
             HudStoreSource::Curated => self.curated.clone().map(|tab| tab.into_any_element()),
             HudStoreSource::GameBanana => self.gamebanana.clone().map(|tab| tab.into_any_element()),
         };
-        // The curated and GameBanana cards scroll with the page, so the chips and the toolbar
-        // scroll away above them.
+        // Every source's cards scroll with the page, so the chips and the toolbar scroll away
+        // above them.
         let content = v_flex()
             .id(ids::page(Page::HudStore))
             .test_support()
