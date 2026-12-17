@@ -926,13 +926,20 @@ impl GbMapsTab {
             .flex_wrap()
             .items_center()
             .gap_4()
-            .child(select(
-                ids::MAPS_GB_SEARCH,
-                288.,
-                search_input(&self.search_input, ids::MAPS_GB_SEARCH_CLEAR, muted, cx)
-                    .h_9()
-                    .into_any_element(),
-            ))
+            // The search box gives up width before a Select wraps, so the smallest window
+            // shows the four controls on two rows, not three.
+            .child(
+                div()
+                    .id(ids::MAPS_GB_SEARCH)
+                    .test_support()
+                    .flex_1()
+                    .min_w(px(160.))
+                    .max_w(px(288.))
+                    .child(
+                        search_input(&self.search_input, ids::MAPS_GB_SEARCH_CLEAR, muted, cx)
+                            .h_9(),
+                    ),
+            )
             .child(
                 h_flex()
                     .gap_2()

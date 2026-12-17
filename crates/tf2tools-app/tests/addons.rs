@@ -1141,3 +1141,39 @@ fn a_recorded_gamebanana_map_is_neither_counted_nor_listed(cx: &mut TestAppConte
     assert!(support::present(cx, s.win, ids::ADDONS_EMPTY));
     assert!(!support::present(cx, s.win, ids::ADDONS_GB));
 }
+
+// At 800x600 a card is about 216 px wide: the footer's long label gives way to its icon so the
+// trash stays on the card, and the version tag sits under the name rather than beside it.
+#[gpui_kit::test]
+fn at_800_by_600_a_card_keeps_its_buttons_and_name_inside(cx: &mut TestAppContext) {
+    let env = support::env();
+    let s = support::shell_window(cx, &env, found(&env));
+    support::seed_library_addon(&s.services, &env, FOOT, "9.100.1", &vpk(), true);
+    support::seed_library_addon(&s.services, &env, PYRO, "9.0.0", &vpk(), false);
+    cx.simulate_window_resize(s.win, gpui_kit::size(px(800.), px(600.)));
+    let _page = open_addons(cx, &s);
+    for asset in [FOOT, PYRO] {
+        let card = support::bounds_of(cx, s.win, ids::addon_card(&name(asset))).unwrap();
+        let delete = support::bounds_of(cx, s.win, ids::addon_delete(&name(asset))).unwrap();
+        assert!(
+            delete.right() <= card.right() - px(24.) + px(1.),
+            "{asset}: delete {delete:?} leaves the card {card:?}"
+        );
+        let tag = support::bounds_of(cx, s.win, ids::addon_tag(&name(asset))).unwrap();
+        assert!(
+            tag.right() <= card.right() && tag.top() > card.top() + px(40.),
+            "{asset}: tag {tag:?} in {card:?}"
+        );
+    }
+    // The installed card's "Remove from TF2" is an icon with its name; Install keeps its label.
+    assert_eq!(
+        support::label_of(cx, s.win, ids::addon_uninstall(&name(FOOT))).as_deref(),
+        Some("Remove from TF2")
+    );
+    let uninstall = support::bounds_of(cx, s.win, ids::addon_uninstall(&name(FOOT))).unwrap();
+    let card = support::bounds_of(cx, s.win, ids::addon_card(&name(FOOT))).unwrap();
+    assert!(
+        uninstall.left() >= card.left() + px(24.) - px(1.),
+        "{uninstall:?}"
+    );
+}

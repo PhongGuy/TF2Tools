@@ -442,3 +442,25 @@ fn escape_and_the_clear_button_empty_the_search(cx: &mut TestAppContext) {
     let input = cx.update(|cx| tab.read(cx).search_input().clone());
     support::assert_search_clears(cx, s.win, &input, ids::MAPS_GB_SEARCH_CLEAR);
 }
+
+// At 800x600 the four controls take two rows: the search box shrinks beside Sort, and the
+// gamemode and Show selects share the second.
+#[gpui_kit::test]
+fn at_800_by_600_the_toolbar_takes_two_rows(cx: &mut TestAppContext) {
+    let (env, server) = (support::env(), support::StoreServer::start());
+    let s = maps_shell(cx, &env, &server);
+    seed_maps(&env);
+    cx.simulate_window_resize(s.win, gpui_kit::size(px(800.), px(600.)));
+    let page = open_maps(cx, &s);
+    open_gamebanana(cx, &s, &page);
+    let top = |cx: &mut TestAppContext, id: &'static str| {
+        support::bounds_of(cx, s.win, id).unwrap().top()
+    };
+    let (search, sort) = (top(cx, ids::MAPS_GB_SEARCH), top(cx, ids::MAPS_GB_SORT));
+    let (mode, show) = (top(cx, ids::MAPS_GB_GAMEMODE), top(cx, ids::MAPS_GB_SHOW));
+    assert_eq!(search, sort, "search and Sort share the first row");
+    assert_eq!(mode, show, "gamemode and Show share the second row");
+    assert!(mode > search);
+    let search = support::bounds_of(cx, s.win, ids::MAPS_GB_SEARCH).unwrap();
+    assert!(search.size.width >= px(160.), "{search:?}");
+}

@@ -78,6 +78,11 @@ use crate::widgets::{clamp_lines, label_or_named, labelled};
 const CARD_TEXT_HEIGHT: Pixels = px(136.);
 // The Install label's room beside Copy and Delete on a two-column card at 800 px.
 const INSTALL_LABEL_BUDGET: Pixels = px(60.);
+// Below this card width the name cannot share a row with the link, profile menu and badge.
+const ROOMY_CARD: Pixels = px(280.);
+// The marks' own row on a narrow card, and the gap under it.
+const NARROW_MARKS_ROW: Pixels = px(32.);
+const NARROW_MARKS_GAP: Pixels = px(4.);
 // Room for up to three lines of the note that a copy's newer version is in the HUD Store.
 const STORE_NOTE_HEIGHT: Pixels = px(48.);
 /// Edit's tooltip while another HUD action runs.
@@ -1889,6 +1894,8 @@ struct CardState<'a> {
     active: bool,
     /// Some card in the grid has a picture, so every card keeps the picture area.
     pictured: bool,
+    /// The card is too narrow for the name beside its marks, so the marks take their own row.
+    narrow: bool,
 }
 
 // v5's Store badge links to the HUD Store: a click there opens this HUD's detail over the
@@ -1959,6 +1966,7 @@ fn hud_card(
         detail,
         active,
         pictured,
+        narrow,
     } = state;
     let folder = hud.folder_name();
     let badge = source_badge(hud, detail, page, window, cx);
@@ -2065,40 +2073,48 @@ fn hud_card(
         .flex_col()
         .overflow_hidden()
         .children(pictured.then(|| screenshot(hud, url, steps, page, cx)))
-        .child(
-            h_flex()
-                .px_6()
-                .pt_6()
-                .gap_2()
-                .items_start()
-                .justify_between()
-                .child(
-                    v_flex()
-                        .min_w_0()
-                        .child(hud_title(hud))
-                        .children(author)
-                        .children(store_note)
-                        .children(update_mark),
-                )
-                // The page link and "Add to profile" sit by the badge, since the action row is
-                // full on a narrow card; the row keeps to the top so every badge sits alike.
-                .child(
-                    h_flex()
-                        .flex_none()
-                        .items_center()
-                        .gap_1()
-                        .children(page_url.map(|url| {
-                            let url = url.to_owned();
-                            Button::new(ids::hud_visit(folder))
-                                .ghost()
-                                .icon(IconName::ExternalLink)
-                                .named(tr!("huds.button.visit"))
-                                .on_click(move |_, _, cx| cx.open_url(&url))
-                        }))
-                        .child(add_to_profile_button(hud, busy, page))
-                        .child(badge),
-                ),
-        )
+        .child({
+            let text = v_flex()
+                .min_w_0()
+                .child(hud_title(hud))
+                .children(author)
+                .children(store_note)
+                .children(update_mark);
+            // The page link and "Add to profile" sit by the badge, since the action row is
+            // full on a narrow card; the row keeps to the top so every badge sits alike.
+            let marks = h_flex()
+                .flex_none()
+                .items_center()
+                .gap_1()
+                .children(page_url.map(|url| {
+                    let url = url.to_owned();
+                    Button::new(ids::hud_visit(folder))
+                        .ghost()
+                        .icon(IconName::ExternalLink)
+                        .named(tr!("huds.button.visit"))
+                        .on_click(move |_, _, cx| cx.open_url(&url))
+                }))
+                .child(add_to_profile_button(hud, busy, page))
+                .child(badge);
+            // A narrow card gives the name the whole width and puts the marks on a row above.
+            if narrow {
+                v_flex()
+                    .px_6()
+                    .pt_6()
+                    .gap_1()
+                    .child(marks.h(NARROW_MARKS_ROW).justify_end())
+                    .child(text)
+            } else {
+                h_flex()
+                    .px_6()
+                    .pt_6()
+                    .gap_2()
+                    .items_start()
+                    .justify_between()
+                    .child(text)
+                    .child(marks)
+            }
+        })
         .child(
             h_flex()
                 .mt_auto()
@@ -2327,7 +2343,12 @@ impl HudsPage {
                     px(0.)
                 };
                 let note = if any_note { STORE_NOTE_HEIGHT } else { px(0.) };
-                image + CARD_TEXT_HEIGHT + note
+                let marks = if width < ROOMY_CARD {
+                    NARROW_MARKS_ROW + NARROW_MARKS_GAP
+                } else {
+                    px(0.)
+                };
+                image + CARD_TEXT_HEIGHT + note + marks
             };
             let (busy, page) = (self.busy.clone(), cx.entity().downgrade());
             let active = match &self.status {
@@ -2349,7 +2370,7 @@ impl HudsPage {
             );
             Some(
                 self.grid
-                    .render_sized(shown.len(), height, move |ix, window, cx| {
+                    .render_cells(shown.len(), height, move |ix, width, window, cx| {
                         let hud = &huds[shown[ix]];
                         let folder = hud.folder_name();
                         let state = CardState {
@@ -2364,6 +2385,7 @@ impl HudsPage {
                             detail: details.get(folder),
                             active: active.as_ref() == Some(hud.id()),
                             pictured: any_picture,
+                            narrow: width < ROOMY_CARD,
                         };
                         hud_card(hud, state, busy.as_ref(), &page, window, cx)
                     }),
