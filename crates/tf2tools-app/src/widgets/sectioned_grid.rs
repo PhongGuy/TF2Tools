@@ -2,6 +2,7 @@
 //! All view. Pages append to the last section without moving the scroll.
 
 use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
 use std::ops::Range;
 use std::rc::Rc;
 
@@ -9,14 +10,15 @@ use gpui_kit::component::spinner::Spinner;
 use gpui_kit::component::{ActiveTheme as _, h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    AnyElement, App, FontWeight, ListAlignment, ListOffset, ListState, Pixels, SharedString,
-    TestSupportExt as _, Window, canvas, div, list, point, px,
+    AnyElement, App, FontWeight, ListAlignment, ListOffset, ListState, Pixels, ScrollHandle,
+    SharedString, TestSupportExt as _, Window, canvas, div, list, point, px,
 };
 
 use crate::ids;
 use crate::shell::route::Page;
 use crate::widgets::card_grid::{GRID_GAP, SHELL_CHROME_WIDTH, cell_width, columns_for_store};
 use crate::widgets::labelled;
+use crate::widgets::lazy_rows::LazyRows;
 use crate::widgets::scroll::scroll_beside;
 
 /// The most columns a section's cards take, as `CardGrid::store(.., 4)`.
@@ -169,7 +171,37 @@ pub struct SectionedGrid {
     visible: Rc<RefCell<Option<VisibleHook>>>,
     /// The ranges the visible hook last reported.
     reported_visible: Rc<RefCell<Option<VisibleRanges>>>,
+    /// In page mode, the scroll handle of the page div the grid sits in.
+    page: Option<ScrollHandle>,
+    /// The grid's top in the page's content, as of the last prepaint.
+    top: Rc<Cell<Pixels>>,
+    /// Header and Empty row heights as last painted, by section key, for the window arithmetic.
+    measured: Rc<Measured>,
 }
+
+#[derive(Default)]
+struct Measured {
+    headers: RefCell<HashMap<SharedString, Pixels>>,
+    empties: RefCell<HashMap<SharedString, Pixels>>,
+    /// The last header height measured, standing in for a section not painted yet.
+    last_header: Cell<Pixels>,
+}
+
+/// Where one section sits in a page-mode grid, measured from the grid's top.
+#[derive(Clone, Copy)]
+struct Placed {
+    /// The global row index of the section's header.
+    header_row: usize,
+    header_top: Pixels,
+    body_top: Pixels,
+    /// `Some((rows, row height))` for a non-empty body; None for an Empty row.
+    rows: Option<(usize, Pixels)>,
+    /// The body's height: every row, or the Empty row as measured.
+    body_height: Pixels,
+}
+
+type ItemFn = Rc<dyn Fn(usize, usize, Pixels, &mut Window, &mut App) -> AnyElement>;
+type EmptyFn = Rc<dyn Fn(usize, &mut Window, &mut App) -> AnyElement>;
 
 impl SectionedGrid {
     pub fn new(store: Page, id: impl Into<SharedString>, sections: Vec<SectionSpec>) -> Self {
@@ -192,7 +224,95 @@ impl SectionedGrid {
             fired_near_end: Rc::new(Cell::new(None)),
             visible: Rc::new(RefCell::new(None)),
             reported_visible: Rc::new(RefCell::new(None)),
+            page: None,
+            top: Rc::new(Cell::new(px(0.))),
+            measured: Rc::default(),
         }
+    }
+
+    /// This grid as one block in `page`, the scroll handle of the page div it sits in; only the
+    /// rows the page shows are built.
+    pub fn in_page(mut self, page: ScrollHandle) -> Self {
+        self.set_page(page);
+        self
+    }
+
+    /// Like `in_page`, for a grid already built.
+    pub fn set_page(&mut self, page: ScrollHandle) {
+        self.page = Some(page);
+    }
+
+    /// How far the page has scrolled past the grid's top, never negative (0 without a page).
+    pub fn scrolled_past_top(&self) -> Pixels {
+        self.page.as_ref().map_or(px(0.), |page| {
+            (-page.offset().y - self.top.get()).max(px(0.))
+        })
+    }
+
+    /// Scrolls the page so the grid's top sits `y` above the viewport top. The page div clamps
+    /// its offset at layout, so overshooting the end is safe.
+    pub fn set_scrolled_past_top(&self, y: Pixels) {
+        if let Some(page) = &self.page {
+            page.set_offset(point(page.offset().x, -(self.top.get() + y)));
+        }
+    }
+
+    /// Row `row`'s top below the grid's top, from body arithmetic and measured header heights.
+    pub fn row_top(&self, row: usize) -> Option<Pixels> {
+        let placed = self.placed();
+        let section = placed.iter().rposition(|p| p.header_row <= row)?;
+        let p = placed[section];
+        match (row - p.header_row, p.rows) {
+            (0, _) => Some(p.header_top),
+            (1, None) => Some(p.body_top),
+            (j, Some((rows, height))) if j <= rows => Some(p.body_top + height * (j - 1) as f32),
+            _ => None,
+        }
+    }
+
+    /// The lowest and highest row index built last frame.
+    pub fn drawn_rows(&self) -> Option<(usize, usize)> {
+        self.drawn.get()
+    }
+
+    // Each section's place in the grid at the built columns and the last measured width.
+    fn placed(&self) -> Vec<Placed> {
+        let sections = self.sections.borrow();
+        let columns = self.built_columns.max(1);
+        let cell = cell_width(self.width.get(), columns);
+        let headers = self.measured.headers.borrow();
+        let empties = self.measured.empties.borrow();
+        let mut placed = Vec::with_capacity(sections.len());
+        let (mut row, mut y) = (0, px(0.));
+        for spec in sections.iter() {
+            let header_top = y;
+            let header_height = headers
+                .get(&spec.key)
+                .copied()
+                .unwrap_or(self.measured.last_header.get());
+            let body_top = header_top + header_height;
+            let rows = match (&spec.layout, spec.len) {
+                (_, 0) => None,
+                (SectionLayout::Cards { card_height }, len) => {
+                    Some((len.div_ceil(columns), card_height(cell) + GRID_GAP))
+                }
+                (SectionLayout::Table { row_height }, len) => Some((len, *row_height)),
+            };
+            let body_height = match rows {
+                Some((count, height)) => height * count as f32,
+                None => empties.get(&spec.key).copied().unwrap_or(px(0.)),
+            };
+            placed.push(Placed {
+                header_row: row,
+                header_top,
+                body_top,
+                rows,
+                body_height,
+            });
+            row += 1 + rows.map_or(1, |(count, _)| count);
+            y = body_top + body_height;
+        }
+        placed
     }
 
     pub fn sections(&self) -> Vec<SectionSpec> {
@@ -318,6 +438,9 @@ impl SectionedGrid {
         empty: impl Fn(usize, &mut Window, &mut App) -> AnyElement + 'static,
     ) -> AnyElement {
         self.rebuild_on_column_change();
+        if let Some(page) = self.page.clone() {
+            return self.render_in_page(page, Rc::new(item), Rc::new(empty));
+        }
 
         // The canvas records the painted width; a change asks for another frame, since a
         // refresh requested while drawing is dropped.
@@ -414,6 +537,138 @@ impl SectionedGrid {
             .into_any_element()
     }
 
+    // One block in the page: every header and Empty row, and each body as tall as its rows
+    // with only the rows the page shows built, at layout once the page's leases are back.
+    fn render_in_page(&self, page: ScrollHandle, item: ItemFn, empty: EmptyFn) -> AnyElement {
+        // The canvas records the width and the grid's top in the page's content. The rows were
+        // built at layout from the page's offset, viewport height and that top; by prepaint the
+        // page has clamped its offset, so any change there needs another frame.
+        let measured = Rc::clone(&self.width);
+        let top = Rc::clone(&self.top);
+        let watched = page.clone();
+        let built_from: Rc<Cell<Option<(Pixels, Pixels, Pixels)>>> = Rc::default();
+        let seen = Rc::clone(&built_from);
+        let watch = canvas(
+            move |bounds, window, _| {
+                let grid_top = bounds.top() - watched.bounds().top() - watched.offset().y;
+                let now = (watched.offset().y, watched.bounds().size.height, grid_top);
+                let moved = seen.get().is_some_and(|built| built != now);
+                if measured.get() != bounds.size.width || top.get() != grid_top || moved {
+                    measured.set(bounds.size.width);
+                    top.set(grid_top);
+                    window.request_animation_frame();
+                }
+            },
+            |_, _, _, _| {},
+        )
+        .absolute()
+        .size_full();
+
+        // The builders below widen `drawn` at layout; the hook canvas reads it at prepaint.
+        self.drawn.set(None);
+        let columns = self.built_columns.max(1);
+        let width = self.width.get();
+        let sections: Vec<AnyElement> = self
+            .placed()
+            .into_iter()
+            .enumerate()
+            .map(|(section, placed)| {
+                let spec = self.sections.borrow()[section].clone();
+                let store = self.store;
+                let page = page.clone();
+                let top = Rc::clone(&self.top);
+                let drawn = Rc::clone(&self.drawn);
+                let built_from = Rc::clone(&built_from);
+                let measured = Rc::clone(&self.measured);
+                let (item, empty) = (Rc::clone(&item), Rc::clone(&empty));
+                LazyRows::new(move |window, cx| {
+                    let offset_y = page.offset().y;
+                    let page_height = page.bounds().size.height;
+                    built_from.set(Some((offset_y, page_height, top.get())));
+                    let view = match page_height {
+                        h if h > px(0.) => h,
+                        _ => window.viewport_size().height,
+                    };
+                    let local = -offset_y - top.get();
+                    let in_view = |from: Pixels, to: Pixels| to > local && from < local + view;
+                    if in_view(placed.header_top, placed.body_top) {
+                        widen(&drawn, placed.header_row);
+                    }
+                    let head = measure(
+                        header(store, &spec, section == 0, cx),
+                        &measured,
+                        spec.key.clone(),
+                        true,
+                    );
+                    let body = match placed.rows {
+                        None => {
+                            let end = placed.body_top + placed.body_height;
+                            if in_view(placed.body_top, end) {
+                                widen(&drawn, placed.header_row + 1);
+                            }
+                            let row = div()
+                                .w_full()
+                                .pb(GRID_GAP)
+                                .child(empty(section, window, cx));
+                            measure(row, &measured, spec.key.clone(), false)
+                        }
+                        Some((rows, row_height)) => {
+                            let rel = local - placed.body_top;
+                            let start =
+                                ((rel / row_height).floor() as isize - 1).clamp(0, rows as isize);
+                            let end = (((rel + view) / row_height).ceil() as isize + 1)
+                                .clamp(start, rows as isize);
+                            let (start, end) = (start as usize, end as usize);
+                            if start < end {
+                                widen(&drawn, placed.header_row + 1 + start);
+                                widen(&drawn, placed.header_row + end);
+                            }
+                            let built = v_flex().w_full().pt(row_height * start as f32).children(
+                                (start..end).map(|row| {
+                                    let id = ("section-row", placed.header_row + 1 + row);
+                                    page_row(
+                                        &spec,
+                                        (section, row),
+                                        columns,
+                                        width,
+                                        &item,
+                                        window,
+                                        cx,
+                                    )
+                                    .id(id)
+                                }),
+                            );
+                            div()
+                                .w_full()
+                                .flex_none()
+                                .h(placed.body_height)
+                                .child(built)
+                                .into_any_element()
+                        }
+                    };
+                    v_flex()
+                        .w_full()
+                        .flex_none()
+                        .child(head)
+                        .child(body)
+                        .into_any_element()
+                })
+                .into_any_element()
+            })
+            .collect();
+
+        v_flex()
+            .id(self.id.clone())
+            .test_support()
+            .relative()
+            .w_full()
+            .flex_none()
+            .child(watch)
+            .children(sections)
+            .child(self.hook_canvas())
+            .into_any_element()
+    }
+
     // Rows hold the column count they were built with, so a breakpoint change lays them out
     // again before any row is drawn, keeping the first visible card in view.
     fn rebuild_on_column_change(&mut self) {
@@ -507,6 +762,87 @@ fn visible_ranges(rows: &[SectionRow]) -> Vec<(usize, Range<usize>)> {
         }
     }
     ranges
+}
+
+// Adds `ix` to the drawn row span.
+fn widen(drawn: &Cell<Option<(usize, usize)>>, ix: usize) {
+    drawn.set(Some(
+        drawn
+            .get()
+            .map_or((ix, ix), |(low, high)| (low.min(ix), high.max(ix))),
+    ));
+}
+
+// Wraps a header or Empty row with a canvas that records its painted height under `key`; a
+// change asks for another frame, since the window arithmetic read the old one.
+fn measure(
+    row: impl IntoElement,
+    measured: &Rc<Measured>,
+    key: SharedString,
+    is_header: bool,
+) -> AnyElement {
+    let measured = Rc::clone(measured);
+    let probe = canvas(
+        move |bounds, window, _| {
+            let height = bounds.size.height;
+            let map = if is_header {
+                measured.last_header.set(height);
+                &measured.headers
+            } else {
+                &measured.empties
+            };
+            if map.borrow_mut().insert(key.clone(), height) != Some(height) {
+                window.request_animation_frame();
+            }
+        },
+        |_, _, _, _| {},
+    )
+    .absolute()
+    .size_full();
+    div()
+        .relative()
+        .w_full()
+        .flex_none()
+        .child(row)
+        .child(probe)
+        .into_any_element()
+}
+
+// Body row `row` of a non-empty section in page mode: a row of cards in whole-pixel cells, as
+// `CardGrid` lays them, or one full-width table row.
+fn page_row(
+    spec: &SectionSpec,
+    (section, row): (usize, usize),
+    columns: usize,
+    width: Pixels,
+    item: &ItemFn,
+    window: &mut Window,
+    cx: &mut App,
+) -> gpui_kit::Div {
+    match &spec.layout {
+        SectionLayout::Cards { card_height } => {
+            let cell = cell_width(width, columns);
+            let height = card_height(cell);
+            h_flex()
+                .w_full()
+                .flex_none()
+                .gap(GRID_GAP)
+                .pb(GRID_GAP)
+                .children((row * columns..(row + 1) * columns).map(|ix| {
+                    let slot = div().flex_none().w(cell).h(height);
+                    if ix < spec.len {
+                        slot.child(item(section, ix, cell, window, cx))
+                    } else {
+                        slot
+                    }
+                }))
+        }
+        SectionLayout::Table { row_height } => div()
+            .w_full()
+            .flex_none()
+            .h(*row_height)
+            .child(item(section, row, width, window, cx)),
+    }
 }
 
 fn row_section(row: &SectionRow) -> usize {
