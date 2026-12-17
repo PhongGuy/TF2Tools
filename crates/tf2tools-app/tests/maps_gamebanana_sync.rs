@@ -48,6 +48,7 @@ fn the_banner_shows_only_while_the_maps_sync_runs(cx: &mut TestAppContext) {
         support::label_of(cx, s.win, ids::SYNC_BANNER_COUNT).as_deref(),
         Some("50 / 6802")
     );
+    support::assert_banner_over_search(cx, s.win, ids::MAPS_GB_SEARCH);
     run.finish(Ok(DONE));
     support::wait_hub(cx, "the banner to go", |cx| {
         support::settle(cx, s.win);

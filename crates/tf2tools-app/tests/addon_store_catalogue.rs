@@ -97,6 +97,41 @@ fn the_sort_select_offers_most_liked_and_newest(cx: &mut TestAppContext) {
     support::wait_real(cx, "newest", |cx| shown(cx, &tab) == [3, 2, 1]);
 }
 
+// The shared header: search with Favorites after it, then the Selects 24 px below with Sort
+// pushed to the header's right edge.
+#[gpui_kit::test]
+fn the_header_puts_the_filters_left_and_sort_at_the_right_edge(cx: &mut TestAppContext) {
+    use gpui_kit::px;
+    let (env, server) = (support::env(), support::StoreServer::start());
+    let (win, _tab) = tab_window(cx, &env, &server, Some("gamefiles"), |env| {
+        seed_gb_addons(env, &[(1, "gamefiles", None, 1)]);
+        mark_synced(env, &["gamefiles"]);
+    });
+    cx.simulate_window_resize(win, gpui_kit::size(px(1400.), px(900.)));
+    let at = |cx: &mut TestAppContext, id: &'static str| support::bounds_of(cx, win, id).expect(id);
+    let header = at(cx, ids::STORE_HEADER);
+    let search = at(cx, ids::ADDON_SEARCH);
+    let favorites = support::bounds_of(cx, win, ids::addon_favorites_filter("gamefiles")).unwrap();
+    assert_eq!(search.size, gpui_kit::size(px(288.), px(36.)));
+    assert_eq!(search.left(), header.left());
+    assert_eq!(favorites.left() - search.right(), px(8.));
+    assert_eq!(favorites.center().y, search.center().y);
+    let (section, category, sort) = (
+        at(cx, ids::ADDON_SECTION),
+        at(cx, ids::ADDON_CATEGORY),
+        at(cx, ids::ADDON_SORT),
+    );
+    assert_eq!(section.top() - search.bottom(), px(24.), "{section:?}");
+    assert_eq!(category.top(), section.top());
+    assert_eq!(sort.top(), section.top());
+    assert!(
+        section.right() < category.left(),
+        "{section:?} {category:?}"
+    );
+    assert!(category.right() < sort.left(), "{category:?} {sort:?}");
+    assert_eq!(sort.right(), header.right(), "{sort:?} {header:?}");
+}
+
 #[gpui_kit::test]
 fn the_category_select_lists_synced_children_without_huds_and_narrows(cx: &mut TestAppContext) {
     let (env, server) = (support::env(), support::StoreServer::start());
