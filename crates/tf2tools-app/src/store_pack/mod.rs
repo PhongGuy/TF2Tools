@@ -511,6 +511,11 @@ impl PackDialog {
 impl Render for PackDialog {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let muted = cx.theme().muted_foreground;
+        // Until the pack lists a row with a play button, the line does not offer to play one.
+        let playable = self
+            .selection
+            .as_ref()
+            .is_some_and(|s| s.rows().iter().any(|row| row.previewable));
         let header = v_flex()
             .gap_2()
             .child(labelled(
@@ -518,12 +523,11 @@ impl Render for PackDialog {
                 ids::STORE_PACK_TITLE,
                 text::choose(self.kind()),
             ))
-            .child(
-                div()
-                    .text_sm()
-                    .text_color(muted)
-                    .child(text::description(self.kind(), self.target.file.file_name())),
-            );
+            .child(labelled(
+                div().text_sm().text_color(muted),
+                ids::STORE_PACK_DESCRIPTION,
+                text::description(self.kind(), self.target.file.file_name(), playable),
+            ));
         let body = match &self.state {
             PackState::Opening => Some(
                 labelled(

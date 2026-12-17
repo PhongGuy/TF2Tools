@@ -35,6 +35,7 @@ use crate::pages::crosshair_maker::model::hsla_of_rgba;
 use crate::pages::graphics::jobs;
 use crate::services::{OpError, Services, require_tf2, run_blocking};
 use crate::shell::confirm::{Confirm, confirm};
+use crate::shell::route::{NavigateTo, Page};
 use crate::shell::toast::toast_error;
 use crate::widgets::labelled;
 use crate::widgets::tip::tip_box;
@@ -213,19 +214,31 @@ impl HudMakerPage {
         .detach();
     }
 
-    // The viewmodels switch with its "Applies to every HUD" note, or where to get the addon.
+    // The viewmodels switch with its "Applies to every HUD" note, or the way to get the addon.
     // The note names the scope, so the block has no heading line of its own: one more line
     // would push the docked panel over the lower HUD at common window sizes.
     fn viewmodels_rows(&self, cx: &mut Context<Self>) -> AnyElement {
         let muted = cx.theme().muted_foreground;
         let note = |id, text| labelled(div().text_xs().text_color(muted), id, text);
         let (on, busy) = match self.viewmodels {
+            // Without the addon the option's name stands beside a link to where it is offered.
             Viewmodels::Absent => {
-                return note(
-                    ids::HUD_MAKER_VIEWMODELS.into(),
-                    tr!("hud_maker.options.get_viewmodels"),
-                )
-                .into_any_element();
+                let store = Button::new(ids::HUD_MAKER_VIEWMODELS)
+                    .link()
+                    .xsmall()
+                    .label(tr!("hud_maker.options.viewmodels_store"))
+                    .on_click(cx.listener(|_, _, _, cx| cx.emit(NavigateTo(Page::AddonStore))));
+                return h_flex()
+                    .flex_wrap()
+                    .items_center()
+                    .gap_x_2()
+                    .child(labelled(
+                        div().text_sm().text_color(muted),
+                        ids::HUD_MAKER_VIEWMODELS_LABEL,
+                        tr!("hud_maker.options.viewmodels"),
+                    ))
+                    .child(store)
+                    .into_any_element();
             }
             Viewmodels::NoTf2 => {
                 return note(

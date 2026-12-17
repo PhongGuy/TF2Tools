@@ -269,7 +269,8 @@ pub fn settings_content(cx: &App) -> Option<AnyElement> {
             )
         }
     });
-    let notes = whats_new_button(&state, ids::SETTINGS_UPDATE_NOTES);
+    let notes = whats_new_button(&state, ids::SETTINGS_UPDATE_NOTES)
+        .map(|button| button.with_size(gpui_kit::component::Size::Medium));
     let restart = show_restart.then(|| {
         card_button(
             &u,
@@ -308,7 +309,7 @@ pub fn settings_content(cx: &App) -> Option<AnyElement> {
 // The longest status line, in characters, that sits beside the card's buttons without wrapping.
 const STACK_AFTER: usize = 36;
 
-// v5's outline small button on the card.
+// An outline button at the page's own size, as Browse and the other Settings buttons are.
 fn card_button(
     u: &Entity<Updater>,
     id: &'static str,
@@ -318,7 +319,6 @@ fn card_button(
     let u = u.clone();
     Button::new(id)
         .outline()
-        .small()
         .label(label)
         .on_click(move |_, window, cx| run(&u, window, cx))
         .into_any_element()

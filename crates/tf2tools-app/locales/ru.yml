@@ -23,6 +23,9 @@ settings:
     hours: { one: "%{count} час", few: "%{count} часа", many: "%{count} часов" }
     days: { one: "%{count} день", few: "%{count} дня", many: "%{count} дней" }
     days_hours: "%{days} д %{hours} ч"
+  mature:
+    title: "Контент для взрослых"
+    description: "Дополнения, которые GameBanana помечает как контент для взрослых"
   addons:
     mature: "Показывать дополнения для взрослых"
   storage:
@@ -470,6 +473,7 @@ sound_store:
   pack:
     choose: "Выбрать звуки"
     description: "Прослушайте любой звук из %{file}, затем выберите те, что хотите добавить."
+    description_no_play: "Выберите звуки из %{file}, которые хотите добавить."
     download: "Скачать выбранные (%{count})"
     in_library_part: "%{held} из %{total} в библиотеке"
     select_all: "Выбрать все"
@@ -1539,7 +1543,7 @@ hud_maker:
     misfits: { one: "%{count} настройка не подходит к этой версии HUD.", few: "%{count} настройки не подходят к этой версии HUD.", many: "%{count} настроек не подходят к этой версии HUD." }
     restart: "Вступит в силу после перезапуска TF2."
     already_on: "Этот HUD уже так делает."
-    get_viewmodels: "Сначала скачайте Transparent Viewmodels в магазине дополнений."
+    viewmodels_store: "Скачать в магазине дополнений"
     needs_viewmodels: "Нужно дополнение Transparent Viewmodels. Скачайте его в магазине дополнений, затем включите в конце настроек."
     turn_on_viewmodels: "Нужно включить Transparent viewmodels в конце настроек."
     no_tf2: "TF2 не найдена. Укажите папку TF2 в настройках, чтобы использовать Transparent viewmodels."
@@ -3148,6 +3152,8 @@ header:
   badge:
     connected: "TF2 подключена"
     missing: "TF2 не найдена"
+    connected_tip: "TF2 найден в %{path}. TF2Tools устанавливает в его папку tf/custom."
+    missing_tip: "TF2Tools не находит TF2. Укажите его папку в настройках."
   sync:
     curated: "Синхронизация HUD из подборки..."
     progress:

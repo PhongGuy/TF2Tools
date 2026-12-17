@@ -4151,6 +4151,16 @@ fn a_narrow_toolbar_keeps_the_save_row_in_the_more_menu(cx: &mut TestAppContext)
             "{id} {b:?} in the toolbar {bar:?}"
         );
     }
+    // In the menu's column the name keeps its full width and the height of one input row.
+    let name = bounds(cx, &s, ids::HUD_MAKER_NAME).size;
+    assert_eq!(name.width, px(200.), "the name in More is {name:?}");
+    assert_eq!(name.height, px(32.), "the name in More is {name:?}");
+    let save = bounds(cx, &s, ids::HUD_MAKER_SAVE);
+    let field = bounds(cx, &s, ids::HUD_MAKER_NAME);
+    assert!(
+        save.top() - field.bottom() <= px(16.),
+        "Save {save:?} sits far under the name {field:?}"
+    );
     support::press(cx, s.win, "escape");
     resize(cx, &s, 1280., 800.);
     let bar = bounds(cx, &s, ids::HUD_MAKER_TOOLBAR);
@@ -4497,9 +4507,20 @@ fn the_panel_title_shows_the_way_down_and_each_step_selects(cx: &mut TestAppCont
         !support::present(cx, s.win, crumb(HV)),
         "the part is the title"
     );
+    // A chevron leads from one step to the next, and none trails the last step.
+    let chevron = |key: &str| ids::hud_maker_crumb_chevron(&PartKey::new(key));
+    assert!(support::present(cx, s.win, chevron(STATUS)));
+    assert!(
+        !support::present(cx, s.win, chevron(HH)),
+        "the way down ends on its last step"
+    );
     support::click_id(cx, s.win, crumb(HH));
     assert_eq!(selection(cx, &page).as_deref(), Some(HH));
     assert!(!support::present(cx, s.win, crumb(HH)));
+    assert!(
+        !support::present(cx, s.win, chevron(STATUS)),
+        "a single step has no chevron"
+    );
     support::click_id(cx, s.win, crumb(STATUS));
     assert_eq!(selection(cx, &page).as_deref(), Some(STATUS));
 }

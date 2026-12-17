@@ -48,6 +48,9 @@ settings:
     hours: { one: "%{count} Stunde", other: "%{count} Stunden" }
     days: { one: "%{count} Tag", other: "%{count} Tage" }
     days_hours: "%{days} Tg. %{hours} Std."
+  mature:
+    title: "Inhalte für Erwachsene"
+    description: "Add-ons, die GameBanana als nicht jugendfrei markiert"
   addons:
     mature: "Add-ons für Erwachsene anzeigen"
   storage:
@@ -495,6 +498,7 @@ sound_store:
   pack:
     choose: "Sounds auswählen"
     description: "Spiel einen Sound aus %{file} ab und wähle dann die aus, die du hinzufügen willst."
+    description_no_play: "Wähle die Sounds aus %{file} aus, die du hinzufügen willst."
     download: "Auswahl herunterladen (%{count})"
     in_library_part: "%{held} von %{total} in der Bibliothek"
     select_all: "Alle auswählen"
@@ -1564,7 +1568,7 @@ hud_maker:
     misfits: { one: "%{count} Option passt nicht zu dieser Version des HUDs.", other: "%{count} Optionen passen nicht zu dieser Version des HUDs." }
     restart: "Wirkt nach einem Neustart von TF2."
     already_on: "Dieses HUD macht das bereits."
-    get_viewmodels: "Hol dir zuerst Transparent Viewmodels aus dem Add-on-Shop."
+    viewmodels_store: "Im Add-on-Shop holen"
     needs_viewmodels: "Benötigt Transparent Viewmodels. Hol es dir aus dem Add-on-Shop und aktiviere es dann am Ende der Optionen."
     turn_on_viewmodels: "Aktiviere dafür Transparente Viewmodels am Ende der Optionen."
     no_tf2: "TF2 wurde nicht gefunden. Lege den TF2-Ordner in den Einstellungen fest, um Transparente Viewmodels zu nutzen."
@@ -3173,6 +3177,8 @@ header:
   badge:
     connected: "TF2 verbunden"
     missing: "TF2 nicht gefunden"
+    connected_tip: "TF2 gefunden unter %{path}. TF2Tools installiert in den Ordner tf/custom."
+    missing_tip: "TF2Tools findet TF2 nicht. Lege den Ordner in den Einstellungen fest."
   sync:
     curated: "Kuratierte HUDs werden synchronisiert..."
     progress:
