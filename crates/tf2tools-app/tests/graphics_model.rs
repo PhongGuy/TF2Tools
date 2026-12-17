@@ -19,7 +19,8 @@ fn the_card_compares_the_install_with_the_recorded_release() {
         version: v.map(str::to_owned),
     };
     let saves = "Every change saves at once.";
-    let take_over = "Take over to pick a preset and change settings here.";
+    let take_over = "TF2Tools didn't install this mastercomfig. Take it over to pick a preset and change \
+         settings here; your preset and settings carry over and your own cfg files stay.";
     let cases = [
         (
             MastercomfigStatus::NotInstalled,

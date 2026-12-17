@@ -258,6 +258,17 @@ impl Confirm {
         }
     }
 
+    /// Before TF2Tools takes over a mastercomfig the player installed by hand.
+    pub fn take_over_mastercomfig() -> Self {
+        Self {
+            title: tr!("confirm.take_over_mastercomfig.title"),
+            description: tr!("confirm.take_over_mastercomfig.body"),
+            confirm_label: tr!("confirm.take_over_mastercomfig.ok"),
+            cancel_label: tr!("confirm.cancel"),
+            destructive: false,
+        }
+    }
+
     /// Before reading in a modules.cfg TF2Tools did not write and putting ours in its place.
     pub fn import_modules_cfg() -> Self {
         Self {
