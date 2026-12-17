@@ -920,6 +920,7 @@ crosshairs_page:
     removed: "Removed from TF2. Your next change puts them back"
     failed: "Couldn't save to TF2"
     not_yet: "Not in TF2 yet. Your next change puts them in"
+    partly: "Some weapons aren't in TF2 yet. Your next change puts them in"
     own: "TF2 is using its own crosshairs"
   skip:
     line: "Skipped %{count}: %{list}"
@@ -964,12 +965,14 @@ crosshairs_page:
     default: "Default"
     mixed: "Mixed"
     not_in_tf2: "Not in TF2"
+    legend_not_in_tf2: "Not in TF2 yet. TF2 keeps what it had on these weapons until your next change"
   details:
     title:
       primary: "%{class} primary weapons"
       secondary: "%{class} secondary weapons"
       melee: "%{class} melee weapons"
     hint: "Click a weapon to give it the picked crosshair"
+    hint_pick_first: "Pick a crosshair in the gallery first, then click a weapon to give it that crosshair"
   conflict:
     title: "Conflicts detected"
     line: ": Crosshair scripts found in '%{folder}' — may override your assignments"
