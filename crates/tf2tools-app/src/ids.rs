@@ -112,6 +112,8 @@ pub const SETTINGS_LANGUAGE_NOTE: &str = "settings-language-note";
 pub const SETTINGS_PATH: &str = "settings-path";
 /// The tooltip showing the whole TF2 path over its field.
 pub const SETTINGS_PATH_TIP: &str = "settings-path-tip";
+/// Why the typed TF2 path was not saved, labelled with its text; present while the field holds it.
+pub const SETTINGS_PATH_ERROR: &str = "settings-path-error";
 pub const SETTINGS_BROWSE: &str = "settings-browse";
 pub const SETTINGS_DETECT: &str = "settings-detect";
 /// Wraps the install select; present only when Auto-detect found 2 or more installs.
@@ -230,6 +232,8 @@ pub const CROSSHAIRS_STATUS: &str = "crosshairs-status";
 pub const CROSSHAIRS_WAITING: &str = "crosshairs-waiting";
 /// The loadout board of class columns and slot rows.
 pub const CROSSHAIRS_BOARD: &str = "crosshairs-board";
+/// The line under the board explaining the dashed not-in-TF2 mark, present while a cell shows it.
+pub const CROSSHAIRS_BOARD_LEGEND: &str = "crosshairs-board-legend";
 /// The board's "Everything" corner button, assigning every weapon.
 pub const CROSSHAIRS_BOARD_EVERYTHING: &str = "crosshairs-board-everything";
 /// The Everything button's tooltip content.
@@ -242,6 +246,8 @@ pub const CROSSHAIRS_BOARD_RESET_ALL: &str = "crosshairs-board-reset-all";
 pub const CROSSHAIRS_UNDO: &str = "crosshairs-undo";
 /// The per-weapon panel of one board cell, labelled "{Class} {slot} weapons".
 pub const CROSSHAIRS_DETAILS: &str = "crosshairs-details";
+/// The per-weapon panel's hint, which asks for a pick first while nothing is picked.
+pub const CROSSHAIRS_DETAILS_HINT: &str = "crosshairs-details-hint";
 /// The per-weapon panel's "Reset to default" button.
 pub const CROSSHAIRS_DETAILS_RESET: &str = "crosshairs-details-reset";
 /// The per-weapon panel's "Close" button.
@@ -1610,7 +1616,12 @@ pub fn profile_apply_local(key: &str) -> ElementId {
 
 /// A header sync ring, keyed by the store's slug: "sync-ring:<slug>".
 pub fn sync_ring(kind: StoreKind) -> ElementId {
-    keyed(SYNC_RING, store_slug(kind))
+    sync_row_ring(kind.into())
+}
+
+/// A Stores card row's header sync ring, keyed by the row's slug: "sync-ring:<slug>".
+pub fn sync_row_ring(row: SyncRow) -> ElementId {
+    keyed(SYNC_RING, row.slug())
 }
 
 /// The header's logs.tf sync ring: "sync-ring:logs-tf".

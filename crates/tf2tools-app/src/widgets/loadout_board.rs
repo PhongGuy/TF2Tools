@@ -162,7 +162,8 @@ impl LoadoutBoard<'_> {
     }
 
     // A board header: a click assigns the selection to its whole line, and a crosshair
-    // dropped on it does the same.
+    // dropped on it does the same. Without a pick it rests muted and inert, so it never reads
+    // as a button that only answers with an error; drops still land, as they carry their own.
     #[allow(clippy::too_many_arguments)]
     fn header(
         &self,
@@ -187,6 +188,7 @@ impl LoadoutBoard<'_> {
         // Everything rewrites the whole board, so it wears the page's secondary button look
         // and says what it does, rather than passing for one more header.
         let everything = target == BoardTarget::Everything;
+        let picked = self.selected.is_some();
         let (button, button_fg) = (theme.secondary, theme.secondary_foreground);
         div()
             .map(|h| match width {
@@ -206,7 +208,10 @@ impl LoadoutBoard<'_> {
             .text_xs()
             .font_weight(FontWeight::MEDIUM)
             .text_color(muted)
-            .cursor_pointer()
+            // A transparent border at rest keeps the header still when a pick arrives.
+            .border_1()
+            .border_color(gpui_kit::transparent_black())
+            .when(picked, |h| h.cursor_pointer().border_color(theme.border))
             .when(everything, |h| {
                 h.bg(button)
                     .text_color(button_fg)
@@ -221,9 +226,12 @@ impl LoadoutBoard<'_> {
                 h.tooltip(tip(ids::CROSSHAIRS_BOARD_HEADER_TIP, text))
             })
             .when(running, |h| h.bg(input.opacity(0.3)))
-            .hover(|h| h.bg(hover).text_color(primary))
+            .when(!picked, |h| h.opacity(0.5))
+            .when(picked, |h| {
+                h.hover(|h| h.bg(hover).text_color(primary))
+                    .on_click(move |_, window, cx| click(BoardEvent::Assign(target), window, cx))
+            })
             .drag_over::<DraggedCrosshair>(move |h, _, _, _| h.bg(hover).text_color(primary))
-            .on_click(move |_, window, cx| click(BoardEvent::Assign(target), window, cx))
             .on_drop(move |dragged: &DraggedCrosshair, window, cx| {
                 drop(
                     BoardEvent::Drop(target, dragged.crosshair.clone()),
@@ -392,6 +400,12 @@ impl LoadoutBoard<'_> {
         let (class, slot) = self.focus?;
         let target = BoardTarget::Cell(class, slot);
         let title = weapons_title(class, slot);
+        // A weapon row assigns the pick, so without one the hint says where to get it.
+        let hint = if self.selected.is_some() {
+            tr!("crosshairs_page.details.hint")
+        } else {
+            tr!("crosshairs_page.details.hint_pick_first")
+        };
         let resetting = self.busy == BoardBusy::Resetting(target);
         let theme = cx.theme();
         let reset = Rc::clone(&on);
@@ -418,12 +432,11 @@ impl LoadoutBoard<'_> {
                                         .font_weight(FontWeight::SEMIBOLD)
                                         .child(title),
                                 )
-                                .child(
-                                    div()
-                                        .text_xs()
-                                        .text_color(theme.muted_foreground)
-                                        .child(tr!("crosshairs_page.details.hint")),
-                                ),
+                                .child(super::labelled(
+                                    div().text_xs().text_color(theme.muted_foreground),
+                                    self.scope.id(ids::CROSSHAIRS_DETAILS_HINT),
+                                    hint,
+                                )),
                         )
                         .child(
                             Button::new(self.scope.id(ids::CROSSHAIRS_DETAILS_RESET))

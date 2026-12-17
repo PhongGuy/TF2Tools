@@ -288,6 +288,39 @@ fn an_invalid_path_writes_nothing(cx: &mut TestAppContext) {
     assert_eq!(cx.update(|cx| s.tf2.read(cx).clone()), found);
 }
 
+// A rejected path stays in the field for the player to fix, so the field says why it was not
+// saved, still after a return to Settings, until the text changes.
+#[gpui_kit::test]
+fn a_rejected_path_says_why_under_the_field_until_it_changes(cx: &mut TestAppContext) {
+    let env = support::env();
+    let found = Tf2State::Found(Tf2Install::from_path(&env.game).unwrap());
+    let s = support::shell_window(cx, &env, found);
+    s.services.db.set_tf2_path(Some(&env.game)).unwrap();
+    let page = open_settings(cx, &s);
+    assert!(!support::present(cx, s.win, ids::SETTINGS_PATH_ERROR));
+    let nowhere = env.tmp.path().join("nowhere").display().to_string();
+    set_path(cx, &s, &page, &nowhere);
+    commit_path(cx, &s);
+    support::wait_real(cx, "the inline error", |cx| {
+        support::present(cx, s.win, ids::SETTINGS_PATH_ERROR)
+    });
+    let said =
+        "This folder isn't a TF2 install. Pick the folder TF2 is installed in, then try again.";
+    assert_eq!(
+        support::label_of(cx, s.win, ids::SETTINGS_PATH_ERROR).as_deref(),
+        Some(said)
+    );
+    support::click_id(cx, s.win, ids::nav(Page::Huds));
+    open_settings(cx, &s);
+    assert_eq!(path_value(cx, &page), nowhere);
+    assert_eq!(
+        support::label_of(cx, s.win, ids::SETTINGS_PATH_ERROR).as_deref(),
+        Some(said)
+    );
+    set_path(cx, &s, &page, &format!("{nowhere}x"));
+    assert!(!support::present(cx, s.win, ids::SETTINGS_PATH_ERROR));
+}
+
 #[gpui_kit::test]
 fn an_emptied_path_keeps_the_saved_path(cx: &mut TestAppContext) {
     let env = support::env();
@@ -869,6 +902,69 @@ fn the_logs_tf_card_keeps_full_logs_for_the_chosen_days_and_saves_at_once(cx: &m
             .unwrap()
             == KeepFullLogs::Days30
     });
+}
+
+// A log opened on the logs.tf page stores its body without a sync, so returning to Settings
+// must measure the cache again rather than show the figures from startup.
+#[gpui_kit::test]
+fn the_logs_tf_card_measures_the_cache_again_on_return(cx: &mut TestAppContext) {
+    use tf2tools_app::logs_trim::LogsTrim;
+    let env = support::env();
+    let s = support::shell_window(cx, &env, Tf2State::Missing { saved: None });
+    let _page = open_settings(cx, &s);
+    jobs_idle(cx);
+    support::click_id(cx, s.win, ids::nav(Page::Huds));
+    let trims = cx.update(|cx| LogsTrim::global(cx).read(cx).passes());
+    support::sql(&env)
+        .execute_batch(
+            "INSERT INTO logstf_logs (id, title, map, date, body) VALUES (1, 't', 'm', 0, 'plain');",
+        )
+        .unwrap();
+    support::click_id(cx, s.win, ids::nav(Page::Settings));
+    support::wait_real(cx, "a trim pass after the return", |cx| {
+        cx.update(|cx| {
+            let trim = LogsTrim::global(cx);
+            let trim = trim.read(cx);
+            trim.passes() > trims && !trim.is_running()
+        })
+    });
+    support::settle(cx, s.win);
+    scroll_settings_to(cx, &s, ids::SETTINGS_LOG_SPACE.into());
+    let usage = support::label_of(cx, s.win, ids::SETTINGS_LOG_SPACE).unwrap_or_default();
+    assert!(usage.contains("1 full log uses"), "{usage}");
+}
+
+// Startup measures the logs cache before Settings exists, so the first open must not reuse that figure.
+#[gpui_kit::test]
+fn the_logs_tf_card_measures_the_cache_again_on_first_open(cx: &mut TestAppContext) {
+    use tf2tools_app::logs_trim::LogsTrim;
+    let env = support::env();
+    let s = support::shell_window(cx, &env, Tf2State::Missing { saved: None });
+    cx.update(LogsTrim::global);
+    support::wait_real(cx, "the startup trim pass", |cx| {
+        cx.update(|cx| {
+            let trim = LogsTrim::global(cx);
+            let trim = trim.read(cx);
+            trim.passes() > 0 && !trim.is_running()
+        })
+    });
+    support::sql(&env)
+        .execute_batch(
+            "INSERT INTO logstf_logs (id, title, map, date, body) VALUES (1, 't', 'm', 0, 'plain');",
+        )
+        .unwrap();
+    let _page = open_settings(cx, &s);
+    support::wait_real(cx, "a trim pass for the first open", |cx| {
+        cx.update(|cx| {
+            let trim = LogsTrim::global(cx);
+            let trim = trim.read(cx);
+            trim.passes() > 1 && !trim.is_running()
+        })
+    });
+    support::settle(cx, s.win);
+    scroll_settings_to(cx, &s, ids::SETTINGS_LOG_SPACE.into());
+    let usage = support::label_of(cx, s.win, ids::SETTINGS_LOG_SPACE).unwrap_or_default();
+    assert!(usage.contains("1 full log uses"), "{usage}");
 }
 
 #[gpui_kit::test]

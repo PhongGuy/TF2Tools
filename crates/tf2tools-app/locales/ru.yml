@@ -918,6 +918,7 @@ crosshairs_page:
     removed: "Убрано из TF2. Следующее изменение вернёт прицелы"
     failed: "Не удалось сохранить в TF2"
     not_yet: "Ещё не в TF2. Следующее изменение добавит прицелы"
+    partly: "Некоторых видов оружия ещё нет в TF2. Следующее изменение добавит их"
     own: "TF2 использует свои прицелы"
   skip:
     line: "Пропущено (%{count}): %{list}"
@@ -962,12 +963,14 @@ crosshairs_page:
     default: "Игровой"
     mixed: "Разные"
     not_in_tf2: "Не в TF2"
+    legend_not_in_tf2: "Ещё не в TF2. До следующего изменения TF2 оставляет на этом оружии то, что было"
   details:
     title:
       primary: "%{class}: основное"
       secondary: "%{class}: дополнительное"
       melee: "%{class}: ближний бой"
     hint: "Нажмите на оружие, чтобы назначить ему выбранный прицел"
+    hint_pick_first: "Сначала выберите прицел в галерее, затем нажмите на оружие, чтобы назначить ему этот прицел"
   conflict:
     title: "Обнаружены конфликты"
     line: ": в «%{folder}» найдены скрипты прицелов — они могут заменить ваши назначения"
@@ -1204,6 +1207,12 @@ sounds:
     note_replaced_killsound: "Старый киллсаунд заменён без копии."
     replaced_hitsound: "Хитсаунд, добавленный не через TF2Tools, заменён без копии"
     replaced_killsound: "Киллсаунд, добавленный не через TF2Tools, заменён без копии"
+    description_remove_hitsound: "Это удалит из TF2 хитсаунд, добавленный не через TF2Tools. У TF2Tools нет его копии, поэтому вернуть его можно, только если сохранить копию."
+    description_remove_killsound: "Это удалит из TF2 киллсаунд, добавленный не через TF2Tools. У TF2Tools нет его копии, поэтому вернуть его можно, только если сохранить копию."
+    note_removed_hitsound: "Старый хитсаунд удалён без копии."
+    note_removed_killsound: "Старый киллсаунд удалён без копии."
+    removed_hitsound: "Хитсаунд, добавленный не через TF2Tools, удалён без копии"
+    removed_killsound: "Киллсаунд, добавленный не через TF2Tools, удалён без копии"
   badge:
     installed: "В игре"
     none: "Нет"
@@ -3103,7 +3112,16 @@ header:
       sounds: "Синхронизация звуков: %{done} / %{total}"
       crosshairs: "Синхронизация прицелов: %{done} / %{total}"
       gamebanana_huds: "Синхронизация HUD с GameBanana: %{done} / %{total}"
-      store: "Синхронизация магазина: %{done} / %{total}"
+      addons: "Синхронизация дополнений mastercomfig: %{done} / %{total}"
+      gamebanana_addons: "Синхронизация дополнений с GameBanana: %{done} / %{total}"
+      gamebanana_maps: "Синхронизация карт с GameBanana: %{done} / %{total}"
+    starting:
+      sounds: "Синхронизация звуков..."
+      crosshairs: "Синхронизация прицелов..."
+      gamebanana_huds: "Синхронизация HUD с GameBanana..."
+      addons: "Синхронизация дополнений mastercomfig..."
+      gamebanana_addons: "Синхронизация дополнений с GameBanana..."
+      gamebanana_maps: "Синхронизация карт с GameBanana..."
 
 activity_log:
   clear_all: "Очистить"

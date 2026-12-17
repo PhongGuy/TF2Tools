@@ -22,6 +22,7 @@ type Events = Rc<RefCell<Vec<BoardEvent>>>;
 
 struct Host {
     loadout: Loadout,
+    selected: Option<CrosshairRef>,
     focus: Option<(TfClass, WeaponSlot)>,
     busy: BoardBusy,
     previews: Entity<CrosshairPreviews>,
@@ -38,7 +39,7 @@ impl Render for Host {
             scope: SCOPE,
             turned: false,
             short_names: false,
-            selected: None,
+            selected: self.selected.as_ref(),
             focus: self.focus,
             busy: self.busy,
             previews: &self.previews,
@@ -68,6 +69,7 @@ fn open(
                 let previews = CrosshairPreviews::global(cx);
                 cx.new(|_| Host {
                     loadout,
+                    selected: None,
                     focus: None,
                     busy: BoardBusy::Idle,
                     previews,
@@ -115,7 +117,12 @@ fn cells_show_the_loadout_they_are_given(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn clicks_become_events_and_nothing_reaches_the_game(cx: &mut TestAppContext) {
     let env = support::env();
-    let (win, _, events, services) = open(cx, &env, Loadout::default());
+    let (win, host, events, services) = open(cx, &env, Loadout::default());
+    // Headers act only with a pick, so the host holds one for their clicks.
+    set(cx, &host, |h| {
+        h.selected = Some(CrosshairRef::Builtin("dot".to_owned()))
+    });
+    support::settle(cx, win);
     let before = custom_entries(&env);
     support::click_id(
         cx,

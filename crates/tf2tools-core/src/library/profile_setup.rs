@@ -6,7 +6,7 @@ use super::profiles::{
     sound_item, validated_name,
 };
 use super::{AddonName, HudStatus, Library, MastercomfigStatus, SoundKind, profile_db};
-use crate::error::{MastercomfigStatusError, ProfileError};
+use crate::error::{ImportError, LibraryError, MastercomfigStatusError, ProfileError};
 use crate::tf2::Tf2Install;
 
 /// The game's setup as the library can name it, slot by slot.
@@ -32,6 +32,25 @@ pub struct CurrentSetup {
     pub addons: Vec<AddonName>,
 }
 
+fn adopt_err(e: ImportError) -> ProfileError {
+    match e {
+        ImportError::Io { path, source } => {
+            ProfileError::Library(LibraryError::Io { path, source })
+        }
+        ImportError::Database { message } => ProfileError::Database { message },
+        // Adoption only reads and copies files, so the import-only failures cannot occur.
+        other @ (ImportError::Archive(_)
+        | ImportError::NotAHud { .. }
+        | ImportError::UnsupportedFile { .. }
+        | ImportError::Wav(_)
+        | ImportError::NotAVpk { .. }
+        | ImportError::Vtf(_)
+        | ImportError::UnsupportedProvenance) => ProfileError::Database {
+            message: other.to_string(),
+        },
+    }
+}
+
 fn status_db(e: MastercomfigStatusError) -> ProfileError {
     match e {
         MastercomfigStatusError::Database { message } => ProfileError::Database { message },
@@ -40,8 +59,9 @@ fn status_db(e: MastercomfigStatusError) -> ProfileError {
 
 impl Library {
     /// Scans `tf/custom` and the library for the installed HUD, sounds, crosshairs,
-    /// mastercomfig choices and add-ons. Fails with `Library` when a scan fails and
-    /// `Database` when a library read does. Blocking.
+    /// mastercomfig choices and add-ons. An empty add-on library is first filled from
+    /// `tf/custom`, as the Add-ons page does, and a failed fill fails the read. Fails with
+    /// `Library` when a scan fails and `Database` when a library read does. Blocking.
     pub fn current_setup(&self, tf2: &Tf2Install) -> Result<CurrentSetup, ProfileError> {
         // The HUD scan goes first, so a broken `tf/custom` fails as that scan's error.
         let hud = match self.hud_status(tf2)? {
@@ -91,6 +111,8 @@ impl Library {
             },
             MastercomfigStatus::Outside { .. } => SlotMode::Leave,
         };
+        // Add-ons are listed from library rows, so a library never seeded would read as none on.
+        self.adopt_installed_addons(tf2).map_err(adopt_err)?;
         let mut addons: Vec<AddonName> = self
             .list_addons(Some(tf2))?
             .into_iter()

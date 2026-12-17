@@ -254,37 +254,38 @@ impl SoundsPage {
         .detach();
     }
 
+    // Asks first when the slot holds a sound added outside TF2Tools, as install does, then
+    // removes it with what the player chose: keep a copy in the library, drop it, or stop.
     fn uninstall(&mut self, kind: SoundKind, window: &mut Window, cx: &mut Context<Self>) {
         let tf2 = match require_tf2(cx) {
             Ok(tf2) => tf2,
             Err(err) => return toast_error(window, cx, &err),
         };
-        let (done, failed, message) = match kind {
-            SoundKind::Hitsound => (
-                tr!("sounds.toast.uninstalled_hitsound"),
-                tr!("messages.action.uninstall_hitsound"),
-                tr!("sounds.activity.uninstalled_hitsound"),
-            ),
-            SoundKind::Killsound | _ => (
-                tr!("sounds.toast.uninstalled_killsound"),
-                tr!("messages.action.uninstall_killsound"),
-                tr!("sounds.activity.uninstalled_killsound"),
-            ),
-        };
-        self.run(
-            Busy::Uninstall(kind),
-            move |s| {
-                s.library
-                    .uninstall_sound(kind, &tf2)
-                    .map_err(|e| describe_tf2_install(&e).into_op(failed))?;
-                activity::write(
-                    s,
-                    &NewLogEntry::new(LogLevel::Info, "sound", "uninstall", message),
-                );
-                Ok((done, SharedString::default()))
-            },
-            cx,
-        );
+        self.busy = Some(Busy::Uninstall(kind));
+        cx.notify();
+        let win = self.win;
+        cx.spawn(async move |page, cx| {
+            let (text, failed) = (remove_outside_text(kind), uninstall_texts(kind).1);
+            let asking = check_outside(kind, tf2.clone(), text, failed, win, cx);
+            let Some(choice) = asking.await else {
+                let _ = page.update(cx, |page, cx| {
+                    page.busy = None;
+                    cx.notify();
+                });
+                return;
+            };
+            let running =
+                cx.update(|cx| run_blocking(cx, move |s| uninstall_job(s, kind, &tf2, choice)));
+            let ok = announce(running, win, cx).await;
+            let _ = page.update(cx, |page, cx| {
+                page.busy = None;
+                cx.notify();
+                if !ok {
+                    page.reload(cx)
+                }
+            });
+        })
+        .detach();
     }
 
     // Picks the file on the UI thread, then imports it in the background under the file's
@@ -367,7 +368,9 @@ impl SoundsPage {
         cx.notify();
         let win = self.win;
         cx.spawn(async move |page, cx| {
-            let Some(choice) = check_outside(kind, tf2.clone(), win, cx).await else {
+            let (text, failed) = (outside_text(kind), install_texts(kind, "").1);
+            let asking = check_outside(kind, tf2.clone(), text, failed, win, cx);
+            let Some(choice) = asking.await else {
                 let _ = page.update(cx, |page, cx| {
                     page.busy = None;
                     cx.notify();
@@ -1260,18 +1263,20 @@ enum OutsideChoice {
 }
 
 // Scans the slot afresh, since tf/custom may have changed since the page drew it, and asks
-// about a sound no library sound accounts for. `None` means stop, after a toast when the
-// scan failed.
+// about a sound no library sound accounts for with the dialog's `text`. `None` means stop,
+// after a toast naming `failed` when the scan failed.
 async fn check_outside(
     kind: SoundKind,
     tf2: Tf2Install,
+    text: (SharedString, SharedString, SharedString),
+    failed: SharedString,
     win: AnyWindowHandle,
     cx: &AsyncApp,
 ) -> Option<OutsideChoice> {
     let scanning = cx.update(|cx| {
         run_blocking(cx, move |s| {
             let installed = (s.library.installed_sounds(&tf2))
-                .map_err(|e| describe_library(&e).into_op(install_texts(kind, "").1))?;
+                .map_err(|e| describe_library(&e).into_op(failed))?;
             let slot = installed.slot(kind);
             Ok(slot.active().is_some() && slot.managed().is_none())
         })
@@ -1282,7 +1287,7 @@ async fn check_outside(
             let answer = cx
                 .update(|cx| {
                     win.update(cx, |_, window, cx| {
-                        keep_dialog(OUTSIDE_IDS, outside_text(kind), window, cx)
+                        keep_dialog(OUTSIDE_IDS, text, window, cx)
                     })
                 })
                 .ok()?;
@@ -1323,6 +1328,37 @@ fn outside_text(kind: SoundKind) -> (SharedString, SharedString, SharedString) {
     (title, description, tr!("external_huds.dialog.replace"))
 }
 
+/// The remove question's title, description and destructive button's label for `kind`.
+fn remove_outside_text(kind: SoundKind) -> (SharedString, SharedString, SharedString) {
+    let (title, description) = match kind {
+        SoundKind::Hitsound => (
+            tr!("sounds.outside.title_hitsound"),
+            tr!("sounds.outside.description_remove_hitsound"),
+        ),
+        SoundKind::Killsound | _ => (
+            tr!("sounds.outside.title_killsound"),
+            tr!("sounds.outside.description_remove_killsound"),
+        ),
+    };
+    (title, description, tr!("external_huds.dialog.remove"))
+}
+
+/// The success toast's title, the failure's action and the activity row for removing `kind`.
+fn uninstall_texts(kind: SoundKind) -> (SharedString, SharedString, SharedString) {
+    match kind {
+        SoundKind::Hitsound => (
+            tr!("sounds.toast.uninstalled_hitsound"),
+            tr!("messages.action.uninstall_hitsound"),
+            tr!("sounds.activity.uninstalled_hitsound"),
+        ),
+        SoundKind::Killsound | _ => (
+            tr!("sounds.toast.uninstalled_killsound"),
+            tr!("messages.action.uninstall_killsound"),
+            tr!("sounds.activity.uninstalled_killsound"),
+        ),
+    }
+}
+
 /// The success toast's title, the failure's action and the activity row for installing
 /// `name` as `kind`.
 fn install_texts(kind: SoundKind, name: &str) -> (SharedString, SharedString, SharedString) {
@@ -1354,29 +1390,7 @@ fn install_job(
     let hit = kind == SoundKind::Hitsound;
     let mut note = SharedString::default();
     if choice == OutsideChoice::Keep {
-        let kept_name = if hit {
-            tr!("sounds.outside.kept_hitsound")
-        } else {
-            tr!("sounds.outside.kept_killsound")
-        };
-        let kept = (s.library.keep_installed_sound(kind, tf2, &kept_name))
-            .map_err(|e| describe_import(&e).into_op(failed.clone()))?;
-        if let Some(kept) = kept {
-            let (_, format) = format_texts(kept.format());
-            let entry = NewLogEntry::new(
-                LogLevel::Info,
-                "sound",
-                "import",
-                tr!("sounds.activity.imported", name = kept.name()),
-            )
-            .with_details(tr!("sounds.activity.format", format = format));
-            activity::write(s, &entry);
-            note = if hit {
-                tr!("sounds.outside.note_kept_hitsound", name = kept.name())
-            } else {
-                tr!("sounds.outside.note_kept_killsound", name = kept.name())
-            };
-        }
+        note = keep_outside(s, kind, tf2, &failed)?;
     }
     s.library
         .install_sound(id, kind, tf2)
@@ -1404,6 +1418,83 @@ fn install_job(
         &NewLogEntry::new(LogLevel::Info, "sound", "install", message),
     );
     Ok((done, note))
+}
+
+// Keeps the outside sound first when asked to, so a failed copy removes nothing; then empties
+// the slot and logs what became of the old sound. The toast's description says it too.
+fn uninstall_job(
+    s: &Services,
+    kind: SoundKind,
+    tf2: &Tf2Install,
+    choice: OutsideChoice,
+) -> Result<(SharedString, SharedString), OpError> {
+    let (done, failed, message) = uninstall_texts(kind);
+    let hit = kind == SoundKind::Hitsound;
+    let mut note = SharedString::default();
+    if choice == OutsideChoice::Keep {
+        note = keep_outside(s, kind, tf2, &failed)?;
+    }
+    s.library
+        .uninstall_sound(kind, tf2)
+        .map_err(|e| describe_tf2_install(&e).into_op(failed))?;
+    if choice == OutsideChoice::Replace {
+        let (row, removed) = if hit {
+            (
+                tr!("sounds.outside.removed_hitsound"),
+                tr!("sounds.outside.note_removed_hitsound"),
+            )
+        } else {
+            (
+                tr!("sounds.outside.removed_killsound"),
+                tr!("sounds.outside.note_removed_killsound"),
+            )
+        };
+        activity::write(
+            s,
+            &NewLogEntry::new(LogLevel::Warning, "sound", "remove", row),
+        );
+        note = removed;
+    }
+    activity::write(
+        s,
+        &NewLogEntry::new(LogLevel::Info, "sound", "uninstall", message),
+    );
+    Ok((done, note))
+}
+
+// Copies the sound in `kind`'s slot into the library as "Previous hitsound/killsound" and logs
+// the import. Returns the toast note naming the copy, empty when the slot had nothing to keep.
+fn keep_outside(
+    s: &Services,
+    kind: SoundKind,
+    tf2: &Tf2Install,
+    failed: &SharedString,
+) -> Result<SharedString, OpError> {
+    let hit = kind == SoundKind::Hitsound;
+    let kept_name = if hit {
+        tr!("sounds.outside.kept_hitsound")
+    } else {
+        tr!("sounds.outside.kept_killsound")
+    };
+    let kept = (s.library.keep_installed_sound(kind, tf2, &kept_name))
+        .map_err(|e| describe_import(&e).into_op(failed.clone()))?;
+    let Some(kept) = kept else {
+        return Ok(SharedString::default());
+    };
+    let (_, format) = format_texts(kept.format());
+    let entry = NewLogEntry::new(
+        LogLevel::Info,
+        "sound",
+        "import",
+        tr!("sounds.activity.imported", name = kept.name()),
+    )
+    .with_details(tr!("sounds.activity.format", format = format));
+    activity::write(s, &entry);
+    Ok(if hit {
+        tr!("sounds.outside.note_kept_hitsound", name = kept.name())
+    } else {
+        tr!("sounds.outside.note_kept_killsound", name = kept.name())
+    })
 }
 
 // Imports the sound file at `path` into the library as a local sound named after the file's

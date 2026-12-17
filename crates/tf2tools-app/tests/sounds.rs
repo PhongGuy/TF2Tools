@@ -1290,6 +1290,83 @@ fn a_library_sound_in_the_slot_is_replaced_without_asking(cx: &mut TestAppContex
     assert_eq!(std::fs::read(env.game.join(OUTSIDE_HIT)).unwrap(), wav(882));
 }
 
+/// An outside hitsound in our slot and the page open with its Remove from TF2 clicked.
+fn remove_outside_hitsound(cx: &mut TestAppContext, env: &support::Env) -> support::ShellWindow {
+    place(env, "tf2tools-sounds", "hitsound.wav");
+    let s = support::shell_window(cx, env, found(env));
+    let _page = open_sounds(cx, &s);
+    support::click_id(cx, s.win, ids::sound_slot_uninstall(SoundKind::Hitsound));
+    wait_outside_dialog(cx, &s);
+    s
+}
+
+#[gpui_kit::test]
+fn removing_an_outside_hitsound_asks_first(cx: &mut TestAppContext) {
+    let env = support::env();
+    let s = remove_outside_hitsound(cx, &env);
+    assert_eq!(
+        support::label_of(cx, s.win, ids::SOUNDS_OUTSIDE_TITLE).as_deref(),
+        Some("Keep the current hitsound?")
+    );
+    assert_eq!(
+        support::label_of(cx, s.win, ids::SOUNDS_OUTSIDE_DESCRIPTION).as_deref(),
+        Some(
+            "This removes a hitsound added outside TF2Tools from TF2. TF2Tools has no copy \
+             of it, so it can't come back unless you keep one."
+        )
+    );
+    assert_eq!(
+        support::label_of(cx, s.win, ids::SOUNDS_OUTSIDE_DISCARD).as_deref(),
+        Some("Remove without keeping")
+    );
+    assert_eq!(std::fs::read(env.game.join(OUTSIDE_HIT)).unwrap(), wav(441));
+}
+
+#[gpui_kit::test]
+fn cancelling_remove_leaves_the_outside_hitsound(cx: &mut TestAppContext) {
+    let env = support::env();
+    let s = remove_outside_hitsound(cx, &env);
+    support::click_id(cx, s.win, ids::SOUNDS_OUTSIDE_CANCEL);
+    support::wait_real(cx, "the Remove button", |cx| {
+        !support::disabled_of(cx, s.win, ids::sound_slot_uninstall(SoundKind::Hitsound))
+    });
+    assert!(!support::present(cx, s.win, ids::TOAST));
+    assert_eq!(std::fs::read(env.game.join(OUTSIDE_HIT)).unwrap(), wav(441));
+    assert!(library_names(&s).is_empty());
+}
+
+#[gpui_kit::test]
+fn removing_with_a_copy_keeps_the_outside_hitsound_in_the_library(cx: &mut TestAppContext) {
+    let env = support::env();
+    let s = remove_outside_hitsound(cx, &env);
+    support::click_id(cx, s.win, ids::SOUNDS_OUTSIDE_KEEP);
+    assert_eq!(
+        wait_toast_text(cx, &s),
+        "Hitsound removed from TF2. A copy of the old hitsound is in your library as \
+         Previous hitsound."
+    );
+    assert_eq!(library_names(&s), ["Previous hitsound"]);
+    let kept = s.services.library.list_sounds().unwrap();
+    assert_eq!(
+        s.services.library.sound_bytes(kept[0].id()).unwrap(),
+        wav(441)
+    );
+    assert!(!env.game.join(OUTSIDE_HIT).exists());
+}
+
+#[gpui_kit::test]
+fn removing_without_keeping_deletes_the_outside_hitsound(cx: &mut TestAppContext) {
+    let env = support::env();
+    let s = remove_outside_hitsound(cx, &env);
+    support::click_id(cx, s.win, ids::SOUNDS_OUTSIDE_DISCARD);
+    assert_eq!(
+        wait_toast_text(cx, &s),
+        "Hitsound removed from TF2. The old hitsound was removed without a copy."
+    );
+    assert!(library_names(&s).is_empty());
+    assert!(!env.game.join(OUTSIDE_HIT).exists());
+}
+
 #[gpui_kit::test]
 fn escape_and_the_clear_button_empty_the_search(cx: &mut TestAppContext) {
     let env = support::env();

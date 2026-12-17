@@ -275,8 +275,9 @@ pub struct SettingsPage {
     /// The path and hours last read or saved; a field still holding them is untouched.
     saved_path: SharedString,
     saved_hours: u32,
-    /// The last typed path that failed to save, so leaving the field again says nothing new.
-    failed_path: Option<SharedString>,
+    /// The last typed path that failed to save and why, so leaving the field again says nothing
+    /// new and the field explains itself while it still holds that path.
+    failed_path: Option<(SharedString, SharedString)>,
     /// The install select, present only after Auto-detect found several installs.
     candidates: Option<Candidates>,
     language: Entity<SelectState<Vec<LanguageRow>>>,
@@ -494,8 +495,8 @@ impl SettingsPage {
         cx.subscribe_in(&path, window, |page, input, event, window, cx| {
             let typed = input.read(cx).value();
             let enter = matches!(event, InputEvent::PressEnter { .. });
-            let left =
-                matches!(event, InputEvent::Blur) && page.failed_path.as_ref() != Some(&typed);
+            let left = matches!(event, InputEvent::Blur)
+                && page.failed_path.as_ref().map(|(path, _)| path) != Some(&typed);
             if enter || left {
                 page.save_path(window, cx);
             }
@@ -581,6 +582,8 @@ impl SettingsPage {
         page.load(true, cx);
         page.load_sync(window, cx);
         page.pack.update(cx, |pack, cx| pack.measure(cx));
+        // Startup measured the logs cache before this page existed; logs opened since then count.
+        page.trim.update(cx, |trim, cx| trim.request(cx));
         page
     }
 
@@ -618,11 +621,14 @@ impl SettingsPage {
 
     /// Rereads the saved settings on return, so a field left untouched shows what changed
     /// while the page was hidden; an edited field keeps its edit. A hidden page measures nothing.
+    /// Logs opened on the logs.tf page store full bodies without a sync, so the logs cache is
+    /// measured again too.
     pub fn set_hidden(&mut self, hidden: bool, cx: &mut Context<Self>) {
         self.hidden = hidden;
         if !hidden {
             self.load(false, cx);
             self.pack.update(cx, |pack, cx| pack.measure(cx));
+            self.trim.update(cx, |trim, cx| trim.request(cx));
         }
     }
 
@@ -1069,7 +1075,7 @@ impl SettingsPage {
         let win = window.window_handle();
         cx.spawn(async move |page, cx| {
             let saved = saving.await;
-            let ok = saved.is_ok();
+            let failure = saved.as_ref().err().map(|err| err.description());
             cx.update(|cx| {
                 if let Ok(install) = &saved {
                     tf2_state(cx).update(cx, |tf2, cx| {
@@ -1087,11 +1093,12 @@ impl SettingsPage {
                 });
             });
             let _ = page.update(cx, |page, cx| {
-                if ok {
-                    page.saved_path = typed;
-                    page.failed_path = None;
-                } else {
-                    page.failed_path = Some(typed);
+                match failure {
+                    None => {
+                        page.saved_path = typed;
+                        page.failed_path = None;
+                    }
+                    Some(why) => page.failed_path = Some((typed, why)),
                 }
                 page.busy = None;
                 cx.notify();
@@ -1589,6 +1596,18 @@ impl Render for SettingsPage {
                             .disabled(busy)
                             .on_click(cx.listener(|page, _, window, cx| page.browse(window, cx))),
                     ),
+            )
+            // Why the path in the field was refused, until the player changes it.
+            .children(
+                self.failed_path
+                    .as_ref()
+                    .filter(|(path, _)| *path == path_text)
+                    .map(|(_, why)| {
+                        div()
+                            .text_xs()
+                            .text_color(cx.theme().danger)
+                            .child(labelled(ids::SETTINGS_PATH_ERROR, why.clone()))
+                    }),
             )
             // A row, so the button keeps its own width as v5's `w-fit` does.
             .child(
