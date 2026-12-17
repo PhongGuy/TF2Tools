@@ -189,16 +189,17 @@ fn a_hud_from_outside_is_named_by_its_folder() {
         std::fs::create_dir_all(custom.join(folder)).unwrap();
         std::fs::write(custom.join(folder).join("info.vdf"), b"x").unwrap();
     };
+    let vanilla = f.every("Vanilla", true);
     add("toonhud");
     let current = f.s.library.current_setup(&f.tf2()).unwrap();
-    let s = summary(&f.every("Vanilla", true), &current, &label);
+    let s = summary(&vanilla, &current, &label);
     assert_eq!(
         rows(&s).first(),
         Some(&("hud", "HUD".into(), "toonhud", "TF2's own HUD"))
     );
     add("ahud");
     let current = f.s.library.current_setup(&f.tf2()).unwrap();
-    let s = summary(&f.every("Vanilla", true), &current, &label);
+    let s = summary(&vanilla, &current, &label);
     assert_eq!(rows(&s)[0].2, "ahud, toonhud");
 }
 

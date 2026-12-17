@@ -169,7 +169,7 @@ fn without_tf2_the_page_warns_and_lists_everything_as_library(cx: &mut TestAppCo
     assert!(support::present(cx, s.win, ids::ADDONS_NO_TF2));
     assert_eq!(
         support::label_of(cx, s.win, ids::ADDONS_COUNT).as_deref(),
-        Some("1 in library, 0 installed")
+        Some("1 in library, 0 in TF2")
     );
     assert!(support::present(cx, s.win, ids::ADDONS_INSTALLED_EMPTY));
     assert!(support::present(cx, s.win, ids::addon_card(&name(FOOT))));
@@ -1038,7 +1038,7 @@ fn a_gamebanana_row_with_an_unknown_section_is_not_counted(cx: &mut TestAppConte
     });
     assert_eq!(
         support::label_of(cx, s.win, ids::ADDONS_COUNT).as_deref(),
-        Some("1 in library, 1 installed")
+        Some("1 in library, 1 in TF2")
     );
 }
 
