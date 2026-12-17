@@ -95,7 +95,12 @@ impl HudStorePage {
         match source {
             HudStoreSource::All => {
                 if self.all.is_none() {
-                    let all = cx.new(|cx| AllView::new(window, cx));
+                    let scroll = self.scroll.clone();
+                    let all = cx.new(|cx| {
+                        let mut all = AllView::new(window, cx);
+                        all.set_page(scroll);
+                        all
+                    });
                     let routed = cx.subscribe_in(&all, window, Self::open_chip_source);
                     self._subscriptions.push(routed);
                     self.all = Some(all);
@@ -215,8 +220,8 @@ impl Render for HudStorePage {
             HudStoreSource::Curated => self.curated.clone().map(|tab| tab.into_any_element()),
             HudStoreSource::GameBanana => self.gamebanana.clone().map(|tab| tab.into_any_element()),
         };
-        // The curated and GameBanana cards scroll with the page, so the chips and the toolbar
-        // scroll away above them.
+        // Every source's cards scroll with the page, so the chips and the toolbar scroll away
+        // above them.
         let content = v_flex()
             .id(ids::page(Page::HudStore))
             .test_support()

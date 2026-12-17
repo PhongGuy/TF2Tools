@@ -3,7 +3,7 @@ use crate::support;
 use std::collections::BTreeSet;
 use std::time::Duration;
 
-use gpui_kit::{AnyWindowHandle, Entity, ListOffset, TestAppContext, px};
+use gpui_kit::{AnyWindowHandle, Entity, TestAppContext};
 use tf2tools_app::ids;
 use tf2tools_app::pages::hud_store::curated::{Facet, Os};
 use tf2tools_app::pages::hud_store::{HudStorePage, HudStoreSource};
@@ -151,12 +151,12 @@ fn a_tag_in_all_opens_gamebanana_narrowed_to_it(cx: &mut TestAppContext) {
     let id = StoreItemId::GameBanana(GbId::new(7));
     // The GameBanana card's chips sit below a 900 px window, so its row is brought to the top.
     let all = cx.update(|cx| page.read(cx).all()).expect("the All view");
-    let state = cx.update(|cx| all.read(cx).grid().list_state().clone());
     let rows = cx.update(|cx| all.read(cx).grid().rows().len());
-    state.scroll_to(ListOffset {
-        item_ix: rows - 1,
-        offset_in_item: px(0.),
+    cx.update(|cx| {
+        let grid = all.read(cx).grid();
+        grid.set_scrolled_past_top(grid.row_top(rows - 1).unwrap());
     });
+    support::settle(cx, win);
     support::click_id(
         cx,
         win,
@@ -194,11 +194,10 @@ fn leaving_all_by_a_card_chip_releases_its_pointer_hold(cx: &mut TestAppContext)
     let grid = cx.update(|cx| all.read(cx).gamebanana().clone());
     // Bring the GameBanana card into view, rest the pointer on it, then click its tag: the
     // click leaves All under a still pointer, so All never sees the pointer go.
-    let state = cx.update(|cx| all.read(cx).grid().list_state().clone());
     let rows = cx.update(|cx| all.read(cx).grid().rows().len());
-    state.scroll_to(ListOffset {
-        item_ix: rows - 1,
-        offset_in_item: px(0.),
+    cx.update(|cx| {
+        let grid = all.read(cx).grid();
+        grid.set_scrolled_past_top(grid.row_top(rows - 1).unwrap());
     });
     support::settle(cx, win);
     let id = StoreItemId::GameBanana(GbId::new(7));
