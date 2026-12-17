@@ -179,6 +179,9 @@ const PARTS_MIN_ROWS: f32 = 3.;
 // its hide button, padding and border, so the whole bar fits two rows; narrower, the save row
 // moves into More.
 const TOOLBAR_TWO_ROWS: Pixels = px(416.);
+// The toolbar's name field: its width with room to spare, and the least it shrinks to.
+const NAME_MAX: Pixels = px(200.);
+const NAME_MIN: Pixels = px(120.);
 // Estimates for the scene tab row: pixels per label letter (ASCII, then any wider letter such
 // as Cyrillic) and per tab, and the least kept for the note, which cuts itself short rather than
 // push the tabs into a menu.
@@ -3229,8 +3232,13 @@ impl HudMakerPage {
                     .child(line.clone())
             });
         let saving_over = self.saving && !self.saving_as_new;
+        // The name asks the row for its least width and grows into what is left, so it gives
+        // way before the zoom and overflow menus wrap.
         let name_field = v_flex()
-            .w(px(200.))
+            .flex_grow(1.)
+            .flex_basis(NAME_MIN)
+            .min_w(NAME_MIN)
+            .max_w(NAME_MAX)
             .gap_1()
             .child(
                 div()
