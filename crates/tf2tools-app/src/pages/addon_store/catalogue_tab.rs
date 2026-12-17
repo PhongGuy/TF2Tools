@@ -22,7 +22,7 @@ use tf2tools_core::{
     GbId, StoreItemId, StoreKind,
 };
 
-use super::card::{CardBadge, OpenAddon, card_height, gb_addon_card};
+use super::card::{CardBadge, CardStat, OpenAddon, card_height, gb_addon_card};
 use super::gamebanana_tab::{CategoryOption, category_rows, search_placeholder, weapon_rows};
 use crate::addon_detail::open_addon_detail;
 use crate::addons_sync::{AddonsSync, AddonsSyncEvent, addons_sync};
@@ -51,6 +51,9 @@ use crate::widgets::search::search_input;
 use crate::widgets::store_error::{error_line, store_error_line};
 use crate::widgets::store_header::StoreHeader;
 use crate::widgets::sync_banner::addons_sync_banner;
+
+/// The icon an add-on card shows without a thumbnail.
+pub const PLACEHOLDER: IconName = IconName::Puzzle;
 
 /// The most columns an add-on grid lays out.
 const MAX_COLUMNS: usize = 4;
@@ -1250,11 +1253,23 @@ impl CatalogueTab {
         let card = {
             let tab = this.read(cx);
             tab.feed.items().get(ix).map(|card| {
+                // The card's number is the one the grid is sorted by. Each section ranks its
+                // own items, so a grid of every section names the section beside the rank.
+                let stat = match tab.sort {
+                    GbAddonSort::MostDownloaded => CardStat::DownloadRank {
+                        within: tab
+                            .section
+                            .is_none()
+                            .then(|| addon_section_name(card.section)),
+                    },
+                    GbAddonSort::Newest | GbAddonSort::MostLiked | _ => CardStat::Likes,
+                };
                 let on_tag = tab.on_tag.clone();
-                (card.card.clone(), card.section, tab.blurred(card), on_tag)
+                let blurred = tab.blurred(card);
+                (card.card.clone(), card.section, blurred, on_tag, stat)
             })
         };
-        let Some((card, section, blurred, on_tag)) = card else {
+        let Some((card, section, blurred, on_tag, stat)) = card else {
             return div().into_any_element();
         };
         let weak = this.downgrade();
@@ -1298,6 +1313,8 @@ impl CatalogueTab {
             section.key(),
             &card,
             image,
+            PLACEHOLDER,
+            stat,
             badge,
             open,
             reveal,

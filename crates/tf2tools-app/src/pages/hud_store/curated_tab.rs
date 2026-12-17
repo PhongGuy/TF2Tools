@@ -29,7 +29,8 @@ use crate::i18n::{self, Phrase, tr};
 use crate::ids;
 use crate::local_messages::{describe_library, describe_store_status};
 use crate::pages::common::{
-    SkeletonTop, badge_rows, card_frame, empty_state_card, removable_filter_badge, skeleton_cards,
+    SkeletonTop, badge_rows, card_frame, card_top_radius, empty_state_card,
+    removable_filter_badge, skeleton_cards,
     tag_button,
 };
 use crate::remote_images::{ImageKey, RemoteImage, RemoteImages};
@@ -50,9 +51,8 @@ use crate::widgets::store_header::StoreHeader;
 const KIND: StoreKind = StoreKind::CuratedHuds;
 /// v5's placeholder count while the store loads or a sync fills it.
 const SKELETON_CARDS: usize = 8;
-/// The 24 px top padding plus v5's gap-6 body of name block, flags and button under a card's
-/// 16:9 screenshot: 420 px at v5's 272 px column, as its first screen shows.
-const CARD_TEXT_HEIGHT: Pixels = px(267.);
+/// The gap-6 body of name block, flags and button under a card's 16:9 screenshot.
+const CARD_TEXT_HEIGHT: Pixels = px(243.);
 /// v5 shows at most this many flags on a card.
 const CARD_FLAGS: usize = 4;
 /// The flags wrap onto at most this many rows; a flag past them is hidden whole.
@@ -796,6 +796,7 @@ fn curated_card(
         })
         .collect();
     let star = favorite_star(ids::store_favorite(KIND, &id), favorite.clone(), cx);
+    let top = card_top_radius(cx);
     let theme = cx.theme();
     let hover = crate::theme::card_hover(theme);
     let item = DetailItem {
@@ -812,6 +813,7 @@ fn curated_card(
         .w_full()
         .aspect_ratio(16. / 9.)
         .overflow_hidden()
+        .rounded_t(top)
         .bg(theme.muted);
     let image = hud
         .images
@@ -819,9 +821,12 @@ fn curated_card(
         .zip(RemoteImages::global(cx))
         .map(|(url, images)| images.read(cx).image(&ImageKey::card(url)));
     let shot = match image {
-        Some(RemoteImage::Ready(image)) => {
-            shot.child(img(image).size_full().object_fit(ObjectFit::Cover))
-        }
+        Some(RemoteImage::Ready(image)) => shot.child(
+            img(image)
+                .size_full()
+                .object_fit(ObjectFit::Cover)
+                .rounded_t(top),
+        ),
         _ => shot,
     };
     let label = if downloaded {
@@ -888,15 +893,14 @@ fn curated_card(
         .size_full()
         .flex()
         .flex_col()
-        // v5's Card is py-6, so the image sits 24 px below the card's top edge.
-        .pt_6()
+        // The image starts at the card's top edge, clipped to its rounded corners.
         .overflow_hidden()
         .child(shot)
         .child(
             v_flex()
                 .flex_1()
                 .min_h_0()
-                // v5's px-6 body under the Card's gap-6 and over its py-6, its sections gap-6 apart.
+                // v5's px-6 body under the image, its sections gap-6 apart.
                 .p_6()
                 .gap_6()
                 // v5's header: the 24 px name and 20 px author column with pb-2 and the grid's

@@ -15,6 +15,7 @@ use tf2tools_core::{StoreItem, StoreItemId};
 
 use super::curated::{CuratedHud, Facet, Os, social_url};
 use crate::counts::count_stat;
+use crate::gb_card::{resolutions_line, store_tags};
 use crate::i18n::{format, labelled, separated, tr};
 use crate::ids;
 use crate::links::gamebanana_page;
@@ -137,11 +138,21 @@ pub fn trait_rows(hud: &CuratedHud) -> Vec<String> {
     .collect()
 }
 
-/// A GameBanana HUD: added date, likes and views, tags, and its GameBanana button beside the name.
-/// With `on_tag` each tag is a button that closes the dialog and hands its text there.
+/// A GameBanana HUD: added date, likes and views, tags, one line listing its resolutions, and
+/// its GameBanana button beside the name. With `on_tag` each tag is a button that closes the
+/// dialog and hands its text there; the resolutions are plain text.
 pub fn gamebanana_body(on_tag: Option<OnTag>) -> DetailBody {
     let on_tag = on_tag.map(closing_detail);
     DetailBody::new(move |item: &StoreItem, window: &mut Window, cx: &mut App| {
+        let (resolutions, tags) = store_tags(item.kind(), item.tags());
+        let tags: Vec<String> = tags.into_iter().map(str::to_owned).collect();
+        let resolutions = (!resolutions.is_empty()).then(|| {
+            crate::widgets::labelled(
+                div().text_sm().text_color(cx.theme().muted_foreground),
+                ids::STORE_DETAIL_RESOLUTIONS,
+                resolutions_line(&resolutions),
+            )
+        });
         v_flex()
             .gap_3()
             .children(added_text(item.date_added()).map(|a| date_row(cx, a)))
@@ -162,14 +173,8 @@ pub fn gamebanana_body(on_tag: Option<OnTag>) -> DetailBody {
                         item.view_count(),
                     )),
             )
-            .children(tag_row(
-                "tags",
-                item.tags(),
-                true,
-                on_tag.as_ref(),
-                window,
-                cx,
-            ))
+            .children(tag_row("tags", &tags, true, on_tag.as_ref(), window, cx))
+            .children(resolutions)
             .into_any_element()
     })
     .with_action(|item, _, _| gamebanana_link(item))

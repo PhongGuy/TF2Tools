@@ -42,6 +42,12 @@ pub(crate) fn card_frame(cx: &App) -> Div {
         .shadow_sm()
 }
 
+/// The radius for a picture flush with a `card_frame`'s top: the frame's own, inside its border.
+/// A parent clips only to a rectangle, so the picture area and its image each take it.
+pub(crate) fn card_top_radius(cx: &App) -> Pixels {
+    cx.theme().radius_lg - px(1.)
+}
+
 // shadcn's Badge, as the header draws it, labelled with its text for the tests and the pilot.
 pub(crate) fn badge_of(
     id: impl Into<ElementId>,
@@ -452,7 +458,7 @@ pub(crate) enum SkeletonTop {
     None,
     /// A 16:9 image block: the HUD and crosshair cards.
     Image,
-    /// A muted py-6 band around a 40 px square: the sound cards' icon header.
+    /// A muted 56 px band around a 24 px square: the sound cards' icon header.
     Icon,
 }
 
@@ -482,9 +488,9 @@ pub(crate) fn skeleton_cards(
                     card.child(Skeleton::new().w_full().h_auto().aspect_ratio(16. / 9.))
                 }
                 SkeletonTop::Icon => card.child(
-                    h_flex().justify_center().py_6().bg(muted).child(
+                    h_flex().h(px(56.)).justify_center().bg(muted).child(
                         Skeleton::new()
-                            .size_10()
+                            .size_6()
                             .rounded(radius)
                             .bg(muted_foreground.opacity(0.1)),
                     ),

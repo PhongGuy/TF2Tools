@@ -16,7 +16,9 @@ use crate::counts::count_stat;
 use crate::gb_addon_installs::GbAddonOffer;
 use crate::i18n::tr;
 use crate::ids;
-use crate::pages::common::{BADGE_HEIGHT, badge_of, badge_rows, card_frame, tag_button};
+use crate::pages::common::{
+    BADGE_HEIGHT, badge_of, badge_rows, card_frame, card_top_radius, tag_button,
+};
 use crate::remote_images::RemoteImage;
 use crate::store_detail::OnTag;
 use crate::widgets::labelled;
@@ -33,10 +35,10 @@ fn tag_row_height() -> Pixels {
     BADGE_HEIGHT + TAG_GAP
 }
 
-/// The card's height at `width`: `gb_card`'s pt-6, the 16:9 thumbnail and the text area, plus
+/// The card's height at `width`: the 16:9 thumbnail and the text area, plus
 /// one badge row when the card reserves a `tag_row`.
 pub fn card_height(width: Pixels, tag_row: bool) -> Pixels {
-    let base = px(24.) + width * (9. / 16.) + CARD_TEXT_HEIGHT;
+    let base = width * (9. / 16.) + CARD_TEXT_HEIGHT;
     if tag_row {
         base + tag_row_height()
     } else {
@@ -52,6 +54,17 @@ pub fn display_tags(tags: &[String]) -> Vec<&str> {
         .map(String::as_str)
         .partition(|t| !t.contains(": "));
     free.into_iter().chain(attributes).collect()
+}
+
+/// The number a card shows under its author: the one its grid is sorted by.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CardStat {
+    /// The like count.
+    Likes,
+    /// The place by downloads, as "#12"; a card without a rank shows its likes. A grid that
+    /// mixes sections names the card's section in `within`, since each section ranks its own
+    /// items: "#12 in Skins".
+    DownloadRank { within: Option<SharedString> },
 }
 
 /// What a click on the card does.
@@ -80,8 +93,9 @@ impl CardBadge {
     }
 }
 
-/// A GameBanana add-on card: thumbnail, name (tagged with `badge`, "In TF2" or "Update",
-/// when given, else "Outdated" when obsolete), author and likes. A click calls `open`;
+/// A GameBanana add-on card: thumbnail (else the `placeholder` icon), name (tagged with
+/// `badge`, "In TF2" or "Update", when given, else "Outdated" when obsolete), author and the
+/// number `stat` names. A click calls `open`;
 /// with `reveal`, a "Mature" cover hides the thumbnail and a click on the cover calls
 /// `reveal` instead. A `star` rides the thumbnail's top right corner. With `on_tag`, a row of
 /// up to three tag buttons sits under the author, each handing its tag to `on_tag`.
@@ -90,6 +104,8 @@ pub fn gb_addon_card(
     section: &str,
     card: &AddonCard,
     image: Option<RemoteImage>,
+    placeholder: IconName,
+    stat: CardStat,
     badge: Option<CardBadge>,
     open: OpenAddon,
     reveal: Option<OpenAddon>,
@@ -116,6 +132,7 @@ pub fn gb_addon_card(
             .min_h(BADGE_HEIGHT)
             .children(chips)
     });
+    let top = card_top_radius(cx);
     let theme = cx.theme();
     let hover = crate::theme::card_hover(theme);
     let shot = div()
@@ -125,19 +142,28 @@ pub fn gb_addon_card(
         .w_full()
         .aspect_ratio(16. / 9.)
         .overflow_hidden()
+        .rounded_t(top)
         .bg(theme.muted)
         .relative()
         .flex()
         .items_center()
         .justify_center();
     let shot = match image {
-        Some(RemoteImage::Ready(image)) => {
-            shot.child(img(image).size_full().object_fit(ObjectFit::Cover))
-        }
+        Some(RemoteImage::Ready(image)) => shot.child(
+            img(image)
+                .size_full()
+                .object_fit(ObjectFit::Cover)
+                .rounded_t(top),
+        ),
         _ => shot.child(
-            Icon::new(IconName::Puzzle)
-                .large()
-                .text_color(theme.muted_foreground),
+            div()
+                .id(ids::addon_gb_card_placeholder(section, card.id))
+                .test_support()
+                .child(
+                    Icon::new(placeholder)
+                        .large()
+                        .text_color(theme.muted_foreground),
+                ),
         ),
     };
     // The cover swallows its click, so revealing a thumbnail never opens the detail.
@@ -147,6 +173,7 @@ pub fn gb_addon_card(
             .test_support()
             .absolute()
             .inset_0()
+            .rounded_t(top)
             .items_center()
             .justify_center()
             .gap_2()
@@ -189,6 +216,31 @@ pub fn gb_addon_card(
             badge.text,
         ))
     });
+    let rank = match stat {
+        CardStat::DownloadRank { within } => card.download_rank.map(|rank| match within {
+            Some(section) => tr!("addon_store.card.rank_in", rank = rank, section = section),
+            None => tr!("addon_store.card.rank", rank = rank),
+        }),
+        CardStat::Likes => None,
+    };
+    let number = match rank {
+        Some(rank) => h_flex()
+            .gap_1()
+            .items_center()
+            .child(Icon::new(IconName::Download).xsmall())
+            .child(labelled(
+                div(),
+                ids::addon_gb_card_rank(section, card.id),
+                rank,
+            ))
+            .into_any_element(),
+        None => count_stat(
+            ids::addon_gb_card_likes(section, card.id),
+            IconName::ThumbsUp,
+            card.like_count,
+        )
+        .into_any_element(),
+    };
     card_frame(cx)
         .id(ids::addon_gb_card(section, card.id))
         .accessibility_id(ids::addon_gb_card(section, card.id).to_string())
@@ -200,7 +252,6 @@ pub fn gb_addon_card(
         .size_full()
         .flex()
         .flex_col()
-        .pt_6()
         .overflow_hidden()
         .child(shot)
         .child(
@@ -256,11 +307,7 @@ pub fn gb_addon_card(
                         .text_xs()
                         .line_height(px(16.))
                         .text_color(theme.muted_foreground)
-                        .child(count_stat(
-                            ids::addon_gb_card_likes(section, card.id),
-                            IconName::ThumbsUp,
-                            card.like_count,
-                        )),
+                        .child(number),
                 ),
         )
         .into_any_element()

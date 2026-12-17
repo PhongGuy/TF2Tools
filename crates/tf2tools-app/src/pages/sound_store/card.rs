@@ -6,7 +6,7 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::spinner::Spinner;
 use gpui_kit::component::tag::Tag;
-use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, h_flex, v_flex};
+use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, Size, h_flex, v_flex};
 use gpui_kit::{
     AnyElement, App, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _,
     StatefulInteractiveElement as _, Styled as _, TestSupportExt as _, WeakEntity, Window, div, px,
@@ -21,7 +21,7 @@ use crate::counts::count_stat;
 use crate::favorites::favorite_star;
 use crate::i18n::tr;
 use crate::ids;
-use crate::pages::common::{badge_rows, card_frame, tag_badge, tag_button};
+use crate::pages::common::{badge_rows, card_frame, card_top_radius, tag_badge, tag_button};
 use crate::store_detail::{DetailItem, OnTag, open_detail};
 use crate::store_download::download_button;
 use crate::store_preview::play_preview;
@@ -32,7 +32,7 @@ const CARD_TAGS: usize = 3;
 /// The badges wrap onto at most this many rows; a badge past them is hidden whole.
 const BADGE_ROWS: usize = 2;
 /// The muted header band above the card's text.
-const HEADER_HEIGHT: f32 = 88.;
+const HEADER_HEIGHT: f32 = 56.;
 
 /// What the page knows about a card beyond its store row.
 #[derive(Debug, Clone, Copy)]
@@ -96,6 +96,7 @@ pub(super) fn sound_card(
         Favorite::from_card(StoreKind::Sounds, card),
         cx,
     );
+    let top = card_top_radius(cx);
     let theme = cx.theme();
     let hover = crate::theme::card_hover(theme);
     // The muted header is the card's image area, so tests and the pilot find it by that id.
@@ -105,6 +106,7 @@ pub(super) fn sound_card(
         .flex_none()
         .w_full()
         .h(px(HEADER_HEIGHT))
+        .rounded_t(top)
         .relative()
         .bg(theme.muted)
         .flex()
@@ -112,7 +114,7 @@ pub(super) fn sound_card(
         .justify_center()
         .child(
             Icon::new(IconName::Volume2)
-                .large()
+                .with_size(Size::Size(px(24.)))
                 .text_color(theme.muted_foreground.opacity(0.3)),
         )
         // The star rides the header's top right corner, clear of the name and play button.
@@ -137,9 +139,8 @@ pub(super) fn sound_card(
         .size_full()
         .flex()
         .flex_col()
+        // The header starts at the card's top edge, clipped to its rounded corners.
         .overflow_hidden()
-        // v5's card py-6: a 24 px band above the header, then the body's own p-6 below it.
-        .pt_6()
         .child(header)
         .child(
             v_flex()

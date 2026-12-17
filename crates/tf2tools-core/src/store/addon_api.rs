@@ -68,6 +68,7 @@ pub(crate) fn parse_record(record: &Value) -> Option<AddonRecord> {
         mature,
         profile_url: text(&record["_sProfileUrl"]),
         tags: clean_tags(string_list(&record["_aTags"])),
+        download_rank: None,
     };
     Some(AddonRecord {
         card,

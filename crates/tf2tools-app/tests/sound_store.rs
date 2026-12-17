@@ -239,7 +239,7 @@ fn the_sound_card_and_detail_show_likes_and_views(cx: &mut TestAppContext) {
         support::label_of(cx, w.win, ids::store_views(S, &id)).as_deref(),
         Some("1.3M")
     );
-    support::click_id(cx, w.win, ids::store_card(S, &id));
+    support::click_id(cx, w.win, ids::store_card_image(S, &id));
     support::wait_real(cx, "the detail counts", |cx| {
         support::present(cx, w.win, ids::STORE_DETAIL_LIKES)
     });
@@ -263,7 +263,7 @@ fn the_sound_detail_says_when_the_sound_was_added(cx: &mut TestAppContext) {
     let w = support::sound_store_window(cx, &env, &server, |env| {
         support::seed_sounds(env, &[(1, "Ding", "hitsound", None)]);
     });
-    support::click_id(cx, w.win, ids::store_card(S, &gb(1)));
+    support::click_id(cx, w.win, ids::store_card_image(S, &gb(1)));
     support::wait_real(cx, "the detail", |cx| {
         support::present(cx, w.win, ids::STORE_DETAIL_LIKES)
     });
@@ -299,10 +299,10 @@ fn the_sound_card_badges_are_v5_s_21_px(cx: &mut TestAppContext) {
     );
 }
 
-// v5's sound card: py-6 puts a 24 px band above the 88 px header, then the body is px-6 under a
-// gap-6 and over the py-6.
+// The sound card's 56 px header starts at its top edge, inside the 1 px border; the body under
+// it is padded 24 px on every side.
 #[gpui_kit::test]
-fn the_sound_card_pads_24_px_like_v5(cx: &mut TestAppContext) {
+fn the_sound_card_header_starts_at_its_top_edge(cx: &mut TestAppContext) {
     let env = support::env();
     let server = support::StoreServer::start();
     let w = support::sound_store_window(cx, &env, &server, seed);
@@ -313,10 +313,10 @@ fn the_sound_card_pads_24_px_like_v5(cx: &mut TestAppContext) {
     let button = support::bounds_of(cx, w.win, ids::store_download(S, &id)).unwrap();
     assert_eq!(
         header.top() - card.top(),
-        gpui_kit::px(25.),
+        gpui_kit::px(1.),
         "{header:?} in {card:?}"
     );
-    assert_eq!(header.size.height, gpui_kit::px(88.));
+    assert_eq!(header.size.height, gpui_kit::px(56.));
     assert_eq!(header.size.width, card.size.width - gpui_kit::px(2.));
     assert_eq!(
         name.top() - header.bottom(),
@@ -337,7 +337,7 @@ fn the_sound_card_pads_24_px_like_v5(cx: &mut TestAppContext) {
         gpui_kit::px(25.),
         "{button:?} in {card:?}"
     );
-    assert_eq!(card.size.height, gpui_kit::px(382.), "{card:?}");
+    assert_eq!(card.size.height, gpui_kit::px(326.), "{card:?}");
 }
 
 #[gpui_kit::test]
@@ -498,7 +498,7 @@ fn the_sound_card_caps_its_badges_at_two_rows(cx: &mut TestAppContext) {
         gpui_kit::px(25.),
         "{button:?} in {card:?}"
     );
-    assert_eq!(card.size.height, gpui_kit::px(382.), "{card:?}");
+    assert_eq!(card.size.height, gpui_kit::px(326.), "{card:?}");
 }
 
 #[gpui_kit::test]
@@ -667,7 +667,7 @@ fn a_sound_detail_tag_closes_the_detail_and_filters(cx: &mut TestAppContext) {
         seed(env);
         support::set_gb_tags(env, "store_sounds", 2, &["Mood: Fun", "Loud"]);
     });
-    support::click_id(cx, w.win, ids::store_card(S, &gb(2)));
+    support::click_id(cx, w.win, ids::store_card_image(S, &gb(2)));
     support::wait_real(cx, "the detail's tags", |cx| {
         support::present(cx, w.win, ids::store_detail_tag("tags", 1))
     });
@@ -754,7 +754,7 @@ fn the_sound_detail_links_to_its_gamebanana_page(cx: &mut TestAppContext) {
             )
             .unwrap();
     });
-    support::click_id(cx, w.win, ids::store_card(S, &gb(2)));
+    support::click_id(cx, w.win, ids::store_card_image(S, &gb(2)));
     support::wait_real(cx, "the stats row", |cx| {
         support::present(cx, w.win, ids::STORE_DETAIL_LIKES)
     });

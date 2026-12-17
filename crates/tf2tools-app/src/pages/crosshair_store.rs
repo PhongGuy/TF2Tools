@@ -71,7 +71,7 @@ impl CrosshairStorePage {
             })
         };
         let config = StoreGridConfig::new(KIND)
-            .image_card(px(268.5))
+            .image_card(px(244.5))
             .external_toolbar();
         // The cards scroll with the page, so the banner scrolls away above them.
         let scroll = ScrollHandle::new();

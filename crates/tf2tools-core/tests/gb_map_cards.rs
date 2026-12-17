@@ -64,6 +64,20 @@ fn card(env: &StoreEnv, q: &GbMapQuery, id: u64) -> GbMapCard {
 }
 
 #[tokio::test]
+async fn a_card_carries_its_download_rank_and_a_map_off_the_catalogue_has_none() {
+    let env = store_env().await;
+    seed(&env);
+    for sort in [MD, GbMapSort::Newest] {
+        let all = GbMapQuery::new(sort, 60);
+        assert_eq!(card(&env, &all, 10).card.download_rank, Some(1), "{sort:?}");
+        assert_eq!(card(&env, &all, 16).card.download_rank, Some(6), "{sort:?}");
+        let installed = all.clone().with_show(GbMapShow::Installed);
+        assert_eq!(card(&env, &installed, 11).card.download_rank, Some(2));
+        assert_eq!(card(&env, &installed, 99).card.download_rank, None);
+    }
+}
+
+#[tokio::test]
 async fn most_downloaded_reads_rank_first_with_ties_on_the_newest_id_and_mature_hidden() {
     let env = store_env().await;
     seed(&env);
