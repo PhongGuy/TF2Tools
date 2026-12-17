@@ -288,6 +288,40 @@ fn an_invalid_path_writes_nothing(cx: &mut TestAppContext) {
     assert_eq!(cx.update(|cx| s.tf2.read(cx).clone()), found);
 }
 
+// A typed TF2 folder is a Settings action, so the Activity Log records it, and a refused one
+// records why.
+#[gpui_kit::test]
+fn a_typed_path_is_logged_whether_saved_or_refused(cx: &mut TestAppContext) {
+    let env = support::env();
+    let s = support::shell_window(cx, &env, Tf2State::Missing { saved: None });
+    let page = open_settings(cx, &s);
+    let nowhere = env.tmp.path().join("nowhere").display().to_string();
+    set_path(cx, &s, &page, &nowhere);
+    commit_path(cx, &s);
+    let refused = support::log_row(cx, "settings", "tf2_path");
+    assert_eq!(refused.level(), tf2tools_core::LogLevel::Error);
+    assert_eq!(
+        refused.message(),
+        format!("Couldn't use {nowhere} as the TF2 folder")
+    );
+    assert_eq!(
+        refused.details(),
+        Some(
+            "This folder isn't a TF2 install. Pick the folder TF2 is installed in, then try again."
+        )
+    );
+    let game = env.game.display().to_string();
+    set_path(cx, &s, &page, &game);
+    commit_path(cx, &s);
+    support::wait_real(cx, "the saved row", |_| {
+        support::log_rows(&s.services)
+            .iter()
+            .any(|row| row.message() == format!("TF2 folder set to {game}"))
+    });
+    let saved = support::log_row(cx, "settings", "tf2_path");
+    assert_eq!(saved.level(), tf2tools_core::LogLevel::Info);
+}
+
 // A rejected path stays in the field for the player to fix, so the field says why it was not
 // saved, still after a return to Settings, until the text changes.
 #[gpui_kit::test]
