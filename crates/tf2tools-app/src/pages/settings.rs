@@ -495,8 +495,8 @@ impl SettingsPage {
         cx.subscribe_in(&path, window, |page, input, event, window, cx| {
             let typed = input.read(cx).value();
             let enter = matches!(event, InputEvent::PressEnter { .. });
-            let left =
-                matches!(event, InputEvent::Blur) && page.failed_path.as_ref().map(|(path, _)| path) != Some(&typed);
+            let left = matches!(event, InputEvent::Blur)
+                && page.failed_path.as_ref().map(|(path, _)| path) != Some(&typed);
             if enter || left {
                 page.save_path(window, cx);
             }

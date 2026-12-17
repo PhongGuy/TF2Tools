@@ -304,7 +304,8 @@ fn a_rejected_path_says_why_under_the_field_until_it_changes(cx: &mut TestAppCon
     support::wait_real(cx, "the inline error", |cx| {
         support::present(cx, s.win, ids::SETTINGS_PATH_ERROR)
     });
-    let said = "This folder isn't a TF2 install. Pick the folder TF2 is installed in, then try again.";
+    let said =
+        "This folder isn't a TF2 install. Pick the folder TF2 is installed in, then try again.";
     assert_eq!(
         support::label_of(cx, s.win, ids::SETTINGS_PATH_ERROR).as_deref(),
         Some(said)
