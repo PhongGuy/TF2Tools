@@ -726,7 +726,7 @@ fn the_sound_detail_links_to_its_gamebanana_page(cx: &mut TestAppContext) {
     });
     assert_eq!(
         support::label_of(cx, w.win, ids::store_detail_link("gamebanana")).as_deref(),
-        Some("GameBanana")
+        Some("Open on GameBanana")
     );
 }
 

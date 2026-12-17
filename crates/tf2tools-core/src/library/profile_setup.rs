@@ -15,6 +15,8 @@ use crate::tf2::Tf2Install;
 pub struct CurrentSetup {
     /// Set: the managed HUD; None: no HUD; Leave: an unmanaged HUD or several.
     pub hud: SlotMode<ProfileItem>,
+    /// The HUD folders in `tf/custom` while `hud` is Leave, sorted; empty otherwise.
+    pub other_huds: Vec<String>,
     /// Each managed sound, else `None`.
     pub sounds: ProfileSounds,
     /// Whether a hitsound or killsound is in the game that no library sound matches.
@@ -64,13 +66,14 @@ impl Library {
     /// `Library` when a scan fails and `Database` when a library read does. Blocking.
     pub fn current_setup(&self, tf2: &Tf2Install) -> Result<CurrentSetup, ProfileError> {
         // The HUD scan goes first, so a broken `tf/custom` fails as that scan's error.
-        let hud = match self.hud_status(tf2)? {
+        let (hud, other_huds) = match self.hud_status(tf2)? {
             HudStatus::Managed { id, .. } => {
                 let item = self.db.read(|conn| Ok(hud_item(conn, &id)));
-                SlotMode::Set(item.map_err(profile_db)??)
+                (SlotMode::Set(item.map_err(profile_db)??), Vec::new())
             }
-            HudStatus::NotInstalled => SlotMode::None,
-            HudStatus::Unmanaged { .. } | HudStatus::Multiple { .. } => SlotMode::Leave,
+            HudStatus::NotInstalled => (SlotMode::None, Vec::new()),
+            HudStatus::Unmanaged { folder_name } => (SlotMode::Leave, vec![folder_name]),
+            HudStatus::Multiple { folder_names } => (SlotMode::Leave, folder_names),
         };
         let installed = self.installed_sounds(tf2)?;
         let sound = |kind| -> Result<Option<ProfileItem>, ProfileError> {
@@ -122,6 +125,7 @@ impl Library {
         addons.sort();
         Ok(CurrentSetup {
             hud,
+            other_huds,
             sounds,
             unmanaged_sounds,
             crosshairs,

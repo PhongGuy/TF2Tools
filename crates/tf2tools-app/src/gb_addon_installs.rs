@@ -82,7 +82,7 @@ impl GbAddonOffer {
         }
     }
 
-    /// The card's badge: "Update" or "Installed", none otherwise; the same words as `CardBadge`.
+    /// The card's badge: "Update" or "In TF2", none otherwise; the same words as `CardBadge`.
     pub fn badge(self) -> Option<SharedString> {
         match self {
             Self::Update => Some(tr!("addon_store.badge.update")),
@@ -401,7 +401,7 @@ impl GbAddonInstalls {
             return false;
         };
         let probe = Tf2Probe::get(cx);
-        // The row is read back in the same job, so the card turns "Not installed" at once.
+        // The row is read back in the same job, so the card turns "Not in TF2" at once.
         let job = run_blocking(cx, move |s: &Services| {
             s.library
                 .uninstall_gb_addon(id, &tf2, &*probe)

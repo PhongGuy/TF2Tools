@@ -7,13 +7,13 @@ use gpui_kit::component::tag::Tag;
 use gpui_kit::component::{ActiveTheme as _, Disableable as _, Icon, h_flex, v_flex};
 use gpui_kit::{
     AnyElement, App, ClickEvent, Context, Entity, FontWeight, Hsla, InteractiveElement as _,
-    IntoElement, ParentElement, SharedString, StatefulInteractiveElement as _, Styled,
+    IntoElement, ParentElement, Pixels, SharedString, StatefulInteractiveElement as _, Styled,
     TestSupportExt as _, Window, div, px,
 };
 use tf2tools_core::{AddonSection, GbAddonEntry, GbId};
 
 use super::model::{AddonAction, actions};
-use super::{AddonsPage, section};
+use super::{AddonsPage, footer_label_budget, section};
 use crate::gb_addon_installs::{GbAddonInstalls, GbAddonOffer, GbAddonStage};
 use crate::i18n::names::addon_section_name;
 use crate::i18n::tr;
@@ -25,8 +25,8 @@ use crate::pages::profiles::probe::Tf2Probe;
 use crate::services::{run_blocking, tf2_state};
 use crate::shell::confirm::{Confirm, confirm};
 use crate::shell::toast::toast_error;
-use crate::widgets::Named as _;
 use crate::widgets::card_grid::stretch_rows;
+use crate::widgets::{Named as _, label_or_named};
 
 /// The tag a card shows, if any: gone wins over an update, which wins over not installed.
 fn tag_text(entry: &GbAddonEntry) -> Option<SharedString> {
@@ -60,7 +60,9 @@ pub(super) fn shown(entries: &[GbAddonEntry]) -> impl Iterator<Item = &GbAddonEn
 pub(super) fn gb_section(
     installs: &Entity<GbAddonInstalls>,
     columns: usize,
+    card: Pixels,
     rest: bool,
+    window: &Window,
     cx: &mut Context<AddonsPage>,
 ) -> AnyElement {
     let has_tf2 = tf2_state(cx).read(cx).install().is_some();
@@ -78,7 +80,7 @@ pub(super) fn gb_section(
         let cards: Vec<AnyElement> = staged
             .iter()
             .filter(|(e, _)| e.section() == kind.key())
-            .map(|(entry, stage)| gb_card(entry, *stage, rest, has_tf2, cx))
+            .map(|(entry, stage)| gb_card(entry, *stage, card, rest, has_tf2, window, cx))
             .collect();
         if cards.is_empty() {
             continue;
@@ -164,24 +166,26 @@ fn gb_button(
     beside_update: bool,
     disabled: bool,
     danger: Hsla,
+    worded: &dyn Fn(Button, SharedString) -> Button,
     on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
 ) -> AnyElement {
     match action {
-        AddonAction::Update => Button::new(ids::addons_gb_update(id))
-            .primary()
-            .flex_1()
-            .icon(IconName::RefreshCw)
-            .label(tr!("addons.button.update"))
-            .disabled(disabled)
-            .on_click(on_click)
-            .into_any_element(),
+        AddonAction::Update => worded(
+            Button::new(ids::addons_gb_update(id))
+                .primary()
+                .icon(IconName::RefreshCw),
+            tr!("addons.button.update"),
+        )
+        .disabled(disabled)
+        .on_click(on_click)
+        .into_any_element(),
         AddonAction::Install => {
-            let button = Button::new(ids::addons_gb_install(id))
-                .flex_1()
-                .icon(IconName::Download)
-                .label(tr!("addons.button.install"))
-                .disabled(disabled)
-                .on_click(on_click);
+            let button = worded(
+                Button::new(ids::addons_gb_install(id)).icon(IconName::Download),
+                tr!("addons.button.install"),
+            )
+            .disabled(disabled)
+            .on_click(on_click);
             if beside_update {
                 button.outline().into_any_element()
             } else {
@@ -199,10 +203,7 @@ fn gb_button(
                     .named(tr!("addons.button.uninstall"))
                     .into_any_element()
             } else {
-                button
-                    .flex_1()
-                    .label(tr!("addons.button.uninstall"))
-                    .into_any_element()
+                worded(button, tr!("addons.button.uninstall")).into_any_element()
             }
         }
         AddonAction::Delete => Button::new(ids::addons_gb_delete(id))
@@ -229,8 +230,10 @@ fn busy_label(stage: GbAddonStage) -> SharedString {
 fn gb_card(
     entry: &GbAddonEntry,
     stage: Option<GbAddonStage>,
+    card: Pixels,
     rest: bool,
     has_tf2: bool,
+    window: &Window,
     cx: &mut Context<AddonsPage>,
 ) -> AnyElement {
     let (danger, muted, theme_fg, border) = {
@@ -282,9 +285,30 @@ fn gb_card(
                 .icon(IconName::ExternalLink)
                 .named(tr!("addons.button.open_gamebanana"))
                 .on_click(move |_, _, cx| cx.open_url(&url));
+            // Delete and the link are always icons, and so is Uninstall beside Update.
+            let icons = 1 + footer
+                .iter()
+                .filter(|&&a| {
+                    a == AddonAction::Delete || (a == AddonAction::Uninstall && beside_update)
+                })
+                .count();
+            let budget = footer_label_budget(card, footer.len() + 1 - icons, icons);
+            let worded = |button: Button, text: SharedString| {
+                label_or_named(button.flex_1(), text, budget, window, cx)
+            };
             footer
                 .iter()
-                .map(|&action| gb_button(id, action, beside_update, disabled, danger, on(action)))
+                .map(|&action| {
+                    gb_button(
+                        id,
+                        action,
+                        beside_update,
+                        disabled,
+                        danger,
+                        &worded,
+                        on(action),
+                    )
+                })
                 .chain([open.into_any_element()])
                 .collect()
         }
@@ -327,11 +351,10 @@ fn gb_card(
                         .child(name),
                 )
                 .children((!entry.author().is_empty()).then(|| {
-                    div()
-                        .text_sm()
-                        .text_color(muted)
-                        .truncate()
-                        .child(tr!("addons.card.by", author = entry.author()))
+                    div().text_sm().text_color(muted).truncate().child(tr!(
+                        "addons.card.by",
+                        author = crate::i18n::format::credit(entry.author())
+                    ))
                 }))
                 .children(tag),
         )

@@ -1121,3 +1121,32 @@ fn escape_and_the_clear_button_empty_the_search(cx: &mut TestAppContext) {
     support::click_id(cx, win, ids::STORE_SEARCH_CLEAR);
     assert_eq!(shown(cx, &tab), all, "clearing shows every HUD again");
 }
+
+// In the smallest window the filter row has no room for Favorites, so it sits by the search box.
+#[gpui_kit::test]
+fn at_800_by_600_favorites_sits_beside_the_search_box(cx: &mut TestAppContext) {
+    let env = support::env();
+    let server = support::StoreServer::start();
+    let (win, _page, _tab) = open(cx, &env, &server);
+    let favorites = ids::store_favorites_filter(StoreKind::CuratedHuds);
+    let wide = support::bounds_of(cx, win, favorites.clone()).unwrap();
+    let more = support::bounds_of(cx, win, ids::STORE_FILTER_MORE).unwrap();
+    assert_eq!(
+        wide.center().y,
+        more.center().y,
+        "on the filter row when wide"
+    );
+    cx.simulate_window_resize(win, size(px(800.), px(600.)));
+    let narrow = support::bounds_of(cx, win, favorites).unwrap();
+    let search = support::bounds_of(cx, win, ids::STORE_SEARCH).unwrap();
+    assert_eq!(
+        narrow.center().y,
+        search.center().y,
+        "beside the search box"
+    );
+    assert!(
+        narrow.left() >= search.right(),
+        "{narrow:?} after {search:?}"
+    );
+    assert!(search.size.width >= px(160.), "{search:?}");
+}

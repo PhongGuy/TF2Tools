@@ -630,10 +630,7 @@ fn addon_store_labels_read_in_russian() {
         AddonState::Update,
     ]
     .map(|s| s.label().to_string());
-    assert_eq!(
-        states,
-        ["Скачать", "В библиотеке", "Установлено", "Обновить"]
-    );
+    assert_eq!(states, ["Скачать", "В библиотеке", "В TF2", "Обновить"]);
     let offers = [
         GbAddonOffer::Install,
         GbAddonOffer::Update,
@@ -643,13 +640,10 @@ fn addon_store_labels_read_in_russian() {
     .map(|o| o.label().to_string());
     assert_eq!(
         offers,
-        ["Установить", "Обновить", "Установить снова", "Установлено"]
+        ["Установить", "Обновить", "Установить снова", "В TF2"]
     );
     assert_eq!(GbAddonOffer::Update.badge().as_deref(), Some("Обновление"));
-    assert_eq!(
-        GbAddonOffer::Installed.badge().as_deref(),
-        Some("Установлено")
-    );
+    assert_eq!(GbAddonOffer::Installed.badge().as_deref(), Some("В TF2"));
     assert_eq!(GbAddonOffer::Install.badge(), None);
     let placeholders: Vec<String> = AddonSection::ALL
         .iter()
@@ -869,7 +863,7 @@ fn the_details_window_reads_in_russian(cx: &mut TestAppContext) {
     );
     assert_eq!(
         support::label_of(cx, win, ids::store_detail_link("gamebanana")).as_deref(),
-        Some("GameBanana")
+        Some("Открыть на GameBanana")
     );
 }
 

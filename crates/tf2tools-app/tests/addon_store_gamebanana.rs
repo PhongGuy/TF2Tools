@@ -505,7 +505,7 @@ fn install_from_the_detail_then_the_card_says_installed(cx: &mut TestAppContext)
     detail_ready(cx, &w, "Install");
     support::click_id(cx, w.win, ids::ADDON_DETAIL_INSTALL);
     support::wait_real(cx, "installed", |cx| {
-        support::label_of(cx, w.win, ids::ADDON_DETAIL_INSTALL).as_deref() == Some("Installed")
+        support::label_of(cx, w.win, ids::ADDON_DETAIL_INSTALL).as_deref() == Some("In TF2")
     });
     assert!(
         env.game
@@ -519,7 +519,7 @@ fn install_from_the_detail_then_the_card_says_installed(cx: &mut TestAppContext)
             ids::addon_gb_card_badge("textures", GbId::new(8))
         )
         .as_deref(),
-        Some("Installed")
+        Some("In TF2")
     );
 }
 
@@ -543,7 +543,7 @@ fn the_detail_says_it_waits_for_gamebanana_until_the_first_byte(cx: &mut TestApp
         "no byte has arrived yet"
     );
     support::wait_real(cx, "installed", |cx| {
-        support::label_of(cx, w.win, ids::ADDON_DETAIL_INSTALL).as_deref() == Some("Installed")
+        support::label_of(cx, w.win, ids::ADDON_DETAIL_INSTALL).as_deref() == Some("In TF2")
     });
 }
 
@@ -582,7 +582,7 @@ fn a_newer_file_shows_update_on_the_card_and_in_the_detail(cx: &mut TestAppConte
     detail_ready(cx, &w, "Install");
     support::click_id(cx, w.win, ids::ADDON_DETAIL_INSTALL);
     support::wait_real(cx, "installed", |cx| {
-        support::label_of(cx, w.win, ids::ADDON_DETAIL_INSTALL).as_deref() == Some("Installed")
+        support::label_of(cx, w.win, ids::ADDON_DETAIL_INSTALL).as_deref() == Some("In TF2")
     });
     // A newer file recorded by the daily check.
     w.services
@@ -638,7 +638,7 @@ fn an_unreadable_profile_still_offers_the_installed_addon(cx: &mut TestAppContex
     });
     assert_eq!(
         support::label_of(cx, w.win, ids::ADDON_DETAIL_INSTALL).as_deref(),
-        Some("Installed")
+        Some("In TF2")
     );
 
     let vpk = env.game.join("tf/custom/tf2tools-gb-11-addon-11.vpk");
@@ -649,7 +649,7 @@ fn an_unreadable_profile_still_offers_the_installed_addon(cx: &mut TestAppContex
     });
     support::click_id(cx, w.win, ids::ADDON_DETAIL_INSTALL);
     support::wait_real(cx, "installed again", |cx| {
-        support::label_of(cx, w.win, ids::ADDON_DETAIL_INSTALL).as_deref() == Some("Installed")
+        support::label_of(cx, w.win, ids::ADDON_DETAIL_INSTALL).as_deref() == Some("In TF2")
     });
     assert!(vpk.is_file());
 }

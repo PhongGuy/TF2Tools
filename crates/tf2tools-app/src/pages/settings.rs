@@ -97,15 +97,16 @@ type Candidates = Entity<SelectState<Vec<Tf2Candidate>>>;
 /// One offered language, as a row of the Language select.
 #[derive(Debug, Clone)]
 struct LanguageRow {
+    language: i18n::Language,
     code: SharedString,
-    name: SharedString,
 }
 
 impl SearchableListItem for LanguageRow {
     type Value = SharedString;
 
+    // Worded on every read, so the preview mark follows a language switch.
     fn title(&self) -> SharedString {
-        self.name.clone()
+        self.language.label()
     }
 
     // Like the install rows, each row draws its own test id.
@@ -113,7 +114,7 @@ impl SearchableListItem for LanguageRow {
         div()
             .id(ids::settings_language(&self.code))
             .test_support()
-            .child(self.name.clone())
+            .child(self.language.label())
     }
 
     fn value(&self) -> &SharedString {
@@ -928,8 +929,8 @@ impl SettingsPage {
         let rows: Vec<LanguageRow> = i18n::LANGUAGES
             .iter()
             .map(|l| LanguageRow {
+                language: *l,
                 code: l.code.into(),
-                name: l.name.into(),
             })
             .collect();
         let chosen = rows

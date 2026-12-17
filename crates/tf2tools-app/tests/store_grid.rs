@@ -1025,3 +1025,17 @@ fn steady_typing_searches_before_the_last_key(cx: &mut TestAppContext) {
         "one search for the whole burst: {commits:?}"
     );
 }
+
+// In a page as narrow as the smallest window's, the chip wraps under the search box and keeps
+// its text instead of shrinking to a few letters beside it.
+#[gpui_kit::test]
+fn a_tag_chip_keeps_its_text_in_a_narrow_page(cx: &mut TestAppContext) {
+    let env = support::env();
+    let (win, grid) = tagged_sound_grid(cx, &env);
+    loaded(cx, win, &grid);
+    cx.simulate_window_resize(win, gpui_kit::size(px(448.), px(600.)));
+    set_tag(cx, &grid, Some("Resolution: 1920x1080"));
+    wait_shown(cx, &grid, 0);
+    let chip = support::bounds_of(cx, win, ids::store_tag_filter(StoreKind::Sounds)).unwrap();
+    assert!(chip.size.width >= px(150.), "{chip:?}");
+}

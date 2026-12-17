@@ -185,7 +185,10 @@ pub fn gamebanana_card(
                                 .text_sm()
                                 .line_height(px(20.))
                                 .text_color(theme.muted_foreground)
-                                .child(tr!("addon_store.card.by", author = card.author)),
+                                .child(tr!(
+                                    "addon_store.card.by",
+                                    author = crate::i18n::format::credit(&card.author)
+                                )),
                         ),
                 )
                 // v5's CardContent: the wrapped tags (left out when there are none), then mt-2
