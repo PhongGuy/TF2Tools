@@ -12,7 +12,6 @@ use gpui_kit::{
     AnyElement, App, AppContext as _, Context, Entity, EventEmitter, Hsla, InteractiveElement as _,
     IntoElement, ParentElement as _, Pixels, Render, ScrollHandle, SharedString,
     StatefulInteractiveElement as _, Styled as _, Subscription, TestSupportExt as _, Window, div,
-    px,
 };
 use tf2tools_core::{AddonSection, GbId, StoreItem, StoreItemId};
 
@@ -27,6 +26,7 @@ use crate::store_detail::OnTag;
 use crate::widgets::labelled;
 use crate::widgets::search::search_input;
 use crate::widgets::sectioned_grid::{Scroll, SectionLayout, SectionSpec, SectionedGrid};
+use crate::widgets::store_header::StoreHeader;
 use crate::widgets::sync_banner::addons_sync_banner;
 
 const STORE: Page = Page::AddonStore;
@@ -407,9 +407,15 @@ impl Render for AllView {
         let search = div()
             .id(ids::STORE_SEARCH)
             .test_support()
-            .w(px(288.))
+            .w_full()
             .child(search_input(&self.search_input, ids::STORE_SEARCH_CLEAR, muted, cx).h_9());
-        let banner = addons_sync_banner(!self.gamebanana.read(cx).cards().is_empty(), cx);
+        // The banner leads and the search row follows, as on every store tab.
+        let header = StoreHeader::new()
+            .banner(addons_sync_banner(
+                !self.gamebanana.read(cx).cards().is_empty(),
+                cx,
+            ))
+            .search(search);
 
         let (mastercomfig, gamebanana) = (self.mastercomfig.clone(), self.gamebanana.clone());
         let shown = Rc::clone(&self.built.mc_shown);
@@ -458,19 +464,14 @@ impl Render for AllView {
 
         // The pointer over the cards holds GameBanana's sync re-reads, as on its own chip, so
         // no card moves under it. The grid grows with its rows and the page scrolls it.
-        v_flex()
-            .w_full()
-            .gap_6()
-            .child(search)
-            .children(banner)
-            .child(
-                div()
-                    .id(ids::STORE_GRID_AREA)
-                    .on_hover(cx.listener(|view, over: &bool, _, cx| {
-                        view.gamebanana
-                            .update(cx, |tab, cx| tab.set_pointer_over(*over, cx));
-                    }))
-                    .child(self.grid.render(item, empty)),
-            )
+        v_flex().w_full().gap_6().child(header).child(
+            div()
+                .id(ids::STORE_GRID_AREA)
+                .on_hover(cx.listener(|view, over: &bool, _, cx| {
+                    view.gamebanana
+                        .update(cx, |tab, cx| tab.set_pointer_over(*over, cx));
+                }))
+                .child(self.grid.render(item, empty)),
+        )
     }
 }

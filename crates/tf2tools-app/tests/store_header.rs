@@ -191,3 +191,34 @@ fn rows_wrap_in_a_narrow_window(cx: &mut TestAppContext) {
     assert!(bounds(cx, win, "filter-3").origin.y > first.origin.y);
     assert_eq!(right(bounds(cx, win, "sort")), edge);
 }
+
+// Every store tab draws its top through the one header, whichever source chip is chosen.
+#[gpui_kit::test]
+fn every_store_tab_draws_the_shared_header(cx: &mut TestAppContext) {
+    use tf2tools_app::shell::route::Page;
+    let (env, server) = (support::env(), support::StoreServer::start());
+    let s = support::maps::maps_shell(cx, &env, &server);
+    let tabs: [(Page, &[&str]); 5] = [
+        (Page::HudStore, &["all", "curated", "gamebanana"]),
+        (Page::SoundStore, &[]),
+        (Page::CrosshairStore, &[]),
+        (Page::AddonStore, &["all", "mastercomfig", "gamebanana"]),
+        (Page::Maps, &["all", "serveme", "gamebanana"]),
+    ];
+    for (page, sources) in tabs {
+        support::click_nav(cx, s.win, page);
+        assert!(
+            support::present(cx, s.win, ids::STORE_HEADER),
+            "{} as it opens",
+            page.slug()
+        );
+        for key in sources {
+            support::click_id(cx, s.win, ids::store_source_chip(page, key));
+            assert!(
+                support::present(cx, s.win, ids::STORE_HEADER),
+                "{} on {key}",
+                page.slug()
+            );
+        }
+    }
+}
