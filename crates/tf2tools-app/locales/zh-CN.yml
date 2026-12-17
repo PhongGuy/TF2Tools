@@ -1228,6 +1228,12 @@ sounds:
     note_replaced_killsound: "旧击杀音效已被替换，未保留副本。"
     replaced_hitsound: "已替换在 TF2Tools 之外添加的命中音效，未保留副本"
     replaced_killsound: "已替换在 TF2Tools 之外添加的击杀音效，未保留副本"
+    description_remove_hitsound: "这会从 TF2 中移除在 TF2Tools 之外添加的命中音效。TF2Tools 没有它的副本，除非保留一份，否则将无法恢复。"
+    description_remove_killsound: "这会从 TF2 中移除在 TF2Tools 之外添加的击杀音效。TF2Tools 没有它的副本，除非保留一份，否则将无法恢复。"
+    note_removed_hitsound: "旧命中音效已被移除，未保留副本。"
+    note_removed_killsound: "旧击杀音效已被移除，未保留副本。"
+    removed_hitsound: "已移除在 TF2Tools 之外添加的命中音效，未保留副本"
+    removed_killsound: "已移除在 TF2Tools 之外添加的击杀音效，未保留副本"
   badge:
     installed: "已安装"
     none: "无"
