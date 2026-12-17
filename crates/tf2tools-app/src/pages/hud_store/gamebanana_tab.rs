@@ -93,7 +93,6 @@ impl GameBananaTab {
 
 /// Redraws `grid`'s cards whenever a card's file listing starts or ends, for as long as the
 /// returned subscription is kept.
-#[must_use]
 pub fn redraw_on_listing<T: 'static>(
     quick: &Entity<QuickDownload>,
     grid: &Entity<StoreGrid>,
