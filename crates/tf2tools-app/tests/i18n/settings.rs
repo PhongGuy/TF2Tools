@@ -120,13 +120,21 @@ fn a_language_change_is_logged(cx: &mut TestAppContext) {
     open_settings(cx, &s);
     pick(cx, s.win, "de");
     pick(cx, s.win, "en");
-    support::wait_real(cx, "the English row", |_| {
+    // Each row is written by its own background task, so they are found by text, not order.
+    let row = |text: &str| {
         support::log_rows(&s.services)
-            .first()
-            .is_some_and(|row| row.message() == "Language changed to English")
+            .into_iter()
+            .find(|row| row.message() == text)
+    };
+    support::wait_real(cx, "both language rows", |_| {
+        row("Sprache auf Deutsch (preview) geändert").is_some()
+            && row("Language changed to English").is_some()
     });
-    let row = &support::log_rows(&s.services)[0];
-    assert_eq!((row.category(), row.action()), ("settings", "language"));
+    let english = row("Language changed to English").unwrap();
+    assert_eq!(
+        (english.category(), english.action()),
+        ("settings", "language")
+    );
 }
 
 #[test]

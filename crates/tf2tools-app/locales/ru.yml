@@ -3131,7 +3131,7 @@ activity_log:
   empty:
     title: "Записей нет"
     hint: "Здесь появятся действия, которые вы выполняете в TF2Tools"
-    filtered: "Нет записей под эти фильтры"
+    filtered: "Нет записей, подходящих под эти фильтры"
   filter:
     all_categories: "Все категории"
     all_levels: "Все уровни"
