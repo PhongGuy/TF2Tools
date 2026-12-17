@@ -935,7 +935,7 @@ fn hud_rows(s: &mut Summary, profile: &Profile, current: &CurrentSetup) {
         SlotMode::Leave | _ if current.other_huds.is_empty() => {
             (tr!("profiles.summary.other_hud").into(), false)
         }
-        SlotMode::Leave | _ => (current.other_huds.join(", "), false),
+        SlotMode::Leave | _ => (separated(&current.other_huds), false),
     };
     if !same {
         let to = to.map_or_else(|| none_text(SlotKind::Hud), |h| h.name().to_owned());

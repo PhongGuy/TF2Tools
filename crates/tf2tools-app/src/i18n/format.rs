@@ -105,7 +105,7 @@ pub fn month_day_year(d: NaiveDate) -> SharedString {
 }
 
 /// An author line without the stores' placeholder name: "Unknown, Hypnotize" reads
-/// "Hypnotize". A line naming nobody else is returned as it is.
+/// "Hypnotize", joined as the language lists names. A line naming nobody else is returned as it is.
 pub fn credit(author: &str) -> String {
     let named: Vec<&str> = author
         .split(',')
@@ -115,7 +115,7 @@ pub fn credit(author: &str) -> String {
     if named.is_empty() {
         author.to_owned()
     } else {
-        named.join(", ")
+        super::separated(&named)
     }
 }
 
