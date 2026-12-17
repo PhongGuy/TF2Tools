@@ -1365,7 +1365,7 @@ fn whole(slider: &Entity<SliderState>, cx: &App) -> u32 {
 
 // v5's shadcn Card: a bordered, rounded panel with a title, a muted description and content.
 fn card(
-    title: impl Into<SharedString>,
+    title: impl IntoElement,
     description: impl IntoElement,
     content: Option<AnyElement>,
     cx: &App,
@@ -1375,7 +1375,7 @@ fn card(
 
 // A card whose header carries an action at the right of its title block, as Stores' Resync all.
 fn card_with_action(
-    title: impl Into<SharedString>,
+    title: impl IntoElement,
     description: impl IntoElement,
     action: Option<AnyElement>,
     content: Option<AnyElement>,
@@ -1390,7 +1390,7 @@ fn card_with_action(
             div()
                 .font_weight(FontWeight::SEMIBOLD)
                 .line_height(relative(1.))
-                .child(title.into()),
+                .child(title),
         )
         .child(
             div()
@@ -1706,8 +1706,8 @@ impl Render for SettingsPage {
             .label(tr!("settings.stores.resync_all"))
             .disabled(!idle)
             .on_click(|_, _, cx| Self::resync_all(cx));
-        // The store rows wait for their status, as v5's cards did; the cache and mature controls
-        // sit below them either way.
+        // The store rows wait for their status, as v5's cards did; the cache control sits
+        // below them either way.
         let stores = v_flex()
             .gap_4()
             .children(
@@ -1717,8 +1717,7 @@ impl Render for SettingsPage {
                     .into_iter()
                     .flatten(),
             )
-            .child(cache)
-            .child(mature_switch(cx));
+            .child(cache);
         let content = v_flex()
             .id(ids::page(Page::Settings))
             .test_support()
@@ -1731,7 +1730,6 @@ impl Render for SettingsPage {
                     .w_full()
                     .max_w(MAX_WIDTH)
                     .mx_auto()
-                    .px_6()
                     .gap_4()
                     .child(card(
                         tr!("settings.app_updates.title"),
@@ -1767,6 +1765,12 @@ impl Render for SettingsPage {
                         tr!("settings.logs_tf.title"),
                         tr!("settings.logs_tf.description"),
                         Some(logs_tf.into_any_element()),
+                        cx,
+                    ))
+                    .child(card(
+                        labelled(ids::SETTINGS_MATURE_TITLE, tr!("settings.mature.title")),
+                        tr!("settings.mature.description"),
+                        Some(mature_switch(cx)),
                         cx,
                     ))
                     .child(card_with_action(

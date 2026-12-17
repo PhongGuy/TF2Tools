@@ -32,14 +32,17 @@ fn open_maker(cx: &mut TestAppContext, s: &support::ShellWindow) -> Entity<HudMa
 }
 
 fn edit(cx: &mut TestAppContext, page: &Entity<HudMakerPage>, colour: &str) {
-    cx.update(|cx| {
-        page.update(cx, |p, cx| {
-            let e = p.editor_mut().unwrap();
-            e.select(Some(PartKey::new(HV)));
-            e.recolour_selected(colour).unwrap();
-            cx.notify();
-        })
-    });
+    cx.update(|cx| edit_in(page, colour, cx));
+}
+
+// `edit` from inside an update, for a change made between two clicks of one frame.
+fn edit_in(page: &Entity<HudMakerPage>, colour: &str, cx: &mut gpui_kit::App) {
+    page.update(cx, |p, cx| {
+        let e = p.editor_mut().unwrap();
+        e.select(Some(PartKey::new(HV)));
+        e.recolour_selected(colour).unwrap();
+        cx.notify();
+    })
 }
 
 fn set_name(
@@ -92,6 +95,35 @@ fn save_is_disabled_until_the_hud_has_a_name(cx: &mut TestAppContext) {
     set_name(cx, &s, &page, "My HUD");
     assert!(!support::disabled_of(cx, s.win, ids::HUD_MAKER_SAVE));
     assert!(!support::present(cx, s.win, ids::HUD_MAKER_SAVE_AS_NEW));
+}
+
+#[gpui_kit::test]
+fn save_is_disabled_right_after_saving(cx: &mut TestAppContext) {
+    let env = support::env();
+    let s = stock_shell(cx, &env);
+    let _page = saved_once(cx, &s);
+    assert!(support::disabled_of(cx, s.win, ids::HUD_MAKER_SAVE));
+}
+
+#[gpui_kit::test]
+fn an_edit_after_saving_enables_save_again(cx: &mut TestAppContext) {
+    let env = support::env();
+    let s = stock_shell(cx, &env);
+    let page = saved_once(cx, &s);
+    edit(cx, &page, "0 255 0 255");
+    assert!(!support::disabled_of(cx, s.win, ids::HUD_MAKER_SAVE));
+}
+
+#[gpui_kit::test]
+fn renaming_after_saving_enables_save(cx: &mut TestAppContext) {
+    let env = support::env();
+    let s = stock_shell(cx, &env);
+    let page = saved_once(cx, &s);
+    set_name(cx, &s, &page, "Renamed");
+    assert!(!support::disabled_of(cx, s.win, ids::HUD_MAKER_SAVE));
+    // The saved name typed back is the saved HUD again.
+    set_name(cx, &s, &page, "My HUD");
+    assert!(support::disabled_of(cx, s.win, ids::HUD_MAKER_SAVE));
 }
 
 #[gpui_kit::test]
@@ -326,6 +358,9 @@ fn a_double_click_on_save_saves_once(cx: &mut TestAppContext) {
     let s = stock_shell(cx, &env);
     let page = saved_once(cx, &s);
     assert_eq!(saved_rows(&s), 1);
+    // Save waits for a change, so the double click has one to save.
+    edit(cx, &page, "0 255 0 255");
+    support::settle(cx, s.win);
     cx.update_window(s.win, |_, w, cx| w.hover(ids::HUD_MAKER_SAVE, cx))
         .unwrap();
     let at = mouse(cx, &s);
@@ -345,11 +380,13 @@ fn a_double_click_on_save_saves_once(cx: &mut TestAppContext) {
 fn save_and_save_as_new_wait_for_a_running_install(cx: &mut TestAppContext) {
     let env = support::env();
     let s = stock_shell(cx, &env);
-    let _page = saved_once(cx, &s);
+    let page = saved_once(cx, &s);
     // The install's result cannot land inside this one update, so the frame shows it running.
+    // The edit made once it runs leaves the install as the only thing holding Save.
     let disabled = cx
         .update_window(s.win, |_, w, cx| {
             w.click(ids::HUD_MAKER_INSTALL, cx);
+            edit_in(&page, "0 255 0 255", cx);
             w.click(ids::HUD_MAKER_MORE, cx);
             w.render_frame(cx);
             (
@@ -361,8 +398,10 @@ fn save_and_save_as_new_wait_for_a_running_install(cx: &mut TestAppContext) {
     assert_eq!(disabled, (true, true));
     let target = env.game.join("tf/custom").join(huds(&s)[0].folder_name());
     support::wait_real(cx, "the install", |_| target.join("info.vdf").is_file());
-    support::settle(cx, s.win);
-    assert!(!support::disabled_of(cx, s.win, ids::HUD_MAKER_SAVE));
+    // The edit keeps Install off, so the install's end shows as Save coming back.
+    support::wait_real(cx, "the install to finish", |cx| {
+        !support::disabled_of(cx, s.win, ids::HUD_MAKER_SAVE)
+    });
 }
 
 #[gpui_kit::test]
@@ -372,14 +411,19 @@ fn a_save_click_that_lands_during_an_install_is_ignored(cx: &mut TestAppContext)
     let page = saved_once(cx, &s);
     let install = bounds(cx, &s, ids::HUD_MAKER_INSTALL).center();
     let save_at = bounds(cx, &s, ids::HUD_MAKER_SAVE).center();
-    // Both clicks meet the frame drawn before the install, where Save is still enabled.
-    let saving = cx
+    // The edit lands once the install runs, so in the frame the Save click meets, the HUD has
+    // a change to save and only the install holds Save off.
+    let (held, saving) = cx
         .update_window(s.win, |_, w, cx| {
             click_raw(w, install, cx);
+            edit_in(&page, "0 255 0 255", cx);
+            w.render_frame(cx);
+            let held = support::button_disabled(w, ids::HUD_MAKER_SAVE);
             click_raw(w, save_at, cx);
-            page.read(cx).is_saving()
+            (held, page.read(cx).is_saving())
         })
         .unwrap();
+    assert!(held, "Save waits for the install");
     assert!(
         !saving,
         "a save never starts while the install copies the HUD"
@@ -459,6 +503,8 @@ fn the_taken_name_line_clears_when_a_save_succeeds(cx: &mut TestAppContext) {
     let env = support::env();
     let s = stock_shell(cx, &env);
     let page = taken_by_save_as_new(cx, &s);
+    // Save waits for a change, so the HUD gets one to save.
+    edit(cx, &page, "0 255 0 255");
     save(cx, &s, &page, ids::HUD_MAKER_SAVE);
     assert!(!support::present(cx, s.win, ids::HUD_MAKER_NAME_ERROR));
 }

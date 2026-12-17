@@ -31,7 +31,7 @@ use crate::services::{Tf2State, tf2_state};
 use crate::sync::{SyncRow, row_progress};
 use crate::widgets::Named as _;
 use crate::widgets::sync_ring::{RingColors, SyncRing};
-use crate::widgets::tip::tip_box;
+use crate::widgets::tip::{tip, tip_box};
 
 /// Steam's link that starts TF2 (app 440).
 pub const PLAY_TF2_URL: &str = "steam://run/440";
@@ -239,13 +239,22 @@ const TF2_BADGE_MIN_WIDTH: Pixels = px(111.);
 
 // v5's badge: "TF2 Connected" or "TF2 Not Found"; none while detection runs, so it never flickers.
 fn tf2_badge(cx: &App) -> Option<impl IntoElement + use<>> {
-    let (tag, text) = match tf2_state(cx).read(cx) {
+    // The tooltip says where TF2 is, or what to do when it is not found.
+    let (tag, text, explain) = match tf2_state(cx).read(cx) {
         Tf2State::Detecting => return None,
-        Tf2State::Found(_) => (
+        Tf2State::Found(install) => (
             Tag::secondary().min_w(TF2_BADGE_MIN_WIDTH).justify_center(),
             tr!("header.badge.connected"),
+            tr!(
+                "header.badge.connected_tip",
+                path = install.game_dir().display().to_string()
+            ),
         ),
-        Tf2State::Missing { .. } => (Tag::danger(), tr!("header.badge.missing")),
+        Tf2State::Missing { .. } => (
+            Tag::danger(),
+            tr!("header.badge.missing"),
+            tr!("header.badge.missing_tip"),
+        ),
     };
     Some(
         div()
@@ -253,6 +262,7 @@ fn tf2_badge(cx: &App) -> Option<impl IntoElement + use<>> {
             .role(Role::Status)
             .aria_label(text.clone())
             .test_support()
+            .tooltip(tip(ids::TF2_BADGE_TIP, explain))
             // shadcn's Badge: a borderless pill, `px-2 py-0.5 text-xs font-medium`.
             .child(
                 tag.rounded_full()

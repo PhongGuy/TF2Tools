@@ -59,10 +59,63 @@ impl Notice {
         self.text.lines().nth(LONG_LINES).is_some()
     }
 
-    /// The text as rows no wider than `width`, with `advance` giving each character's width.
+    /// The text reflowed under its title, as rows no wider than `width`, with `advance`
+    /// giving each character's width.
     pub fn lines(&self, width: f32, advance: impl FnMut(char) -> f32) -> Vec<String> {
-        wrap_lines(&self.text, width, advance)
+        // The generated crate notices are structured lists, so only short ones reflow.
+        if self.is_long() {
+            return wrap_lines(&self.text, width, advance);
+        }
+        wrap_lines(&reflow(&self.text, &self.title), width, advance)
     }
+}
+
+// A line this long reads as prose hard-wrapped by its author rather than a short heading.
+const HARD_WRAPPED: usize = 50;
+
+/// `text` with hard-wrapped prose joined into one line per paragraph, so it wraps to the
+/// width it is shown at, and a first line that only repeats `title` dropped with the blank
+/// after it. Blank lines, indented lines, list items and lines after a short one keep their
+/// own row.
+pub fn reflow(text: &str, title: &str) -> String {
+    let mut lines = text.lines().peekable();
+    let heading = |first: &str| !first.trim().is_empty() && title.starts_with(first.trim());
+    if lines.peek().is_some_and(|first| heading(first)) {
+        lines.next();
+        if lines.peek().is_some_and(|l| l.trim().is_empty()) {
+            lines.next();
+        }
+    }
+    // Rules, copyright lines and list items stand alone; only words on both sides join.
+    let rule = |line: &str| !line.chars().any(char::is_alphanumeric);
+    let starts_block = |line: &str| {
+        rule(line)
+            || line.starts_with(char::is_whitespace)
+            || line.starts_with("Copyright")
+            || line.starts_with('©')
+            || line.starts_with(['-', '*', '•'])
+            || line
+                .split_once(". ")
+                .is_some_and(|(n, _)| !n.is_empty() && n.chars().all(|c| c.is_ascii_digit()))
+    };
+    let mut out: Vec<String> = Vec::new();
+    let mut joinable = false;
+    for line in lines {
+        let blank = line.trim().is_empty();
+        match out.last_mut() {
+            Some(last) if joinable && !blank && !starts_block(line) => {
+                last.push(' ');
+                last.push_str(line.trim_end());
+            }
+            _ => out.push(line.trim_end().to_owned()),
+        }
+        let last = out.last().map(String::as_str).unwrap_or_default();
+        joinable = !blank
+            && !rule(line)
+            && !last.starts_with(char::is_whitespace)
+            && line.chars().count() >= HARD_WRAPPED;
+    }
+    out.join("\n")
 }
 
 /// Splits `text` into rows no wider than `width`, with `advance` giving each character's width.

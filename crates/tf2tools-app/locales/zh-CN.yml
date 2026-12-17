@@ -47,6 +47,9 @@ settings:
     hours: { other: "%{count} 小时" }
     days: { other: "%{count} 天" }
     days_hours: "%{days}天%{hours}小时"
+  mature:
+    title: "成人内容"
+    description: "GameBanana 标记为成人内容的插件"
   addons:
     mature: "显示成人插件"
   storage:
@@ -1562,7 +1565,7 @@ hud_maker:
     misfits: { other: "%{count} 个选项不适用于此版本的 HUD。" }
     restart: "重启 TF2 后生效。"
     already_on: "此 HUD 本身已具备此效果。"
-    get_viewmodels: "请先从插件商店获取 Transparent Viewmodels。"
+    viewmodels_store: "前往插件商店获取"
     needs_viewmodels: "需要 Transparent Viewmodels。请从插件商店获取，然后在选项末尾启用它。"
     turn_on_viewmodels: "需要在选项末尾启用透明视图模型。"
     no_tf2: "未找到 TF2。请在设置中指定 TF2 文件夹，才能使用透明视图模型。"
@@ -3171,6 +3174,8 @@ header:
   badge:
     connected: "TF2 已连接"
     missing: "未找到 TF2"
+    connected_tip: "已在 %{path} 找到 TF2。TF2Tools 会安装到其 tf/custom 文件夹。"
+    missing_tip: "TF2Tools 找不到 TF2。请在设置中指定其文件夹。"
   sync:
     curated: "正在同步精选 HUD…"
     progress:

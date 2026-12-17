@@ -128,6 +128,21 @@ fn take_snapshot(
     file
 }
 
+// The snapshot name and its Save button are one height, the panel's small control height.
+#[gpui_kit::test]
+fn the_snapshot_name_and_save_are_one_height(cx: &mut TestAppContext) {
+    let (_env, s, page) = opened(cx);
+    save_hud(cx, &s, &page);
+    open_history(cx, &s);
+    let height = |cx: &mut TestAppContext, id: &'static str| {
+        let b = support::bounds_of(cx, s.win, id).unwrap_or_else(|| panic!("no {id}"));
+        b.size.height
+    };
+    let name = height(cx, ids::HUD_MAKER_SNAPSHOT_NAME);
+    assert_eq!(name, height(cx, ids::HUD_MAKER_SNAPSHOT_SAVE));
+    assert_eq!(name, gpui_kit::px(24.));
+}
+
 #[gpui_kit::test]
 fn a_new_hud_says_to_save_first(cx: &mut TestAppContext) {
     let (_env, s, page) = opened(cx);

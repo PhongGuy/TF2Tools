@@ -48,6 +48,9 @@ settings:
     hours: { one: "%{count} hora", other: "%{count} horas" }
     days: { one: "%{count} día", other: "%{count} días" }
     days_hours: "%{days} d %{hours} h"
+  mature:
+    title: "Contenido para adultos"
+    description: "Add-ons que GameBanana marca para adultos"
   addons:
     mature: "Mostrar add-ons para adultos"
   storage:
@@ -1563,7 +1566,7 @@ hud_maker:
     misfits: { one: "%{count} opción no encaja con esta versión del HUD.", other: "%{count} opciones no encajan con esta versión del HUD." }
     restart: "Se aplica al reiniciar TF2."
     already_on: "Este HUD ya hace esto."
-    get_viewmodels: "Consigue primero Transparent Viewmodels en la Tienda de add-ons."
+    viewmodels_store: "Consíguelo en la Tienda de add-ons"
     needs_viewmodels: "Necesita Transparent Viewmodels. Consíguelo en la Tienda de add-ons y actívalo al final de las opciones."
     turn_on_viewmodels: "Necesita activar Transparent Viewmodels al final de las opciones."
     no_tf2: "No se encontró TF2. Indica la carpeta de TF2 en Ajustes para usar Transparent Viewmodels."
@@ -3172,6 +3175,8 @@ header:
   badge:
     connected: "TF2 conectado"
     missing: "TF2 no encontrado"
+    connected_tip: "TF2 encontrado en %{path}. TF2Tools instala en su carpeta tf/custom."
+    missing_tip: "TF2Tools no encuentra TF2. Indica su carpeta en Ajustes."
   sync:
     curated: "Sincronizando HUDs seleccionados..."
     progress:

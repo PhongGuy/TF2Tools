@@ -179,6 +179,9 @@ const PARTS_MIN_ROWS: f32 = 3.;
 // its hide button, padding and border, so the whole bar fits two rows; narrower, the save row
 // moves into More.
 const TOOLBAR_TWO_ROWS: Pixels = px(416.);
+// The toolbar's name field: its width with room to spare, and the least it shrinks to.
+const NAME_MAX: Pixels = px(200.);
+const NAME_MIN: Pixels = px(120.);
 // Estimates for the scene tab row: pixels per label letter (ASCII, then any wider letter such
 // as Cyrillic) and per tab, and the least kept for the note, which cuts itself short rather than
 // push the tabs into a menu.
@@ -295,6 +298,9 @@ struct Opened {
     // For a HUD copy, the tf folder its files layer over, so a save can reopen them.
     copy_tf: Option<PathBuf>,
     notice: Option<ReopenNotice>,
+    // True for a reopened made HUD whose library copy is out of date: saved changes were left
+    // out, or TF2 updated the files it was built from.
+    resave_due: bool,
     // The added files' bytes of a reopened made HUD, the same files as fonts by source, and the
     // `CustomFontFiles` the HUD lists.
     assets: HudAssets,
@@ -599,6 +605,8 @@ pub struct HudMakerPage {
     // The library HUD Save writes over, and the name it was last saved under.
     saved_hud: Option<HudId>,
     saved_name: String,
+    // True from a reopen that found the library copy out of date until the next save lands.
+    resave_due: bool,
     // While the open HUD is a copy, the tf folder its files layer over.
     copy_tf: Option<PathBuf>,
     // The field's trimmed text, kept by an observer so `can_leave` needs no context.
@@ -768,6 +776,7 @@ impl HudMakerPage {
                 made: None,
                 copy_tf: None,
                 notice: None,
+                resave_due: false,
                 assets: HudAssets::new(),
                 asset_fonts: HashMap::new(),
                 fonts,
@@ -940,6 +949,7 @@ impl HudMakerPage {
             name_error: None,
             saved_hud: None,
             saved_name: String::new(),
+            resave_due: false,
             typed_name: String::new(),
             saving: false,
             saving_as_new: false,
@@ -1085,6 +1095,7 @@ impl HudMakerPage {
                 made: Some((entry.id().clone(), entry.name().to_owned())),
                 copy_tf,
                 notice,
+                resave_due: made.dropped() > 0 || made.tf2_updated(),
                 changes: made.changes().to_vec(),
                 assets: made.assets().clone(),
                 asset_fonts,
@@ -1171,6 +1182,7 @@ impl HudMakerPage {
             Ok(Ok(opened)) => {
                 self.loads = self.loads.wrapping_add(1);
                 self.copy_tf = opened.copy_tf;
+                self.resave_due = opened.resave_due;
                 if let Some((id, name)) = opened.made {
                     self.name
                         .update(cx, |input, cx| input.set_value(&name, window, cx));
@@ -3024,12 +3036,23 @@ impl HudMakerPage {
         self.editor().is_none_or(|e| !e.is_dirty()) && self.typed_name == self.saved_name
     }
 
-    /// True when Save would run now: a HUD is open, it has a name, and no save, install or
-    /// history job holds it.
+    /// True when Save would run now: a HUD is open, it has a name, something differs from the
+    /// saved HUD, and no save, install or history job holds it.
     pub fn can_save(&self, cx: &gpui_kit::App) -> bool {
         matches!(self.load, Load::Ready(_))
             && !self.trimmed_name(cx).is_empty()
+            && !self.saved_unchanged(cx)
             && !(self.saving || self.installing || self.history_busy)
+    }
+
+    // True when the library HUD matches the editor exactly, the name included, so Save has
+    // nothing to write and Install has the very HUD on screen. A HUD never saved is no match,
+    // nor is one whose reopen found the library copy out of date.
+    fn saved_unchanged(&self, cx: &gpui_kit::App) -> bool {
+        self.saved_hud.is_some()
+            && !self.resave_due
+            && self.editor().is_some_and(|e| !e.is_dirty())
+            && self.trimmed_name(cx) == self.saved_name
     }
 
     /// Saves as Save does, then runs `proceed` once the save lands; a save that fails or finds
@@ -3149,6 +3172,7 @@ impl HudMakerPage {
                                 page.land_saved_files(pristine, shown, &sent_choices_land);
                             }
                             page.saved_hud = Some(id);
+                            page.resave_due = false;
                             page.name_error = None;
                             if page.history_open {
                                 page.read_snapshots(cx);
@@ -3201,10 +3225,11 @@ impl HudMakerPage {
         .detach();
     }
 
-    // The name field with the taken-name line under it, then Save and, once there is a HUD to
-    // save over, Save as new; both wait for a running save or install. Each is its own item in
-    // the toolbar's row, so a narrow toolbar wraps between them.
-    fn save_row(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
+    // The name field with the taken-name line under it, then Save, which waits for a change to
+    // save, and Install; both wait for a running save or install. Each is its own item in the
+    // toolbar's row, so a narrow toolbar wraps between them.
+    // In the toolbar's row the name is `flexible`; in the More menu's column it keeps its width.
+    fn save_row(&self, flexible: bool, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let name = self.trimmed_name(cx);
         let error = self
             .name_error
@@ -3220,8 +3245,16 @@ impl HudMakerPage {
                     .child(line.clone())
             });
         let saving_over = self.saving && !self.saving_as_new;
+        // A flexible name asks the row for its least width and grows into what is left, so it
+        // gives way before the zoom and overflow menus wrap.
         let name_field = v_flex()
-            .w(px(200.))
+            .when(flexible, |el| {
+                el.flex_grow(1.)
+                    .flex_basis(NAME_MIN)
+                    .min_w(NAME_MIN)
+                    .max_w(NAME_MAX)
+            })
+            .when(!flexible, |el| el.w(NAME_MAX))
             .gap_1()
             .child(
                 div()
@@ -3239,7 +3272,7 @@ impl HudMakerPage {
                 b.accessibility_label(tr!("crosshair_maker.saving"))
             })
             .loading(saving_over)
-            .disabled(name.is_empty() || self.saving || self.installing || self.history_busy)
+            .disabled(!self.can_save(cx))
             .on_click(cx.listener(|page, _, window, cx| page.save(false, window, cx)));
         let install = Button::new(ids::HUD_MAKER_INSTALL)
             .primary()
@@ -3291,13 +3324,9 @@ impl HudMakerPage {
         Some(button.into_any_element())
     }
 
-    // True when the library HUD matches the editor exactly, the name included, and TF2 is found.
+    // True when the saved HUD is the one on screen, no save runs and TF2 is found.
     fn can_install(&self, cx: &gpui_kit::App) -> bool {
-        self.saved_hud.is_some()
-            && !self.saving
-            && self.editor().is_some_and(|e| !e.is_dirty())
-            && self.trimmed_name(cx) == self.saved_name
-            && require_tf2(cx).is_ok()
+        self.saved_unchanged(cx) && !self.saving && require_tf2(cx).is_ok()
     }
 
     // Installs the saved HUD through the library's install, the same job the HUDs page runs
@@ -4220,7 +4249,7 @@ impl HudMakerPage {
             .child(h_flex().gap_1().children(history))
             .children(
                 (!self.toolbar_compact())
-                    .then(|| self.save_row(cx))
+                    .then(|| self.save_row(true, cx))
                     .into_iter()
                     .flatten(),
             )
