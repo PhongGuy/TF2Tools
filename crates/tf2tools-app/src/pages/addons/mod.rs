@@ -661,7 +661,7 @@ impl CardState {
 }
 
 /// Below this card width the installed tag goes under the name, so the name keeps the row.
-pub(super) const ROOMY_CARD: Pixels = px(280.);
+pub(super) const ROOMY_CARD: Pixels = px(240.);
 
 /// The label width each of a footer's `labelled` buttons has on a card `card` wide, beside
 /// `icons` icon-only buttons; a label wider than this goes icon-only, so the row stays inside.

@@ -79,7 +79,7 @@ const CARD_TEXT_HEIGHT: Pixels = px(136.);
 // The Install label's room beside Copy and Delete on a two-column card at 800 px.
 const INSTALL_LABEL_BUDGET: Pixels = px(60.);
 // Below this card width the name cannot share a row with the link, profile menu and badge.
-const ROOMY_CARD: Pixels = px(280.);
+const ROOMY_CARD: Pixels = px(240.);
 // The marks' own row on a narrow card, and the gap under it.
 const NARROW_MARKS_ROW: Pixels = px(32.);
 const NARROW_MARKS_GAP: Pixels = px(4.);
@@ -2101,7 +2101,7 @@ fn hud_card(
                 v_flex()
                     .px_6()
                     .pt_6()
-                    .gap_1()
+                    .gap(NARROW_MARKS_GAP)
                     .child(marks.h(NARROW_MARKS_ROW).justify_end())
                     .child(text)
             } else {
