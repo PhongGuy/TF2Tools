@@ -6,7 +6,7 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::spinner::Spinner;
 use gpui_kit::component::tag::Tag;
-use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, h_flex, v_flex};
+use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, Size, h_flex, v_flex};
 use gpui_kit::{
     AnyElement, App, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _,
     StatefulInteractiveElement as _, Styled as _, TestSupportExt as _, WeakEntity, Window, div, px,
@@ -32,7 +32,7 @@ const CARD_TAGS: usize = 3;
 /// The badges wrap onto at most this many rows; a badge past them is hidden whole.
 const BADGE_ROWS: usize = 2;
 /// The muted header band above the card's text.
-const HEADER_HEIGHT: f32 = 88.;
+const HEADER_HEIGHT: f32 = 56.;
 
 /// What the page knows about a card beyond its store row.
 #[derive(Debug, Clone, Copy)]
@@ -114,7 +114,7 @@ pub(super) fn sound_card(
         .justify_center()
         .child(
             Icon::new(IconName::Volume2)
-                .large()
+                .with_size(Size::Size(px(24.)))
                 .text_color(theme.muted_foreground.opacity(0.3)),
         )
         // The star rides the header's top right corner, clear of the name and play button.

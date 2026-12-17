@@ -266,7 +266,7 @@ fn the_sound_card_badges_are_v5_s_21_px(cx: &mut TestAppContext) {
     );
 }
 
-// The sound card's 88 px header starts at its top edge, inside the 1 px border; the body under
+// The sound card's 56 px header starts at its top edge, inside the 1 px border; the body under
 // it is padded 24 px on every side.
 #[gpui_kit::test]
 fn the_sound_card_header_starts_at_its_top_edge(cx: &mut TestAppContext) {
@@ -283,7 +283,7 @@ fn the_sound_card_header_starts_at_its_top_edge(cx: &mut TestAppContext) {
         gpui_kit::px(1.),
         "{header:?} in {card:?}"
     );
-    assert_eq!(header.size.height, gpui_kit::px(88.));
+    assert_eq!(header.size.height, gpui_kit::px(56.));
     assert_eq!(header.size.width, card.size.width - gpui_kit::px(2.));
     assert_eq!(
         name.top() - header.bottom(),
@@ -304,7 +304,7 @@ fn the_sound_card_header_starts_at_its_top_edge(cx: &mut TestAppContext) {
         gpui_kit::px(25.),
         "{button:?} in {card:?}"
     );
-    assert_eq!(card.size.height, gpui_kit::px(358.), "{card:?}");
+    assert_eq!(card.size.height, gpui_kit::px(326.), "{card:?}");
 }
 
 #[gpui_kit::test]
@@ -464,7 +464,7 @@ fn the_sound_card_caps_its_badges_at_two_rows(cx: &mut TestAppContext) {
         gpui_kit::px(25.),
         "{button:?} in {card:?}"
     );
-    assert_eq!(card.size.height, gpui_kit::px(358.), "{card:?}");
+    assert_eq!(card.size.height, gpui_kit::px(326.), "{card:?}");
 }
 
 #[gpui_kit::test]
