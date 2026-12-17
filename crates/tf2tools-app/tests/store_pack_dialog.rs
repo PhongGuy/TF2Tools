@@ -6,7 +6,9 @@ use gpui_kit::component::WindowExt as _;
 use gpui_kit::{AppContext as _, Entity, TestAppContext};
 use tf2tools_app::audio::AudioCall;
 use tf2tools_app::ids;
+use tf2tools_app::pages::sound_store::body::sound_body;
 use tf2tools_app::services::Services;
+use tf2tools_app::store_detail::{DetailItem, open_detail};
 use tf2tools_app::store_download::{DownloadJob, DownloadTarget, StoreDownloads};
 use tf2tools_app::store_pack::{
     PackDialog, PackFlavour, PackState, PackTarget, open_pack_dialog, pack_key,
@@ -342,10 +344,73 @@ fn another_download_disables_download_selected(cx: &mut TestAppContext) {
         cx
     ))));
     assert!(support::disabled_of(cx, w.win, ids::STORE_PACK_DOWNLOAD));
+    assert_eq!(
+        support::description_of(cx, w.win, ids::STORE_PACK_DOWNLOAD).as_deref(),
+        Some("Another download is running. You can start this one when it finishes.")
+    );
     support::wait_real(cx, "the slow download", |cx| {
         cx.update(|cx| !d.read(cx).is_busy())
     });
     assert!(!support::disabled_of(cx, w.win, ids::STORE_PACK_DOWNLOAD));
+    assert_eq!(
+        support::description_of(cx, w.win, ids::STORE_PACK_DOWNLOAD),
+        None
+    );
+}
+
+#[gpui_kit::test]
+fn another_download_says_why_choose_sounds_waits(cx: &mut TestAppContext) {
+    let env = support::env();
+    let server = support::StoreServer::start();
+    server.mount_sound_files(5, &[("pack.zip", pack())], Duration::ZERO);
+    server.mount_sound_files(
+        6,
+        &[("slow.wav", support::wav_bytes())],
+        Duration::from_secs(2),
+    );
+    let w = support::sound_store_window(cx, &env, &server, |env| {
+        support::seed_sounds(
+            env,
+            &[(5, "Pack", "hitsound", None), (6, "Slow", "hitsound", None)],
+        );
+    });
+    let player = cx.update(|cx| w.page.read(cx).player().downgrade());
+    let item = DetailItem {
+        kind: StoreKind::Sounds,
+        id: StoreItemId::GameBanana(GbId::new(5)),
+        name: "Pack".into(),
+        in_library: false,
+    };
+    cx.update_window(w.win, |_, window, cx| {
+        open_detail(item, sound_body(player, None), window, cx)
+    })
+    .unwrap();
+    support::wait_real(cx, "the file row", |cx| {
+        support::present(cx, w.win, ids::store_pack_choose(0))
+    });
+    assert_eq!(
+        support::description_of(cx, w.win, ids::store_pack_choose(0)),
+        None
+    );
+    let slow = sound_file(cx, 6);
+    let d = cx.update(|cx| StoreDownloads::global(cx)).unwrap();
+    let target = DownloadTarget {
+        kind: StoreKind::Sounds,
+        item: StoreItemId::GameBanana(GbId::new(6)),
+        name: "Slow".into(),
+    };
+    let win = w.win;
+    assert!(cx.update(|cx| d.update(cx, |d, cx| d.start(
+        target,
+        slow,
+        DownloadJob::Whole,
+        win,
+        cx
+    ))));
+    assert_eq!(
+        support::description_of(cx, w.win, ids::store_pack_choose(0)).as_deref(),
+        Some("Another download is running. You can start this one when it finishes.")
+    );
 }
 
 fn now_playing(

@@ -485,6 +485,62 @@ fn one_download_at_a_time_with_progress_on_its_card(cx: &mut TestAppContext) {
     assert_eq!(library(cx).len(), 2);
 }
 
+const BUSY_TIP: &str = "Another download is running. You can start this one when it finishes.";
+
+// Card 8 only waits for the running download; card 9 is shut by its own page.
+struct Held;
+
+impl Render for Held {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .size_full()
+            .children([(8u64, false), (9, true)].map(|(id, blocked)| {
+                download_button(
+                    GB,
+                    &gb(id),
+                    gpui_kit::assets::IconName::Download,
+                    "Download".into(),
+                    false,
+                    blocked,
+                    |_, _| {},
+                    cx,
+                )
+            }))
+    }
+}
+
+fn tip(cx: &mut TestAppContext, win: AnyWindowHandle, id: u64) -> Option<String> {
+    support::description_of(cx, win, ids::store_download(GB, &gb(id)))
+}
+
+#[gpui_kit::test]
+fn a_card_button_held_by_another_download_says_why(cx: &mut TestAppContext) {
+    let env = support::env();
+    let server = support::StoreServer::start();
+    server.mount_gb_files(
+        7,
+        &[("a.zip", support::hud_zip_bytes("ahud"))],
+        Duration::from_millis(800),
+    );
+    let (win, host) = support::store_window(
+        cx,
+        &env,
+        &server,
+        |env| support::seed_gb_huds(env, &[(7, "A"), (8, "B"), (9, "C")]),
+        |_, _| Held,
+    );
+    assert_eq!(tip(cx, win, 8), None, "nothing runs");
+    let d = downloads(cx);
+    let a = files(cx, GB, &gb(7)).remove(0);
+    assert!(start(cx, &d, win, target(GB, gb(7), "A"), a));
+    cx.update(|cx| host.update(cx, |_, cx| cx.notify()));
+    assert_eq!(tip(cx, win, 8).as_deref(), Some(BUSY_TIP));
+    assert_eq!(tip(cx, win, 9), None, "shut by its page, not the download");
+    wait_idle(cx, &d);
+    cx.update(|cx| host.update(cx, |_, cx| cx.notify()));
+    assert_eq!(tip(cx, win, 8), None, "free again");
+}
+
 // The busy guard refuses a second start and leaves the first running; every progress report
 // lands while the entity still reads busy, so a card can draw it.
 #[gpui_kit::test]
