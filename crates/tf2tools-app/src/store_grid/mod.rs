@@ -1022,8 +1022,10 @@ impl StoreGrid {
     }
 
     fn count_label(&self, cx: &App) -> impl IntoElement {
+        // A category still waiting on its sync has no count yet; "0 of N" would call it empty.
+        let waiting = self.awaits_sync() && self.feed.items().is_empty();
         let count = match (self.shown, self.total) {
-            (Some(shown), Some(total)) => {
+            (Some(shown), Some(total)) if !waiting => {
                 let size = |n: u64| usize::try_from(n).unwrap_or(usize::MAX);
                 count_text(self.config.kind, size(shown), size(total))
             }
@@ -1170,8 +1172,7 @@ impl StoreGrid {
 
     // v5's states for a store with no rows: skeletons until the first page and counts land and
     // while a sync (or the re-read after it) runs, then "Could not load" with Retry. A filled
-    // store whose query found nothing says so, even during a sync, until a match lands; only a
-    // bare category waits for the sync (`awaits_sync`). Rows,
+    // store whose query found nothing says so, unless it `awaits_sync`. Rows,
     // or a failed read (the inline error line speaks for it), show the grid as it is.
     fn body(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         if self.shows_cards() {

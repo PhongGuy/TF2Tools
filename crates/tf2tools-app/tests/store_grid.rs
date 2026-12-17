@@ -755,6 +755,11 @@ fn a_sync_shows_loading_for_a_category_with_no_rows_yet(cx: &mut TestAppContext)
         support::label_of(cx, win, ids::STORE_SYNCING).as_deref(),
         Some("Syncing sounds...")
     );
+    assert_eq!(
+        support::label_of(cx, win, ids::STORE_COUNT).as_deref(),
+        Some(""),
+        "a count of 0 would call the category empty"
+    );
 
     support::seed_sounds(&env, &[(2, "Boom", "killsound", None)]);
     run.report(1, 5);
@@ -767,6 +772,7 @@ fn a_sync_shows_loading_for_a_category_with_no_rows_yet(cx: &mut TestAppContext)
     run.finish(Ok(SyncSummary::default()));
 }
 
+// The wait ends with the sync: a category it never filled is then a real empty answer.
 #[gpui_kit::test]
 fn a_category_still_empty_when_its_sync_ends_says_no_match(cx: &mut TestAppContext) {
     let env = support::env();
@@ -795,6 +801,10 @@ fn a_category_still_empty_when_its_sync_ends_says_no_match(cx: &mut TestAppConte
     support::settle(cx, win);
     assert!(support::present(cx, win, ids::STORE_EMPTY));
     assert!(!support::present(cx, win, ids::STORE_SYNCING));
+    assert_eq!(
+        support::label_of(cx, win, ids::STORE_COUNT).as_deref(),
+        Some("0 of 1 sound")
+    );
 }
 
 #[gpui_kit::test]
