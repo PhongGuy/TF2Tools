@@ -21,7 +21,7 @@ use gpui_kit::{
     EventEmitter, ExternalPaths, FontWeight, Hsla, InteractiveElement as _, IntoElement, ObjectFit,
     ParentElement as _, Pixels, Render, Role, ScrollHandle, SharedString,
     StatefulInteractiveElement as _, Styled as _, StyledImage as _, Subscription, Task,
-    TestSupportExt as _, Window, canvas, div, img, px, rgb,
+    TestSupportExt as _, Window, canvas, div, img, point, px, rgb,
 };
 
 use tf2tools_core::{
@@ -163,6 +163,8 @@ pub struct CrosshairsPage {
     focus: Option<(TfClass, WeaponSlot)>,
     /// Set when a cell opens its list, so the next frame scrolls the list into view.
     reveal: bool,
+    /// The page's scroll from before the list opened, which closing it goes back to.
+    before_reveal: Option<Pixels>,
     /// The main area's painted width, which picks the layout.
     width: Rc<Cell<Pixels>>,
     loaded: bool,
@@ -295,6 +297,7 @@ impl CrosshairsPage {
             class: TfClass::Scout,
             focus: None,
             reveal: false,
+            before_reveal: None,
             width: Rc::new(Cell::new(px(928.))),
             loaded: false,
             busy: None,
@@ -368,6 +371,9 @@ impl CrosshairsPage {
 
     // Shows the weapons of one board cell below the board, for per-weapon picks and reset.
     fn open_details(&mut self, class: TfClass, slot: WeaponSlot, cx: &mut Context<Self>) {
+        if self.focus.is_none() {
+            self.before_reveal = Some(self.scroll.offset().y);
+        }
         self.focus = Some((class, slot));
         self.reveal = true;
         self.class = class;
@@ -1215,6 +1221,13 @@ impl CrosshairsPage {
             BoardEvent::Reset(target) => self.reset(target, cx),
             BoardEvent::Close => {
                 self.focus = None;
+                // Back up to where the page was before the list scrolled into view, never
+                // further down, so the status bar and gallery come back.
+                if let Some(y) = self.before_reveal.take()
+                    && self.scroll.offset().y < y
+                {
+                    self.scroll.set_offset(point(self.scroll.offset().x, y));
+                }
                 cx.notify();
             }
         }
