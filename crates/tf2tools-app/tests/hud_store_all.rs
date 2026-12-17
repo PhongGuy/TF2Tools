@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use crate::support;
 
-use gpui_kit::{AnyWindowHandle, Entity, ListOffset, TestAppContext, px};
+use gpui_kit::{AnyWindowHandle, Entity, TestAppContext};
 use tf2tools_app::ids;
 use tf2tools_app::pages::hud_store::all_view::{AllView, AllViewEvent};
 use tf2tools_app::pages::hud_store::curated::Facet;
@@ -60,7 +60,7 @@ fn open(
     server: &support::StoreServer,
     gb_rows: &[(i64, &str)],
 ) -> (AnyWindowHandle, Entity<AllView>) {
-    let (win, all) = support::store_window(
+    let (win, page) = support::store_window(
         cx,
         env,
         server,
@@ -68,8 +68,9 @@ fn open(
             seed_curated(env);
             support::seed_gb_huds(env, gb_rows);
         },
-        AllView::new,
+        |w, cx| support::TestPage::around(w, cx, AllView::new, AllView::set_page),
     );
+    let all = cx.update(|cx| page.read(cx).child.clone());
     support::wait_real(cx, "both sections", |cx| {
         cx.update(|cx| {
             let all = all.read(cx);
@@ -79,6 +80,15 @@ fn open(
         })
     });
     (win, all)
+}
+
+/// Scrolls the page so row `row` of All's grid sits at the viewport top, then settles.
+fn to_row(cx: &mut TestAppContext, win: AnyWindowHandle, all: &Entity<AllView>, row: usize) {
+    cx.update(|cx| {
+        let grid = all.read(cx).grid();
+        grid.set_scrolled_past_top(grid.row_top(row).unwrap());
+    });
+    support::settle(cx, win);
 }
 
 fn count(cx: &mut TestAppContext, win: AnyWindowHandle, source: &str) -> Option<String> {
@@ -173,13 +183,8 @@ fn scrolling_to_the_end_pages_gamebanana_without_a_jump(cx: &mut TestAppContext)
     assert_eq!(count(cx, win, "gamebanana").as_deref(), Some("130"));
     let grid = cx.update(|cx| all.read(cx).gamebanana().clone());
     assert_eq!(cx.update(|cx| grid.read(cx).cards().len()), 60);
-    let state = cx.update(|cx| all.read(cx).grid().list_state().clone());
     let rows_before = cx.update(|cx| all.read(cx).grid().rows().len());
-    state.scroll_to(ListOffset {
-        item_ix: rows_before - 1,
-        offset_in_item: px(0.),
-    });
-    support::settle(cx, win);
+    to_row(cx, win, &all, rows_before - 1);
     let last = cx.update(|cx| grid.read(cx).cards()[59].id.clone());
     let watched = support::bounds_of(cx, win, ids::store_card(GB, &last))
         .expect("the first page's last card is drawn");
@@ -208,15 +213,10 @@ fn card_chips_in_all_ask_for_their_own_source(cx: &mut TestAppContext) {
     });
     // The GameBanana card's chips sit below a 900 px window, so each click first brings its
     // card's row to the top.
-    let state = cx.update(|cx| all.read(cx).grid().list_state().clone());
     let rows = cx.update(|cx| all.read(cx).grid().rows().len());
-    let to_row = |item_ix| ListOffset {
-        item_ix,
-        offset_in_item: px(0.),
-    };
-    state.scroll_to(to_row(rows - 1));
+    to_row(cx, win, &all, rows - 1);
     support::click_id(cx, win, ids::store_card_tag(GB, &gb(7), 0));
-    state.scroll_to(to_row(0));
+    to_row(cx, win, &all, 0);
     support::click_id(cx, win, ids::store_card_tag(CURATED, &cid("rayshud"), 0));
     assert_eq!(
         *events.borrow(),

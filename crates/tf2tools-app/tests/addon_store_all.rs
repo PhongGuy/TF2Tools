@@ -4,8 +4,7 @@ use crate::support;
 use crate::support::addons::{fake_addons_sync, mark_synced, seed_gb_addons};
 
 use gpui_kit::{
-    AnyWindowHandle, AppContext as _, Entity, ListOffset, Styled as _, TestAppContext,
-    TextOverflow, div, px,
+    AnyWindowHandle, AppContext as _, Entity, Styled as _, TestAppContext, TextOverflow, div,
 };
 use tf2tools_app::i18n::Phrase;
 use tf2tools_app::ids;
@@ -29,7 +28,7 @@ fn open(
     seed: impl FnOnce(&support::Env),
 ) -> (AnyWindowHandle, Entity<AllView>) {
     let uri = server.uri();
-    let (win, view) = support::addons::addons_window(
+    let (win, page) = support::addons::addons_window(
         cx,
         env,
         server,
@@ -37,11 +36,19 @@ fn open(
             support::seed_addons(env, &uri, &[(FLAT, "Alpha", "v1"), (LOW, "Bravo", "v1")]);
             seed(env);
         },
-        |window, cx| {
-            let mc = cx.new(|cx| MastercomfigTab::new(window, cx));
-            AllView::new(mc, window, cx)
+        |w, cx| {
+            support::TestPage::around(
+                w,
+                cx,
+                |w, cx| {
+                    let mc = cx.new(|cx| MastercomfigTab::new(w, cx));
+                    AllView::new(mc, w, cx)
+                },
+                AllView::set_page,
+            )
         },
     );
+    let view = cx.update(|cx| page.read(cx).child.clone());
     support::wait_real(cx, "both sections", |cx| {
         cx.update(|cx| {
             let v = view.read(cx);
@@ -50,6 +57,15 @@ fn open(
     });
     support::settle(cx, win);
     (win, view)
+}
+
+/// Scrolls the page so row `row` of All's grid sits at the viewport top, then settles.
+fn to_row(cx: &mut TestAppContext, win: AnyWindowHandle, view: &Entity<AllView>, row: usize) {
+    cx.update(|cx| {
+        let grid = view.read(cx).grid();
+        grid.set_scrolled_past_top(grid.row_top(row).unwrap());
+    });
+    support::settle(cx, win);
 }
 
 fn count(cx: &mut TestAppContext, win: AnyWindowHandle, key: &str) -> Option<String> {
@@ -182,14 +198,9 @@ fn scrolling_to_the_end_pages_gamebanana(cx: &mut TestAppContext) {
     let len =
         |cx: &mut TestAppContext| cx.update(|cx| view.read(cx).gamebanana().read(cx).cards().len());
     assert_eq!(len(cx), 60);
-    let state = cx.update(|cx| view.read(cx).grid().list_state().clone());
     for page in [120, 130] {
         let rows = cx.update(|cx| view.read(cx).grid().rows().len());
-        state.scroll_to(ListOffset {
-            item_ix: rows - 1,
-            offset_in_item: px(0.),
-        });
-        support::settle(cx, win);
+        to_row(cx, win, &view, rows - 1);
         support::wait_real(cx, "the next page", |cx| len(cx) == page);
     }
     assert!(cx.update(|cx| view.read(cx).gamebanana().read(cx).is_end()));

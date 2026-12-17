@@ -9,7 +9,7 @@ use crate::support::maps::{
     shown,
 };
 
-use gpui_kit::{AnyWindowHandle, AppContext as _, Entity, ListOffset, TestAppContext, px};
+use gpui_kit::{AnyWindowHandle, AppContext as _, Entity, TestAppContext, px};
 use tf2tools_app::ids;
 use tf2tools_app::pages::maps::MapsPage;
 use tf2tools_app::pages::maps::MapsSource;
@@ -39,15 +39,32 @@ fn names(cx: &mut TestAppContext, page: &Entity<MapsPage>) -> Vec<String> {
 }
 
 fn to_end(cx: &mut TestAppContext, s: &support::ShellWindow, page: &Entity<MapsPage>) {
-    let (state, rows) = cx.update(|cx| {
-        let all = page.read(cx).all().expect("All");
-        (all.grid().list_state().clone(), all.grid().rows().len())
-    });
-    state.scroll_to(ListOffset {
-        item_ix: rows - 1,
-        offset_in_item: px(0.),
+    cx.update(|cx| {
+        let g = page.read(cx).all().expect("All").grid();
+        let rows = g.rows().len();
+        g.set_scrolled_past_top(g.row_top(rows - 1).unwrap());
     });
     support::settle(cx, s.win);
+}
+
+#[gpui_kit::test]
+fn at_1280x800_all_scrolls_as_one_with_one_bar(cx: &mut TestAppContext) {
+    let (env, server) = (support::env(), support::StoreServer::start());
+    let s = maps_shell(cx, &env, &server);
+    seed_maps(&env);
+    seed_many_maps(&env, 127);
+    cx.simulate_window_resize(s.win, gpui_kit::size(px(1280.), px(800.)));
+    let page = open_maps(cx, &s);
+    let tab = open_all(cx, &s, &page);
+    let first = cx.update(|cx| tab.read(cx).cards()[0].card.id);
+    support::scroll::assert_one_bar(
+        cx,
+        s.win,
+        ids::page(Page::Maps),
+        ids::page_scrollbar(Page::Maps),
+        ids::STORE_GRID,
+        ids::addon_gb_card("maps", first),
+    );
 }
 
 #[gpui_kit::test]

@@ -11,7 +11,7 @@ use gpui_kit::component::{ActiveTheme as _, Sizable as _, h_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, Entity, Hsla, IntoElement, ParentElement as _,
-    Pixels, SharedString, Styled as _, Subscription, Window, div, px,
+    Pixels, ScrollHandle, SharedString, Styled as _, Subscription, Window, div, px,
 };
 
 use tf2tools_core::GbId;
@@ -161,6 +161,12 @@ impl MapsAll {
 
     pub fn gamebanana(&self) -> &Entity<GbMapsTab> {
         &self.gamebanana
+    }
+
+    /// Draws the sections as one block in `page`, the scroll handle of the page div All sits
+    /// in, so the rows and cards scroll with the page.
+    pub(super) fn set_page(&mut self, page: ScrollHandle) {
+        self.grid.set_page(page);
     }
 
     pub fn grid(&self) -> &SectionedGrid {
