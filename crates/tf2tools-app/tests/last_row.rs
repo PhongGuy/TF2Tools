@@ -7,6 +7,7 @@ use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{
     AppContext as _, Bounds, ElementId, Pixels, ScrollDelta, TestAppContext, point, px, size,
 };
+use tf2tools_app::audio::player::NowPlaying;
 use tf2tools_app::ids;
 use tf2tools_app::services::Tf2State;
 use tf2tools_app::shell::route::Page;
@@ -112,6 +113,17 @@ fn the_sounds_grid_scrolls_its_last_row_into_view(cx: &mut TestAppContext) {
     let page = cx.update(|cx| s.shell.read(cx).sounds_page()).unwrap();
     support::wait_real(cx, "Sounds to load", |cx| {
         cx.update(|cx| page.read(cx).is_loaded() && page.read(cx).player().read(cx).is_ready())
+    });
+    // Sounds shows the player only while something plays, so a sound plays over the grid.
+    let player = cx.update(|cx| page.read(cx).player().clone());
+    let now = NowPlaying {
+        key: "Ding".into(),
+        name: "Ding".into(),
+        subtitle: "test".into(),
+    };
+    cx.update(|cx| player.update(cx, |p, cx| p.toggle(now, |_| Ok(vec![1]), cx).detach()));
+    support::wait_real(cx, "the open player", |cx| {
+        support::present(cx, s.win, ids::SOUND_PLAYER_NAME)
     });
     // Over the page, since the grid block runs past the window and the kit wheels at its centre.
     wheel_to_end(cx, &s, ids::page(Page::Sounds));

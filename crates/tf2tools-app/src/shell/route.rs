@@ -141,10 +141,10 @@ impl Page {
         )
     }
 
-    /// Whether the page shows the floating sound player while it is idle: Sounds and the Sound
-    /// Store. A playing player shows on every page.
+    /// Whether the page shows the floating sound player while it is idle: only the Sound Store,
+    /// where its volume sets the previews. A playing player shows on every page.
     pub fn shows_player(self) -> bool {
-        matches!(self, Page::Sounds | Page::SoundStore)
+        matches!(self, Page::SoundStore)
     }
 }
 

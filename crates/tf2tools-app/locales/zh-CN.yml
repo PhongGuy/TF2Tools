@@ -1205,6 +1205,7 @@ huds:
     install: "安装"
     installed: "已在 TF2 中"
     add_to_profile: "添加到配置文件"
+    keep: "保留副本"
   card:
     update_available: "有可用更新"
     copy_of: "%{base} 的副本"
@@ -1232,6 +1233,9 @@ huds:
     installed: "%{name} 已安装"
     active: "%{name} 现已启用"
     blocked: "custom 文件夹中已有名为 %{blocked} 的文件夹，此 HUD 的部分内容可能无法显示。请移动或重命名该文件夹，然后重新安装。"
+    kept: "%{name} 已保留在库中"
+  error:
+    keep_failed: "无法保留副本"
   activity:
     imported: "已导入 HUD：%{name}"
     uninstalled: "已从 TF2 移除 HUD：%{name}"
@@ -1289,6 +1293,7 @@ sounds:
     add_to_profile: "添加到配置文件"
     add: "添加音效"
     importing: "正在导入…"
+    browse_store: "浏览商店"
   menu:
     hitsound_in: "作为命中音效加入"
     killsound_in: "作为击杀音效加入"
@@ -2950,6 +2955,7 @@ messages:
     unknown_section: "TF2Tools 无法判断此插件应放在哪里。请将其移除，然后从插件商店重新安装。"
   huds:
     download_gone: "此 HUD 已不在 HUD 商店中。"
+    keep_gone: "此 HUD 已不在 TF2 中。"
   maps:
     read: "TF2Tools 无法读取其地图列表。请重启 TF2Tools，然后重试。"
   logs_tf:

@@ -407,6 +407,50 @@ pub(crate) fn empty_state_with_action(
         .into_any_element()
 }
 
+/// v5's library EmptyState in a Card: a 48 px `icon`, the title labelled `id`, the muted
+/// `description` when given, and the `actions` row under it, as v5's action slot sat.
+pub(crate) fn library_empty_state(
+    id: &'static str,
+    icon: IconName,
+    title: SharedString,
+    description: Option<SharedString>,
+    actions: Option<AnyElement>,
+    cx: &App,
+) -> AnyElement {
+    let muted = cx.theme().muted_foreground;
+    card_frame(cx)
+        .py_6()
+        .child(
+            v_flex().items_center().px_6().py_8().child(
+                v_flex()
+                    .items_center()
+                    .py_12()
+                    .child(
+                        Icon::new(icon)
+                            .with_size(Size::Size(px(48.)))
+                            .text_color(muted)
+                            .mb_4(),
+                    )
+                    .child(labelled(
+                        div().text_lg().font_weight(FontWeight::SEMIBOLD),
+                        id,
+                        title,
+                    ))
+                    .children(description.map(|description| {
+                        div()
+                            .mt_1()
+                            .max_w(px(384.))
+                            .text_sm()
+                            .text_center()
+                            .text_color(muted)
+                            .child(description)
+                    }))
+                    .children(actions.map(|row| div().mt_4().child(row))),
+            ),
+        )
+        .into_any_element()
+}
+
 /// What tops a skeleton card, as v5's store cards are topped.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum SkeletonTop {

@@ -1207,6 +1207,7 @@ huds:
     install: "Instalar"
     installed: "No TF2"
     add_to_profile: "Adicionar ao perfil"
+    keep: "Manter uma cópia"
   card:
     update_available: "Atualização disponível"
     copy_of: "Cópia de %{base}"
@@ -1234,6 +1235,9 @@ huds:
     installed: "%{name} instalado"
     active: "%{name} agora está ativo"
     blocked: "Já existe uma pasta chamada %{blocked} na sua pasta custom, então partes deste HUD podem não aparecer. Mova ou renomeie essa pasta e instale de novo."
+    kept: "%{name} mantido na sua biblioteca"
+  error:
+    keep_failed: "Não foi possível manter uma cópia"
   activity:
     imported: "HUD importado: %{name}"
     uninstalled: "HUD removido do TF2: %{name}"
@@ -1291,6 +1295,7 @@ sounds:
     add_to_profile: "Adicionar ao perfil"
     add: "Adicionar som"
     importing: "Importando..."
+    browse_store: "Explorar a loja"
   menu:
     hitsound_in: "Hitsound em"
     killsound_in: "Killsound em"
@@ -2952,6 +2957,7 @@ messages:
     unknown_section: "O TF2Tools não sabe onde este add-on deve ficar. Remova-o e instale-o de novo pela Loja de add-ons."
   huds:
     download_gone: "Este HUD não está mais na Loja de HUDs."
+    keep_gone: "Este HUD não está mais no TF2."
   maps:
     read: "O TF2Tools não conseguiu ler a lista de mapas. Reinicie o TF2Tools e tente de novo."
   logs_tf:

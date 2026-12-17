@@ -152,6 +152,10 @@ pub const SOUNDS_SEARCH_CLEAR: &str = "sounds-search-clear";
 pub const SOUNDS_EMPTY: &str = "sounds-empty";
 /// Labelled "No sounds match your search".
 pub const SOUNDS_NO_MATCH: &str = "sounds-no-match";
+/// The empty library's "Add Sound" button; opens the same file picker as `SOUNDS_ADD`.
+pub const SOUNDS_EMPTY_ADD: &str = "sounds-empty-add";
+/// The empty library's "Browse Store" button; opens the Sound Store.
+pub const SOUNDS_EMPTY_BROWSE: &str = "sounds-empty-browse";
 /// The "Add Sound" button, "Importing..." while busy; opens the sound file picker.
 pub const SOUNDS_ADD: &str = "sounds-add";
 /// The overlay shown while files are dragged over the Sounds page, labelled with what to drop.
@@ -683,6 +687,8 @@ pub const HUDS_INSTALLED_PATH: &str = "huds-installed-path";
 pub const HUDS_UNINSTALL: &str = "huds-uninstall";
 /// The installed card's "Edit" button; opens the HUD, or a copy of it, in the HUD Maker.
 pub const HUDS_INSTALLED_EDIT: &str = "huds-installed-edit";
+/// An outside HUD's "Keep a copy" button; adds it to the library and leaves it in TF2.
+pub const HUDS_INSTALLED_KEEP: &str = "huds-installed-keep";
 /// The warning shown when more than one HUD sits in tf/custom.
 pub const HUDS_CONFLICTS: &str = "huds-conflicts";
 /// Wraps the library search input.
