@@ -796,6 +796,10 @@ fn addon_store_chip_and_card_ids_are_keyed_by_source_and_item() {
         "addon-gb-card-reveal:skins:7"
     );
     assert_eq!(
+        name(ids::addon_gb_card_placeholder("maps", GbId::new(7))),
+        "addon-gb-card-placeholder:maps:7"
+    );
+    assert_eq!(
         name(ids::addon_gb_card_outdated("guis", GbId::new(3))),
         "addon-gb-card-outdated:guis:3"
     );

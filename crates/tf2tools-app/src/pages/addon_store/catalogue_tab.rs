@@ -52,6 +52,9 @@ use crate::widgets::search::search_input;
 use crate::widgets::store_error::{error_line, store_error_line};
 use crate::widgets::sync_banner::addons_sync_banner;
 
+/// The icon an add-on card shows without a thumbnail.
+pub const PLACEHOLDER: IconName = IconName::Puzzle;
+
 /// The most columns an add-on grid lays out.
 const MAX_COLUMNS: usize = 4;
 
@@ -1311,6 +1314,7 @@ impl CatalogueTab {
             section.key(),
             &card,
             image,
+            PLACEHOLDER,
             badge,
             open,
             reveal,

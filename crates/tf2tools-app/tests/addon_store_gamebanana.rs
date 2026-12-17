@@ -901,6 +901,27 @@ fn a_card_shows_three_tags_and_a_click_filters_without_opening_it(cx: &mut TestA
 }
 
 #[gpui_kit::test]
+fn an_add_on_card_without_a_picture_shows_the_puzzle_icon(cx: &mut TestAppContext) {
+    use gpui_kit::assets::IconName;
+    use tf2tools_app::pages::addon_store::catalogue_tab::PLACEHOLDER;
+    let (env, server) = (support::env(), support::StoreServer::start());
+    let w = window(cx, &env, &server, |env| synced(env, "guis", &[1]));
+    open_section(cx, &w, "guis");
+    let id = GbId::new(1);
+    let card = support::bounds_of(cx, w.win, ids::addon_gb_card("guis", id)).unwrap();
+    let image = support::bounds_of(cx, w.win, ids::addon_gb_card_image("guis", id)).unwrap();
+    let icon = support::bounds_of(cx, w.win, ids::addon_gb_card_placeholder("guis", id))
+        .expect("the placeholder");
+    assert!(image.contains(&icon.center()), "{icon:?} in {image:?}");
+    assert_eq!(
+        image.top() - card.top(),
+        gpui_kit::px(1.),
+        "{image:?} in {card:?}"
+    );
+    assert_eq!(PLACEHOLDER, IconName::Puzzle);
+}
+
+#[gpui_kit::test]
 fn an_untagged_card_keeps_its_likes_level_with_a_tagged_neighbour(cx: &mut TestAppContext) {
     let (env, server) = (support::env(), support::StoreServer::start());
     let w = window(cx, &env, &server, |env| {

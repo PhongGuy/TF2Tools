@@ -3727,6 +3727,12 @@ pub fn addon_gb_card_image(section: &str, id: GbId) -> ElementId {
     keyed("addon-gb-card-image", &format!("{section}:{id}"))
 }
 
+/// The icon a GameBanana add-on card shows without a thumbnail:
+/// "addon-gb-card-placeholder:<section>:<id>".
+pub fn addon_gb_card_placeholder(section: &str, id: GbId) -> ElementId {
+    keyed("addon-gb-card-placeholder", &format!("{section}:{id}"))
+}
+
 /// Unblurs a mature card's thumbnail: "addon-gb-card-reveal:<section>:<id>".
 pub fn addon_gb_card_reveal(section: &str, id: GbId) -> ElementId {
     keyed("addon-gb-card-reveal", &format!("{section}:{id}"))

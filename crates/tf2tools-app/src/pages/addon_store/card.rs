@@ -82,7 +82,7 @@ impl CardBadge {
     }
 }
 
-/// A GameBanana add-on card: thumbnail, name (tagged with `badge`, "In TF2" or "Update",
+/// A GameBanana add-on card: thumbnail (else the `placeholder` icon), name (tagged with `badge`, "In TF2" or "Update",
 /// when given, else "Outdated" when obsolete), author and likes. A click calls `open`;
 /// with `reveal`, a "Mature" cover hides the thumbnail and a click on the cover calls
 /// `reveal` instead. A `star` rides the thumbnail's top right corner. With `on_tag`, a row of
@@ -92,6 +92,7 @@ pub fn gb_addon_card(
     section: &str,
     card: &AddonCard,
     image: Option<RemoteImage>,
+    placeholder: IconName,
     badge: Option<CardBadge>,
     open: OpenAddon,
     reveal: Option<OpenAddon>,
@@ -144,9 +145,14 @@ pub fn gb_addon_card(
             )
         }
         _ => shot.child(
-            Icon::new(IconName::Puzzle)
-                .large()
-                .text_color(theme.muted_foreground),
+            div()
+                .id(ids::addon_gb_card_placeholder(section, card.id))
+                .test_support()
+                .child(
+                    Icon::new(placeholder)
+                        .large()
+                        .text_color(theme.muted_foreground),
+                ),
         ),
     };
     // The cover swallows its click, so revealing a thumbnail never opens the detail.

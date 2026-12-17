@@ -104,6 +104,28 @@ fn switching_and_leaving_hide_the_tab_and_keep_it(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn a_map_card_without_a_picture_shows_the_map_icon(cx: &mut TestAppContext) {
+    use gpui_kit::assets::IconName;
+    use tf2tools_app::pages::maps::gb_tab::PLACEHOLDER;
+    let (env, server) = (support::env(), support::StoreServer::start());
+    let s = maps_shell(cx, &env, &server);
+    seed_maps(&env);
+    let page = open_maps(cx, &s);
+    let _tab = open_gamebanana(cx, &s, &page);
+    let (card, image, icon) = (
+        ids::addon_gb_card("maps", GbId::new(10)),
+        ids::addon_gb_card_image("maps", GbId::new(10)),
+        ids::addon_gb_card_placeholder("maps", GbId::new(10)),
+    );
+    let card = support::bounds_of(cx, s.win, card).unwrap();
+    let image = support::bounds_of(cx, s.win, image).unwrap();
+    let icon = support::bounds_of(cx, s.win, icon).expect("the placeholder");
+    assert!(image.contains(&icon.center()), "{icon:?} in {image:?}");
+    assert_eq!(image.top() - card.top(), px(1.), "{image:?} in {card:?}");
+    assert_eq!(PLACEHOLDER, IconName::Map);
+}
+
+#[gpui_kit::test]
 fn a_map_card_opens_its_details_with_the_gamebanana_link(cx: &mut TestAppContext) {
     let (env, server) = (support::env(), support::StoreServer::start());
     server.mount_gb_profile(10, serde_json::json!({

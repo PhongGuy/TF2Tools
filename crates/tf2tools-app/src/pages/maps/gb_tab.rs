@@ -44,6 +44,9 @@ use crate::widgets::search::search_input;
 use crate::widgets::store_error::error_line;
 use crate::widgets::sync_banner::maps_sync_banner;
 
+/// The icon a map card shows without a thumbnail: the sidebar's Maps icon.
+pub const PLACEHOLDER: IconName = IconName::Map;
+
 /// The most columns the map grid lays out, as the Add-on Store's.
 const MAX_COLUMNS: usize = 4;
 
@@ -415,6 +418,7 @@ impl GbMapsTab {
             AddonSection::MAPS.key(),
             &card,
             image,
+            PLACEHOLDER,
             badge,
             open,
             reveal,
