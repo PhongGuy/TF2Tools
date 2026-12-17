@@ -206,7 +206,7 @@ fn the_sound_card_and_detail_show_likes_and_views(cx: &mut TestAppContext) {
         support::label_of(cx, w.win, ids::store_views(S, &id)).as_deref(),
         Some("1.3M")
     );
-    support::click_id(cx, w.win, ids::store_card(S, &id));
+    support::click_id(cx, w.win, ids::store_card_image(S, &id));
     support::wait_real(cx, "the detail counts", |cx| {
         support::present(cx, w.win, ids::STORE_DETAIL_LIKES)
     });
@@ -230,7 +230,7 @@ fn the_sound_detail_says_when_the_sound_was_added(cx: &mut TestAppContext) {
     let w = support::sound_store_window(cx, &env, &server, |env| {
         support::seed_sounds(env, &[(1, "Ding", "hitsound", None)]);
     });
-    support::click_id(cx, w.win, ids::store_card(S, &gb(1)));
+    support::click_id(cx, w.win, ids::store_card_image(S, &gb(1)));
     support::wait_real(cx, "the detail", |cx| {
         support::present(cx, w.win, ids::STORE_DETAIL_LIKES)
     });
@@ -633,7 +633,7 @@ fn a_sound_detail_tag_closes_the_detail_and_filters(cx: &mut TestAppContext) {
         seed(env);
         support::set_gb_tags(env, "store_sounds", 2, &["Mood: Fun", "Loud"]);
     });
-    support::click_id(cx, w.win, ids::store_card(S, &gb(2)));
+    support::click_id(cx, w.win, ids::store_card_image(S, &gb(2)));
     support::wait_real(cx, "the detail's tags", |cx| {
         support::present(cx, w.win, ids::store_detail_tag("tags", 1))
     });
@@ -720,7 +720,7 @@ fn the_sound_detail_links_to_its_gamebanana_page(cx: &mut TestAppContext) {
             )
             .unwrap();
     });
-    support::click_id(cx, w.win, ids::store_card(S, &gb(2)));
+    support::click_id(cx, w.win, ids::store_card_image(S, &gb(2)));
     support::wait_real(cx, "the stats row", |cx| {
         support::present(cx, w.win, ids::STORE_DETAIL_LIKES)
     });

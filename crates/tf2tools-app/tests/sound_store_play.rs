@@ -137,7 +137,7 @@ fn the_preview_buttons_have_v5_s_sizes(cx: &mut TestAppContext) {
         (gpui_kit::px(36.), gpui_kit::px(36.))
     );
     assert!(play.origin.x > card.origin.x + card.size.width / 2.);
-    support::click_id(cx, w.win, ids::store_card(S, &gb(1)));
+    support::click_id(cx, w.win, ids::store_card_image(S, &gb(1)));
     support::wait_real(cx, "the detail's preview button", |cx| {
         support::present(cx, w.win, ids::STORE_PREVIEW)
     });
@@ -283,7 +283,7 @@ fn an_open_detail_dims_the_player_under_its_backdrop(cx: &mut TestAppContext) {
     let url = server.mount_preview(1, vec![4, 5, 6]);
     let w = support::sound_store_window(cx, &env, &server, |env| seed_many(env, &url));
     let n = shown(cx, &w);
-    support::click_id(cx, w.win, ids::store_card(S, &gb(n)));
+    support::click_id(cx, w.win, ids::store_card_image(S, &gb(n)));
     assert!(support::present(cx, w.win, ids::STORE_DETAIL));
     support::click_id(cx, w.win, ids::STORE_PREVIEW);
     support::wait_real(cx, "the preview", |_| w.audio.plays().len() == 1);
@@ -470,7 +470,7 @@ fn the_detail_preview_button_spins_while_the_preview_loads(cx: &mut TestAppConte
         support::seed_sounds(env, &[(1, "Ding", "hitsound", Some(url.as_str()))]);
     });
     let win = w.win;
-    support::click_id(cx, win, ids::store_card(S, &gb(1)));
+    support::click_id(cx, win, ids::store_card_image(S, &gb(1)));
     support::wait_real(cx, "the detail's preview button", |cx| {
         support::present(cx, win, ids::STORE_PREVIEW)
     });
@@ -529,7 +529,7 @@ fn the_detail_preview_button_keeps_its_width_from_loading_to_playing(cx: &mut Te
         support::seed_sounds(env, &[(1, "Ding", "hitsound", Some(url.as_str()))]);
     });
     let win = w.win;
-    support::click_id(cx, win, ids::store_card(S, &gb(1)));
+    support::click_id(cx, win, ids::store_card_image(S, &gb(1)));
     support::wait_real(cx, "the detail's preview button", |cx| {
         support::present(cx, win, ids::STORE_PREVIEW)
     });

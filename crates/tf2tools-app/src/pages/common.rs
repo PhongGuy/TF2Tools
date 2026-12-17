@@ -414,7 +414,7 @@ pub(crate) enum SkeletonTop {
     None,
     /// A 16:9 image block: the HUD and crosshair cards.
     Image,
-    /// A muted py-6 band around a 40 px square: the sound cards' icon header.
+    /// A muted 56 px band around a 24 px square: the sound cards' icon header.
     Icon,
 }
 
@@ -444,9 +444,9 @@ pub(crate) fn skeleton_cards(
                     card.child(Skeleton::new().w_full().h_auto().aspect_ratio(16. / 9.))
                 }
                 SkeletonTop::Icon => card.child(
-                    h_flex().justify_center().py_6().bg(muted).child(
+                    h_flex().h(px(56.)).justify_center().bg(muted).child(
                         Skeleton::new()
-                            .size_10()
+                            .size_6()
                             .rounded(radius)
                             .bg(muted_foreground.opacity(0.1)),
                     ),
