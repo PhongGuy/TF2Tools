@@ -288,3 +288,25 @@ fn the_gamebanana_notice_wraps_to_the_card() {
         "a paragraph keeps to one row when there is room: {lines:?}"
     );
 }
+
+/// Rules, headings after them and copyright lists keep their own rows.
+#[test]
+fn reflow_keeps_rules_and_copyright_lines_apart() {
+    let rule = "-".repeat(59);
+    let text = format!(
+        "{rule}\nSIL OPEN FONT LICENSE Version 1.1 - 26 February 2007\n{rule}\n\n\
+         Copyright (c) 2018-2026 The rust-random Project Developers and contributors\n\
+         Copyright (c) 2014 The Rust Project Developers"
+    );
+    let flowed = notices::reflow(&text, "Inter font");
+    assert_eq!(flowed, text);
+    let inter = notices::all()
+        .into_iter()
+        .find(|n| n.file() == "Inter-OFL.txt")
+        .unwrap();
+    let lines = inter.lines(10_000., |_| 1.);
+    assert!(
+        lines.iter().any(|l| l.starts_with("SIL OPEN FONT LICENSE")),
+        "{lines:?}"
+    );
+}

@@ -62,6 +62,10 @@ impl Notice {
     /// The text reflowed under its title, as rows no wider than `width`, with `advance`
     /// giving each character's width.
     pub fn lines(&self, width: f32, advance: impl FnMut(char) -> f32) -> Vec<String> {
+        // The generated crate notices are structured lists, so only short ones reflow.
+        if self.is_long() {
+            return wrap_lines(&self.text, width, advance);
+        }
         wrap_lines(&reflow(&self.text, &self.title), width, advance)
     }
 }
@@ -75,14 +79,20 @@ const HARD_WRAPPED: usize = 50;
 /// own row.
 pub fn reflow(text: &str, title: &str) -> String {
     let mut lines = text.lines().peekable();
-    if lines.peek().is_some_and(|first| first.trim() == title) {
+    let heading = |first: &str| !first.trim().is_empty() && title.starts_with(first.trim());
+    if lines.peek().is_some_and(|first| heading(first)) {
         lines.next();
         if lines.peek().is_some_and(|l| l.trim().is_empty()) {
             lines.next();
         }
     }
+    // Rules, copyright lines and list items stand alone; only words on both sides join.
+    let rule = |line: &str| !line.chars().any(char::is_alphanumeric);
     let starts_block = |line: &str| {
-        line.starts_with(char::is_whitespace)
+        rule(line)
+            || line.starts_with(char::is_whitespace)
+            || line.starts_with("Copyright")
+            || line.starts_with('©')
             || line.starts_with(['-', '*', '•'])
             || line
                 .split_once(". ")
@@ -101,6 +111,7 @@ pub fn reflow(text: &str, title: &str) -> String {
         }
         let last = out.last().map(String::as_str).unwrap_or_default();
         joinable = !blank
+            && !rule(line)
             && !last.starts_with(char::is_whitespace)
             && line.chars().count() >= HARD_WRAPPED;
     }
