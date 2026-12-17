@@ -75,3 +75,16 @@ pub fn download_text(saving: Option<Option<u8>>) -> Option<SharedString> {
         .flatten()
         .map(|done| crate::i18n::format::percent(u64::from(done)))
 }
+
+/// The footer while a page loads: plain at first, then with the seconds it has waited, and
+/// with the pages read once the format filter has had to skip some.
+pub fn loading_text(waited: std::time::Duration, pages: usize) -> SharedString {
+    let seconds = waited.as_secs();
+    if pages > 1 {
+        return tr!("demos_tf.loading_pages", pages = pages, seconds = seconds);
+    }
+    if seconds >= 3 {
+        return tr!("demos_tf.loading_for", seconds = seconds);
+    }
+    tr!("demos_tf.loading")
+}

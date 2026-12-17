@@ -90,6 +90,14 @@ fn the_list_says_it_is_loading_until_the_first_page_lands(cx: &mut TestAppContex
         support::label_of(cx, d.s.win, ids::DEMOS_TF_LOADING).as_deref(),
         Some("Loading demos...")
     );
+    // A slow demos.tf shows how long the page has been loading.
+    cx.executor()
+        .advance_clock(std::time::Duration::from_secs(5));
+    support::settle(cx, d.s.win);
+    assert_eq!(
+        support::label_of(cx, d.s.win, ids::DEMOS_TF_LOADING).as_deref(),
+        Some("Loading demos... 5 s")
+    );
     gate.open();
     wait_ids(cx, &d.page, &[5]);
 }
@@ -105,6 +113,9 @@ fn an_empty_range_says_so_and_asks_once(cx: &mut TestAppContext) {
         support::label_of(cx, d.s.win, ids::DEMOS_TF_EMPTY).as_deref(),
         Some("No demos in this range")
     );
+    let card = support::bounds_of(cx, d.s.win, ids::STORE_EMPTY_CARD).expect("an empty card");
+    let widen = support::bounds_of(cx, d.s.win, ids::DEMOS_TF_WIDEN).unwrap();
+    assert!(support::inside(widen, card), "{widen:?} in {card:?}");
     assert!(!support::present(cx, d.s.win, ids::DEMOS_TF_LOADING));
     assert_eq!(list_queries(&server).len(), 1);
 }

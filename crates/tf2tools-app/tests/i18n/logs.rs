@@ -759,7 +759,7 @@ fn the_logs_tf_page_and_its_dialogs_read_in_russian(cx: &mut TestAppContext) {
     let page = open_page(cx, &s);
     let shown = [ids::LOGSTF_CREDIT, ids::LOGSTF_REFRESH, ids::LOGSTF_ADD]
         .map(|id| support::label_of(cx, s.win, id));
-    let want = ["Статистика с logs.tf", "Обновить", "+ Добавить игрока"];
+    let want = ["Статистика с logs.tf", "Обновить", "Добавить игрока"];
     assert_eq!(shown, want.map(|t| Some(t.to_owned())));
     assert_eq!(
         support::label_of(cx, s.win, ids::logstf_chip_rename(sid(2))).as_deref(),
@@ -811,7 +811,7 @@ fn the_kept_logs_tf_page_follows_a_language_switch(cx: &mut TestAppContext) {
     let _page = open_page(cx, &s);
     assert_eq!(
         support::label_of(cx, s.win, ids::LOGSTF_ADD).as_deref(),
-        Some("+ Добавить игрока")
+        Some("Добавить игрока")
     );
     support::click_id(cx, s.win, ids::LOGSTF_ADD);
     let placeholders =

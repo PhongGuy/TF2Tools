@@ -17,11 +17,11 @@ use gpui_kit::{
 };
 use tf2tools_core::DemosRange;
 
-use super::text::{demo_title, download_text, format_label, range_label};
+use super::text::{demo_title, download_text, format_label, loading_text, range_label};
 use super::{DemoRow, DemosTfPage};
 use crate::i18n::tr;
 use crate::ids;
-use crate::pages::common::filter_badge;
+use crate::pages::common::{empty_state_with_action, filter_badge};
 use crate::pages::demo_save::{saved_demo, show_saved_demo};
 use crate::pages::logs_tf::list::{
     DATE, GAP, LENGTH, MAP, MAX_WIDTH, centred, date_cell, map_cell,
@@ -33,10 +33,10 @@ use crate::widgets::scroll::scroll_beside;
 use crate::widgets::store_error::error_line;
 use crate::widgets::tip::tip;
 
-// Column widths beyond the ones shared with logs.tf's rows; ACTIONS keeps room for the row's
-// Download and Show file buttons.
+// Column widths beyond the ones shared with logs.tf's rows; ACTIONS fits the row's Download
+// and Show file icons, and a running save's percent widens only its own row.
 const FORMAT: Pixels = px(88.);
-const ACTIONS: Pixels = px(160.);
+const ACTIONS: Pixels = px(72.);
 const TITLE_MIN: Pixels = px(120.);
 // The row's horizontal padding, both sides.
 const PADDING: Pixels = px(24.);
@@ -266,8 +266,8 @@ fn demo_row(
     let public = !demo.url().is_empty();
     let save_page = this.clone();
     let show_page = this;
-    // A demo without a file says so on its disabled button, so the row explains itself; a
-    // running save shows its percent beside the icon.
+    // A demo without a file says so in its disabled button's tooltip and name; a running
+    // save shows its percent beside the icon.
     let name = if public {
         demo_button_label(saving)
     } else {
@@ -277,7 +277,6 @@ fn demo_row(
         .outline()
         .icon(IconName::Download)
         .accessibility_label(name.clone())
-        .when(!public, |button| button.label(name.clone()))
         .when_some(download_text(saving), |button, percent| {
             button.label(percent)
         })
@@ -340,11 +339,15 @@ fn demo_row(
             v_flex()
                 .flex_1()
                 .min_w(TITLE_MIN)
-                .child(labelled(
-                    div().truncate(),
-                    ids::demos_tf_row_title(id),
-                    title,
-                ))
+                .child(
+                    div()
+                        .id(ids::demos_tf_row_title(id))
+                        .aria_label(SharedString::from(title.clone()))
+                        .test_support()
+                        .truncate()
+                        .tooltip(tip(ids::DEMOS_TF_TIP, title.clone()))
+                        .child(title),
+                )
                 .children(under),
         )
         .when(fit.side_columns, |el| {
@@ -366,7 +369,9 @@ fn demo_row(
         ))
         .child(
             div()
-                .w(ACTIONS)
+                .id(ids::demos_tf_actions(id))
+                .test_support()
+                .min_w(ACTIONS)
                 .flex_none()
                 .flex()
                 .gap_1()
@@ -419,7 +424,8 @@ fn footer(page: &DemosTfPage, this: WeakEntity<DemosTfPage>, cx: &App) -> AnyEle
     // A footer about to page already says so: a footer drawn empty measures zero height at
     // the list's bottom edge, and the list would not draw it again to show what lands.
     if page.feed.is_loading() || page.wants_page() {
-        return labelled(line(), ids::DEMOS_TF_LOADING, tr!("demos_tf.loading")).into_any_element();
+        let text = loading_text(page.loading_waited(cx), page.loading_pages());
+        return labelled(line(), ids::DEMOS_TF_LOADING, text).into_any_element();
     }
     if page.feed.is_end() && page.feed.items().is_empty() {
         let range = page.range();
@@ -430,19 +436,24 @@ fn footer(page: &DemosTfPage, this: WeakEntity<DemosTfPage>, cx: &App) -> AnyEle
             .copied();
         let widen = wider.map(|wider| {
             Button::new(ids::DEMOS_TF_WIDEN)
-                .ghost()
-                .small()
+                .outline()
                 .label(tr!("demos_tf.widen"))
                 .on_click(move |_, window, cx| {
                     let _ = this.update(cx, |page, cx| page.set_range(wider, window, cx));
                 })
+                .into_any_element()
         });
-        return h_flex()
-            .flex_wrap()
-            .items_center()
-            .gap_2()
-            .child(labelled(line(), ids::DEMOS_TF_EMPTY, tr!("demos_tf.empty")))
-            .children(widen)
+        return div()
+            .pt_4()
+            .child(empty_state_with_action(
+                ids::DEMOS_TF_EMPTY,
+                IconName::Clapperboard,
+                tr!("demos_tf.empty"),
+                None,
+                tr!("demos_tf.empty_hint"),
+                widen,
+                cx,
+            ))
             .into_any_element();
     }
     div().into_any_element()

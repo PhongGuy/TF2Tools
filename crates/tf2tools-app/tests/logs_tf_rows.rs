@@ -7,7 +7,9 @@ use tf2tools_app::pages::logs_tf::STAT_COLUMNS;
 use tf2tools_core::TfClass;
 
 use crate::support;
-use crate::support::logstf::{ARIE, open_log, open_page, serve_two_logs, shell, to_end};
+use crate::support::logstf::{
+    ARIE, HIGHLANDER, SIXES, day_ago, list_body, open_log, open_page, serve_two_logs, shell, to_end,
+};
 
 #[gpui_kit::test]
 fn a_row_shows_the_players_own_stats_in_logs_tf_order(cx: &mut TestAppContext) {
@@ -176,5 +178,93 @@ fn a_log_stored_without_damage_taken_gets_it_from_its_body(cx: &mut TestAppConte
     assert_eq!(
         support::label_of(cx, s.win, ids::logstf_log_stat(3, "DT")).as_deref(),
         Some("5964")
+    );
+}
+
+// A log without a map keeps the map line's height under its title, so its row lines up with
+// the rest instead of sitting a line shorter.
+#[gpui_kit::test]
+fn a_log_without_a_map_keeps_its_rows_height(cx: &mut TestAppContext) {
+    let env = support::env();
+    let server = support::StoreServer::start();
+    let mut list: serde_json::Value =
+        serde_json::from_slice(&list_body(&[(3, day_ago(1)), (2, day_ago(2))])).unwrap();
+    list["logs"][0]["map"] = serde_json::json!("");
+    server.mount_bytes("/api/v1/log", list.to_string().into_bytes());
+    server.mount_bytes("/json/3", SIXES.as_bytes().to_vec());
+    server.mount_bytes("/json/2", HIGHLANDER.as_bytes().to_vec());
+    let s = shell(cx, &env, &server.uri(), &[(ARIE, "Arie")]);
+    cx.simulate_window_resize(s.win, size(px(800.), px(600.)));
+    let page = open_page(cx, &s);
+    to_end(cx, &page);
+    let mapless = support::bounds_of(cx, s.win, ids::logstf_log_map(3)).unwrap();
+    let mapped = support::bounds_of(cx, s.win, ids::logstf_log_map(2)).unwrap();
+    assert!(mapped.size.height > px(0.), "{mapped:?}");
+    assert_eq!(
+        mapless.size.height, mapped.size.height,
+        "{mapless:?} {mapped:?}"
+    );
+}
+
+// Hovers `id` long enough for its tooltip, then reads the logs.tf page's tooltip.
+fn hover_tip(
+    cx: &mut TestAppContext,
+    s: &support::ShellWindow,
+    id: gpui_kit::ElementId,
+) -> Option<String> {
+    use gpui_kit::AppContext as _;
+    use gpui_kit::test::TestWindowExt as _;
+    cx.update_window(s.win, |_, w, cx| w.hover(id, cx)).unwrap();
+    support::settle(cx, s.win);
+    cx.executor()
+        .advance_clock(std::time::Duration::from_millis(800));
+    support::settle(cx, s.win);
+    support::label_of(cx, s.win, ids::LOGSTF_TIP)
+}
+
+#[test]
+fn every_logs_tf_abbreviation_has_its_full_name() {
+    use tf2tools_app::pages::logs_tf::sort::{ClassStat, PlayerColumn};
+    use tf2tools_app::pages::logs_tf::text::abbreviation_tip;
+    assert_eq!(
+        abbreviation_tip("KA/D").as_deref(),
+        Some("Kills and assists per death")
+    );
+    assert_eq!(
+        abbreviation_tip("DT/M").as_deref(),
+        Some("Damage taken per minute")
+    );
+    assert_eq!(abbreviation_tip("Name"), None, "words need no tip");
+    for title in STAT_COLUMNS {
+        assert!(abbreviation_tip(title).is_some(), "{title}");
+    }
+    for column in PlayerColumn::ALL {
+        let title = column.title();
+        let spelled = matches!(title, "Team" | "Name");
+        assert_eq!(abbreviation_tip(title).is_some(), !spelled, "{title}");
+    }
+    assert!(abbreviation_tip(ClassStat::Kad.title()).is_some());
+}
+
+#[gpui_kit::test]
+fn abbreviated_titles_and_cut_titles_explain_themselves_on_hover(cx: &mut TestAppContext) {
+    use tf2tools_app::pages::logs_tf::sort::ClassStat;
+    let env = support::env();
+    let server = support::StoreServer::start();
+    serve_two_logs(&server);
+    let s = shell(cx, &env, &server.uri(), &[(ARIE, "Arie")]);
+    let page = open_page(cx, &s);
+    assert_eq!(
+        hover_tip(cx, &s, ids::logstf_class_title(ClassStat::Kad.title())).as_deref(),
+        Some("Kills and assists per death")
+    );
+    to_end(cx, &page);
+    assert_eq!(
+        hover_tip(cx, &s, ids::logstf_head("DT/M")).as_deref(),
+        Some("Damage taken per minute")
+    );
+    assert_eq!(
+        hover_tip(cx, &s, ids::logstf_log_title(3)).as_deref(),
+        Some("Log 3")
     );
 }

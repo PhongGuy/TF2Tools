@@ -11,7 +11,7 @@ use gpui_kit::component::select::{SelectEvent, SelectState};
 use gpui_kit::component::slider::{SliderEvent, SliderState};
 use gpui_kit::component::{IndexPath, v_flex};
 use gpui_kit::{
-    AppContext as _, Context, Entity, InteractiveElement as _, IntoElement, ListAlignment,
+    App, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement, ListAlignment,
     ListState, ParentElement as _, Render, Styled as _, Subscription, Task, TestSupportExt as _,
     Window, div, px,
 };
@@ -124,6 +124,11 @@ pub struct DemosTfPage {
     error: Option<Phrase>,
     // Saves in flight by demo id, with their whole percent once known.
     save_downloads: HashMap<u64, Option<u8>>,
+    // When the page in flight was first asked for, on the executor's clock, how many raw
+    // pages that ask has read, and the task redrawing the footer each second meanwhile.
+    loading_since: Option<std::time::Instant>,
+    pages_read: usize,
+    loading_ticker: Option<Task<()>>,
     _subscriptions: [Subscription; 3],
 }
 
@@ -182,6 +187,9 @@ impl DemosTfPage {
             language: i18n::current(),
             error: None,
             save_downloads: HashMap::new(),
+            loading_since: None,
+            pages_read: 0,
+            loading_ticker: None,
             _subscriptions: [released, picked, typed],
         };
         page.restart(cx);
@@ -202,6 +210,28 @@ impl DemosTfPage {
     /// True while a page of demos is in flight.
     pub fn is_loading(&self) -> bool {
         self.feed.is_loading()
+    }
+
+    /// How long the page in flight has been loading; nothing when none is.
+    pub fn loading_waited(&self, cx: &App) -> std::time::Duration {
+        self.loading_since
+            .filter(|_| self.feed.is_loading())
+            .map(|since| {
+                cx.background_executor()
+                    .now()
+                    .saturating_duration_since(since)
+            })
+            .unwrap_or_default()
+    }
+
+    /// How many raw pages the page in flight has read, past ones the format filter emptied;
+    /// one when none is in flight.
+    pub fn loading_pages(&self) -> usize {
+        if self.feed.is_loading() {
+            self.pages_read
+        } else {
+            1
+        }
     }
 
     /// The list's scroll state.
@@ -365,6 +395,10 @@ impl DemosTfPage {
 
     // Fetches the raw page at `cursor`, the `read`th of this ask, for `generation`.
     fn fetch(&mut self, generation: u64, cursor: DemoCursor, read: usize, cx: &mut Context<Self>) {
+        self.pages_read = read;
+        if read == 1 {
+            self.start_loading_ticker(cx);
+        }
         if !tokio_bridge::is_running(cx) {
             tokio_bridge::init(cx);
         }
@@ -386,6 +420,25 @@ impl DemosTfPage {
             });
         })
         .detach();
+    }
+
+    // Counts this ask's wait from now, redrawing the footer each second until no page is in
+    // flight, so a slow demos.tf shows it is still working.
+    fn start_loading_ticker(&mut self, cx: &mut Context<Self>) {
+        let executor = cx.background_executor().clone();
+        self.loading_since = Some(executor.now());
+        self.loading_ticker = Some(cx.spawn(async move |page, cx| {
+            loop {
+                executor.timer(std::time::Duration::from_secs(1)).await;
+                let ticking = page.update(cx, |page, cx| {
+                    cx.notify();
+                    page.feed.is_loading()
+                });
+                if !matches!(ticking, Ok(true)) {
+                    break;
+                }
+            }
+        }));
     }
 
     // Keeps the page's demos the list lacks; a newer demo shifts the pages, so a later page
