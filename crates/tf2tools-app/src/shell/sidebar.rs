@@ -1,6 +1,8 @@
 //! v5's AppSidebar: the "TF2Tools" title, the tools, stores and makers groups and the footer,
 //! split by separators and collapsing to 32 px icon buttons with tooltips.
 
+use std::rc::Rc;
+
 use gpui_kit::assets::IconName;
 use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::separator::Separator;
@@ -14,7 +16,7 @@ use gpui_kit::{
 use super::route::Page;
 use super::{SIDEBAR_COLLAPSED_WIDTH, SIDEBAR_WIDTH, Shell};
 use crate::ids;
-use crate::widgets::tip::tip_box;
+use crate::widgets::tip::{Spot, record, tip_beside_row};
 
 const TOOLS: [Page; 6] = [
     Page::Huds,
@@ -177,8 +179,16 @@ fn nav_item(
         .hover(move |item| item.bg(accent).text_color(accent_fg))
         .child(Icon::new(icon(page)).with_size(Size::Size(px(16.))))
         .when(!collapsed, |item| item.child(label.clone()))
+        // The shut rail's tooltip starts beside its icon, level with it, so it never covers
+        // the entry below wherever the pointer stopped.
         .when(collapsed, |item| {
-            item.tooltip(move |window, cx| tip_box(label.clone()).build(window, cx))
+            let spot = Spot::default();
+            item.relative().child(record(&spot)).tooltip(tip_beside_row(
+                ids::NAV_TIP,
+                label.clone(),
+                Rc::clone(&spot),
+                spot,
+            ))
         })
         .on_click(cx.listener(move |shell, _, window, cx| shell.request_navigate(page, window, cx)))
 }

@@ -60,7 +60,10 @@ pub fn play_preview(player: &Entity<Player>, id: GbId, name: &str, author: &str,
     let now = NowPlaying {
         key: preview_key(id),
         name: name.to_owned().into(),
-        subtitle: tr!("addon_store.card.by", author = author),
+        subtitle: tr!(
+            "addon_store.card.by",
+            author = crate::i18n::format::credit(author)
+        ),
     };
     player.update(cx, |player, cx| {
         player

@@ -50,7 +50,7 @@ fn the_rail_badges_follow_each_slot_mode(cx: &mut TestAppContext) {
         .collect();
     assert_eq!(
         badges,
-        ["Set", "Set", "TF2's own", "Left as is", "Left as is"]
+        ["Set", "Set", "TF2's own", "Leave as is", "Leave as is"]
     );
     assert_eq!(
         support::selected_of(cx, s.win, ids::profile_slot_mode("crosshairs", "none")),
@@ -625,6 +625,8 @@ fn put_on_every_weapon_covers_the_whole_board(cx: &mut TestAppContext) {
     let picker = cx.update(|cx| e.read(cx).picker().clone());
     cx.update(|cx| picker.update(cx, |p, cx| p.select(Some(dot), cx)));
     support::settle(cx, s.win);
+    // The button sits at the fold at the test window's size, so jump to its card first.
+    support::click_id(cx, s.win, ids::profile_rail("crosshairs"));
     support::click_id(cx, s.win, ids::PROFILE_XH_EVERYWHERE);
     let every = BoardTarget::Everything.scripts().len();
     assert_eq!(cx.update(|cx| e.read(cx).draft().crosshairs.len()), every);

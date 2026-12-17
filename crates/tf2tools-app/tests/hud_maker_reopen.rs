@@ -157,6 +157,70 @@ fn changes_that_no_longer_fit_are_counted(cx: &mut TestAppContext) {
     );
 }
 
+// Saves from the toolbar and waits for the save to land.
+fn save(cx: &mut TestAppContext, s: &support::ShellWindow, page: &Entity<HudMakerPage>) {
+    support::click_id(cx, s.win, ids::HUD_MAKER_SAVE);
+    support::wait_real(cx, "the save", |cx| {
+        cx.update(|cx| !page.read(cx).is_saving())
+    });
+    support::settle(cx, s.win);
+}
+
+// The library copy still holds what the reopen left out, so Save is on with nothing edited and
+// Install waits for that save.
+#[gpui_kit::test]
+fn a_reopen_that_left_changes_out_can_be_saved_at_once(cx: &mut TestAppContext) {
+    let env = support::env();
+    let s = stock_shell(cx, &env);
+    let hud = made(&s);
+    let json = r#"{ "version": 1, "base": { "kind": "default" }, "sources": {},
+      "changes": [ { "group": 1, "set": { "file": "resource/ui/hudplayerhealth.res",
+        "block": ["Resource/UI/HudPlayerHealth.res", "NoSuchBlock"],
+        "key": "xpos", "cond": null, "old": null, "new": "5" } } ] }"#;
+    std::fs::write(maker_json(&env, &hud), json).unwrap();
+    let page = edit_from_huds(cx, &s, &hud);
+    assert!(!support::disabled_of(cx, s.win, ids::HUD_MAKER_SAVE));
+    assert!(support::disabled_of(cx, s.win, ids::HUD_MAKER_INSTALL));
+    save(cx, &s, &page);
+    assert!(support::disabled_of(cx, s.win, ids::HUD_MAKER_SAVE));
+    assert!(!support::disabled_of(cx, s.win, ids::HUD_MAKER_INSTALL));
+}
+
+// After a TF2 update the library copy was built from the old game files, so it too needs a save.
+#[gpui_kit::test]
+fn a_reopen_after_a_tf2_update_can_be_saved_at_once(cx: &mut TestAppContext) {
+    let env = support::env();
+    let s = stock_shell(cx, &env);
+    let hud = made(&s);
+    let health = support::hud_stock::stock()
+        .into_iter()
+        .find(|(path, _)| path == "resource/ui/hudplayerhealth.res")
+        .unwrap()
+        .1;
+    let updated = format!("{health}\n// updated\n");
+    support::seed_stock_game_with(
+        &env.game,
+        &[("resource/ui/hudplayerhealth.res", Some(updated.as_str()))],
+    );
+    let page = edit_from_huds(cx, &s, &hud);
+    assert!(!support::disabled_of(cx, s.win, ids::HUD_MAKER_SAVE));
+    assert!(support::disabled_of(cx, s.win, ids::HUD_MAKER_INSTALL));
+    save(cx, &s, &page);
+    assert!(support::disabled_of(cx, s.win, ids::HUD_MAKER_SAVE));
+    assert!(!support::disabled_of(cx, s.win, ids::HUD_MAKER_INSTALL));
+}
+
+// A reopen that needed nothing leaves Save off until the player changes something.
+#[gpui_kit::test]
+fn a_reopen_that_kept_everything_has_nothing_to_save(cx: &mut TestAppContext) {
+    let env = support::env();
+    let s = stock_shell(cx, &env);
+    let hud = made(&s);
+    let _page = edit_from_huds(cx, &s, &hud);
+    assert!(support::disabled_of(cx, s.win, ids::HUD_MAKER_SAVE));
+    assert!(!support::disabled_of(cx, s.win, ids::HUD_MAKER_INSTALL));
+}
+
 #[gpui_kit::test]
 fn a_tf2_update_that_keeps_every_change_says_so_without_a_warning(cx: &mut TestAppContext) {
     let env = support::env();

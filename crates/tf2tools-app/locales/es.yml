@@ -28,6 +28,7 @@ settings:
     title: "Idioma"
     description: "El idioma en que TF2Tools muestra sus textos"
     note: "Las partes de TF2Tools aún sin traducir se muestran en inglés."
+    preview: "%{name} (vista previa)"
   app_updates:
     title: "Actualizaciones de la app"
     version: "Versión actual: v%{version}"
@@ -47,6 +48,9 @@ settings:
     hours: { one: "%{count} hora", other: "%{count} horas" }
     days: { one: "%{count} día", other: "%{count} días" }
     days_hours: "%{days} d %{hours} h"
+  mature:
+    title: "Contenido para adultos"
+    description: "Add-ons que GameBanana marca para adultos"
   addons:
     mature: "Mostrar add-ons para adultos"
   storage:
@@ -305,6 +309,7 @@ common:
     progress_no_total: "Descargando... %{done}"
   duration:
     played_minutes: "%{minutes} min"
+    played_under_minute: "<1 min"
     played_hours_minutes: "%{hours} h %{minutes} min"
     minutes: "%{minutes} min"
     hours: "%{hours} h"
@@ -332,7 +337,7 @@ addon_store:
     outdated: "Desactualizado"
   badge:
     update: "Actualización"
-    installed: "Instalado"
+    installed: "En TF2"
   info: "Estos add-ons funcionan mejor con un preajuste de mastercomfig instalado. Descarga add-ons a tu biblioteca y luego instálalos desde la página Add-ons."
   heading: "Add-ons de rendimiento y calidad de vida de mastercomfig"
   no_tf2: "Elige la carpeta de TF2 en Ajustes para instalar add-ons."
@@ -491,6 +496,7 @@ sound_store:
   pack:
     choose: "Elegir sonidos"
     description: "Reproduce cualquier sonido de %{file} y luego elige los que quieras añadir."
+    description_no_play: "Elige los sonidos de %{file} que quieras añadir."
     download: "Descargar selección (%{count})"
     in_library_part: "%{held} de %{total} en la biblioteca"
     select_all: "Seleccionar todo"
@@ -727,12 +733,12 @@ maps:
     none: "Aún no hay mapas. Pulsa Recargar para obtener la lista de serveme.tf."
     no_match: "Ningún mapa coincide con tu búsqueda"
   badge:
-    downloaded: "Descargado"
-    in_game: "Ya está en TF2"
+    downloaded: "En TF2"
+    in_game: "En TF2"
     gone: "Ya no está en GameBanana"
-    not_installed: "No instalado"
+    not_installed: "No está en TF2"
     update: "Actualización"
-    installed: "Instalado"
+    installed: "En TF2"
   button:
     refresh: "Recargar"
     refreshing: "Recargando..."
@@ -756,7 +762,7 @@ maps:
       newest: "Más recientes"
     show:
       all: "Todos los mapas"
-      installed: "Instalados"
+      installed: "En TF2"
     hint:
       search: "Prueba otra búsqueda."
       gamemode: "Prueba otro modo de juego."
@@ -843,7 +849,7 @@ profiles:
     addons: { help: "Qué add-ons están activados.", leave: "Aplicar este perfil no tocará tus add-ons.", none: "Desactiva todos los add-ons." }
   card:
     line: "%{slot}: %{text}"
-    leave: "Se queda como está"
+    leave: "Dejar como está"
     hud_none: "El HUD propio de TF2"
     sounds: "Impacto: %{hit}, baja: %{kill}"
     tf2_default: "El propio de TF2"
@@ -1200,8 +1206,9 @@ huds:
     visit: "Visitar página"
     delete: "Eliminar de la biblioteca"
     install: "Instalar"
-    installed: "Instalado"
+    installed: "En TF2"
     add_to_profile: "Añadir a un perfil"
+    keep: "Conservar una copia"
   card:
     update_available: "Actualización disponible"
     copy_of: "Copia de %{base}"
@@ -1229,6 +1236,9 @@ huds:
     installed: "%{name} instalado"
     active: "%{name} está activo"
     blocked: "Ya hay una carpeta llamada %{blocked} en tu carpeta custom, así que partes de este HUD podrían no verse. Mueve o renombra esa carpeta y vuelve a instalarlo."
+    kept: "%{name} conservado en tu biblioteca"
+  error:
+    keep_failed: "No se pudo conservar una copia"
   activity:
     imported: "HUD importado: %{name}"
     uninstalled: "HUD quitado de TF2: %{name}"
@@ -1270,7 +1280,7 @@ sounds:
     removed_hitsound: "Hitsound añadido fuera de TF2Tools quitado sin conservar"
     removed_killsound: "Killsound añadido fuera de TF2Tools quitado sin conservar"
   badge:
-    installed: "Instalado"
+    installed: "En TF2"
     none: "Ninguno"
   button:
     play: "Reproducir"
@@ -1286,6 +1296,7 @@ sounds:
     add_to_profile: "Añadir a un perfil"
     add: "Añadir sonido"
     importing: "Importando..."
+    browse_store: "Explorar la tienda"
   menu:
     hitsound_in: "Hitsound en"
     killsound_in: "Killsound en"
@@ -1321,7 +1332,7 @@ addons:
   no_tf2: "Indica la carpeta de TF2 en Ajustes para gestionar add-ons."
   count:
     none: "Ningún add-on en la biblioteca"
-    some: "%{library} en la biblioteca, %{installed} instalados"
+    some: "%{library} en la biblioteca, %{installed} en TF2"
   heading:
     installed: "Add-ons instalados"
     library: "Tu biblioteca"
@@ -1350,7 +1361,7 @@ addons:
   badge:
     gone: "Ya no está en GameBanana"
     update_available: "Actualización disponible"
-    not_installed: "No instalado"
+    not_installed: "No está en TF2"
   card:
     by: "por %{author}"
   toast:
@@ -1445,6 +1456,7 @@ widgets:
     addons: "Sincronizando add-ons de GameBanana..."
     addons_part: "Sincronizando add-ons de GameBanana: %{section}, sección %{step} de %{steps}..."
     partial: "Aún no se cargaron todos los objetos."
+    count: "%{done} de %{total} revisados"
   store_error:
     retry: "Reintentar"
 
@@ -1555,7 +1567,7 @@ hud_maker:
     misfits: { one: "%{count} opción no encaja con esta versión del HUD.", other: "%{count} opciones no encajan con esta versión del HUD." }
     restart: "Se aplica al reiniciar TF2."
     already_on: "Este HUD ya hace esto."
-    get_viewmodels: "Consigue primero Transparent Viewmodels en la Tienda de add-ons."
+    viewmodels_store: "Consíguelo en la Tienda de add-ons"
     needs_viewmodels: "Necesita Transparent Viewmodels. Consíguelo en la Tienda de add-ons y actívalo al final de las opciones."
     turn_on_viewmodels: "Necesita activar Transparent Viewmodels al final de las opciones."
     no_tf2: "No se encontró TF2. Indica la carpeta de TF2 en Ajustes para usar Transparent Viewmodels."
@@ -2947,6 +2959,7 @@ messages:
     unknown_section: "TF2Tools no sabe dónde va este add-on. Quítalo y vuelve a instalarlo desde la Tienda de add-ons."
   huds:
     download_gone: "Este HUD ya no está en la Tienda de HUDs."
+    keep_gone: "Este HUD ya no está en TF2."
   maps:
     read: "TF2Tools no pudo leer su lista de mapas. Reinicia TF2Tools e inténtalo de nuevo."
   logs_tf:
@@ -3163,15 +3176,17 @@ header:
   badge:
     connected: "TF2 conectado"
     missing: "TF2 no encontrado"
+    connected_tip: "TF2 encontrado en %{path}. TF2Tools instala en su carpeta tf/custom."
+    missing_tip: "TF2Tools no encuentra TF2. Indica su carpeta en Ajustes."
   sync:
     curated: "Sincronizando HUDs seleccionados..."
     progress:
-      sounds: "Sincronizando sonidos: %{done} / %{total}"
-      crosshairs: "Sincronizando miras: %{done} / %{total}"
-      gamebanana_huds: "Sincronizando HUDs de GameBanana: %{done} / %{total}"
-      addons: "Sincronizando add-ons de mastercomfig: %{done} / %{total}"
-      gamebanana_addons: "Sincronizando add-ons de GameBanana: %{done} / %{total}"
-      gamebanana_maps: "Sincronizando mapas de GameBanana: %{done} / %{total}"
+      sounds: "Sincronizando sonidos: %{done} de %{total} revisados"
+      crosshairs: "Sincronizando miras: %{done} de %{total} revisados"
+      gamebanana_huds: "Sincronizando HUDs de GameBanana: %{done} de %{total} revisados"
+      addons: "Sincronizando add-ons de mastercomfig: %{done} de %{total} revisados"
+      gamebanana_addons: "Sincronizando add-ons de GameBanana: %{done} de %{total} revisados"
+      gamebanana_maps: "Sincronizando mapas de GameBanana: %{done} de %{total} revisados"
     starting:
       sounds: "Sincronizando sonidos..."
       crosshairs: "Sincronizando miras..."

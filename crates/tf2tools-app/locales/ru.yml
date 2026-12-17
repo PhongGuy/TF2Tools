@@ -3,6 +3,7 @@ settings:
     title: "Язык"
     description: "Язык, на котором TF2Tools показывает текст"
     note: "Ещё не переведённые части TF2Tools остаются на английском."
+    preview: "%{name} (бета)"
   app_updates:
     title: "Обновления приложения"
     version: "Текущая версия: v%{version}"
@@ -22,6 +23,9 @@ settings:
     hours: { one: "%{count} час", few: "%{count} часа", many: "%{count} часов" }
     days: { one: "%{count} день", few: "%{count} дня", many: "%{count} дней" }
     days_hours: "%{days} д %{hours} ч"
+  mature:
+    title: "Контент для взрослых"
+    description: "Дополнения, которые GameBanana помечает как контент для взрослых"
   addons:
     mature: "Показывать дополнения для взрослых"
   storage:
@@ -280,6 +284,7 @@ common:
     progress_no_total: "Скачивание... %{done}"
   duration:
     played_minutes: "%{minutes}\u00A0мин"
+    played_under_minute: "<1\u00A0мин"
     played_hours_minutes: "%{hours}\u00A0ч %{minutes}\u00A0мин"
     minutes: "%{minutes}\u00A0мин"
     hours: "%{hours}\u00A0ч"
@@ -307,7 +312,7 @@ addon_store:
     outdated: "Устарело"
   badge:
     update: "Обновление"
-    installed: "Установлено"
+    installed: "В TF2"
   info: "Эти дополнения лучше всего работают с установленным пресетом mastercomfig. Скачайте дополнения в библиотеку, затем установите их на странице «Дополнения»."
   heading: "Дополнения mastercomfig для производительности и удобства"
   no_tf2: "Укажите папку TF2 в настройках, чтобы устанавливать дополнения."
@@ -466,6 +471,7 @@ sound_store:
   pack:
     choose: "Выбрать звуки"
     description: "Прослушайте любой звук из %{file}, затем выберите те, что хотите добавить."
+    description_no_play: "Выберите звуки из %{file}, которые хотите добавить."
     download: "Скачать выбранные (%{count})"
     in_library_part: "%{held} из %{total} в библиотеке"
     select_all: "Выбрать все"
@@ -702,12 +708,12 @@ maps:
     none: "Карт пока нет. Нажмите «Обновить», чтобы получить список с serveme.tf."
     no_match: "Нет карт по вашему запросу"
   badge:
-    downloaded: "Скачана"
-    in_game: "Уже в TF2"
+    downloaded: "В TF2"
+    in_game: "В TF2"
     gone: "Нет на GameBanana"
-    not_installed: "Не установлена"
+    not_installed: "Не в TF2"
     update: "Обновление"
-    installed: "Установлена"
+    installed: "В TF2"
   button:
     refresh: "Обновить"
     refreshing: "Обновление..."
@@ -731,7 +737,7 @@ maps:
       newest: "Новые"
     show:
       all: "Все карты"
-      installed: "Установлены"
+      installed: "В TF2"
     hint:
       search: "Попробуйте другой запрос."
       gamemode: "Попробуйте другой режим."
@@ -818,7 +824,7 @@ profiles:
     addons: { help: "Какие дополнения включены.", leave: "Применение этого профиля не тронет ваши дополнения.", none: "Выключает все дополнения." }
   card:
     line: "%{slot}: %{text}"
-    leave: "Остаётся как есть"
+    leave: "Не трогать"
     hud_none: "Стандартный HUD TF2"
     sounds: "Попадание: %{hit}, убийство: %{kill}"
     tf2_default: "Стандартный в TF2"
@@ -1175,8 +1181,9 @@ huds:
     visit: "Открыть страницу"
     delete: "Удалить из библиотеки"
     install: "Установить"
-    installed: "Установлен"
+    installed: "В TF2"
     add_to_profile: "Добавить в профиль"
+    keep: "Сохранить копию"
   card:
     update_available: "Доступно обновление"
     copy_of: "Копия %{base}"
@@ -1204,6 +1211,9 @@ huds:
     installed: "%{name} установлен"
     active: "%{name} теперь активен"
     blocked: "В вашей папке custom уже есть папка %{blocked}, поэтому части этого HUD могут не отображаться. Переместите или переименуйте ту папку и установите HUD снова."
+    kept: "%{name} сохранён в вашей библиотеке"
+  error:
+    keep_failed: "Не удалось сохранить копию"
   activity:
     imported: "HUD импортирован: %{name}"
     uninstalled: "HUD убран из TF2: %{name}"
@@ -1245,7 +1255,7 @@ sounds:
     removed_hitsound: "Хитсаунд, добавленный не через TF2Tools, удалён без копии"
     removed_killsound: "Киллсаунд, добавленный не через TF2Tools, удалён без копии"
   badge:
-    installed: "В игре"
+    installed: "В TF2"
     none: "Нет"
   button:
     play: "Воспроизвести"
@@ -1261,6 +1271,7 @@ sounds:
     add_to_profile: "Добавить в профиль"
     add: "Добавить звук"
     importing: "Импорт..."
+    browse_store: "В магазин"
   menu:
     hitsound_in: "Как хитсаунд"
     killsound_in: "Как килсаунд"
@@ -1296,7 +1307,7 @@ addons:
   no_tf2: "Укажите папку TF2 в настройках, чтобы управлять дополнениями."
   count:
     none: "В библиотеке нет дополнений"
-    some: "В библиотеке: %{library}, установлено: %{installed}"
+    some: "В библиотеке: %{library}, в TF2: %{installed}"
   heading:
     installed: "Установленные дополнения"
     library: "Ваша библиотека"
@@ -1325,7 +1336,7 @@ addons:
   badge:
     gone: "Нет на GameBanana"
     update_available: "Доступно обновление"
-    not_installed: "Не установлено"
+    not_installed: "Не в TF2"
   card:
     by: "автор: %{author}"
   toast:
@@ -1420,6 +1431,7 @@ widgets:
     addons: "Синхронизация дополнений с GameBanana..."
     addons_part: "Синхронизация дополнений с GameBanana: %{section}, раздел %{step} из %{steps}..."
     partial: "Загружены ещё не все элементы."
+    count: "Проверено %{done} из %{total}"
   store_error:
     retry: "Повторить"
 
@@ -1530,7 +1542,7 @@ hud_maker:
     misfits: { one: "%{count} настройка не подходит к этой версии HUD.", few: "%{count} настройки не подходят к этой версии HUD.", many: "%{count} настроек не подходят к этой версии HUD." }
     restart: "Вступит в силу после перезапуска TF2."
     already_on: "Этот HUD уже так делает."
-    get_viewmodels: "Сначала скачайте Transparent Viewmodels в магазине дополнений."
+    viewmodels_store: "Скачать в магазине дополнений"
     needs_viewmodels: "Нужно дополнение Transparent Viewmodels. Скачайте его в магазине дополнений, затем включите в конце настроек."
     turn_on_viewmodels: "Нужно включить Transparent viewmodels в конце настроек."
     no_tf2: "TF2 не найдена. Укажите папку TF2 в настройках, чтобы использовать Transparent viewmodels."
@@ -2922,6 +2934,7 @@ messages:
     unknown_section: "TF2Tools не может определить, куда ставить это дополнение. Удалите его, затем установите заново из магазина дополнений."
   huds:
     download_gone: "Этого HUD больше нет в магазине HUD."
+    keep_gone: "Этого HUD больше нет в TF2."
   maps:
     read: "TF2Tools не удалось прочитать список карт. Перезапустите TF2Tools и попробуйте снова."
   logs_tf:
@@ -3138,15 +3151,17 @@ header:
   badge:
     connected: "TF2 подключена"
     missing: "TF2 не найдена"
+    connected_tip: "TF2 найден в %{path}. TF2Tools устанавливает в его папку tf/custom."
+    missing_tip: "TF2Tools не находит TF2. Укажите его папку в настройках."
   sync:
     curated: "Синхронизация HUD из подборки..."
     progress:
-      sounds: "Синхронизация звуков: %{done} / %{total}"
-      crosshairs: "Синхронизация прицелов: %{done} / %{total}"
-      gamebanana_huds: "Синхронизация HUD с GameBanana: %{done} / %{total}"
-      addons: "Синхронизация дополнений mastercomfig: %{done} / %{total}"
-      gamebanana_addons: "Синхронизация дополнений с GameBanana: %{done} / %{total}"
-      gamebanana_maps: "Синхронизация карт с GameBanana: %{done} / %{total}"
+      sounds: "Синхронизация звуков: проверено %{done} из %{total}"
+      crosshairs: "Синхронизация прицелов: проверено %{done} из %{total}"
+      gamebanana_huds: "Синхронизация HUD с GameBanana: проверено %{done} из %{total}"
+      addons: "Синхронизация дополнений mastercomfig: проверено %{done} из %{total}"
+      gamebanana_addons: "Синхронизация дополнений с GameBanana: проверено %{done} из %{total}"
+      gamebanana_maps: "Синхронизация карт с GameBanana: проверено %{done} из %{total}"
     starting:
       sounds: "Синхронизация звуков..."
       crosshairs: "Синхронизация прицелов..."

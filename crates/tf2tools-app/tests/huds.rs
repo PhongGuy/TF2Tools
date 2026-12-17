@@ -130,6 +130,93 @@ fn a_hand_placed_hud_is_external(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn an_external_hud_can_be_kept_in_the_library(cx: &mut TestAppContext) {
+    let env = support::env();
+    place_external(&env, "myhud");
+    let s = support::shell_window(cx, &env, found(&env));
+    let _page = open_huds(cx, &s);
+    support::click_id(cx, s.win, ids::HUDS_INSTALLED_KEEP);
+    support::wait_real(cx, "the keep toast", |cx| {
+        support::present(cx, s.win, ids::TOAST)
+    });
+    assert_eq!(
+        support::label_of(cx, s.win, ids::TOAST).as_deref(),
+        Some("myhud kept in your library")
+    );
+    let names: Vec<String> = (s.services.library.list_huds().unwrap().iter())
+        .map(|h| h.folder_name().to_owned())
+        .collect();
+    assert_eq!(names, vec!["myhud".to_owned()]);
+    assert!(
+        env.game.join("tf/custom/myhud/info.vdf").exists(),
+        "TF2 keeps it"
+    );
+    let rows = support::log_rows(&s.services);
+    let got: Vec<_> = rows.iter().map(row).collect();
+    assert_eq!(got, [("hud", "import", "Kept HUD in library: myhud")]);
+    support::wait_real(cx, "the card to read Managed", |cx| {
+        support::label_of(cx, s.win, ids::HUDS_INSTALLED_BADGE).as_deref() == Some("Managed")
+    });
+    assert!(!support::present(cx, s.win, ids::HUDS_INSTALLED_KEEP));
+}
+
+#[gpui_kit::test]
+fn keeping_a_hud_that_left_tf2_says_so(cx: &mut TestAppContext) {
+    let env = support::env();
+    place_external(&env, "myhud");
+    let s = support::shell_window(cx, &env, found(&env));
+    let _page = open_huds(cx, &s);
+    std::fs::remove_dir_all(env.game.join("tf/custom/myhud")).unwrap();
+    support::click_id(cx, s.win, ids::HUDS_INSTALLED_KEEP);
+    support::wait_real(cx, "the error toast", |cx| {
+        support::present(cx, s.win, ids::TOAST)
+    });
+    assert_eq!(
+        support::label_of(cx, s.win, ids::TOAST).as_deref(),
+        Some("Couldn't keep a copy. This HUD isn't in TF2 any more.")
+    );
+    assert!(s.services.library.list_huds().unwrap().is_empty());
+}
+
+#[gpui_kit::test]
+fn keep_a_copy_waits_out_its_own_copy(cx: &mut TestAppContext) {
+    let env = support::env();
+    place_external(&env, "myhud");
+    let s = support::shell_window(cx, &env, found(&env));
+    let _page = open_huds(cx, &s);
+    // The page turns busy at the click and only the executor clears it, so this frame is mid-copy.
+    let (keep, uninstall) = cx
+        .update_window(s.win, |_, w, cx| {
+            w.click(ids::HUDS_INSTALLED_KEEP, cx);
+            w.render_frame(cx);
+            (
+                support::button_disabled(w, ids::HUDS_INSTALLED_KEEP),
+                support::button_disabled(w, ids::HUDS_UNINSTALL),
+            )
+        })
+        .unwrap();
+    assert!(keep && uninstall, "keep {keep}, uninstall {uninstall}");
+    support::wait_real(cx, "the keep toast", |cx| {
+        support::present(cx, s.win, ids::TOAST)
+    });
+}
+
+#[gpui_kit::test]
+fn a_managed_hud_offers_no_keep_a_copy(cx: &mut TestAppContext) {
+    let env = support::env();
+    let s = support::shell_window(cx, &env, found(&env));
+    let hud = seed(&s.services, &env, "rayshud", Provenance::Local);
+    let tf2 = Tf2Install::from_path(&env.game).unwrap();
+    s.services.library.install_hud(hud.id(), &tf2).unwrap();
+    let _page = revisit(cx, &s);
+    assert_eq!(
+        support::label_of(cx, s.win, ids::HUDS_INSTALLED_BADGE).as_deref(),
+        Some("Managed")
+    );
+    assert!(!support::present(cx, s.win, ids::HUDS_INSTALLED_KEEP));
+}
+
+#[gpui_kit::test]
 fn two_installed_huds_show_the_conflict_box(cx: &mut TestAppContext) {
     let env = support::env();
     place_external(&env, "budhud");
@@ -436,7 +523,7 @@ fn the_active_huds_card_shows_installed_not_install(cx: &mut TestAppContext) {
     assert!(support::disabled_of(cx, s.win, ids::hud_active("budhud")));
     assert_eq!(
         support::label_of(cx, s.win, ids::hud_active("budhud")).as_deref(),
-        Some("Installed")
+        Some("In TF2")
     );
     // Another library HUD still offers Install, to switch to it.
     assert!(support::present(cx, s.win, ids::hud_install("m0rehud")));
@@ -913,5 +1000,43 @@ fn escape_and_the_clear_button_empty_the_search(cx: &mut TestAppContext) {
     assert!(
         support::present(cx, s.win, ids::hud_card("budhud")),
         "clearing shows every HUD again"
+    );
+}
+
+// At 800x600 a card is about 216 px wide: the link, profile menu and badge take a row of their
+// own, so the name gets the card's whole width.
+#[gpui_kit::test]
+fn at_800_by_600_a_hud_name_has_the_cards_width(cx: &mut TestAppContext) {
+    let env = support::env();
+    let s = support::shell_window(cx, &env, found(&env));
+    seed(&s.services, &env, "7hud-extended", Provenance::Local);
+    cx.simulate_window_resize(
+        s.win,
+        gpui_kit::size(gpui_kit::px(800.), gpui_kit::px(600.)),
+    );
+    let _page = revisit(cx, &s);
+    let card = support::bounds_of(cx, s.win, ids::hud_card("7hud-extended")).unwrap();
+    let badge = support::bounds_of(cx, s.win, ids::hud_badge("7hud-extended")).unwrap();
+    let install = support::bounds_of(cx, s.win, ids::hud_install("7hud-extended")).unwrap();
+    let delete = support::bounds_of(cx, s.win, ids::hud_delete("7hud-extended")).unwrap();
+    assert!(
+        card.size.width < gpui_kit::px(240.),
+        "a narrow card: {card:?}"
+    );
+    // A local card's text height plus the marks' row and its gap.
+    assert_eq!(card.size.height, gpui_kit::px(136. + 32. + 4.));
+    // The badge row is the card's first; the action row still ends inside the card.
+    assert!(
+        badge.bottom() <= card.top() + gpui_kit::px(24. + 32.),
+        "{badge:?}"
+    );
+    assert!(
+        badge.right() <= card.right() - gpui_kit::px(23.),
+        "{badge:?}"
+    );
+    assert!(install.bottom() <= card.bottom() && install.right() <= card.right());
+    assert!(
+        delete.left() >= card.left() + gpui_kit::px(23.),
+        "{delete:?}"
     );
 }

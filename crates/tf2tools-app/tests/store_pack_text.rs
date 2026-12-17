@@ -93,8 +93,16 @@ fn a_rows_status_puts_the_library_first() {
 fn the_dialog_reads_in_english() {
     assert_eq!(text::choose(StoreKind::Sounds), "Choose sounds");
     assert_eq!(
-        text::description(StoreKind::Sounds, "pack.zip"),
+        text::description(StoreKind::Sounds, "pack.zip", true),
         "Play any sound in pack.zip, then pick the ones to add."
+    );
+    assert_eq!(
+        text::description(StoreKind::Sounds, "pack.zip", false),
+        "Pick the sounds in pack.zip to add."
+    );
+    assert_eq!(
+        text::description(StoreKind::Crosshairs, "pack.zip", false),
+        "Look through the crosshairs in pack.zip, then pick the ones to add."
     );
     assert_eq!(text::download_selected(2), "Download selected (2)");
     assert_eq!(text::download_selected(1234), "Download selected (1,234)");
@@ -159,7 +167,7 @@ fn the_crosshair_dialog_reads_in_english() {
     let kind = StoreKind::Crosshairs;
     assert_eq!(text::choose(kind), "Choose crosshairs");
     assert_eq!(
-        text::description(kind, "pack.zip"),
+        text::description(kind, "pack.zip", true),
         "Look through the crosshairs in pack.zip, then pick the ones to add."
     );
     assert_eq!(

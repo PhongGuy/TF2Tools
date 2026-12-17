@@ -277,3 +277,63 @@ fn every_nav_item_shows_whole_at_every_height_up_to_768(cx: &mut TestAppContext)
         }
     }
 }
+
+// Hovers `id` until its tooltip shows, then reads the tooltip under `tip`.
+fn hover_tip(
+    cx: &mut TestAppContext,
+    win: gpui_kit::AnyWindowHandle,
+    id: impl Into<gpui_kit::ElementId>,
+    tip: &'static str,
+) -> Option<gpui_kit::Bounds<gpui_kit::Pixels>> {
+    use gpui_kit::test::TestWindowExt as _;
+    let id = id.into();
+    cx.update_window(win, |_, w, cx| w.hover(id, cx)).unwrap();
+    support::settle(cx, win);
+    cx.executor()
+        .advance_clock(std::time::Duration::from_millis(800));
+    support::settle(cx, win);
+    support::bounds_of(cx, win, tip)
+}
+
+// The shut rail names an entry beside its icon, level with it, clear of the entry below.
+#[gpui_kit::test]
+fn a_collapsed_sidebar_tooltip_sits_beside_its_icon(cx: &mut TestAppContext) {
+    let env = support::env();
+    let s = support::shell_window(cx, &env, Tf2State::Missing { saved: None });
+    support::click_id(cx, s.win, ids::SIDEBAR_TOGGLE);
+    let item = support::bounds_of(cx, s.win, ids::nav(Page::Huds)).unwrap();
+    let tip = hover_tip(cx, s.win, ids::nav(Page::Huds), ids::NAV_TIP).expect("a tooltip");
+    assert_eq!(
+        support::label_of(cx, s.win, ids::NAV_TIP).as_deref(),
+        Some(Page::Huds.label().as_ref())
+    );
+    assert!(tip.left() >= item.right(), "{tip:?} beside {item:?}");
+    assert!(
+        (tip.top() - item.top()).abs() < px(1.),
+        "{tip:?} level with {item:?}"
+    );
+}
+
+// The TF2 badge explains itself: where TF2 is, or how to set it.
+#[gpui_kit::test]
+fn the_tf2_badge_says_where_tf2_is(cx: &mut TestAppContext) {
+    let env = support::env();
+    let s = support::shell_window(cx, &env, support::graphics::found(&env));
+    hover_tip(cx, s.win, ids::TF2_BADGE, ids::TF2_BADGE_TIP).expect("a tooltip");
+    let said = support::label_of(cx, s.win, ids::TF2_BADGE_TIP).unwrap();
+    assert!(
+        said.starts_with("TF2 found at ") && said.contains(&env.game.display().to_string()),
+        "{said}"
+    );
+}
+
+#[gpui_kit::test]
+fn a_missing_tf2_badge_says_how_to_set_it(cx: &mut TestAppContext) {
+    let env = support::env();
+    let s = support::shell_window(cx, &env, Tf2State::Missing { saved: None });
+    hover_tip(cx, s.win, ids::TF2_BADGE, ids::TF2_BADGE_TIP).expect("a tooltip");
+    assert_eq!(
+        support::label_of(cx, s.win, ids::TF2_BADGE_TIP).as_deref(),
+        Some("TF2Tools can't find TF2. Set its folder in Settings.")
+    );
+}

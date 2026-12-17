@@ -156,3 +156,39 @@ fn the_players_float_choice_is_remembered(cx: &mut TestAppContext) {
     let shown = cx.update(|cx| page.read(cx).mode_shown(Panel::Options));
     assert_eq!(shown, PanelMode::Floating);
 }
+
+// At 1280x800 with the default docks, every toolbar control shares the first row.
+#[gpui_kit::test]
+fn the_docked_toolbar_fits_one_row_at_1280(cx: &mut TestAppContext) {
+    let env = support::env();
+    let s = stock_shell(cx, &env);
+    let page = open_maker(cx, &s);
+    resize(cx, &s, 1280., 800.);
+    let shown = cx.update(|cx| page.read(cx).mode_shown(Panel::Options));
+    assert_eq!(shown, PanelMode::DockLeft);
+    let row = [
+        ids::HUD_MAKER_SCREEN_MENU,
+        ids::HUD_MAKER_UNDO,
+        ids::HUD_MAKER_NAME,
+        ids::HUD_MAKER_SAVE,
+        ids::HUD_MAKER_INSTALL,
+        ids::HUD_MAKER_ZOOM,
+        ids::HUD_MAKER_MORE,
+        ids::HUD_MAKER_TOOLBAR_COLLAPSE,
+    ]
+    .map(|id| (id, bounds(cx, &s, id)));
+    let bar = bounds(cx, &s, ids::HUD_MAKER_TOOLBAR);
+    let first = bounds(cx, &s, ids::HUD_MAKER_UNDO).top();
+    for (id, b) in &row {
+        assert!(
+            (b.top() - first).abs() <= px(1.),
+            "{id} wrapped to a second row; toolbar {bar:?}, controls {row:?}"
+        );
+    }
+    // The name gives way only as far as it must, and never past a usable width.
+    let name = bounds(cx, &s, ids::HUD_MAKER_NAME).size.width;
+    assert!(
+        name >= px(120.) && name <= px(200.),
+        "name is {name:?} wide"
+    );
+}

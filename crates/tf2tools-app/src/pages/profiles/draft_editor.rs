@@ -942,7 +942,7 @@ fn mode_label(mode: Mode) -> SharedString {
     }
 }
 
-// The rail's badge for `mode`: Set on the secondary fill, None and Left as is dashed and muted.
+// The rail's badge for `mode`: Set on the secondary fill, None and Leave as is dashed and muted.
 fn mode_badge(slot: SlotKind, mode: Mode, cx: &App) -> impl IntoElement {
     let theme = cx.theme();
     let dashed = || {

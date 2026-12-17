@@ -20,11 +20,13 @@ pub fn choose(kind: StoreKind) -> SharedString {
     }
 }
 
-/// The line under the title, naming the store file.
-pub fn description(kind: StoreKind, file: &str) -> SharedString {
-    match crosshairs(kind) {
-        true => tr!("crosshair_store.pack.description", file = file),
-        false => tr!("sound_store.pack.description", file = file),
+/// The line under the title, naming the store file. A sound pack offers to play its sounds
+/// only when `playable` says a listed row can be played.
+pub fn description(kind: StoreKind, file: &str, playable: bool) -> SharedString {
+    match (crosshairs(kind), playable) {
+        (true, _) => tr!("crosshair_store.pack.description", file = file),
+        (false, true) => tr!("sound_store.pack.description", file = file),
+        (false, false) => tr!("sound_store.pack.description_no_play", file = file),
     }
 }
 

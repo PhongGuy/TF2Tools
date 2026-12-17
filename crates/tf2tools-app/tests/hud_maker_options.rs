@@ -502,8 +502,39 @@ fn without_the_addon_the_row_says_where_to_get_it(cx: &mut TestAppContext) {
     let (_env, s, _page) = opened(cx);
     assert_eq!(
         support::label_of(cx, s.win, ids::HUD_MAKER_VIEWMODELS).as_deref(),
-        Some("Get Transparent Viewmodels from the Add-on Store first.")
+        Some("Get it in the Add-on Store")
     );
+    assert_eq!(
+        support::label_of(cx, s.win, ids::HUD_MAKER_VIEWMODELS_LABEL).as_deref(),
+        Some("Transparent viewmodels")
+    );
+}
+
+#[gpui_kit::test]
+fn the_viewmodels_button_opens_the_addon_store(cx: &mut TestAppContext) {
+    let (_env, s, _page) = opened(cx);
+    click_in_panel(cx, &s, ids::HUD_MAKER_VIEWMODELS.into());
+    assert_eq!(cx.update(|cx| s.shell.read(cx).page()), Page::AddonStore);
+}
+
+// Leaving drops the maker, so the store button asks first when the HUD has unsaved changes.
+#[gpui_kit::test]
+fn the_viewmodels_button_asks_before_dropping_unsaved_changes(cx: &mut TestAppContext) {
+    let (_env, s, page) = opened(cx);
+    cx.update(|cx| {
+        page.update(cx, |p, cx| {
+            let e = p.editor_mut().unwrap();
+            let health = "HudPlayerStatus/HudPlayerHealth/PlayerStatusHealthValue";
+            e.select(Some(tf2tools_core::PartKey::new(health)));
+            e.recolour_selected("255 0 0 255").unwrap();
+            e.select(None);
+            cx.notify();
+        })
+    });
+    support::settle(cx, s.win);
+    click_in_panel(cx, &s, ids::HUD_MAKER_VIEWMODELS.into());
+    assert!(support::present(cx, s.win, ids::CONFIRM_DIALOG));
+    assert_eq!(cx.update(|cx| s.shell.read(cx).page()), Page::HudMaker);
 }
 
 /// Opens the maker with the viewmodels addon in the library, not installed, once its switch

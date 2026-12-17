@@ -78,6 +78,16 @@ fn cancel_answers_false_and_closes(cx: &mut TestAppContext) {
     assert!(!support::present(cx, win, "confirm-dialog"));
 }
 
+// Every dialog carries the kit's X; on a question it answers no, as Cancel does.
+#[gpui_kit::test]
+fn the_x_answers_false_and_closes(cx: &mut TestAppContext) {
+    let (win, rx) = open(cx, Confirm::delete_sound("Boop"));
+    assert!(support::dialog_x_present(cx, win));
+    support::click_dialog_x(cx, win);
+    assert_eq!(rx.try_recv(), Ok(false));
+    assert!(!support::present(cx, win, "confirm-dialog"));
+}
+
 #[gpui_kit::test]
 fn escape_answers_false(cx: &mut TestAppContext) {
     let (win, rx) = open(cx, Confirm::delete_sound("Boop"));

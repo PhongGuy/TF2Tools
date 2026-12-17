@@ -32,7 +32,8 @@ use tf2tools_core::{
 };
 
 use super::common::{
-    ORANGE_500, SM_ICON_PX, badge_of, card_frame, needs_tf2, no_tf2_notice, styled_tag_button,
+    ORANGE_500, SM_ICON_PX, badge_of, card_frame, library_empty_state, needs_tf2, no_tf2_notice,
+    styled_tag_button,
 };
 use crate::activity;
 use crate::font_check::FontCheckSession;
@@ -57,7 +58,7 @@ use crate::remote_images::{ImageKey, RemoteImage, RemoteImages, local_image_url}
 use crate::services::{OpError, Services, Tf2State, require_tf2, run_blocking, tf2_state};
 use crate::shell::CONTENT_PADDING;
 use crate::shell::confirm::{Confirm, confirm};
-use crate::shell::external_huds::{ExternalPlan, HudAction, check_external};
+use crate::shell::external_huds::{ExternalAnswer, ExternalPlan, HudAction, check_external};
 use crate::shell::font_check::ask_about_fonts;
 use crate::shell::route::{NavigateTo, Page};
 use crate::shell::toast::{ToastKind, error_label, toast, toast_error};
@@ -78,6 +79,11 @@ use crate::widgets::{clamp_lines, label_or_named, labelled};
 const CARD_TEXT_HEIGHT: Pixels = px(136.);
 // The Install label's room beside Copy and Delete on a two-column card at 800 px.
 const INSTALL_LABEL_BUDGET: Pixels = px(60.);
+// Below this card width the name cannot share a row with the link, profile menu and badge.
+const ROOMY_CARD: Pixels = px(240.);
+// The marks' own row on a narrow card, and the gap under it.
+const NARROW_MARKS_ROW: Pixels = px(32.);
+const NARROW_MARKS_GAP: Pixels = px(4.);
 // Room for up to three lines of the note that a copy's newer version is in the HUD Store.
 const STORE_NOTE_HEIGHT: Pixels = px(48.);
 /// Edit's tooltip while another HUD action runs.
@@ -131,6 +137,8 @@ enum Busy {
     Update(String),
     /// Keyed by the folder name of the HUD being put in a profile.
     AddToProfile(String),
+    /// Copying the outside HUD in TF2 into the library.
+    Keep,
 }
 
 /// Whether this session's GameBanana HUD check has started.
@@ -826,6 +834,15 @@ impl HudsPage {
         );
     }
 
+    // Copies the outside HUD in `folder` into the library and leaves TF2 as it is.
+    fn keep(&mut self, folder: String, window: &mut Window, cx: &mut Context<Self>) {
+        let tf2 = match require_tf2(cx) {
+            Ok(tf2) => tf2,
+            Err(err) => return toast_error(window, cx, &err),
+        };
+        self.run(Busy::Keep, move |s| keep_job(s, &tf2, &folder), cx, None);
+    }
+
     // Asks first; only a confirmed answer deletes, and a dialog closed unanswered counts as no.
     // An answer that lands after the page was dropped deletes nothing.
     fn delete(&mut self, hud: &HudEntry, window: &mut Window, cx: &mut Context<Self>) {
@@ -1204,6 +1221,25 @@ fn hud_import_job(s: &Services, path: &Path) -> Result<Done, OpError> {
     Ok((ToastKind::Success, tr!("huds.toast.imported"), added.into()))
 }
 
+// Keeps the outside HUD in `folder` as the keep question's Keep would, activity row included.
+fn keep_job(s: &Services, tf2: &Tf2Install, folder: &str) -> Result<Done, OpError> {
+    let failed = || tr!("huds.error.keep_failed");
+    let mut huds =
+        (s.library.external_huds(tf2)).map_err(|e| describe_library(&e).into_op(failed()))?;
+    huds.retain(|hud| hud.folder_name() == folder);
+    // A card drawn before the folder left TF2 has nothing to copy, so it must not report a keep.
+    let Some(name) = huds.first().map(|hud| hud.name().to_owned()) else {
+        return Err(OpError::core(failed(), tr!("messages.huds.keep_gone")));
+    };
+    let plan = ExternalPlan::from_answer(ExternalAnswer::Keep, huds).unwrap_or_default();
+    plan.prepare(s, tf2, failed())?;
+    Ok((
+        ToastKind::Success,
+        tr!("huds.toast.kept", name = name),
+        "".into(),
+    ))
+}
+
 // Puts downloaded HUD `new` in place of `old`: installed when `old` was, then `old` deleted.
 // While `old` still exists a failed install keeps it; a download over `old`'s folder has
 // already replaced its row, so a failed install there only warns.
@@ -1252,6 +1288,8 @@ type AfterRun = Box<dyn FnOnce(&mut Window, &mut App)>;
 /// What the installed card shows: the one HUD in tf/custom, read from the last scan.
 struct Installed {
     name: String,
+    /// Its folder under `tf/custom`.
+    folder: String,
     managed: bool,
     /// The library's entry and whether it opens as it is; None for a hand-placed folder.
     entry: Option<(HudEntry, bool)>,
@@ -1271,6 +1309,7 @@ impl HudsPage {
         let name = entry.map_or(folder.as_str(), HudEntry::name);
         Some(Installed {
             name: name.to_owned(),
+            folder: folder.clone(),
             managed: managed_id.is_some(),
             entry: entry.map(|h| (h.clone(), self.made.contains(h.folder_name()))),
         })
@@ -1368,6 +1407,24 @@ fn installed_card(
             .disabled(busy.is_some() && !copying)
             .on_click(cx.listener(move |page, _, _, cx| page.edit_installed(&entry, made, cx)))
     });
+    // An outside HUD can be kept in the library where it stands; once kept it reads Managed.
+    let keep = (!hud.managed).then(|| {
+        let folder = hud.folder.clone();
+        needs_tf2(
+            Button::new(ids::HUDS_INSTALLED_KEEP)
+                .outline()
+                .px(SM_ICON_PX)
+                .icon(IconName::Save)
+                .label(tr!("huds.button.keep"))
+                .tooltip(tr!("external_huds.dialog.keep"))
+                .loading(busy == Some(&Busy::Keep))
+                .disabled(busy.is_some())
+                .on_click(
+                    cx.listener(move |page, _, window, cx| page.keep(folder.clone(), window, cx)),
+                ),
+            has_tf2,
+        )
+    });
     card_frame(cx)
         .id(ids::HUDS_INSTALLED)
         .test_support()
@@ -1392,19 +1449,23 @@ fn installed_card(
                                 .child(badge_of(ids::HUDS_INSTALLED_BADGE, badge, border, text)),
                         )
                         .child(
-                            h_flex().gap_2().children(edit).child(needs_tf2(
-                                Button::new(ids::HUDS_UNINSTALL)
-                                    .outline()
-                                    .px(SM_ICON_PX)
-                                    .icon(IconName::Unplug)
-                                    .label(tr!("huds.button.uninstall"))
-                                    .loading(busy == Some(&Busy::Uninstall))
-                                    .disabled(busy.is_some_and(|b| *b != Busy::Uninstall))
-                                    .on_click(cx.listener(|page, _, window, cx| {
-                                        page.uninstall(None, window, cx)
-                                    })),
-                                has_tf2,
-                            )),
+                            h_flex()
+                                .gap_2()
+                                .children(edit)
+                                .children(keep)
+                                .child(needs_tf2(
+                                    Button::new(ids::HUDS_UNINSTALL)
+                                        .outline()
+                                        .px(SM_ICON_PX)
+                                        .icon(IconName::Unplug)
+                                        .label(tr!("huds.button.uninstall"))
+                                        .loading(busy == Some(&Busy::Uninstall))
+                                        .disabled(busy.is_some_and(|b| *b != Busy::Uninstall))
+                                        .on_click(cx.listener(|page, _, window, cx| {
+                                            page.uninstall(None, window, cx)
+                                        })),
+                                    has_tf2,
+                                )),
                         ),
                 )
                 .child(labelled(
@@ -1889,6 +1950,8 @@ struct CardState<'a> {
     active: bool,
     /// Some card in the grid has a picture, so every card keeps the picture area.
     pictured: bool,
+    /// The card is too narrow for the name beside its marks, so the marks take their own row.
+    narrow: bool,
 }
 
 // v5's Store badge links to the HUD Store: a click there opens this HUD's detail over the
@@ -1959,6 +2022,7 @@ fn hud_card(
         detail,
         active,
         pictured,
+        narrow,
     } = state;
     let folder = hud.folder_name();
     let badge = source_badge(hud, detail, page, window, cx);
@@ -2048,7 +2112,10 @@ fn hud_card(
             labelled(
                 byline,
                 ids::hud_author(folder),
-                tr!("huds.card.by", author = hud.author()),
+                tr!(
+                    "huds.card.by",
+                    author = crate::i18n::format::credit(hud.author())
+                ),
             )
         }),
     };
@@ -2062,40 +2129,48 @@ fn hud_card(
         .flex_col()
         .overflow_hidden()
         .children(pictured.then(|| screenshot(hud, url, steps, page, cx)))
-        .child(
-            h_flex()
-                .px_6()
-                .pt_6()
-                .gap_2()
-                .items_start()
-                .justify_between()
-                .child(
-                    v_flex()
-                        .min_w_0()
-                        .child(hud_title(hud))
-                        .children(author)
-                        .children(store_note)
-                        .children(update_mark),
-                )
-                // The page link and "Add to profile" sit by the badge, since the action row is
-                // full on a narrow card; the row keeps to the top so every badge sits alike.
-                .child(
-                    h_flex()
-                        .flex_none()
-                        .items_center()
-                        .gap_1()
-                        .children(page_url.map(|url| {
-                            let url = url.to_owned();
-                            Button::new(ids::hud_visit(folder))
-                                .ghost()
-                                .icon(IconName::ExternalLink)
-                                .named(tr!("huds.button.visit"))
-                                .on_click(move |_, _, cx| cx.open_url(&url))
-                        }))
-                        .child(add_to_profile_button(hud, busy, page))
-                        .child(badge),
-                ),
-        )
+        .child({
+            let text = v_flex()
+                .min_w_0()
+                .child(hud_title(hud))
+                .children(author)
+                .children(store_note)
+                .children(update_mark);
+            // The page link and "Add to profile" sit by the badge, since the action row is
+            // full on a narrow card; the row keeps to the top so every badge sits alike.
+            let marks = h_flex()
+                .flex_none()
+                .items_center()
+                .gap_1()
+                .children(page_url.map(|url| {
+                    let url = url.to_owned();
+                    Button::new(ids::hud_visit(folder))
+                        .ghost()
+                        .icon(IconName::ExternalLink)
+                        .named(tr!("huds.button.visit"))
+                        .on_click(move |_, _, cx| cx.open_url(&url))
+                }))
+                .child(add_to_profile_button(hud, busy, page))
+                .child(badge);
+            // A narrow card gives the name the whole width and puts the marks on a row above.
+            if narrow {
+                v_flex()
+                    .px_6()
+                    .pt_6()
+                    .gap(NARROW_MARKS_GAP)
+                    .child(marks.h(NARROW_MARKS_ROW).justify_end())
+                    .child(text)
+            } else {
+                h_flex()
+                    .px_6()
+                    .pt_6()
+                    .gap_2()
+                    .items_start()
+                    .justify_between()
+                    .child(text)
+                    .child(marks)
+            }
+        })
         .child(
             h_flex()
                 .mt_auto()
@@ -2233,38 +2308,8 @@ fn empty_library(searching: bool, actions: Option<AnyElement>, cx: &App) -> AnyE
             tr!("huds.empty.body"),
         )
     };
-    let muted = cx.theme().muted_foreground;
-    card_frame(cx)
-        .py_6()
-        .child(
-            v_flex().items_center().px_6().py_8().child(
-                v_flex()
-                    .items_center()
-                    .py_12()
-                    .child(
-                        Icon::new(IconName::PackageOpen)
-                            .with_size(Size::Size(px(48.)))
-                            .text_color(muted)
-                            .mb_4(),
-                    )
-                    .child(labelled(
-                        div().text_lg().font_weight(FontWeight::SEMIBOLD),
-                        id,
-                        title,
-                    ))
-                    .child(
-                        div()
-                            .mt_1()
-                            .max_w(px(384.))
-                            .text_sm()
-                            .text_center()
-                            .text_color(muted)
-                            .child(description),
-                    )
-                    .children(actions.map(|row| div().mt_4().child(row))),
-            ),
-        )
-        .into_any_element()
+    let icon = IconName::PackageOpen;
+    library_empty_state(id, icon, title, Some(description), actions, cx)
 }
 
 impl HudsPage {
@@ -2324,7 +2369,12 @@ impl HudsPage {
                     px(0.)
                 };
                 let note = if any_note { STORE_NOTE_HEIGHT } else { px(0.) };
-                image + CARD_TEXT_HEIGHT + note
+                let marks = if width < ROOMY_CARD {
+                    NARROW_MARKS_ROW + NARROW_MARKS_GAP
+                } else {
+                    px(0.)
+                };
+                image + CARD_TEXT_HEIGHT + note + marks
             };
             let (busy, page) = (self.busy.clone(), cx.entity().downgrade());
             let active = match &self.status {
@@ -2346,7 +2396,7 @@ impl HudsPage {
             );
             Some(
                 self.grid
-                    .render_sized(shown.len(), height, move |ix, window, cx| {
+                    .render_cells(shown.len(), height, move |ix, width, window, cx| {
                         let hud = &huds[shown[ix]];
                         let folder = hud.folder_name();
                         let state = CardState {
@@ -2361,6 +2411,7 @@ impl HudsPage {
                             detail: details.get(folder),
                             active: active.as_ref() == Some(hud.id()),
                             pictured: any_picture,
+                            narrow: width < ROOMY_CARD,
                         };
                         hud_card(hud, state, busy.as_ref(), &page, window, cx)
                     }),

@@ -27,6 +27,7 @@ settings:
     title: "语言"
     description: "TF2Tools 显示文字所用的语言"
     note: "TF2Tools 尚未翻译的部分将以英文显示。"
+    preview: "%{name}（预览）"
   app_updates:
     title: "应用更新"
     version: "当前版本：v%{version}"
@@ -46,6 +47,9 @@ settings:
     hours: { other: "%{count} 小时" }
     days: { other: "%{count} 天" }
     days_hours: "%{days}天%{hours}小时"
+  mature:
+    title: "成人内容"
+    description: "GameBanana 标记为成人内容的插件"
   addons:
     mature: "显示成人插件"
   storage:
@@ -304,6 +308,7 @@ common:
     progress_no_total: "正在下载… %{done}"
   duration:
     played_minutes: "%{minutes}分钟"
+    played_under_minute: "<1分钟"
     played_hours_minutes: "%{hours}小时%{minutes}分"
     minutes: "%{minutes}分钟"
     hours: "%{hours}小时"
@@ -331,7 +336,7 @@ addon_store:
     outdated: "已过时"
   badge:
     update: "更新"
-    installed: "已安装"
+    installed: "已在 TF2 中"
   info: "这些插件搭配已安装的 mastercomfig 预设效果最佳。先将插件下载到库中，再在插件页面安装。"
   heading: "mastercomfig 性能与易用性插件"
   no_tf2: "请在设置中指定 TF2 文件夹以安装插件。"
@@ -490,6 +495,7 @@ sound_store:
   pack:
     choose: "选择音效"
     description: "试听 %{file} 中的任意音效，然后挑选要添加的音效。"
+    description_no_play: "挑选 %{file} 中要添加的音效。"
     download: "下载所选（%{count}）"
     in_library_part: "库中已有 %{held}/%{total} 个"
     select_all: "全选"
@@ -726,12 +732,12 @@ maps:
     none: "还没有地图。点击“刷新”从 serveme.tf 获取列表。"
     no_match: "没有符合搜索的地图"
   badge:
-    downloaded: "已下载"
-    in_game: "TF2 中已有"
+    downloaded: "已在 TF2 中"
+    in_game: "已在 TF2 中"
     gone: "已不在 GameBanana 上"
-    not_installed: "未安装"
+    not_installed: "不在 TF2 中"
     update: "更新"
-    installed: "已安装"
+    installed: "已在 TF2 中"
   button:
     refresh: "刷新"
     refreshing: "正在刷新…"
@@ -755,7 +761,7 @@ maps:
       newest: "最新"
     show:
       all: "全部地图"
-      installed: "已安装"
+      installed: "已在 TF2 中"
     hint:
       search: "试试其他搜索词。"
       gamemode: "试试其他游戏模式。"
@@ -1013,7 +1019,7 @@ crosshairs_page:
       named: "应用到所有兵种的%{slot}武器"
     default: "默认"
     mixed: "混合"
-    not_in_tf2: "未写入 TF2"
+    not_in_tf2: "不在 TF2 中"
     legend_not_in_tf2: "尚未写入 TF2。在你下次更改前，TF2 会保留这些武器原来的准星"
   details:
     title:
@@ -1199,8 +1205,9 @@ huds:
     visit: "访问页面"
     delete: "从库中删除"
     install: "安装"
-    installed: "已安装"
+    installed: "已在 TF2 中"
     add_to_profile: "添加到配置文件"
+    keep: "保留副本"
   card:
     update_available: "有可用更新"
     copy_of: "%{base} 的副本"
@@ -1228,6 +1235,9 @@ huds:
     installed: "%{name} 已安装"
     active: "%{name} 现已启用"
     blocked: "custom 文件夹中已有名为 %{blocked} 的文件夹，此 HUD 的部分内容可能无法显示。请移动或重命名该文件夹，然后重新安装。"
+    kept: "%{name} 已保留在库中"
+  error:
+    keep_failed: "无法保留副本"
   activity:
     imported: "已导入 HUD：%{name}"
     uninstalled: "已从 TF2 移除 HUD：%{name}"
@@ -1269,7 +1279,7 @@ sounds:
     removed_hitsound: "已移除在 TF2Tools 之外添加的命中音效，未保留副本"
     removed_killsound: "已移除在 TF2Tools 之外添加的击杀音效，未保留副本"
   badge:
-    installed: "已安装"
+    installed: "已在 TF2 中"
     none: "无"
   button:
     play: "播放"
@@ -1285,6 +1295,7 @@ sounds:
     add_to_profile: "添加到配置文件"
     add: "添加音效"
     importing: "正在导入…"
+    browse_store: "浏览商店"
   menu:
     hitsound_in: "作为命中音效加入"
     killsound_in: "作为击杀音效加入"
@@ -1320,7 +1331,7 @@ addons:
   no_tf2: "请在设置中指定 TF2 文件夹以管理插件。"
   count:
     none: "库中没有插件"
-    some: "库中 %{library} 个，已安装 %{installed} 个"
+    some: "库中 %{library} 个，TF2 中 %{installed} 个"
   heading:
     installed: "已安装的插件"
     library: "我的库"
@@ -1349,7 +1360,7 @@ addons:
   badge:
     gone: "已不在 GameBanana 上"
     update_available: "有可用更新"
-    not_installed: "未安装"
+    not_installed: "不在 TF2 中"
   card:
     by: "作者：%{author}"
   toast:
@@ -1444,6 +1455,7 @@ widgets:
     addons: "正在从 GameBanana 同步插件…"
     addons_part: "正在从 GameBanana 同步插件：%{section}，第 %{step}/%{steps} 个分区…"
     partial: "尚未加载全部物品。"
+    count: "已检查 %{done} / %{total}"
   store_error:
     retry: "重试"
 
@@ -1554,7 +1566,7 @@ hud_maker:
     misfits: { other: "%{count} 个选项不适用于此版本的 HUD。" }
     restart: "重启 TF2 后生效。"
     already_on: "此 HUD 本身已具备此效果。"
-    get_viewmodels: "请先从插件商店获取 Transparent Viewmodels。"
+    viewmodels_store: "前往插件商店获取"
     needs_viewmodels: "需要 Transparent Viewmodels。请从插件商店获取，然后在选项末尾启用它。"
     turn_on_viewmodels: "需要在选项末尾启用透明视图模型。"
     no_tf2: "未找到 TF2。请在设置中指定 TF2 文件夹，才能使用透明视图模型。"
@@ -2946,6 +2958,7 @@ messages:
     unknown_section: "TF2Tools 无法判断此插件应放在哪里。请将其移除，然后从插件商店重新安装。"
   huds:
     download_gone: "此 HUD 已不在 HUD 商店中。"
+    keep_gone: "此 HUD 已不在 TF2 中。"
   maps:
     read: "TF2Tools 无法读取其地图列表。请重启 TF2Tools，然后重试。"
   logs_tf:
@@ -3162,15 +3175,17 @@ header:
   badge:
     connected: "TF2 已连接"
     missing: "未找到 TF2"
+    connected_tip: "已在 %{path} 找到 TF2。TF2Tools 会安装到其 tf/custom 文件夹。"
+    missing_tip: "TF2Tools 找不到 TF2。请在设置中指定其文件夹。"
   sync:
     curated: "正在同步精选 HUD…"
     progress:
-      sounds: "正在同步音效：%{done} / %{total}"
-      crosshairs: "正在同步准星：%{done} / %{total}"
-      gamebanana_huds: "正在同步 GameBanana HUD：%{done} / %{total}"
-      addons: "正在同步 mastercomfig 插件：%{done} / %{total}"
-      gamebanana_addons: "正在同步 GameBanana 插件：%{done} / %{total}"
-      gamebanana_maps: "正在同步 GameBanana 地图：%{done} / %{total}"
+      sounds: "正在同步音效：已检查 %{done} / %{total}"
+      crosshairs: "正在同步准星：已检查 %{done} / %{total}"
+      gamebanana_huds: "正在同步 GameBanana HUD：已检查 %{done} / %{total}"
+      addons: "正在同步 mastercomfig 插件：已检查 %{done} / %{total}"
+      gamebanana_addons: "正在同步 GameBanana 插件：已检查 %{done} / %{total}"
+      gamebanana_maps: "正在同步 GameBanana 地图：已检查 %{done} / %{total}"
     starting:
       sounds: "正在同步音效…"
       crosshairs: "正在同步准星…"

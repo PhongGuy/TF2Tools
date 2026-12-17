@@ -59,7 +59,7 @@ fn a_running_kind_shows_its_ring_with_fetched_over_total(cx: &mut TestAppContext
     support::next_repaint(cx);
     assert_eq!(
         support::label_of(cx, s.win, ids::sync_ring(StoreKind::Sounds)).as_deref(),
-        Some("Syncing Sounds: 120 / 1000")
+        Some("Syncing Sounds: 120 of 1000 checked")
     );
     start(cx, &hub, StoreKind::Addons);
     let addons = runs.try_recv().unwrap();
@@ -67,7 +67,7 @@ fn a_running_kind_shows_its_ring_with_fetched_over_total(cx: &mut TestAppContext
     support::next_repaint(cx);
     assert_eq!(
         support::label_of(cx, s.win, ids::sync_ring(StoreKind::Addons)).as_deref(),
-        Some("Syncing mastercomfig add-ons: 2 / 9")
+        Some("Syncing mastercomfig add-ons: 2 of 9 checked")
     );
 }
 
@@ -100,8 +100,8 @@ fn maps_and_gamebanana_addon_syncs_show_rings(cx: &mut TestAppContext) {
     map_run.report(3, 40);
     addon_run.report(3, 40);
     for (row, want) in [
-        (GB_MAPS, "Syncing GameBanana maps: 3 / 40"),
-        (GB_ADDONS, "Syncing GameBanana add-ons: 3 / 40"),
+        (GB_MAPS, "Syncing GameBanana maps: 3 of 40 checked"),
+        (GB_ADDONS, "Syncing GameBanana add-ons: 3 of 40 checked"),
     ] {
         support::wait_hub(cx, want, |cx| {
             support::label_of(cx, s.win, row_ring(row)).as_deref() == Some(want)

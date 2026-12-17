@@ -29,6 +29,10 @@ use crate::widgets::labelled;
 /// clear of the player and one toast lifted over it.
 pub const PLAYER_CLEARANCE: Pixels = px(152.);
 
+// Below this window width the idle player takes `IDLE_NARROW_WIDTH`, not v5's 288 px.
+const NARROW_WINDOW: Pixels = px(1100.);
+const IDLE_NARROW_WIDTH: Pixels = px(176.);
+
 /// What the floating player shows while a sound plays; `key` tells two sounds apart.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NowPlaying {
@@ -310,7 +314,7 @@ const PLAYER_PRIORITY: usize = 1;
 
 impl Render for Player {
     // v5's SoundPreviewPlayer: a card pinned bottom right, the playing sound over the volume row.
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme();
         let muted = theme.muted_foreground;
         let volume = self.shared.read(cx).get().get();
@@ -375,7 +379,15 @@ impl Render for Player {
             .absolute()
             .bottom(px(16.))
             .right(px(16.))
-            .w(px(288.))
+            // With nothing playing in a narrow window the volume row shrinks, so it covers
+            // less of the cards under it.
+            .w(
+                if playing.is_none() && window.viewport_size().width < NARROW_WINDOW {
+                    IDLE_NARROW_WIDTH
+                } else {
+                    px(288.)
+                },
+            )
             .p_3()
             .rounded(theme.radius_lg)
             .border_1()
