@@ -306,6 +306,58 @@ fn mirror_moves_the_part_to_the_other_side_as_one_step(cx: &mut TestAppContext) 
     assert_eq!(part_x(cx, &page, MEDIC), 875);
 }
 
+// Mirror and Match size carry the outline of the panel's other small buttons, at their height.
+#[gpui_kit::test]
+fn mirror_and_match_size_draw_as_the_panels_outline_buttons(cx: &mut TestAppContext) {
+    let (_env, s, page) = opened(cx);
+    pick_screen(cx, &s, 220., 947.);
+    assert_eq!(selection(cx, &page).as_deref(), Some(HV));
+    // Each button is wheeled into the panel's view first, since only a painted one has an outline.
+    let mut seen = Vec::new();
+    for id in [
+        ids::HUD_MAKER_MIRROR,
+        ids::HUD_MAKER_MATCH_SIZE,
+        ids::HUD_MAKER_FORWARD,
+        ids::HUD_MAKER_BACKWARD,
+        ids::HUD_MAKER_ADD_PART,
+    ] {
+        show_in_panel(cx, &s, id);
+        let height = support::bounds_of(cx, s.win, id).unwrap().size.height;
+        let outlined = !support::graphics::borders_at(cx, &s, id).is_empty();
+        seen.push((id, height, outlined));
+    }
+    let reference = seen.last().unwrap().1;
+    for (id, height, outlined) in &seen {
+        assert_eq!(*height, reference, "{id} is not as tall as Add: {seen:?}");
+        assert!(outlined, "{id} draws no outline: {seen:?}");
+    }
+}
+
+/// Wheels the side panel down until `id` is wholly in its view.
+fn show_in_panel(cx: &mut TestAppContext, s: &support::ShellWindow, id: &'static str) {
+    for _ in 0..40 {
+        let seen = cx
+            .update_window(s.win, |_, w, _| {
+                let body = w.try_find(ids::HUD_MAKER_PANEL_BODY).map(|b| b.bounds());
+                w.try_find(id).is_some_and(|e| {
+                    let b = e.bounds();
+                    e.visible() && body.is_none_or(|body| b.bottom() < body.bottom())
+                })
+            })
+            .unwrap();
+        if seen {
+            return;
+        }
+        let down = gpui_kit::ScrollDelta::Lines(point(0., -3.));
+        cx.update_window(s.win, |_, w, cx| {
+            w.scroll(ids::HUD_MAKER_PANEL_BODY, down, cx)
+        })
+        .unwrap();
+        support::settle(cx, s.win);
+    }
+    panic!("{id} never showed in the panel");
+}
+
 #[gpui_kit::test]
 fn match_size_copies_the_next_clicked_parts_size(cx: &mut TestAppContext) {
     let (_env, s, page) = opened(cx);

@@ -1188,7 +1188,7 @@ impl HudMakerPage {
             _ => mirror_place_tip(),
         };
         let button = Button::new(ids::HUD_MAKER_MIRROR)
-            .ghost()
+            .outline()
             .xsmall()
             .label(tr!("hud_maker.panel.mirror"))
             .disabled(!caps.mirror())
@@ -1534,7 +1534,7 @@ impl HudMakerPage {
     fn match_size_button(&self, cx: &mut Context<Self>) -> AnyElement {
         let picking = self.matching_size;
         let button = Button::new(ids::HUD_MAKER_MATCH_SIZE)
-            .ghost()
+            .outline()
             .xsmall()
             .label(if picking {
                 tr!("hud_maker.panel.pick_part")
