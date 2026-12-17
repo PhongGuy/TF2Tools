@@ -59,7 +59,8 @@ impl StoreHeader {
         self
     }
 
-    /// The result count, at the search row's right edge.
+    /// The result count, at the search row's right edge; straight after the search box when
+    /// Sort and the actions share that row.
     pub fn count(mut self, el: impl IntoElement) -> Self {
         self.count = Some(el.into_any_element());
         self
@@ -71,13 +72,14 @@ impl StoreHeader {
         self
     }
 
-    /// The Sort control, at the filter row's right.
+    /// The Sort control, at the filter row's right; at the search row's right instead when the
+    /// search box has no Favorites or chips after it.
     pub fn sort(mut self, el: impl IntoElement) -> Self {
         self.sort = Some(el.into_any_element());
         self
     }
 
-    /// One action button, after Sort at the filter row's right edge.
+    /// One action button, after Sort at the right edge of whichever row holds Sort.
     pub fn action(mut self, el: impl IntoElement) -> Self {
         self.actions.push(el.into_any_element());
         self

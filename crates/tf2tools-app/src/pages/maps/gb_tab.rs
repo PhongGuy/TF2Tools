@@ -928,8 +928,8 @@ impl GbMapsTab {
         images.update(cx, |images, cx| images.want(&self.viewer, keys, cx));
     }
 
-    // The shared store header: the banner, the search box, then the gamemode and Show Selects
-    // with Sort at the right. Maps have no Favorites filter.
+    // The shared store header: the banner, the search box with Sort ending its row, then the
+    // gamemode and Show Selects below. Maps have no Favorites filter.
     fn toolbar(&self, cx: &App) -> StoreHeader {
         let muted = cx.theme().muted_foreground;
         let select = |id: &'static str, width: f32, state: AnyElement| {

@@ -1335,6 +1335,7 @@ impl Render for StoreGrid {
             .w_full()
             .map(fill)
             .gap_6()
+            // A grid drawn without a page header around it brings its own controls.
             .when(!self.config.external_toolbar, |this| {
                 this.child(self.header(window, cx))
             })

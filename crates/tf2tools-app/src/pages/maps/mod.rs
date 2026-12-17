@@ -689,8 +689,8 @@ impl MapsPage {
         .detach();
     }
 
-    // serveme.tf's list in the shared store header: search and the count, then Sort and
-    // Refresh at the right of the next row.
+    // serveme.tf's list in the shared store header: search and the count, with Sort and
+    // Refresh ending the same row at its right edge.
     fn toolbar(&self, cx: &mut Context<Self>) -> StoreHeader {
         let theme = cx.theme();
         let muted = theme.muted_foreground;

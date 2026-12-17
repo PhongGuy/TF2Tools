@@ -115,7 +115,7 @@ fn the_search_row_sits_above_the_categories_and_sort(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn a_category_pill_filters_the_grid(cx: &mut TestAppContext) {
+fn a_category_button_filters_the_grid(cx: &mut TestAppContext) {
     let env = support::env();
     let server = support::StoreServer::start();
     let w = support::sound_store_window(cx, &env, &server, seed);
@@ -397,7 +397,7 @@ fn the_play_button_sits_at_the_top_of_the_name_row_like_v5(cx: &mut TestAppConte
     assert_eq!(play.top(), name.top(), "{play:?} {name:?}");
 }
 
-fn pill_selected(
+fn category_pressed(
     cx: &mut TestAppContext,
     win: gpui_kit::AnyWindowHandle,
     slug: &str,
@@ -430,18 +430,18 @@ fn the_category_buttons_are_36_px_and_keep_their_selection(cx: &mut TestAppConte
     let server = support::StoreServer::start();
     let w = support::sound_store_window(cx, &env, &server, seed);
     for slug in ["all", "hitsound", "killsound"] {
-        let pill = support::bounds_of(cx, w.win, ids::store_category(slug)).expect(slug);
-        assert_eq!(pill.size.height, gpui_kit::px(36.), "{slug}");
+        let button = support::bounds_of(cx, w.win, ids::store_category(slug)).expect(slug);
+        assert_eq!(button.size.height, gpui_kit::px(36.), "{slug}");
     }
     assert_eq!(
         support::label_of(cx, w.win, ids::store_category("killsound")).as_deref(),
         Some("Killsounds")
     );
-    assert_eq!(pill_selected(cx, w.win, "all"), Some(true));
-    assert_eq!(pill_selected(cx, w.win, "killsound"), Some(false));
+    assert_eq!(category_pressed(cx, w.win, "all"), Some(true));
+    assert_eq!(category_pressed(cx, w.win, "killsound"), Some(false));
     support::click_id(cx, w.win, ids::store_category("killsound"));
-    assert_eq!(pill_selected(cx, w.win, "killsound"), Some(true));
-    assert_eq!(pill_selected(cx, w.win, "all"), Some(false));
+    assert_eq!(category_pressed(cx, w.win, "killsound"), Some(true));
+    assert_eq!(category_pressed(cx, w.win, "all"), Some(false));
     assert_eq!(
         cx.update(|cx| w.page.read(cx).category()),
         Category::Killsounds

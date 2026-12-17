@@ -428,7 +428,8 @@ fn the_serveme_toolbar_is_one_row(cx: &mut TestAppContext) {
     assert!(!support::present(cx, s.win, ids::STORE_HEADER_FILTERS));
 }
 
-// At 800x600 the search box gives up width first; whatever wraps stays inside the header.
+// At 800x600 this pins containment only: every control stays inside the header and the search
+// box keeps its 160 px minimum. It does not pin how many rows the toolbar takes.
 #[gpui_kit::test]
 fn at_800_by_600_the_serveme_toolbar_stays_inside_the_page(cx: &mut TestAppContext) {
     let env = support::env();
