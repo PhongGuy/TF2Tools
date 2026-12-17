@@ -212,9 +212,10 @@ impl DemosTfPage {
         self.feed.is_loading()
     }
 
-    /// How long the page in flight has been loading.
+    /// How long the page in flight has been loading; nothing when none is.
     pub fn loading_waited(&self, cx: &App) -> std::time::Duration {
         self.loading_since
+            .filter(|_| self.feed.is_loading())
             .map(|since| {
                 cx.background_executor()
                     .now()
@@ -223,9 +224,14 @@ impl DemosTfPage {
             .unwrap_or_default()
     }
 
-    /// How many raw pages the page in flight has read, past ones the format filter emptied.
+    /// How many raw pages the page in flight has read, past ones the format filter emptied;
+    /// one when none is in flight.
     pub fn loading_pages(&self) -> usize {
-        self.pages_read
+        if self.feed.is_loading() {
+            self.pages_read
+        } else {
+            1
+        }
     }
 
     /// The list's scroll state.

@@ -892,6 +892,10 @@ fn a_demo_is_saved_under_its_own_name() {
         format!("auto-{stamp}.dem")
     );
     assert_eq!(demo_file_name("pug_final.dem", 7, time), "pug_final.dem");
+    assert_eq!(
+        demo_file_name("ñame-20261121-2109.dem", 7, time),
+        format!("ñame-{stamp}.dem")
+    );
     assert_eq!(demo_file_name("a/b:c.dem", 7, time), "a_b_c.dem");
     assert_eq!(demo_file_name("", 7, time), "demo_7.dem");
     assert_eq!(demo_file_name(".dem", 7, time), "demo_7.dem");

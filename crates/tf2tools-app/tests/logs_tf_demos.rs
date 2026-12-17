@@ -13,9 +13,9 @@ use tf2tools_app::shell::route::Page;
 
 use crate::support;
 use crate::support::logstf::{
-    ARIE, DEMO_ID, DEMO_NAME, DEMO_ROUTE, Gate, assert_footer_fits, demo_footer_at_800, expanded,
-    mount_held, mount_switched, open_log, open_page, requests_to, scroll_to_in_log, serve_two_logs,
-    SIXES_DATE, serve_two_logs_dated, shell_with_demos, sixes_list, sixes_list_at, unix_now,
+    ARIE, DEMO_ID, DEMO_NAME, DEMO_ROUTE, Gate, SIXES_DATE, assert_footer_fits, demo_footer_at_800,
+    expanded, mount_held, mount_switched, open_log, open_page, requests_to, scroll_to_in_log,
+    serve_two_logs, serve_two_logs_dated, shell_with_demos, sixes_list, sixes_list_at, unix_now,
 };
 use wiremock::ResponseTemplate;
 
