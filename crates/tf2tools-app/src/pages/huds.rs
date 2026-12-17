@@ -26,9 +26,10 @@ use gpui_kit::{
 };
 
 use tf2tools_core::{
-    CopyUpdate, DownloadUpdate, DraftItem, GbId, HudEntry, HudId, HudInstall, HudStatus,
-    LibraryEntry, LibraryError, LogLevel, NewLogEntry, Platform, ProfileDraft, ProfileError,
-    ProfileId, Provenance, SlotMode, StoreFile, StoreItem, StoreItemId, StoreKind, Tf2Install,
+    CopyUpdate, DownloadUpdate, DraftItem, ExternalHud, GbId, HudEntry, HudId, HudInstall,
+    HudStatus, LibraryEntry, LibraryError, LogLevel, NewLogEntry, Platform, ProfileDraft,
+    ProfileError, ProfileId, Provenance, SlotMode, StoreFile, StoreItem, StoreItemId, StoreKind,
+    Tf2Install,
 };
 
 use super::common::{
@@ -58,7 +59,7 @@ use crate::remote_images::{ImageKey, RemoteImage, RemoteImages, local_image_url}
 use crate::services::{OpError, Services, Tf2State, require_tf2, run_blocking, tf2_state};
 use crate::shell::CONTENT_PADDING;
 use crate::shell::confirm::{Confirm, confirm};
-use crate::shell::external_huds::{ExternalPlan, HudAction, check_external};
+use crate::shell::external_huds::{ExternalAnswer, ExternalPlan, HudAction, check_external};
 use crate::shell::font_check::ask_about_fonts;
 use crate::shell::route::{NavigateTo, Page};
 use crate::shell::toast::{ToastKind, error_label, toast, toast_error};
@@ -132,6 +133,8 @@ enum Busy {
     Update(String),
     /// Keyed by the folder name of the HUD being put in a profile.
     AddToProfile(String),
+    /// Copying the outside HUD in TF2 into the library.
+    Keep,
 }
 
 /// Whether this session's GameBanana HUD check has started.
@@ -827,6 +830,15 @@ impl HudsPage {
         );
     }
 
+    // Copies the outside HUD in `folder` into the library and leaves TF2 as it is.
+    fn keep(&mut self, folder: String, window: &mut Window, cx: &mut Context<Self>) {
+        let tf2 = match require_tf2(cx) {
+            Ok(tf2) => tf2,
+            Err(err) => return toast_error(window, cx, &err),
+        };
+        self.run(Busy::Keep, move |s| keep_job(s, &tf2, &folder), cx, None);
+    }
+
     // Asks first; only a confirmed answer deletes, and a dialog closed unanswered counts as no.
     // An answer that lands after the page was dropped deletes nothing.
     fn delete(&mut self, hud: &HudEntry, window: &mut Window, cx: &mut Context<Self>) {
@@ -1205,6 +1217,22 @@ fn hud_import_job(s: &Services, path: &Path) -> Result<Done, OpError> {
     Ok((ToastKind::Success, tr!("huds.toast.imported"), added.into()))
 }
 
+// Keeps the outside HUD in `folder` as the keep question's Keep would, activity row included.
+fn keep_job(s: &Services, tf2: &Tf2Install, folder: &str) -> Result<Done, OpError> {
+    let failed = || tr!("huds.error.keep_failed");
+    let mut huds =
+        (s.library.external_huds(tf2)).map_err(|e| describe_library(&e).into_op(failed()))?;
+    huds.retain(|hud| hud.folder_name() == folder);
+    let name = huds.first().map_or(folder, ExternalHud::name).to_owned();
+    let plan = ExternalPlan::from_answer(ExternalAnswer::Keep, huds).unwrap_or_default();
+    plan.prepare(s, tf2, failed())?;
+    Ok((
+        ToastKind::Success,
+        tr!("huds.toast.kept", name = name),
+        "".into(),
+    ))
+}
+
 // Puts downloaded HUD `new` in place of `old`: installed when `old` was, then `old` deleted.
 // While `old` still exists a failed install keeps it; a download over `old`'s folder has
 // already replaced its row, so a failed install there only warns.
@@ -1253,6 +1281,8 @@ type AfterRun = Box<dyn FnOnce(&mut Window, &mut App)>;
 /// What the installed card shows: the one HUD in tf/custom, read from the last scan.
 struct Installed {
     name: String,
+    /// Its folder under `tf/custom`.
+    folder: String,
     managed: bool,
     /// The library's entry and whether it opens as it is; None for a hand-placed folder.
     entry: Option<(HudEntry, bool)>,
@@ -1272,6 +1302,7 @@ impl HudsPage {
         let name = entry.map_or(folder.as_str(), HudEntry::name);
         Some(Installed {
             name: name.to_owned(),
+            folder: folder.clone(),
             managed: managed_id.is_some(),
             entry: entry.map(|h| (h.clone(), self.made.contains(h.folder_name()))),
         })
@@ -1369,6 +1400,24 @@ fn installed_card(
             .disabled(busy.is_some() && !copying)
             .on_click(cx.listener(move |page, _, _, cx| page.edit_installed(&entry, made, cx)))
     });
+    // An outside HUD can be kept in the library where it stands; once kept it reads Managed.
+    let keep = (!hud.managed).then(|| {
+        let folder = hud.folder.clone();
+        needs_tf2(
+            Button::new(ids::HUDS_INSTALLED_KEEP)
+                .outline()
+                .px(SM_ICON_PX)
+                .icon(IconName::Save)
+                .label(tr!("huds.button.keep"))
+                .tooltip(tr!("external_huds.dialog.keep"))
+                .loading(busy == Some(&Busy::Keep))
+                .disabled(busy.is_some())
+                .on_click(
+                    cx.listener(move |page, _, window, cx| page.keep(folder.clone(), window, cx)),
+                ),
+            has_tf2,
+        )
+    });
     card_frame(cx)
         .id(ids::HUDS_INSTALLED)
         .test_support()
@@ -1393,19 +1442,23 @@ fn installed_card(
                                 .child(badge_of(ids::HUDS_INSTALLED_BADGE, badge, border, text)),
                         )
                         .child(
-                            h_flex().gap_2().children(edit).child(needs_tf2(
-                                Button::new(ids::HUDS_UNINSTALL)
-                                    .outline()
-                                    .px(SM_ICON_PX)
-                                    .icon(IconName::Unplug)
-                                    .label(tr!("huds.button.uninstall"))
-                                    .loading(busy == Some(&Busy::Uninstall))
-                                    .disabled(busy.is_some_and(|b| *b != Busy::Uninstall))
-                                    .on_click(cx.listener(|page, _, window, cx| {
-                                        page.uninstall(None, window, cx)
-                                    })),
-                                has_tf2,
-                            )),
+                            h_flex()
+                                .gap_2()
+                                .children(edit)
+                                .children(keep)
+                                .child(needs_tf2(
+                                    Button::new(ids::HUDS_UNINSTALL)
+                                        .outline()
+                                        .px(SM_ICON_PX)
+                                        .icon(IconName::Unplug)
+                                        .label(tr!("huds.button.uninstall"))
+                                        .loading(busy == Some(&Busy::Uninstall))
+                                        .disabled(busy.is_some_and(|b| *b != Busy::Uninstall))
+                                        .on_click(cx.listener(|page, _, window, cx| {
+                                            page.uninstall(None, window, cx)
+                                        })),
+                                    has_tf2,
+                                )),
                         ),
                 )
                 .child(labelled(

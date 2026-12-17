@@ -1168,6 +1168,7 @@ huds:
     install: "Installieren"
     installed: "Installiert"
     add_to_profile: "Zum Profil hinzufügen"
+    keep: "Kopie behalten"
   card:
     update_available: "Update verfügbar"
     copy_of: "Kopie von %{base}"
@@ -1195,6 +1196,9 @@ huds:
     installed: "%{name} installiert"
     active: "%{name} ist jetzt aktiv"
     blocked: "In deinem custom-Ordner liegt bereits ein Ordner namens %{blocked}, daher werden Teile dieses HUDs eventuell nicht angezeigt. Verschiebe oder benenne diesen Ordner um und installiere erneut."
+    kept: "%{name} in deiner Bibliothek behalten"
+  error:
+    keep_failed: "Kopie konnte nicht behalten werden"
   activity:
     imported: "HUD importiert: %{name}"
     uninstalled: "HUD aus TF2 entfernt: %{name}"

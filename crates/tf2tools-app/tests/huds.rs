@@ -130,6 +130,52 @@ fn a_hand_placed_hud_is_external(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn an_external_hud_can_be_kept_in_the_library(cx: &mut TestAppContext) {
+    let env = support::env();
+    place_external(&env, "myhud");
+    let s = support::shell_window(cx, &env, found(&env));
+    let _page = open_huds(cx, &s);
+    support::click_id(cx, s.win, ids::HUDS_INSTALLED_KEEP);
+    support::wait_real(cx, "the keep toast", |cx| {
+        support::present(cx, s.win, ids::TOAST)
+    });
+    assert_eq!(
+        support::label_of(cx, s.win, ids::TOAST).as_deref(),
+        Some("myhud kept in your library")
+    );
+    let names: Vec<String> = (s.services.library.list_huds().unwrap().iter())
+        .map(|h| h.folder_name().to_owned())
+        .collect();
+    assert_eq!(names, vec!["myhud".to_owned()]);
+    assert!(
+        env.game.join("tf/custom/myhud/info.vdf").exists(),
+        "TF2 keeps it"
+    );
+    let rows = support::log_rows(&s.services);
+    let got: Vec<_> = rows.iter().map(row).collect();
+    assert_eq!(got, [("hud", "import", "Kept HUD in library: myhud")]);
+    support::wait_real(cx, "the card to read Managed", |cx| {
+        support::label_of(cx, s.win, ids::HUDS_INSTALLED_BADGE).as_deref() == Some("Managed")
+    });
+    assert!(!support::present(cx, s.win, ids::HUDS_INSTALLED_KEEP));
+}
+
+#[gpui_kit::test]
+fn a_managed_hud_offers_no_keep_a_copy(cx: &mut TestAppContext) {
+    let env = support::env();
+    let s = support::shell_window(cx, &env, found(&env));
+    let hud = seed(&s.services, &env, "rayshud", Provenance::Local);
+    let tf2 = Tf2Install::from_path(&env.game).unwrap();
+    s.services.library.install_hud(hud.id(), &tf2).unwrap();
+    let _page = revisit(cx, &s);
+    assert_eq!(
+        support::label_of(cx, s.win, ids::HUDS_INSTALLED_BADGE).as_deref(),
+        Some("Managed")
+    );
+    assert!(!support::present(cx, s.win, ids::HUDS_INSTALLED_KEEP));
+}
+
+#[gpui_kit::test]
 fn two_installed_huds_show_the_conflict_box(cx: &mut TestAppContext) {
     let env = support::env();
     place_external(&env, "budhud");

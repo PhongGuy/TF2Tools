@@ -683,6 +683,8 @@ pub const HUDS_INSTALLED_PATH: &str = "huds-installed-path";
 pub const HUDS_UNINSTALL: &str = "huds-uninstall";
 /// The installed card's "Edit" button; opens the HUD, or a copy of it, in the HUD Maker.
 pub const HUDS_INSTALLED_EDIT: &str = "huds-installed-edit";
+/// An outside HUD's "Keep a copy" button; adds it to the library and leaves it in TF2.
+pub const HUDS_INSTALLED_KEEP: &str = "huds-installed-keep";
 /// The warning shown when more than one HUD sits in tf/custom.
 pub const HUDS_CONFLICTS: &str = "huds-conflicts";
 /// Wraps the library search input.

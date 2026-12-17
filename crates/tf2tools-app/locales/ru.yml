@@ -1143,6 +1143,7 @@ huds:
     install: "Установить"
     installed: "Установлен"
     add_to_profile: "Добавить в профиль"
+    keep: "Сохранить копию"
   card:
     update_available: "Доступно обновление"
     copy_of: "Копия %{base}"
@@ -1170,6 +1171,9 @@ huds:
     installed: "%{name} установлен"
     active: "%{name} теперь активен"
     blocked: "В вашей папке custom уже есть папка %{blocked}, поэтому части этого HUD могут не отображаться. Переместите или переименуйте ту папку и установите HUD снова."
+    kept: "%{name} сохранён в вашей библиотеке"
+  error:
+    keep_failed: "Не удалось сохранить копию"
   activity:
     imported: "HUD импортирован: %{name}"
     uninstalled: "HUD убран из TF2: %{name}"

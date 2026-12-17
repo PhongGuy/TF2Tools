@@ -1167,6 +1167,7 @@ huds:
     install: "安装"
     installed: "已安装"
     add_to_profile: "添加到配置文件"
+    keep: "保留副本"
   card:
     update_available: "有可用更新"
     copy_of: "%{base} 的副本"
@@ -1194,6 +1195,9 @@ huds:
     installed: "%{name} 已安装"
     active: "%{name} 现已启用"
     blocked: "custom 文件夹中已有名为 %{blocked} 的文件夹，此 HUD 的部分内容可能无法显示。请移动或重命名该文件夹，然后重新安装。"
+    kept: "%{name} 已保留在库中"
+  error:
+    keep_failed: "无法保留副本"
   activity:
     imported: "已导入 HUD：%{name}"
     uninstalled: "已从 TF2 移除 HUD：%{name}"
