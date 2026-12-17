@@ -26,10 +26,9 @@ use gpui_kit::{
 };
 
 use tf2tools_core::{
-    CopyUpdate, DownloadUpdate, DraftItem, ExternalHud, GbId, HudEntry, HudId, HudInstall,
-    HudStatus, LibraryEntry, LibraryError, LogLevel, NewLogEntry, Platform, ProfileDraft,
-    ProfileError, ProfileId, Provenance, SlotMode, StoreFile, StoreItem, StoreItemId, StoreKind,
-    Tf2Install,
+    CopyUpdate, DownloadUpdate, DraftItem, GbId, HudEntry, HudId, HudInstall, HudStatus,
+    LibraryEntry, LibraryError, LogLevel, NewLogEntry, Platform, ProfileDraft, ProfileError,
+    ProfileId, Provenance, SlotMode, StoreFile, StoreItem, StoreItemId, StoreKind, Tf2Install,
 };
 
 use super::common::{

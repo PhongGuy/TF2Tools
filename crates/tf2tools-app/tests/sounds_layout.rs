@@ -247,8 +247,8 @@ fn an_idle_sounds_page_leaves_no_room_for_the_hidden_player(cx: &mut TestAppCont
         .map(|b| b.bottom())
         .fold(px(0.), Pixels::max);
     assert!(
-        last > px(600.) - PLAYER_CLEARANCE,
-        "the last row ends at {last:?}, above room kept for a hidden player"
+        last > px(600.) - PLAYER_CLEARANCE && last <= px(600.),
+        "the last row ends at {last:?}: above room kept for a hidden player, or off the page"
     );
 }
 

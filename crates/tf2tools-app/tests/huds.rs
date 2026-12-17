@@ -184,7 +184,7 @@ fn keep_a_copy_waits_out_its_own_copy(cx: &mut TestAppContext) {
     place_external(&env, "myhud");
     let s = support::shell_window(cx, &env, found(&env));
     let _page = open_huds(cx, &s);
-    // The keep job stays queued until the executor next runs, so this frame lands mid-copy.
+    // The page turns busy at the click and only the executor clears it, so this frame is mid-copy.
     let (keep, uninstall) = cx
         .update_window(s.win, |_, w, cx| {
             w.click(ids::HUDS_INSTALLED_KEEP, cx);
