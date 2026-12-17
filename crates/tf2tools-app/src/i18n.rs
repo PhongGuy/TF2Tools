@@ -1681,6 +1681,7 @@ mod tests {
         "pages/hud_store/all_view.rs",
         "widgets/sync_banner.rs",
         "widgets/store_error.rs",
+        "widgets/store_header.rs",
         "pages/addon_store/card.rs",
         "store_grid/mod.rs",
         "store_grid/feed.rs",

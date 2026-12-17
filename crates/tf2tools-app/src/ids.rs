@@ -739,6 +739,12 @@ pub const SOUND_PLAYER_SUBTITLE: &str = "sound-player-subtitle";
 pub const SOUND_PLAYER_VOLUME: &str = "sound-player-volume";
 /// Labelled "{n}", the player's volume.
 pub const SOUND_PLAYER_VOLUME_VALUE: &str = "sound-player-volume-value";
+/// A store tab's header: intro, banner, the search row and the filter row.
+pub const STORE_HEADER: &str = "store-header";
+/// The store header's first row: search, Favorites, filter chips and the count.
+pub const STORE_HEADER_ROW: &str = "store-header-row";
+/// The store header's second row: filters, Sort and actions; absent when it would be empty.
+pub const STORE_HEADER_FILTERS: &str = "store-header-filters";
 /// Wraps a store grid's search input.
 pub const STORE_SEARCH: &str = "store-search";
 /// The x inside a store grid's search box that empties it; present only while it holds text.

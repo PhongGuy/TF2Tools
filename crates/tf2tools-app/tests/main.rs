@@ -267,6 +267,7 @@ mod store_first_sync;
 mod store_grid;
 mod store_grid_scroll;
 mod store_grid_sync;
+mod store_header;
 mod store_log;
 mod store_messages;
 mod store_pack_crosshairs;
