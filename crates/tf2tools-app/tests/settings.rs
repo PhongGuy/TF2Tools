@@ -871,6 +871,69 @@ fn the_logs_tf_card_keeps_full_logs_for_the_chosen_days_and_saves_at_once(cx: &m
     });
 }
 
+// A log opened on the logs.tf page stores its body without a sync, so returning to Settings
+// must measure the cache again rather than show the figures from startup.
+#[gpui_kit::test]
+fn the_logs_tf_card_measures_the_cache_again_on_return(cx: &mut TestAppContext) {
+    use tf2tools_app::logs_trim::LogsTrim;
+    let env = support::env();
+    let s = support::shell_window(cx, &env, Tf2State::Missing { saved: None });
+    let _page = open_settings(cx, &s);
+    jobs_idle(cx);
+    support::click_id(cx, s.win, ids::nav(Page::Huds));
+    let trims = cx.update(|cx| LogsTrim::global(cx).read(cx).passes());
+    support::sql(&env)
+        .execute_batch(
+            "INSERT INTO logstf_logs (id, title, map, date, body) VALUES (1, 't', 'm', 0, 'plain');",
+        )
+        .unwrap();
+    support::click_id(cx, s.win, ids::nav(Page::Settings));
+    support::wait_real(cx, "a trim pass after the return", |cx| {
+        cx.update(|cx| {
+            let trim = LogsTrim::global(cx);
+            let trim = trim.read(cx);
+            trim.passes() > trims && !trim.is_running()
+        })
+    });
+    support::settle(cx, s.win);
+    scroll_settings_to(cx, &s, ids::SETTINGS_LOG_SPACE.into());
+    let usage = support::label_of(cx, s.win, ids::SETTINGS_LOG_SPACE).unwrap_or_default();
+    assert!(usage.contains("1 full log uses"), "{usage}");
+}
+
+// Startup measures the logs cache before Settings exists, so the first open must not reuse that figure.
+#[gpui_kit::test]
+fn the_logs_tf_card_measures_the_cache_again_on_first_open(cx: &mut TestAppContext) {
+    use tf2tools_app::logs_trim::LogsTrim;
+    let env = support::env();
+    let s = support::shell_window(cx, &env, Tf2State::Missing { saved: None });
+    cx.update(LogsTrim::global);
+    support::wait_real(cx, "the startup trim pass", |cx| {
+        cx.update(|cx| {
+            let trim = LogsTrim::global(cx);
+            let trim = trim.read(cx);
+            trim.passes() > 0 && !trim.is_running()
+        })
+    });
+    support::sql(&env)
+        .execute_batch(
+            "INSERT INTO logstf_logs (id, title, map, date, body) VALUES (1, 't', 'm', 0, 'plain');",
+        )
+        .unwrap();
+    let _page = open_settings(cx, &s);
+    support::wait_real(cx, "a trim pass for the first open", |cx| {
+        cx.update(|cx| {
+            let trim = LogsTrim::global(cx);
+            let trim = trim.read(cx);
+            trim.passes() > 1 && !trim.is_running()
+        })
+    });
+    support::settle(cx, s.win);
+    scroll_settings_to(cx, &s, ids::SETTINGS_LOG_SPACE.into());
+    let usage = support::label_of(cx, s.win, ids::SETTINGS_LOG_SPACE).unwrap_or_default();
+    assert!(usage.contains("1 full log uses"), "{usage}");
+}
+
 #[gpui_kit::test]
 fn the_logs_tf_card_says_when_the_cache_size_could_not_be_measured(cx: &mut TestAppContext) {
     use tf2tools_app::logs_trim::LogsTrim;

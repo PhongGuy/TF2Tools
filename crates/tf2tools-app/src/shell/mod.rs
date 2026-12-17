@@ -8,13 +8,17 @@ pub mod font_check;
 mod header;
 pub mod header_slot;
 pub mod leave;
+mod ring_slots;
 pub mod root;
 pub mod route;
 mod sidebar;
 pub mod toast;
 
 pub use header::ring_icon;
+pub use ring_slots::HOLD_MIN;
 pub use sidebar::icon as nav_icon;
+
+use std::time::Instant;
 
 use gpui_kit::component::{ActiveTheme as _, h_flex, v_flex};
 use gpui_kit::{
@@ -24,11 +28,13 @@ use gpui_kit::{
 
 use tf2tools_core::{CrosshairId, CrosshairRef, HudEntry, HudId, ProfileId};
 
+use crate::addons_sync::addons_sync;
 use crate::audio::player::show_idle;
 use crate::i18n::tr;
 use crate::keymap::ToggleSidebar;
 use crate::local_messages::describe_settings;
 use crate::logs_sync::logs_sync;
+use crate::maps_sync::maps_sync;
 use crate::pages::addon_store::AddonStorePage;
 use crate::pages::addons::AddonsPage;
 use crate::pages::crosshair_maker::CrosshairMakerPage;
@@ -76,6 +82,8 @@ pub struct Shell {
     _hub_subscriptions: Option<[Subscription; 2]>,
     /// The logs.tf sync observation, which redraws the header's logs.tf ring.
     _logs_subscription: Subscription,
+    /// The maps and GameBanana add-ons sync observations, which redraw their header rings.
+    _catalogue_subscriptions: [Option<Subscription>; 2],
     /// The updater observation and failure-toast subscription, while an updater is installed.
     _update_subscriptions: Option<[Subscription; 2]>,
     /// The download toasts' "Show in library" clicks meant for this window.
@@ -112,6 +120,8 @@ pub struct Shell {
     profiles: Option<Entity<ProfilesPage>>,
     /// Whether TF2 ran at the last check, for the header's Play TF2 button.
     tf2_running: bool,
+    /// The header's ring slots with when each sync started, kept so a finished ring holds its place.
+    ring_slots: Vec<(ring_slots::RingSlot, Instant)>,
 }
 
 /// What a Profiles page opens as it is built: a profile with a crosshair picked, or a new draft.
@@ -156,7 +166,7 @@ impl Shell {
         // The header rings read the sync hub, and a failed sync toasts; no hub, no syncs.
         let hub_subscriptions = sync_hub(cx).map(|hub| {
             [
-                cx.observe(&hub, |_, _, cx| cx.notify()),
+                cx.observe(&hub, |shell, _, cx| shell.sync_changed(cx)),
                 cx.subscribe_in(&hub, window, |_, _, event: &SyncEvent, window, cx| {
                     if let SyncEvent::Failed { kind, failure } = event {
                         toast::toast(
@@ -170,9 +180,14 @@ impl Shell {
                 }),
             ]
         });
+        // The GameBanana catalogues sync outside the hub, and the header draws their rings too.
+        let catalogue_subscriptions = [
+            maps_sync(cx).map(|m| cx.observe(&m, |shell, _, cx| shell.sync_changed(cx))),
+            addons_sync(cx).map(|a| cx.observe(&a, |shell, _, cx| shell.sync_changed(cx))),
+        ];
         // The header's logs.tf ring reads the app-wide sync, created here so the ring always has one.
         let logs = logs_sync(cx);
-        let logs_subscription = cx.observe(&logs, |_, _, cx| cx.notify());
+        let logs_subscription = cx.observe(&logs, |shell, _, cx| shell.sync_changed(cx));
         // The banner reads the updater, and a download or install the player asked for toasts when it fails.
         let update_subscriptions = updater(cx).map(|u| {
             [
@@ -217,6 +232,7 @@ impl Shell {
             preloaded_huds: huds,
             _hub_subscriptions: hub_subscriptions,
             _logs_subscription: logs_subscription,
+            _catalogue_subscriptions: catalogue_subscriptions,
             _update_subscriptions: update_subscriptions,
             _show_in_library: show_in_library,
             _crash_subscription: crash_subscription,
@@ -243,7 +259,14 @@ impl Shell {
             graphics: None,
             profiles: None,
             tf2_running: false,
+            ring_slots: Vec::new(),
         }
+    }
+
+    // Any sync started, ticked or ended: recompute which ring slots the header keeps.
+    fn sync_changed(&mut self, cx: &mut Context<Self>) {
+        self.ring_slots = ring_slots::refresh(&self.ring_slots, cx);
+        cx.notify();
     }
 
     // Asks off the UI thread whether TF2 runs, hands every answer to a live Graphics page for its
@@ -791,6 +814,7 @@ impl Render for Shell {
                         self.page,
                         slot_view,
                         self.tf2_running,
+                        &self.ring_slots,
                         window.viewport_size().width,
                         cx,
                     ))

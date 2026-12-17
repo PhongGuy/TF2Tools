@@ -1,6 +1,8 @@
 //! v5's Header: the sidebar toggle, the page title and a right-aligned status slot, drawn as
 //! the window's title bar with the window controls at its right.
 
+use std::time::Instant;
+
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::tag::Tag;
@@ -8,14 +10,15 @@ use gpui_kit::component::{
     ActiveTheme as _, Disableable as _, Icon, Sizable as _, Size, TitleBar, h_flex,
 };
 use gpui_kit::{
-    AnyView, App, Context, Div, ElementId, FontWeight, InteractiveElement as _, IntoElement,
-    MouseButton, ParentElement as _, Pixels, Role, SharedString, Stateful,
+    AnyElement, AnyView, App, Context, Div, ElementId, FontWeight, InteractiveElement as _,
+    IntoElement, MouseButton, ParentElement as _, Pixels, Role, SharedString, Stateful,
     StatefulInteractiveElement as _, Styled as _, TestSupportExt as _, div, px, transparent_black,
 };
 
-use tf2tools_core::StoreKind;
+use tf2tools_core::{CatalogueKind, StoreKind};
 
 use super::leave::should_close;
+use super::ring_slots::RingSlot;
 use super::route::Page;
 use super::sidebar::icon as nav_icon;
 use super::{HEADER_HEIGHT, Shell};
@@ -23,8 +26,9 @@ use crate::i18n::tr;
 use crate::ids;
 use crate::logs_sync::{ring_fill, try_logs_sync};
 use crate::pages::logs_tf::text::ring_label;
+use crate::pages::settings::SYNC_CARDS;
 use crate::services::{Tf2State, tf2_state};
-use crate::sync::{store_slug, sync_hub};
+use crate::sync::{SyncRow, row_progress};
 use crate::widgets::Named as _;
 use crate::widgets::sync_ring::{RingColors, SyncRing};
 use crate::widgets::tip::tip_box;
@@ -39,6 +43,7 @@ pub(super) fn render(
     page: Page,
     slot: Option<AnyView>,
     tf2_running: bool,
+    ring_slots: &[(RingSlot, Instant)],
     window_width: Pixels,
     cx: &mut Context<Shell>,
 ) -> impl IntoElement + use<> {
@@ -59,7 +64,14 @@ pub(super) fn render(
                     window.remove_window();
                 }
             })
-            .child(content(page, slot, tf2_running, window_width, cx)),
+            .child(content(
+                page,
+                slot,
+                tf2_running,
+                ring_slots,
+                window_width,
+                cx,
+            )),
     )
 }
 
@@ -68,16 +80,27 @@ fn content(
     page: Page,
     slot: Option<AnyView>,
     tf2_running: bool,
+    ring_slots: &[(RingSlot, Instant)],
     window_width: Pixels,
     cx: &mut Context<Shell>,
 ) -> impl IntoElement + use<> {
     let title = page.title();
+    // A running sync draws its ring; a finished one the shell still holds keeps an empty slot.
     // No wrapper while nothing syncs, so an empty row adds no gap before the badge.
-    let mut rings: Vec<_> = sync_rings(cx)
-        .into_iter()
-        .map(|r| r.into_any_element())
-        .collect();
-    rings.extend(logs_ring(cx).map(|r| r.into_any_element()));
+    let held = |slot| ring_slots.iter().any(|(s, _)| *s == slot);
+    let mut rings: Vec<AnyElement> = Vec::new();
+    for (row, _, _) in SYNC_CARDS {
+        match row_ring(row, cx) {
+            Some(ring) => rings.push(ring.into_any_element()),
+            None if held(RingSlot::Row(row)) => rings.push(held_slot(row.slug())),
+            None => {}
+        }
+    }
+    match logs_ring(cx) {
+        Some(ring) => rings.push(ring.into_any_element()),
+        None if held(RingSlot::LogsTf) => rings.push(held_slot("logs-tf")),
+        None => {}
+    }
     let rings = (!rings.is_empty()).then(|| h_flex().gap_1p5().children(rings));
     h_flex()
         .id(ids::HEADER_ROW)
@@ -181,7 +204,7 @@ fn shortcuts_button(cx: &mut Context<Shell>) -> impl IntoElement + use<> {
         )
 }
 
-// Below this window width a full header (four sync rings, a long title) would push the window
+// Below this window width a full header (several sync rings, a long title) would push the window
 // buttons off the edge, so "Play TF2" keeps only its icon.
 const COMPACT_BELOW: Pixels = px(1024.);
 
@@ -253,78 +276,118 @@ pub fn ring_icon(kind: StoreKind) -> IconName {
     })
 }
 
+/// The icon a Stores card row's ring shows: its store's, or the page its catalogue fills, so
+/// GameBanana Add-ons shares the Add-on Store's.
+fn row_ring_icon(row: SyncRow) -> IconName {
+    match row {
+        SyncRow::Store(kind) => ring_icon(kind),
+        SyncRow::Catalogue(CatalogueKind::GameBananaMaps) => nav_icon(Page::Maps),
+        SyncRow::Catalogue(_) => nav_icon(Page::AddonStore),
+    }
+}
+
 // Fits inside the ring's 3 px stroke with a little air around it.
 const RING_ICON: Pixels = px(12.);
 
-// v5's SyncIndicator, in its S, C, H, M order: a 24 px arc with the store's icon centred where
-// v5 had its letter, spinning for Curated HUDs, which has no total. Addons sync without a ring.
-fn sync_rings(cx: &App) -> Vec<impl IntoElement + use<>> {
-    const RINGS: [StoreKind; 4] = [
-        StoreKind::Sounds,
-        StoreKind::Crosshairs,
-        StoreKind::GameBananaHuds,
-        StoreKind::CuratedHuds,
-    ];
-    let Some(hub) = sync_hub(cx) else {
-        return Vec::new();
+// v5's SyncIndicator: a running Stores card row's 24 px arc, with the row's icon centred where
+// v5 had its letter. Before a sync knows its total the ring spins with a count-less label, so it
+// never reads "0 / 0".
+fn row_ring(row: SyncRow, cx: &App) -> Option<impl IntoElement + use<>> {
+    let tick = row_progress(row, cx)?;
+    let counting = tick.total > 0;
+    let label = if counting {
+        ring_count_label(row, tick.fetched, tick.total)
+    } else {
+        ring_start_label(row)
     };
-    let hub = hub.read(cx);
-    RINGS
-        .into_iter()
-        .filter_map(|kind| {
-            let tick = hub.progress(kind)?;
-            let curated = kind == StoreKind::CuratedHuds;
-            let label = if curated {
-                tr!("header.sync.curated")
-            } else {
-                store_ring_label(kind, tick.fetched, tick.total)
-            };
-            let value = if tick.total == 0 {
-                0.
-            } else {
-                tick.fetched as f32 / tick.total as f32 * 100.
-            };
-            Some(
-                ring(
-                    Ring {
-                        id: ids::sync_ring(kind),
-                        slug: store_slug(kind),
-                        label,
-                        value,
-                        spinning: curated,
-                        icon: ring_icon(kind),
-                    },
-                    cx,
-                )
-                .test_support(),
-            )
-        })
-        .collect()
+    let value = if counting {
+        tick.fetched as f32 / tick.total as f32 * 100.
+    } else {
+        0.
+    };
+    Some(
+        ring(
+            Ring {
+                id: ids::sync_row_ring(row),
+                slug: row.slug(),
+                label,
+                value,
+                spinning: !counting,
+                icon: row_ring_icon(row),
+            },
+            cx,
+        )
+        .test_support(),
+    )
 }
 
-// One whole sentence per ringed store, so each language words its own store name; the counts
-// stay plain digits to match the logs.tf ring.
-fn store_ring_label(kind: StoreKind, done: u32, total: u32) -> SharedString {
+// The ring-sized gap a finished sync leaves while others run; it has nothing to tell, so no tip.
+fn held_slot(slug: &'static str) -> AnyElement {
+    div()
+        .id(ids::keyed("sync-ring-slot", slug))
+        .test_support()
+        .flex_none()
+        .size(px(24.))
+        .into_any_element()
+}
+
+// One whole sentence per row, so each language words its own store name.
+fn ring_start_label(row: SyncRow) -> SharedString {
+    match row {
+        SyncRow::Store(StoreKind::Sounds) => tr!("header.sync.starting.sounds"),
+        SyncRow::Store(StoreKind::Crosshairs) => tr!("header.sync.starting.crosshairs"),
+        SyncRow::Store(StoreKind::GameBananaHuds) => tr!("header.sync.starting.gamebanana_huds"),
+        SyncRow::Store(StoreKind::Addons) => tr!("header.sync.starting.addons"),
+        SyncRow::Catalogue(CatalogueKind::GameBananaAddons) => {
+            tr!("header.sync.starting.gamebanana_addons")
+        }
+        SyncRow::Catalogue(CatalogueKind::GameBananaMaps) => {
+            tr!("header.sync.starting.gamebanana_maps")
+        }
+        SyncRow::Store(_) | SyncRow::Catalogue(_) => tr!("header.sync.curated"),
+    }
+}
+
+// The counting sentence; the counts stay plain digits to match the logs.tf ring. Curated HUDs
+// never learns a total, so it keeps its count-less label.
+fn ring_count_label(row: SyncRow, done: u32, total: u32) -> SharedString {
     let (done, total) = (done.to_string(), total.to_string());
-    match kind {
-        StoreKind::Sounds => tr!("header.sync.progress.sounds", done = done, total = total),
-        StoreKind::Crosshairs => {
+    match row {
+        SyncRow::Store(StoreKind::Sounds) => {
+            tr!("header.sync.progress.sounds", done = done, total = total)
+        }
+        SyncRow::Store(StoreKind::Crosshairs) => {
             tr!(
                 "header.sync.progress.crosshairs",
                 done = done,
                 total = total
             )
         }
-        StoreKind::GameBananaHuds => {
+        SyncRow::Store(StoreKind::GameBananaHuds) => {
             tr!(
                 "header.sync.progress.gamebanana_huds",
                 done = done,
                 total = total
             )
         }
-        StoreKind::CuratedHuds | StoreKind::Addons | _ => {
-            tr!("header.sync.progress.store", done = done, total = total)
+        SyncRow::Store(StoreKind::Addons) => {
+            tr!("header.sync.progress.addons", done = done, total = total)
         }
+        SyncRow::Catalogue(CatalogueKind::GameBananaAddons) => {
+            tr!(
+                "header.sync.progress.gamebanana_addons",
+                done = done,
+                total = total
+            )
+        }
+        SyncRow::Catalogue(CatalogueKind::GameBananaMaps) => {
+            tr!(
+                "header.sync.progress.gamebanana_maps",
+                done = done,
+                total = total
+            )
+        }
+        SyncRow::Store(_) | SyncRow::Catalogue(_) => tr!("header.sync.curated"),
     }
 }
 

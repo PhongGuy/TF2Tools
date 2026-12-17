@@ -1614,7 +1614,12 @@ pub fn profile_apply_local(key: &str) -> ElementId {
 
 /// A header sync ring, keyed by the store's slug: "sync-ring:<slug>".
 pub fn sync_ring(kind: StoreKind) -> ElementId {
-    keyed(SYNC_RING, store_slug(kind))
+    sync_row_ring(kind.into())
+}
+
+/// A Stores card row's header sync ring, keyed by the row's slug: "sync-ring:<slug>".
+pub fn sync_row_ring(row: SyncRow) -> ElementId {
+    keyed(SYNC_RING, row.slug())
 }
 
 /// The header's logs.tf sync ring: "sync-ring:logs-tf".

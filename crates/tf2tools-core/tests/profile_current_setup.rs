@@ -5,7 +5,7 @@ use crate::common;
 use common::{
     FLAT_ADDON as FLAT, LibraryEnv, PYRO_ADDON as PYRO, builtin_catalog, crosshair_env, gb,
     import_addon_as as addon, import_hud_as, import_png_as, import_wav_as, library_env,
-    place_mastercomfig, set_mastercomfig_state, write_file,
+    place_mastercomfig, set_mastercomfig_state, vpk_bytes, write_file,
 };
 use tf2tools_core::{
     CrosshairRef, Preset, ProfileCrosshairRef, ProfileItem, Provenance, SlotMode, SoundKind,
@@ -251,4 +251,38 @@ fn crosshairs_taken_out_of_tf2_are_flagged_and_a_fresh_profile_leaves_them() {
         .apply_profile(p.id(), &env.tf2, &catalog, false)
         .unwrap();
     assert!(!managed.exists(), "the profile put the crosshairs back");
+}
+
+fn raw_addon(env: &LibraryEnv, file: &str) {
+    write_file(
+        &env.tf2.custom_dir().join(file),
+        &vpk_bytes(&[("cfg/addons/x.cfg", file.as_bytes())]),
+    );
+}
+
+#[test]
+fn the_current_setup_adopts_installed_addons_into_an_empty_library() {
+    let env = library_env();
+    managed(&env, "low");
+    raw_addon(&env, FLAT);
+    raw_addon(&env, PYRO);
+    let setup = env.lib.current_setup(&env.tf2).unwrap();
+    let names: Vec<&str> = setup.addons.iter().map(|a| a.as_str()).collect();
+    assert_eq!(names, [FLAT, PYRO]);
+    assert_eq!(env.lib.list_addons(None).unwrap().len(), 2);
+}
+
+#[test]
+fn save_current_before_the_addons_page_keeps_the_installed_addons_on() {
+    let env = library_env();
+    managed(&env, "low");
+    raw_addon(&env, FLAT);
+    raw_addon(&env, PYRO);
+    let p = env.lib.save_current_profile("Now", &env.tf2).unwrap();
+    let SlotMode::Set(addons) = p.addons() else {
+        panic!("{:?}", p.addons())
+    };
+    let on: Vec<&str> = addons.on.iter().map(|a| a.as_str()).collect();
+    assert_eq!(on, [FLAT, PYRO]);
+    assert!(addons.only_these);
 }

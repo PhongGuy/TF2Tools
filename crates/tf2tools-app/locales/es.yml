@@ -1232,6 +1232,12 @@ sounds:
     note_replaced_killsound: "El killsound anterior se reemplazó sin copia."
     replaced_hitsound: "Hitsound añadido fuera de TF2Tools reemplazado sin conservar"
     replaced_killsound: "Killsound añadido fuera de TF2Tools reemplazado sin conservar"
+    description_remove_hitsound: "Esto quita de TF2 un hitsound añadido fuera de TF2Tools. TF2Tools no tiene una copia, así que no se puede recuperar salvo que conserves una."
+    description_remove_killsound: "Esto quita de TF2 un killsound añadido fuera de TF2Tools. TF2Tools no tiene una copia, así que no se puede recuperar salvo que conserves una."
+    note_removed_hitsound: "El hitsound anterior se quitó sin copia."
+    note_removed_killsound: "El killsound anterior se quitó sin copia."
+    removed_hitsound: "Hitsound añadido fuera de TF2Tools quitado sin conservar"
+    removed_killsound: "Killsound añadido fuera de TF2Tools quitado sin conservar"
   badge:
     installed: "Instalado"
     none: "Ninguno"
@@ -3131,7 +3137,16 @@ header:
       sounds: "Sincronizando sonidos: %{done} / %{total}"
       crosshairs: "Sincronizando miras: %{done} / %{total}"
       gamebanana_huds: "Sincronizando HUDs de GameBanana: %{done} / %{total}"
-      store: "Sincronizando tienda: %{done} / %{total}"
+      addons: "Sincronizando add-ons de mastercomfig: %{done} / %{total}"
+      gamebanana_addons: "Sincronizando add-ons de GameBanana: %{done} / %{total}"
+      gamebanana_maps: "Sincronizando mapas de GameBanana: %{done} / %{total}"
+    starting:
+      sounds: "Sincronizando sonidos..."
+      crosshairs: "Sincronizando miras..."
+      gamebanana_huds: "Sincronizando HUDs de GameBanana..."
+      addons: "Sincronizando add-ons de mastercomfig..."
+      gamebanana_addons: "Sincronizando add-ons de GameBanana..."
+      gamebanana_maps: "Sincronizando mapas de GameBanana..."
 
 activity_log:
   clear_all: "Borrar todo"

@@ -1231,6 +1231,12 @@ sounds:
     note_replaced_killsound: "旧击杀音效已被替换，未保留副本。"
     replaced_hitsound: "已替换在 TF2Tools 之外添加的命中音效，未保留副本"
     replaced_killsound: "已替换在 TF2Tools 之外添加的击杀音效，未保留副本"
+    description_remove_hitsound: "这会从 TF2 中移除在 TF2Tools 之外添加的命中音效。TF2Tools 没有它的副本，除非保留一份，否则将无法恢复。"
+    description_remove_killsound: "这会从 TF2 中移除在 TF2Tools 之外添加的击杀音效。TF2Tools 没有它的副本，除非保留一份，否则将无法恢复。"
+    note_removed_hitsound: "旧命中音效已被移除，未保留副本。"
+    note_removed_killsound: "旧击杀音效已被移除，未保留副本。"
+    removed_hitsound: "已移除在 TF2Tools 之外添加的命中音效，未保留副本"
+    removed_killsound: "已移除在 TF2Tools 之外添加的击杀音效，未保留副本"
   badge:
     installed: "已安装"
     none: "无"
@@ -3130,7 +3136,16 @@ header:
       sounds: "正在同步音效：%{done} / %{total}"
       crosshairs: "正在同步准星：%{done} / %{total}"
       gamebanana_huds: "正在同步 GameBanana HUD：%{done} / %{total}"
-      store: "正在同步商店：%{done} / %{total}"
+      addons: "正在同步 mastercomfig 插件：%{done} / %{total}"
+      gamebanana_addons: "正在同步 GameBanana 插件：%{done} / %{total}"
+      gamebanana_maps: "正在同步 GameBanana 地图：%{done} / %{total}"
+    starting:
+      sounds: "正在同步音效…"
+      crosshairs: "正在同步准星…"
+      gamebanana_huds: "正在同步 GameBanana HUD…"
+      addons: "正在同步 mastercomfig 插件…"
+      gamebanana_addons: "正在同步 GameBanana 插件…"
+      gamebanana_maps: "正在同步 GameBanana 地图…"
 
 activity_log:
   clear_all: "全部清除"
