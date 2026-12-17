@@ -1094,7 +1094,8 @@ impl SoundsPage {
 
 impl SoundsPage {
     // The "Your Library" row with the search beside Add Sound, then the grid of sounds whose
-    // name holds the search text. The filter is read from the input on every render, so a reload keeps it.
+    // name holds the search text. The filter is read from the input on every render, so a
+    // reload keeps it.
     fn library(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let query = self.search.read(cx).value().to_lowercase();
         let shown: Vec<usize> = (0..self.sounds.len())
