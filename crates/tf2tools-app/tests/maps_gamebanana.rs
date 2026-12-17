@@ -391,14 +391,23 @@ fn a_map_card_shows_its_download_rank_only_under_most_downloaded(cx: &mut TestAp
     let tab = open_gamebanana(cx, &s, &page);
     let rank = |id| ids::addon_gb_card_rank("maps", GbId::new(id));
     let likes = |id| ids::addon_gb_card_likes("maps", GbId::new(id));
-    assert_eq!(support::label_of(cx, s.win, rank(10)).as_deref(), Some("#1"));
-    assert_eq!(support::label_of(cx, s.win, rank(12)).as_deref(), Some("#3"));
+    assert_eq!(
+        support::label_of(cx, s.win, rank(10)).as_deref(),
+        Some("#1")
+    );
+    assert_eq!(
+        support::label_of(cx, s.win, rank(12)).as_deref(),
+        Some("#3")
+    );
     assert!(!support::present(cx, s.win, likes(10)), "one number a card");
     support::click_id(cx, s.win, ids::MAPS_GB_SORT);
     support::click_id(cx, s.win, ids::select_option(ids::MAPS_GB_SORT, "Newest"));
     support::wait_real(cx, "newest first", |cx| shown(cx, &tab) == [11, 10, 12]);
     support::settle(cx, s.win);
-    assert_eq!(support::label_of(cx, s.win, likes(10)).as_deref(), Some("0"));
+    assert_eq!(
+        support::label_of(cx, s.win, likes(10)).as_deref(),
+        Some("0")
+    );
     assert!(!support::present(cx, s.win, rank(10)), "one number a card");
 }
 

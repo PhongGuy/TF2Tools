@@ -625,50 +625,48 @@ fn addon_card(
         .gap_6()
         // The header is the name's row with the star; the page's badge alone names the release.
         .child(
-            v_flex()
-                .pb_2()
-                .child(
-                    h_flex()
-                        .items_start()
-                        .justify_between()
-                        .gap_2()
-                        .child(
-                            h_flex()
-                                .min_w_0()
-                                .flex_1()
-                                .items_center()
-                                .gap_1p5()
-                                .child(labelled(
-                                    div()
-                                        .truncate()
-                                        .line_height(px(16.))
-                                        .font_weight(FontWeight::SEMIBOLD),
-                                    ids::store_card_name(KIND, &id),
-                                    item.name().to_owned(),
-                                ))
-                                .children((state == AddonState::Installed).then(|| {
-                                    div()
-                                        .id(ids::store_check(KIND, &id))
-                                        .test_support()
-                                        .flex_none()
-                                        .child(
-                                            Icon::new(IconName::CircleCheck)
-                                                .with_size(Size::Medium)
-                                                .text_color(theme.primary),
-                                        )
-                                })),
-                        )
-                        // The star closes the name row, top right. Its slot is the name line's
-                        // 16 px and the button overflows it evenly, so the row keeps v5's height.
-                        .child(
-                            div()
-                                .flex_none()
-                                .h(px(16.))
-                                .flex()
-                                .items_center()
-                                .child(star),
-                        ),
-                ),
+            v_flex().pb_2().child(
+                h_flex()
+                    .items_start()
+                    .justify_between()
+                    .gap_2()
+                    .child(
+                        h_flex()
+                            .min_w_0()
+                            .flex_1()
+                            .items_center()
+                            .gap_1p5()
+                            .child(labelled(
+                                div()
+                                    .truncate()
+                                    .line_height(px(16.))
+                                    .font_weight(FontWeight::SEMIBOLD),
+                                ids::store_card_name(KIND, &id),
+                                item.name().to_owned(),
+                            ))
+                            .children((state == AddonState::Installed).then(|| {
+                                div()
+                                    .id(ids::store_check(KIND, &id))
+                                    .test_support()
+                                    .flex_none()
+                                    .child(
+                                        Icon::new(IconName::CircleCheck)
+                                            .with_size(Size::Medium)
+                                            .text_color(theme.primary),
+                                    )
+                            })),
+                    )
+                    // The star closes the name row, top right. Its slot is the name line's
+                    // 16 px and the button overflows it evenly, so the row keeps v5's height.
+                    .child(
+                        div()
+                            .flex_none()
+                            .h(px(16.))
+                            .flex()
+                            .items_center()
+                            .child(star),
+                    ),
+            ),
         )
         .child(
             v_flex()

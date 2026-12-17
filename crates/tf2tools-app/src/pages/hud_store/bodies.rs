@@ -15,9 +15,9 @@ use tf2tools_core::{StoreItem, StoreItemId};
 
 use super::curated::{CuratedHud, Facet, Os, social_url};
 use crate::counts::count_stat;
+use crate::gb_card::{resolutions_line, store_tags};
 use crate::i18n::{format, labelled, separated, tr};
 use crate::ids;
-use crate::gb_card::{resolutions_line, store_tags};
 use crate::links::gamebanana_page;
 use crate::pages::common::{badge_of, styled_tag_button};
 use crate::store_detail::{DetailBody, OnTag, closing_detail};
@@ -173,14 +173,7 @@ pub fn gamebanana_body(on_tag: Option<OnTag>) -> DetailBody {
                         item.view_count(),
                     )),
             )
-            .children(tag_row(
-                "tags",
-                &tags,
-                true,
-                on_tag.as_ref(),
-                window,
-                cx,
-            ))
+            .children(tag_row("tags", &tags, true, on_tag.as_ref(), window, cx))
             .children(resolutions)
             .into_any_element()
     })

@@ -852,14 +852,12 @@ fn curated_card(
         .zip(RemoteImages::global(cx))
         .map(|(url, images)| images.read(cx).image(&ImageKey::card(url)));
     let shot = match image {
-        Some(RemoteImage::Ready(image)) => {
-            shot.child(
-                img(image)
-                    .size_full()
-                    .object_fit(ObjectFit::Cover)
-                    .rounded_t(top),
-            )
-        }
+        Some(RemoteImage::Ready(image)) => shot.child(
+            img(image)
+                .size_full()
+                .object_fit(ObjectFit::Cover)
+                .rounded_t(top),
+        ),
         _ => shot,
     };
     let label = if downloaded {

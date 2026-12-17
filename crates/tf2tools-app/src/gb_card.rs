@@ -137,14 +137,12 @@ pub fn gamebanana_card(
         .items_center()
         .justify_center();
     let shot = match image {
-        Some(RemoteImage::Ready(image)) => {
-            shot.child(
-                img(image)
-                    .size_full()
-                    .object_fit(ObjectFit::Cover)
-                    .rounded_t(top),
-            )
-        }
+        Some(RemoteImage::Ready(image)) => shot.child(
+            img(image)
+                .size_full()
+                .object_fit(ObjectFit::Cover)
+                .rounded_t(top),
+        ),
         _ => shot.child(
             Icon::new(placeholder)
                 .large()
