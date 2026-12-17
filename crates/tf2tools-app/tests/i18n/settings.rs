@@ -127,7 +127,7 @@ fn a_language_change_is_logged(cx: &mut TestAppContext) {
             .find(|row| row.message() == text)
     };
     support::wait_real(cx, "both language rows", |_| {
-        row("Sprache auf Deutsch (preview) geändert").is_some()
+        row("Sprache auf Deutsch geändert").is_some()
             && row("Language changed to English").is_some()
     });
     let english = row("Language changed to English").unwrap();
