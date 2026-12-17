@@ -4,7 +4,7 @@ use tf2tools_app::ids;
 use tf2tools_app::pages::settings::SYNC_CARDS;
 use tf2tools_app::services::Tf2State;
 use tf2tools_app::shell::route::Page;
-use tf2tools_app::shell::{nav_icon, ring_icon};
+use tf2tools_app::shell::{HOLD_MIN, nav_icon, ring_icon};
 use tf2tools_app::sync::{SyncHub, SyncRow, SyncSummary};
 use tf2tools_app::widgets::sync_ring::{
     RING_RADIUS, RING_SIZE, RING_STROKE, RingColors, SPIN_PERIOD, cap_centres, spin_arc,
@@ -196,6 +196,50 @@ fn a_finished_sync_hides_its_ring(cx: &mut TestAppContext) {
         !support::present(cx, s.win, ids::sync_ring(StoreKind::Crosshairs))
     });
     assert!(!support::present(cx, s.win, ids::TOAST));
+}
+
+// A long sync that ends leaves an empty slot while another still runs, so that ring stays put;
+// once nothing runs the row clears.
+#[gpui_kit::test]
+fn a_finished_ring_holds_its_slot_while_others_run(cx: &mut TestAppContext) {
+    let env = support::env();
+    let (hub, runs) = support::fake_hub(cx);
+    let s = support::shell_window(cx, &env, Tf2State::Missing { saved: None });
+    start(cx, &hub, StoreKind::Sounds);
+    start(cx, &hub, StoreKind::Crosshairs);
+    let mut started: Vec<_> = runs.try_iter().collect();
+    started.sort_by_key(|r| r.kind != StoreKind::Sounds);
+    let [sounds, crosshairs]: [_; 2] = started.try_into().ok().expect("two runs");
+    sounds.report(1, 10);
+    crosshairs.report(1, 10);
+    support::next_repaint(cx);
+    cx.executor().advance_clock(HOLD_MIN);
+    let cross = ids::sync_ring(StoreKind::Crosshairs);
+    let x = support::bounds_of(cx, s.win, cross.clone())
+        .unwrap()
+        .origin
+        .x;
+
+    sounds.finish(Ok(SyncSummary::default()));
+    support::wait_hub(cx, "the Sounds ring to end", |cx| {
+        !support::present(cx, s.win, ids::sync_ring(StoreKind::Sounds))
+    });
+    let slot = |slug| ids::keyed("sync-ring-slot", slug);
+    assert!(support::present(cx, s.win, slot("sounds")), "a held slot");
+    assert_eq!(
+        support::bounds_of(cx, s.win, cross.clone())
+            .unwrap()
+            .origin
+            .x,
+        x
+    );
+
+    crosshairs.finish(Ok(SyncSummary::default()));
+    support::wait_hub(cx, "the row to clear", |cx| {
+        !support::present(cx, s.win, cross.clone())
+    });
+    assert!(!support::present(cx, s.win, slot("sounds")));
+    assert!(!support::present(cx, s.win, slot("crosshairs")));
 }
 
 #[gpui_kit::test]
