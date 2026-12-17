@@ -2081,6 +2081,8 @@ pub fn store_card_repo(kind: StoreKind, id: &StoreItemId) -> ElementId {
     keyed("store-card-repo", &store_key(kind, id))
 }
 
+/// The Sound Store's category button group.
+pub const SOUND_STORE_CATEGORIES: &str = "sound-store-categories";
 /// The Sound Store's line naming GameBanana as its source.
 pub const SOUND_STORE_SOURCE: &str = "sound-store-source";
 

@@ -70,7 +70,9 @@ impl CrosshairStorePage {
                 )
             })
         };
-        let config = StoreGridConfig::new(KIND).image_card(px(268.5));
+        let config = StoreGridConfig::new(KIND)
+            .image_card(px(268.5))
+            .external_toolbar();
         // The cards scroll with the page, so the banner scrolls away above them.
         let scroll = ScrollHandle::new();
         let grid = cx.new(|cx| StoreGrid::new(config, render, window, cx));
@@ -142,8 +144,12 @@ impl CrosshairStorePage {
 }
 
 impl Render for CrosshairStorePage {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let has_rows = self.grid.read(cx).total() > Some(0);
+        let header = self
+            .grid
+            .update(cx, |grid, cx| grid.header(window, cx))
+            .banner(sync_banner(KIND, has_rows, cx));
         let content = v_flex()
             .id(ids::page(Page::CrosshairStore))
             .test_support()
@@ -152,7 +158,7 @@ impl Render for CrosshairStorePage {
             .overflow_y_scroll()
             .p(CONTENT_PADDING)
             .gap_6()
-            .children(sync_banner(KIND, has_rows, cx))
+            .child(header)
             .child(self.grid.clone());
         scroll_area(
             ids::page_scrollbar(Page::CrosshairStore),

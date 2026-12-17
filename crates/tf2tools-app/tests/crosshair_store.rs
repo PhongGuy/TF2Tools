@@ -108,7 +108,12 @@ fn the_toolbar_starts_under_the_top_bar(cx: &mut TestAppContext) {
     support::wait_real(cx, "the grid", |cx| {
         cx.update(|cx| page.read(cx).grid().read(cx).is_loaded())
     });
-    support::assert_starts_under_top_bar(cx, win, ids::page(Page::CrosshairStore), ids::STORE_SORT);
+    support::assert_starts_under_top_bar(
+        cx,
+        win,
+        ids::page(Page::CrosshairStore),
+        ids::STORE_SEARCH,
+    );
 }
 
 // v5's Card is py-6 with a px-6 body: the image starts 25 px below the card's outer top, the name
@@ -180,10 +185,10 @@ fn the_crosshair_card_is_v5s_height(cx: &mut TestAppContext) {
     assert!((416.0..=421.0).contains(&height), "{card:?}");
 }
 
-// The HUD GameBanana tab's toolbar: the 288x36 search alone at the left over the cards' edge,
-// the count, "Sort:" 16 px on and the 144 px select 8 px after at the right, the grid 24 px under.
+// The shared header: the 288x36 search at the left over the cards' edge and the count at the
+// right; "Sort:" and the 144 px select on the next row's right, the grid 24 px under it.
 #[gpui_kit::test]
-fn the_toolbar_reads_search_left_then_count_and_sort_right_like_v5(cx: &mut TestAppContext) {
+fn the_header_reads_search_and_count_then_sort_on_the_next_row(cx: &mut TestAppContext) {
     let env = support::env();
     let server = support::StoreServer::start();
     let (win, page) = support::store_window(cx, &env, &server, seed, CrosshairStorePage::new);
@@ -198,19 +203,32 @@ fn the_toolbar_reads_search_left_then_count_and_sort_right_like_v5(cx: &mut Test
     assert_eq!(search.size, gpui_kit::size(px(288.), px(36.)));
     assert_eq!(sort.size, gpui_kit::size(px(144.), px(36.)));
     let one = px(1.);
-    for b in [count, label, sort] {
-        assert!(
-            (support::mid_y(b) - support::mid_y(search)).abs() <= one,
-            "{b:?} {search:?}"
-        );
-    }
+    assert!(
+        (support::mid_y(count) - support::mid_y(search)).abs() <= one,
+        "{count:?} {search:?}"
+    );
+    // Search alone on the left with Favorites after it; the count at the row's right edge.
     assert!(
         count.left() - search.right() > px(100.),
         "{search:?} {count:?}"
     );
+    // Sort has the next row, 24 px down, and ends where the count does.
     assert!(
-        (label.left() - count.right() - px(16.)).abs() <= one,
-        "{count:?} {label:?}"
+        (sort.top() - search.bottom() - px(24.)).abs() <= one,
+        "{search:?} {sort:?}"
+    );
+    assert!(
+        (support::mid_y(label) - support::mid_y(sort)).abs() <= one,
+        "{label:?} {sort:?}"
+    );
+    assert!(
+        (sort.right() - count.right()).abs() <= one,
+        "{sort:?} {count:?}"
+    );
+    let filters = support::bounds_of(cx, win, ids::STORE_HEADER_FILTERS).unwrap();
+    assert!(
+        (sort.right() - filters.right()).abs() <= one,
+        "{sort:?} {filters:?}"
     );
     assert!(
         (sort.left() - label.right() - px(8.)).abs() <= one,
@@ -221,9 +239,9 @@ fn the_toolbar_reads_search_left_then_count_and_sort_right_like_v5(cx: &mut Test
         "{search:?} {card:?}"
     );
     assert_eq!(
-        card.top() - search.bottom(),
+        card.top() - sort.bottom(),
         px(24.),
-        "{card:?} under {search:?}"
+        "{card:?} under {sort:?}"
     );
 }
 
@@ -313,6 +331,7 @@ fn the_banner_shows_while_crosshairs_sync(cx: &mut TestAppContext) {
         support::label_of(cx, win, ids::SYNC_BANNER_COUNT).as_deref(),
         Some("40 / 300")
     );
+    support::assert_banner_over_search(cx, win, ids::STORE_SEARCH);
     run.finish(Ok(SyncSummary::default()));
     support::wait_hub(cx, "the banner to go", |cx| {
         !support::present(cx, win, ids::SYNC_BANNER)
