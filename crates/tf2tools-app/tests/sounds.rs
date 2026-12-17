@@ -45,6 +45,19 @@ fn play(cx: &mut TestAppContext, page: &Entity<SoundsPage>, name: &str, bytes: V
     cx.update(|cx| player.update(cx, |p, cx| p.toggle(now, move |_| Ok(bytes), cx).detach()));
 }
 
+/// Opens the Sound Store, the one page that shows the idle player, once its player is ready.
+fn open_sound_store(cx: &mut TestAppContext, s: &support::ShellWindow) {
+    support::click_id(cx, s.win, ids::nav(Page::SoundStore));
+    let page = cx
+        .update(|cx| s.shell.read(cx).sound_store_page())
+        .expect("the Sound Store");
+    let player = cx.update(|cx| page.read(cx).player().clone());
+    support::wait_real(cx, "the player", |cx| {
+        cx.update(|cx| player.read(cx).is_ready())
+    });
+    support::settle(cx, s.win);
+}
+
 fn push_toast(cx: &mut TestAppContext, s: &support::ShellWindow) {
     cx.update_window(s.win, |_, window, cx| {
         toast(window, cx, ToastKind::Success, "Hello", "")
@@ -77,14 +90,31 @@ fn the_page_opens_without_tf2(cx: &mut TestAppContext) {
     let env = support::env();
     let s = support::shell_window(cx, &env, Tf2State::Missing { saved: None });
     let _page = open_sounds(cx, &s);
-    assert!(support::present(cx, s.win, ids::SOUND_PLAYER));
+    assert!(support::present(cx, s.win, ids::page(Page::Sounds)));
+    assert!(!support::present(cx, s.win, ids::SOUND_PLAYER), "idle");
+}
+
+#[gpui_kit::test]
+fn the_idle_player_hides_on_sounds_and_shows_while_playing(cx: &mut TestAppContext) {
+    let env = support::env();
+    let s = support::shell_window(cx, &env, found(&env));
+    let page = open_sounds(cx, &s);
+    assert!(!support::present(cx, s.win, ids::SOUND_PLAYER));
+    play(cx, &page, "Ding", wav(4410));
+    support::wait_real(cx, "the open player", |cx| {
+        support::present(cx, s.win, ids::SOUND_PLAYER_NAME)
+    });
 }
 
 #[gpui_kit::test]
 fn the_player_floats_bottom_right(cx: &mut TestAppContext) {
     let env = support::env();
     let s = support::shell_window(cx, &env, found(&env));
-    let _page = open_sounds(cx, &s);
+    let page = open_sounds(cx, &s);
+    play(cx, &page, "Ding", vec![1]);
+    support::wait_real(cx, "the open player", |cx| {
+        support::present(cx, s.win, ids::SOUND_PLAYER_NAME)
+    });
     let player = support::bounds_of(cx, s.win, ids::SOUND_PLAYER).unwrap();
     assert_eq!(player.size.width, px(288.));
     assert_eq!(player.right(), px(1200. - 16.));
@@ -95,7 +125,7 @@ fn the_player_floats_bottom_right(cx: &mut TestAppContext) {
 fn toasts_sit_above_the_idle_player(cx: &mut TestAppContext) {
     let env = support::env();
     let s = support::shell_window(cx, &env, found(&env));
-    let _page = open_sounds(cx, &s);
+    open_sound_store(cx, &s);
     push_toast(cx, &s);
     let toast = support::bounds_of(cx, s.win, ids::TOAST).unwrap();
     let player = support::bounds_of(cx, s.win, ids::SOUND_PLAYER).unwrap();
@@ -124,14 +154,13 @@ fn toasts_sit_above_the_playing_player(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn toasts_drop_back_down_off_the_sounds_page(cx: &mut TestAppContext) {
+fn toasts_drop_back_down_off_the_sound_store(cx: &mut TestAppContext) {
     let env = support::env();
     let s = support::shell_window(cx, &env, found(&env));
-    let page = open_sounds(cx, &s);
+    open_sound_store(cx, &s);
     let player_top = support::bounds_of(cx, s.win, ids::SOUND_PLAYER)
         .unwrap()
         .top();
-    drop(page);
     support::click_id(cx, s.win, ids::nav(Page::Huds));
     push_toast(cx, &s);
     let toast = support::bounds_of(cx, s.win, ids::TOAST).unwrap();

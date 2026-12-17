@@ -8,6 +8,7 @@ use gpui_kit::{
     size,
 };
 use support::scroll::bounds;
+use tf2tools_app::audio::player::NowPlaying;
 use tf2tools_app::ids;
 use tf2tools_app::pages::sounds::SoundsPage;
 use tf2tools_app::services::Tf2State;
@@ -36,6 +37,21 @@ fn open_sounds(cx: &mut TestAppContext, s: &support::ShellWindow) -> Entity<Soun
     });
     support::settle(cx, s.win);
     page
+}
+
+/// Plays a sound through the page's player and waits for it, since the player shows on Sounds
+/// only while something plays.
+fn play(cx: &mut TestAppContext, s: &support::ShellWindow, page: &Entity<SoundsPage>) {
+    let player = cx.update(|cx| page.read(cx).player().clone());
+    let now = NowPlaying {
+        key: "Ding".into(),
+        name: "Ding".into(),
+        subtitle: "test".into(),
+    };
+    cx.update(|cx| player.update(cx, |p, cx| p.toggle(now, |_| Ok(wav()), cx).detach()));
+    support::wait_real(cx, "the open player", |cx| {
+        support::present(cx, s.win, ids::SOUND_PLAYER_NAME)
+    });
 }
 
 /// A TF2-playable WAV: 16-bit stereo PCM at 44.1 kHz, 441 frames of silence.
@@ -210,6 +226,7 @@ fn assert_sounds_scroll_as_one_page(cx: &mut TestAppContext, w: f32, h: f32, n: 
         grid_scroll(cx, &page).offset(),
         "the grid moves with the page handle"
     );
+    play(cx, &s, &page);
     assert_last_row_clears_the_player(cx, &s, &page, &cards);
 }
 
