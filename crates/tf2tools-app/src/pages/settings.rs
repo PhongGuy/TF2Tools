@@ -581,6 +581,8 @@ impl SettingsPage {
         page.load(true, cx);
         page.load_sync(window, cx);
         page.pack.update(cx, |pack, cx| pack.measure(cx));
+        // Startup measured the logs cache before this page existed; logs opened since then count.
+        page.trim.update(cx, |trim, cx| trim.request(cx));
         page
     }
 
