@@ -1,5 +1,5 @@
 //! The HUD Store's GameBanana tab: the shared paged store grid with HUD cards that open the
-//! detail dialog.
+//! detail dialog, or download a one-file HUD straight from their button.
 
 use std::rc::Rc;
 
@@ -12,13 +12,14 @@ use gpui_kit::{
 use tf2tools_core::{StoreCard, StoreKind};
 
 use super::bodies::gamebanana_body;
-use crate::gb_card::gamebanana_card;
+use crate::gb_card::{OpenCard, gamebanana_card};
 use crate::i18n::tr;
 use crate::ids;
 use crate::library_mark::LibraryMark;
 use crate::store_detail::{DetailItem, OnTag, open_detail};
 use crate::store_download::SessionDownloads;
 use crate::store_grid::{CardRenderer, StoreGrid, StoreGridConfig, tag_handler};
+use crate::store_quick_download::QuickDownload;
 use crate::sync::sync_hub;
 use crate::widgets::labelled;
 use crate::widgets::sync_banner::sync_banner;
@@ -38,7 +39,7 @@ impl GameBananaTab {
         let downloaded = SessionDownloads::new(KIND);
         // A tag chip narrows this tab's grid to that tag, replacing any tag already set.
         let on_tag = tag_handler(cx.entity().downgrade(), |tab: &Self| &tab.grid);
-        let render = hud_card_renderer(downloaded.clone(), on_tag);
+        let render = hud_card_renderer(downloaded.clone(), on_tag, cx);
         let config = StoreGridConfig::new(KIND).image_card(px(317.));
         let grid = cx.new(|cx| StoreGrid::new(config, render, window, cx));
         // The banner follows the hub's progress for this store and the grid's rows for its
@@ -78,8 +79,14 @@ impl GameBananaTab {
     }
 }
 
-/// The GameBanana HUD card: opens the detail; tag chips call `on_tag`.
-pub fn hud_card_renderer(downloaded: SessionDownloads, on_tag: OnTag) -> CardRenderer {
+/// The GameBanana HUD card: a click on it opens the detail, and its Download button downloads
+/// a HUD with exactly one file at once, else opens the detail too; tag chips call `on_tag`.
+pub fn hud_card_renderer(
+    downloaded: SessionDownloads,
+    on_tag: OnTag,
+    cx: &mut App,
+) -> CardRenderer {
+    let quick = cx.new(|_| QuickDownload::default());
     Rc::new(move |card, image, window, cx| {
         let in_library = downloaded.in_library(card);
         let item = DetailItem {
@@ -89,10 +96,21 @@ pub fn hud_card_renderer(downloaded: SessionDownloads, on_tag: OnTag) -> CardRen
             in_library,
         };
         let body_tag = Rc::clone(&on_tag);
-        let open = Rc::new(move |window: &mut Window, cx: &mut App| {
+        let detail_item = item.clone();
+        let open: OpenCard = Rc::new(move |window: &mut Window, cx: &mut App| {
             let body = gamebanana_body(Some(Rc::clone(&body_tag)));
-            open_detail(item.clone(), body, window, cx);
+            open_detail(detail_item.clone(), body, window, cx);
         });
+        // An owned HUD has nothing to download, so its button keeps opening the detail.
+        let download: OpenCard = if in_library {
+            Rc::clone(&open)
+        } else {
+            let (quick, open) = (quick.clone(), Rc::clone(&open));
+            Rc::new(move |window: &mut Window, cx: &mut App| {
+                let (item, open) = (item.clone(), Rc::clone(&open));
+                quick.update(cx, |quick, cx| quick.start(item, open, window, cx));
+            })
+        };
         gamebanana_card(
             KIND,
             card,
@@ -100,6 +118,7 @@ pub fn hud_card_renderer(downloaded: SessionDownloads, on_tag: OnTag) -> CardRen
             LibraryMark::of(in_library, None),
             IconName::Paintbrush,
             open,
+            download,
             Rc::clone(&on_tag),
             window,
             cx,

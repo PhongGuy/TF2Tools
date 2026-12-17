@@ -490,6 +490,22 @@ impl StoreDownloads {
     }
 }
 
+/// Starts the whole of `file` for `target`, toasting in `win`; false when a download already
+/// runs or the downloads are not installed.
+pub fn start_whole(
+    target: DownloadTarget,
+    file: StoreFile,
+    win: AnyWindowHandle,
+    cx: &mut App,
+) -> bool {
+    let Some(downloads) = StoreDownloads::global(cx) else {
+        return false;
+    };
+    downloads.update(cx, |d, cx| {
+        d.start(target, file, DownloadJob::Whole, win, cx)
+    })
+}
+
 /// Logs the raw error and returns its player message, naming what a failed rollback left in
 /// the library.
 fn failure_description(kind: StoreKind, err: &DownloadError) -> String {

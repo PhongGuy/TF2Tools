@@ -168,7 +168,7 @@ fn a_download_from_the_store_lands_on_the_huds_page(cx: &mut TestAppContext) {
         ids::store_source_chip(Page::HudStore, "gamebanana"),
     );
     let tab = gamebanana(cx, &page);
-    support::click_id(cx, s.win, ids::store_download(GB, &gb(7)));
+    support::click_id(cx, s.win, ids::store_card(GB, &gb(7)));
     support::wait_real(cx, "the file row", |cx| {
         support::present(cx, s.win, ids::store_file(0))
     });
@@ -290,6 +290,131 @@ fn the_detail_of_an_owned_hud_offers_show_in_library(cx: &mut TestAppContext) {
         support::label_of(cx, win, ids::STORE_DETAIL_SHOW).as_deref(),
         Some("Show in library")
     );
+}
+
+fn library_folders(cx: &mut TestAppContext) -> Vec<String> {
+    cx.update(|cx| {
+        let huds = cx.global::<Services>().library.list_huds().unwrap();
+        huds.iter().map(|h| h.folder_name().to_string()).collect()
+    })
+}
+
+fn listings(server: &support::StoreServer) -> usize {
+    server.requests_where(|p| p == "/apiv11/Mod/7")
+}
+
+fn fetches(server: &support::StoreServer) -> usize {
+    server.requests_where(|p| p.starts_with("/dl/7/"))
+}
+
+#[gpui_kit::test]
+fn a_one_file_hud_downloads_straight_from_its_card(cx: &mut TestAppContext) {
+    let env = support::env();
+    let server = support::StoreServer::start();
+    server.mount_gb_files(
+        7,
+        &[("flawhud.zip", support::hud_zip_bytes("flawhud"))],
+        Duration::ZERO,
+    );
+    let (win, page) = open(cx, &env, &server);
+    let _tab = gamebanana(cx, &page);
+    support::click_id(cx, win, ids::store_download(GB, &gb(7)));
+    support::wait_real(cx, "the HUD in the library", |cx| {
+        library_folders(cx).contains(&"flawhud".to_owned())
+    });
+    let dl = cx.update(|cx| StoreDownloads::global(cx)).unwrap();
+    support::wait_real(cx, "the download", |cx| {
+        cx.update(|cx| !dl.read(cx).is_busy())
+    });
+    assert!(
+        !support::present(cx, win, ids::STORE_DETAIL),
+        "no dialog in between"
+    );
+    assert_eq!(
+        support::label_of(cx, win, ids::store_download(GB, &gb(7))).as_deref(),
+        Some("In Library")
+    );
+    assert_eq!(
+        support::label_of(cx, win, ids::TOAST).as_deref(),
+        Some("HUD downloaded. FlawHUD added to your library")
+    );
+    assert_eq!(listings(&server), 1);
+}
+
+#[gpui_kit::test]
+fn a_hud_with_several_files_opens_the_detail_from_its_button(cx: &mut TestAppContext) {
+    let env = support::env();
+    let server = support::StoreServer::start();
+    server.mount_gb_files(
+        7,
+        &[
+            ("flawhud.zip", support::hud_zip_bytes("flawhud")),
+            ("flawhud-old.zip", support::hud_zip_bytes("flawhud")),
+        ],
+        Duration::ZERO,
+    );
+    let (win, page) = open(cx, &env, &server);
+    let _tab = gamebanana(cx, &page);
+    support::click_id(cx, win, ids::store_download(GB, &gb(7)));
+    support::wait_real(cx, "both file rows", |cx| {
+        support::present(cx, win, ids::store_file(1))
+    });
+    assert_eq!(fetches(&server), 0, "the player picks the file");
+    assert_eq!(library_folders(cx), ["toonhud"]);
+}
+
+#[gpui_kit::test]
+fn a_hud_without_files_opens_the_detail_from_its_button(cx: &mut TestAppContext) {
+    let env = support::env();
+    let server = support::StoreServer::start();
+    server.mount_gb_files(7, &[], Duration::ZERO);
+    let (win, page) = open(cx, &env, &server);
+    let _tab = gamebanana(cx, &page);
+    support::click_id(cx, win, ids::store_download(GB, &gb(7)));
+    support::wait_real(cx, "the detail", |cx| {
+        support::present(cx, win, ids::STORE_DETAIL)
+    });
+    assert_eq!(library_folders(cx), ["toonhud"]);
+}
+
+// The listing answers slowly, so a second click lands while it is still in flight: the card
+// asks once, and the detail it falls back to asks once more.
+#[gpui_kit::test]
+fn a_failed_listing_opens_the_detail_and_a_second_click_asks_nothing(cx: &mut TestAppContext) {
+    let env = support::env();
+    let server = support::StoreServer::start();
+    server.mount_gb_missing(7, Duration::from_millis(500));
+    let (win, page) = open(cx, &env, &server);
+    let _tab = gamebanana(cx, &page);
+    support::click_id(cx, win, ids::store_download(GB, &gb(7)));
+    assert!(
+        !support::present(cx, win, ids::STORE_DETAIL),
+        "the card is still asking for the files"
+    );
+    support::click_id(cx, win, ids::store_download(GB, &gb(7)));
+    support::wait_real(cx, "the detail's own failure", |cx| {
+        support::present(cx, win, ids::STORE_FILES_ERROR)
+    });
+    assert_eq!(listings(&server), 2);
+    assert_eq!(library_folders(cx), ["toonhud"]);
+}
+
+#[gpui_kit::test]
+fn a_click_on_a_one_file_card_still_opens_the_detail(cx: &mut TestAppContext) {
+    let env = support::env();
+    let server = support::StoreServer::start();
+    server.mount_gb_files(
+        7,
+        &[("flawhud.zip", support::hud_zip_bytes("flawhud"))],
+        Duration::ZERO,
+    );
+    let (win, page) = open(cx, &env, &server);
+    let _tab = gamebanana(cx, &page);
+    support::click_id(cx, win, ids::store_card(GB, &gb(7)));
+    support::wait_real(cx, "the file row", |cx| {
+        support::present(cx, win, ids::store_file(0))
+    });
+    assert_eq!(fetches(&server), 0);
 }
 
 #[gpui_kit::test]

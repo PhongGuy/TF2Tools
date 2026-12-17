@@ -27,8 +27,8 @@ use crate::pages::common::badge_of;
 use crate::services::{Services, run_blocking};
 use crate::shell::toast::{ToastKind, toast};
 use crate::store_download::{
-    DownloadEvent, DownloadJob, DownloadTarget, StoreDownloads, busy_tip, download_bar,
-    format_bytes, library_page, progress_label, show_in_library,
+    DownloadEvent, DownloadTarget, StoreDownloads, busy_tip, download_bar, format_bytes,
+    library_page, progress_label, show_in_library, start_whole,
 };
 use crate::store_messages::{
     describe_files, details_failed_title, files_phrase, listing_stopped, listing_stopped_phrase,
@@ -63,6 +63,17 @@ pub struct DetailItem {
     pub id: StoreItemId,
     pub name: String,
     pub in_library: bool,
+}
+
+impl DetailItem {
+    /// The item as its download's buttons and toasts name it.
+    pub fn target(&self) -> DownloadTarget {
+        DownloadTarget {
+            kind: self.kind,
+            item: self.id.clone(),
+            name: self.name.clone(),
+        }
+    }
 }
 
 type BodyFn = Rc<dyn Fn(&StoreItem, &mut Window, &mut App) -> AnyElement>;
@@ -476,18 +487,7 @@ impl StoreDetail {
         let Some(file) = files.get(index) else {
             return false;
         };
-        let Some(downloads) = StoreDownloads::global(cx) else {
-            return false;
-        };
-        let target = DownloadTarget {
-            kind: self.item.kind,
-            item: self.item.id.clone(),
-            name: self.item.name.clone(),
-        };
-        let (file, win) = (file.clone(), self.win);
-        downloads.update(cx, |d, cx| {
-            d.start(target, file, DownloadJob::Whole, win, cx)
-        })
+        start_whole(self.item.target(), file.clone(), self.win, cx)
     }
 
     // A vanished item offers its files only once the check says they are still served.

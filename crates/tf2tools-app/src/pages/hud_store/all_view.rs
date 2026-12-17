@@ -118,7 +118,7 @@ impl AllView {
                 cx.emit(AllViewEvent::Facet(facet, value.to_owned()))
             });
         });
-        let render = hud_card_renderer(downloaded.clone(), on_tag);
+        let render = hud_card_renderer(downloaded.clone(), on_tag, cx);
         let config = StoreGridConfig::new(StoreKind::GameBananaHuds).image_card(GB_TEXT_HEIGHT);
         let gamebanana = cx.new(|cx| StoreGrid::new(config, render, window, cx));
 
