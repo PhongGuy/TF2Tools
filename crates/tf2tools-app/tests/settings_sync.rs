@@ -615,10 +615,7 @@ fn the_stores_card_holds_the_rows_then_the_cache_control(cx: &mut TestAppContext
             .iter()
             .map(|(kind, ..)| ids::settings_sync(*kind)),
     );
-    order.extend([
-        ids::SETTINGS_CACHE_LABEL.into(),
-        ids::SETTINGS_CACHE.into(),
-    ]);
+    order.extend([ids::SETTINGS_CACHE_LABEL.into(), ids::SETTINGS_CACHE.into()]);
     let tops: Vec<_> = order
         .iter()
         .map(|id| {

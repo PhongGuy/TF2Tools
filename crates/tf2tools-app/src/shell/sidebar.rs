@@ -1,6 +1,8 @@
 //! v5's AppSidebar: the "TF2Tools" title, the tools, stores and makers groups and the footer,
 //! split by separators and collapsing to 32 px icon buttons with tooltips.
 
+use std::rc::Rc;
+
 use gpui_kit::assets::IconName;
 use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::separator::Separator;
@@ -184,7 +186,7 @@ fn nav_item(
             item.relative().child(record(&spot)).tooltip(tip_beside_row(
                 ids::NAV_TIP,
                 label.clone(),
-                spot.clone(),
+                Rc::clone(&spot),
                 spot,
             ))
         })
