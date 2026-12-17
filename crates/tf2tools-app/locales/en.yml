@@ -1434,6 +1434,7 @@ widgets:
     addons: "Syncing add-ons from GameBanana..."
     addons_part: "Syncing add-ons from GameBanana: %{section}, section %{step} of %{steps}..."
     partial: "Not all items loaded yet."
+    count: "%{done} of %{total} checked"
   store_error:
     retry: "Retry"
 
@@ -3158,12 +3159,12 @@ header:
   sync:
     curated: "Syncing Curated HUDs..."
     progress:
-      sounds: "Syncing Sounds: %{done} / %{total}"
-      crosshairs: "Syncing Crosshairs: %{done} / %{total}"
-      gamebanana_huds: "Syncing GameBanana HUDs: %{done} / %{total}"
-      addons: "Syncing mastercomfig add-ons: %{done} / %{total}"
-      gamebanana_addons: "Syncing GameBanana add-ons: %{done} / %{total}"
-      gamebanana_maps: "Syncing GameBanana maps: %{done} / %{total}"
+      sounds: "Syncing Sounds: %{done} of %{total} checked"
+      crosshairs: "Syncing Crosshairs: %{done} of %{total} checked"
+      gamebanana_huds: "Syncing GameBanana HUDs: %{done} of %{total} checked"
+      addons: "Syncing mastercomfig add-ons: %{done} of %{total} checked"
+      gamebanana_addons: "Syncing GameBanana add-ons: %{done} of %{total} checked"
+      gamebanana_maps: "Syncing GameBanana maps: %{done} of %{total} checked"
     starting:
       sounds: "Syncing Sounds..."
       crosshairs: "Syncing Crosshairs..."

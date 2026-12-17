@@ -329,7 +329,7 @@ fn the_banner_shows_while_crosshairs_sync(cx: &mut TestAppContext) {
     );
     assert_eq!(
         support::label_of(cx, win, ids::SYNC_BANNER_COUNT).as_deref(),
-        Some("40 / 300")
+        Some("40 of 300 checked")
     );
     support::assert_banner_over_search(cx, win, ids::STORE_SEARCH);
     run.finish(Ok(SyncSummary::default()));

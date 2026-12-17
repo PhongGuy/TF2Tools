@@ -1456,6 +1456,7 @@ widgets:
     addons: "正在从 GameBanana 同步插件…"
     addons_part: "正在从 GameBanana 同步插件：%{section}，第 %{step}/%{steps} 个分区…"
     partial: "尚未加载全部物品。"
+    count: "已检查 %{done} / %{total}"
   store_error:
     retry: "重试"
 
@@ -3180,12 +3181,12 @@ header:
   sync:
     curated: "正在同步精选 HUD…"
     progress:
-      sounds: "正在同步音效：%{done} / %{total}"
-      crosshairs: "正在同步准星：%{done} / %{total}"
-      gamebanana_huds: "正在同步 GameBanana HUD：%{done} / %{total}"
-      addons: "正在同步 mastercomfig 插件：%{done} / %{total}"
-      gamebanana_addons: "正在同步 GameBanana 插件：%{done} / %{total}"
-      gamebanana_maps: "正在同步 GameBanana 地图：%{done} / %{total}"
+      sounds: "正在同步音效：已检查 %{done} / %{total}"
+      crosshairs: "正在同步准星：已检查 %{done} / %{total}"
+      gamebanana_huds: "正在同步 GameBanana HUD：已检查 %{done} / %{total}"
+      addons: "正在同步 mastercomfig 插件：已检查 %{done} / %{total}"
+      gamebanana_addons: "正在同步 GameBanana 插件：已检查 %{done} / %{total}"
+      gamebanana_maps: "正在同步 GameBanana 地图：已检查 %{done} / %{total}"
     starting:
       sounds: "正在同步音效…"
       crosshairs: "正在同步准星…"

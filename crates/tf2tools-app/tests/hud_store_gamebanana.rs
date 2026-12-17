@@ -997,7 +997,7 @@ fn the_banner_shows_while_gamebanana_huds_sync(cx: &mut TestAppContext) {
     );
     assert_eq!(
         support::label_of(cx, win, ids::SYNC_BANNER_COUNT).as_deref(),
-        Some("12 / 90")
+        Some("12 of 90 checked")
     );
     // The source line leads, then the banner, then the search row.
     support::assert_banner_over_search(cx, win, ids::STORE_SEARCH);
