@@ -40,6 +40,38 @@ pub fn looking_up() -> SharedString {
     tr!("logs_tf.looking_up")
 }
 
+// A lookup quicker than this needs no count; past it Steam is plainly slow.
+const SLOW_LOOKUP: Duration = Duration::from_secs(3);
+
+/// The line under the add dialog's field once a Steam lookup has `waited` past a few
+/// seconds: "Still waiting for Steam (12 s)...". None while it is still quick.
+pub fn waiting_text(waited: Duration) -> Option<SharedString> {
+    (waited >= SLOW_LOOKUP).then(|| tr!("logs_tf.add.waiting", seconds = waited.as_secs()))
+}
+
+/// The full name behind one of logs.tf's column abbreviations ("KA/D", "DT/M"), for its
+/// tooltip; None for a title spelled out already.
+pub fn abbreviation_tip(title: &str) -> Option<SharedString> {
+    Some(match title {
+        "C" => tr!("logs_tf.abbr.c"),
+        "K" => tr!("logs_tf.abbr.k"),
+        "A" => tr!("logs_tf.abbr.a"),
+        "D" => tr!("logs_tf.abbr.d"),
+        "DA" => tr!("logs_tf.abbr.da"),
+        "DA/M" => tr!("logs_tf.abbr.dam"),
+        "KA/D" => tr!("logs_tf.abbr.kad"),
+        "K/D" => tr!("logs_tf.abbr.kd"),
+        "DT" => tr!("logs_tf.abbr.dt"),
+        "DT/M" => tr!("logs_tf.abbr.dtm"),
+        "HP" => tr!("logs_tf.abbr.hp"),
+        "BS" => tr!("logs_tf.abbr.bs"),
+        "HS" => tr!("logs_tf.abbr.hs"),
+        "AS" => tr!("logs_tf.abbr.as"),
+        "CAP" => tr!("logs_tf.abbr.cap"),
+        _ => return None,
+    })
+}
+
 /// One log's page on logs.tf.
 pub fn log_url(id: u64) -> String {
     format!("{LOGS_TF_URL}/{id}")
@@ -223,15 +255,39 @@ pub fn demo_percent(done: u64, total: Option<u64>) -> Option<u8> {
     u8::try_from(share).ok()
 }
 
-/// The file a demo is saved as: demos.tf's own name made safe, or `demo_<id>.dem` when that
-/// name holds nothing but dots and spaces (where `file_name_for` would fall back to its own
-/// default).
-pub fn demo_file_name(name: &str, demo_id: u64) -> String {
+/// The file a demo is saved as: demos.tf's own name made safe, its `-YYYYMMDD-HHMM` stamp
+/// moved to `time` on this computer's clock so it matches the row, or `demo_<id>.dem` when
+/// that name holds nothing but dots and spaces.
+pub fn demo_file_name(name: &str, demo_id: u64, time: i64) -> String {
     let stem = name.strip_suffix(".dem").unwrap_or(name);
     if stem.trim_matches(['.', ' ']).is_empty() {
         return format!("demo_{demo_id}.dem");
     }
-    picker::file_name_for(stem, "dem")
+    let stem = restamp(stem, time);
+    picker::file_name_for(&stem, "dem")
+}
+
+// `stem` with its first `-YYYYMMDD-HHMM` stamp (ending the name or followed by `-`) replaced
+// by `time`'s local date and minute; a name without one, or a time chrono cannot place, stays.
+fn restamp(stem: &str, time: i64) -> String {
+    let Some(local) = local_time(time) else {
+        return stem.to_owned();
+    };
+    let bytes = stem.as_bytes();
+    let digits = |range: std::ops::Range<usize>| bytes[range].iter().all(u8::is_ascii_digit);
+    for (at, _) in stem.match_indices('-') {
+        let end = at + 14;
+        let fits = end <= bytes.len()
+            && digits(at + 1..at + 9)
+            && bytes[at + 9] == b'-'
+            && digits(at + 10..end)
+            && (end == bytes.len() || bytes[end] == b'-');
+        if fits {
+            let stamp = local.format("%Y%m%d-%H%M");
+            return format!("{}-{stamp}{}", &stem[..at], &stem[end..]);
+        }
+    }
+    stem.to_owned()
 }
 
 /// The toast title when Download demo finishes.

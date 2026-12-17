@@ -190,6 +190,45 @@ fn adding_by_profile_link_tracks_and_activates_the_player(cx: &mut TestAppContex
     );
 }
 
+// Steam can take half a minute to answer; past a few seconds the dialog counts the wait.
+#[gpui_kit::test]
+fn a_slow_lookup_counts_its_wait(cx: &mut TestAppContext) {
+    let env = support::env();
+    let server = support::StoreServer::start();
+    let gate = Gate::default();
+    mount_held(
+        &server,
+        &gate,
+        "/steam/id/gabelogannewell/",
+        None,
+        FOUND_XML.as_bytes().to_vec(),
+    );
+    server.mount_bytes("/api/v1/log", list_body(&[]));
+    let s = shell(cx, &env, &server.uri(), &[]);
+    let page = open_page(cx, &s);
+    support::click_id(cx, s.win, ids::LOGSTF_EMPTY_ADD);
+    type_into_add(cx, &s, &page, "gabelogannewell");
+    support::click_id(cx, s.win, ids::LOGSTF_ADD_CONFIRM);
+    support::wait_real(cx, "the lookup", |_| gate.arrived() == 1);
+    support::settle(cx, s.win);
+    assert!(
+        !support::present(cx, s.win, ids::LOGSTF_ADD_WAITING),
+        "a quick lookup says nothing more"
+    );
+    cx.executor().advance_clock(Duration::from_secs(5));
+    support::settle(cx, s.win);
+    assert_eq!(
+        support::label_of(cx, s.win, ids::LOGSTF_ADD_WAITING).as_deref(),
+        Some("Still waiting for Steam (5 s)...")
+    );
+    gate.open();
+    support::wait_real(cx, "the new chip", |cx| {
+        cx.update(|cx| page.read(cx).players().len()) == 1
+    });
+    support::settle(cx, s.win);
+    assert!(!support::present(cx, s.win, ids::LOGSTF_ADD_WAITING));
+}
+
 #[gpui_kit::test]
 fn a_bad_input_or_unknown_profile_keeps_the_dialog_with_a_message(cx: &mut TestAppContext) {
     let env = support::env();
@@ -851,13 +890,48 @@ fn a_player_without_logs_gets_a_profile_link(cx: &mut TestAppContext) {
         Some("No logs on logs.tf for this player yet.")
     );
     assert!(support::present(cx, s.win, ids::LOGSTF_NO_LOGS_PROFILE));
-    for class in TfClass::ALL {
-        assert!(support::present(
-            cx,
-            s.win,
-            ids::logstf_class_unplayed(class)
-        ));
+    // Nine "Not played" rows say nothing the line above does not, so there is no table; the
+    // range stays, since a wider one may find logs.
+    assert!(!support::present(cx, s.win, ids::LOGSTF_CLASS_TABLE));
+    assert!(support::present(cx, s.win, ids::LOGSTF_RANGE));
+}
+
+#[gpui_kit::test]
+fn no_player_shows_an_empty_card_with_add_player(cx: &mut TestAppContext) {
+    let env = support::env();
+    let server = support::StoreServer::start();
+    let s = shell(cx, &env, &server.uri(), &[]);
+    let _page = open_page(cx, &s);
+    assert!(support::present(cx, s.win, ids::STORE_EMPTY_CARD));
+    assert_eq!(
+        support::label_of(cx, s.win, ids::LOGSTF_EMPTY_TITLE).as_deref(),
+        Some("No players tracked")
+    );
+    let card = support::bounds_of(cx, s.win, ids::STORE_EMPTY_CARD).unwrap();
+    for id in [ids::LOGSTF_EMPTY, ids::LOGSTF_EMPTY_ADD] {
+        let b = support::bounds_of(cx, s.win, id).unwrap();
+        assert!(support::inside(b, card), "{id} {b:?} in the card {card:?}");
     }
+}
+
+#[gpui_kit::test]
+fn add_player_matches_refresh_in_size(cx: &mut TestAppContext) {
+    let env = support::env();
+    let server = support::StoreServer::start();
+    server.mount_bytes("/api/v1/log", list_body(&[]));
+    let s = shell(cx, &env, &server.uri(), &[(1, "a")]);
+    let _page = open_page(cx, &s);
+    let add = support::bounds_of(cx, s.win, ids::LOGSTF_ADD).unwrap();
+    let refresh = support::bounds_of(cx, s.win, ids::LOGSTF_REFRESH).unwrap();
+    assert_eq!(add.size.height, refresh.size.height, "{add:?} {refresh:?}");
+    assert!(
+        (add.top() - refresh.top()).abs() < gpui_kit::px(1.),
+        "{add:?} beside {refresh:?}"
+    );
+    assert_eq!(
+        support::label_of(cx, s.win, ids::LOGSTF_ADD).as_deref(),
+        Some("Add player")
+    );
 }
 
 #[gpui_kit::test]

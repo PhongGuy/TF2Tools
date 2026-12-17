@@ -3100,9 +3100,13 @@ pub const MAPS_GB_SYNC: &str = "maps-gb-sync";
 pub const LOGSTF_CREDIT: &str = "logstf-credit";
 /// Labelled with the logs.tf page's explanation while no player is tracked.
 pub const LOGSTF_EMPTY: &str = "logstf-empty";
+/// Labelled with the title of the logs.tf page's empty card.
+pub const LOGSTF_EMPTY_TITLE: &str = "logstf-empty-title";
+/// The logs.tf page's tooltips: an abbreviated column's full name, or a cut log title.
+pub const LOGSTF_TIP: &str = "logstf-tip";
 /// The empty logs.tf page's "Add player" button.
 pub const LOGSTF_EMPTY_ADD: &str = "logstf-empty-add";
-/// The "+ Add player" chip after the tracked players.
+/// The "Add player" button beside Refresh.
 pub const LOGSTF_ADD: &str = "logstf-add";
 /// The add-player dialog's Steam link or ID field.
 pub const LOGSTF_ADD_INPUT: &str = "logstf-add-input";
@@ -3112,6 +3116,8 @@ pub const LOGSTF_ADD_CONFIRM: &str = "logstf-add-confirm";
 pub const LOGSTF_ADD_CANCEL: &str = "logstf-add-cancel";
 /// Labelled with why the add-player dialog could not add the player.
 pub const LOGSTF_ADD_ERROR: &str = "logstf-add-error";
+/// Labelled with how long a slow Steam lookup has waited, under the add-player field.
+pub const LOGSTF_ADD_WAITING: &str = "logstf-add-waiting";
 /// The add-player dialog's optional nickname field.
 pub const LOGSTF_ADD_NICKNAME: &str = "logstf-add-nickname";
 /// The rename dialog's nickname field.
@@ -3806,7 +3812,7 @@ pub const DEMOS_TF_LIST: &str = "demos-tf-list";
 pub const DEMOS_TF_LIST_SCROLLBAR: &str = "demos-tf-list-scrollbar";
 /// The Demos.tf list's footer line while a page of demos loads.
 pub const DEMOS_TF_LOADING: &str = "demos-tf-loading";
-/// The Demos.tf list's footer line when the range holds no demos.
+/// Labelled with the title of the Demos.tf empty card when the range holds no demos.
 pub const DEMOS_TF_EMPTY: &str = "demos-tf-empty";
 /// The Demos.tf list's footer error, labelled with why the page failed.
 pub const DEMOS_TF_ERROR: &str = "demos-tf-error";
@@ -3887,6 +3893,11 @@ pub fn demos_tf_download(id: u64) -> ElementId {
 /// A Demos.tf row's Show file button, once this session saved the demo: "demos-tf-show-file:<id>".
 pub fn demos_tf_show_file(id: u64) -> ElementId {
     keyed("demos-tf-show-file", &id.to_string())
+}
+
+/// A Demos.tf row's actions cell, holding Download and Show file: "demos-tf-actions:<id>".
+pub fn demos_tf_actions(id: u64) -> ElementId {
+    keyed("demos-tf-actions", &id.to_string())
 }
 /// The "Preview" badge beside the header title, present only on the Demos.tf page.
 pub const DEMOS_TF_PREVIEW_BADGE: &str = "demos-tf-preview-badge";

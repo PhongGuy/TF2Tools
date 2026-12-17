@@ -311,3 +311,38 @@ fn the_row_buttons_name_themselves_on_hover(cx: &mut TestAppContext) {
         Some("Show file")
     );
 }
+
+// The actions column holds Download and Show file and no more, so the title gets the rest.
+#[gpui_kit::test]
+fn the_actions_column_leaves_the_title_its_room(cx: &mut TestAppContext) {
+    let s = served(cx, &[demo(7)], Vec::new());
+    let actions = support::bounds_of(cx, s.d.s.win, ids::demos_tf_actions(7)).unwrap();
+    let download = support::bounds_of(cx, s.d.s.win, ids::demos_tf_download(7)).unwrap();
+    assert!(actions.size.width <= px(72.), "{actions:?}");
+    assert!(inside(download, actions), "{download:?} in {actions:?}");
+}
+
+// A private demo's button is an icon like the rest, saying Private on hover.
+#[gpui_kit::test]
+fn a_private_demo_says_so_on_hover(cx: &mut TestAppContext) {
+    use gpui_kit::AppContext as _;
+    use gpui_kit::test::TestWindowExt as _;
+    let private = Demo {
+        public: false,
+        ..demo(7)
+    };
+    let s = served(cx, &[private], Vec::new());
+    let actions = support::bounds_of(cx, s.d.s.win, ids::demos_tf_actions(7)).unwrap();
+    let download = support::bounds_of(cx, s.d.s.win, ids::demos_tf_download(7)).unwrap();
+    assert!(inside(download, actions), "{download:?} in {actions:?}");
+    cx.update_window(s.d.s.win, |_, w, cx| w.hover(ids::demos_tf_download(7), cx))
+        .unwrap();
+    support::settle(cx, s.d.s.win);
+    cx.executor()
+        .advance_clock(std::time::Duration::from_millis(800));
+    support::settle(cx, s.d.s.win);
+    assert_eq!(
+        support::label_of(cx, s.d.s.win, ids::DEMOS_TF_TIP).as_deref(),
+        Some("Private")
+    );
+}

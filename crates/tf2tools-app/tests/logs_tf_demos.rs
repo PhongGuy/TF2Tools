@@ -15,7 +15,7 @@ use crate::support;
 use crate::support::logstf::{
     ARIE, DEMO_ID, DEMO_NAME, DEMO_ROUTE, Gate, assert_footer_fits, demo_footer_at_800, expanded,
     mount_held, mount_switched, open_log, open_page, requests_to, scroll_to_in_log, serve_two_logs,
-    serve_two_logs_dated, shell_with_demos, sixes_list, sixes_list_at, unix_now,
+    SIXES_DATE, serve_two_logs_dated, shell_with_demos, sixes_list, sixes_list_at, unix_now,
 };
 use wiremock::ResponseTemplate;
 
@@ -275,7 +275,14 @@ fn download_demo_saves_it_where_the_player_chose(cx: &mut TestAppContext) {
     let said = toast(cx, &d);
     assert!(said.starts_with("Demo downloaded"), "{said}");
     assert_eq!(std::fs::read(&path).unwrap(), demo);
-    assert_eq!(d.picker.suggested(), [DEMO_NAME]);
+    // The name keeps demos.tf's own, stamped with the demo's time on this computer's clock.
+    let suggested = tf2tools_app::pages::logs_tf::text::demo_file_name(
+        DEMO_NAME,
+        DEMO_ID,
+        SIXES_DATE + 60,
+    );
+    assert!(suggested.ends_with("-cp_gullywash_f9.dem"), "{suggested}");
+    assert_eq!(d.picker.suggested(), [suggested]);
     assert_eq!(d.picker.asked(), [PickKind::Demo]);
     support::wait_real(cx, "the download to end", |cx| {
         cx.update(|cx| d.page.read(cx).demo_progress(3).is_none())

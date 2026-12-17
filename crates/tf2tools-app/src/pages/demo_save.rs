@@ -71,7 +71,7 @@ pub(crate) fn save_demo<T: 'static>(
     cx: &mut Context<T>,
 ) {
     let demo_id = demo.id();
-    let suggested = demo_file_name(demo.name(), demo_id);
+    let suggested = demo_file_name(demo.name(), demo_id, demo.time());
     let picking = cx
         .global::<Services>()
         .picker

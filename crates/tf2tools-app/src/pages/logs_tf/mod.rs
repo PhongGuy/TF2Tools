@@ -42,7 +42,7 @@ use crate::local_messages::{LocalFailure, describe_logs_cache};
 use crate::log_nicknames::LogNicknames;
 use crate::logs_sync::{LogsSync, LogsSyncEvent, SyncProgress, logs_sync};
 use crate::logs_trim::{LogsTrim, LogsTrimEvent};
-use crate::pages::common::filter_badge;
+use crate::pages::common::{empty_state_with_action, filter_badge};
 use crate::picker::PickKind;
 use crate::services::{OpError, Services, run_blocking};
 use crate::shell::CONTENT_PADDING;
@@ -59,7 +59,7 @@ use text::{
     LOGS_TF_URL, download_failed, download_reason, downloaded, empty_text, fetch_phrase,
     log_unreadable, logs_tf_down, logs_tf_down_phrase, looking_up, player_input_phrase,
     profile_url, progress_line, resolve_phrase, save_failed, steam_unreachable, trimmed_offline,
-    write_failed,
+    waiting_text, write_failed,
 };
 
 // Logs counted per backfill batch: small enough that one batch's transaction stays short.
@@ -144,6 +144,10 @@ pub struct LogsTfPage {
     add_nickname: Entity<InputState>,
     add_error: Option<Phrase>,
     adding: bool,
+    // When the running lookup started, on the executor's clock, and the task that redraws
+    // the dialog each second so a slow lookup's wait counts up.
+    add_since: Option<std::time::Instant>,
+    add_ticker: Option<Task<()>>,
     add_open: bool,
     // The rename dialog's field and the player it renames while it is up.
     rename_input: Entity<InputState>,
@@ -266,6 +270,8 @@ impl LogsTfPage {
             add_nickname,
             add_error: None,
             adding: false,
+            add_since: None,
+            add_ticker: None,
             add_open: false,
             rename_input,
             renaming: None,
@@ -924,6 +930,13 @@ impl LogsTfPage {
                             error.text(),
                         )
                     }))
+                    .children(this.add_waiting(cx).map(|waiting| {
+                        labelled(
+                            div().text_sm().text_color(cx.theme().muted_foreground),
+                            ids::LOGSTF_ADD_WAITING,
+                            waiting,
+                        )
+                    }))
                     .child(
                         h_flex()
                             .justify_end()
@@ -1171,6 +1184,7 @@ impl LogsTfPage {
         let nickname = self.add_nickname.read(cx).value().to_string();
         self.add_error = None;
         self.adding = true;
+        self.start_add_ticker(cx);
         cx.notify();
         if !tokio_bridge::is_running(cx) {
             tokio_bridge::init(cx);
@@ -1207,6 +1221,8 @@ impl LogsTfPage {
             };
             let _ = page.update_in(cx, |page, window, cx| {
                 page.adding = false;
+                page.add_since = None;
+                page.add_ticker = None;
                 match added {
                     Ok(()) => {
                         for field in [&page.add_input, &page.add_nickname] {
@@ -1224,6 +1240,35 @@ impl LogsTfPage {
             });
         })
         .detach();
+    }
+
+    // Counts the lookup's wait from now, redrawing each second while it runs; the line it
+    // feeds appears only once the wait is slow. Ending the lookup drops the task.
+    fn start_add_ticker(&mut self, cx: &mut Context<Self>) {
+        let executor = cx.background_executor().clone();
+        self.add_since = Some(executor.now());
+        self.add_ticker = Some(cx.spawn(async move |page, cx| {
+            loop {
+                executor.timer(std::time::Duration::from_secs(1)).await;
+                let ticking = page.update(cx, |page, cx| {
+                    cx.notify();
+                    page.adding
+                });
+                if !matches!(ticking, Ok(true)) {
+                    break;
+                }
+            }
+        }));
+    }
+
+    // How long the running lookup has waited, once that is slow enough to say.
+    fn add_waiting(&self, cx: &App) -> Option<SharedString> {
+        let since = self.add_since.filter(|_| self.adding)?;
+        waiting_text(
+            cx.background_executor()
+                .now()
+                .saturating_duration_since(since),
+        )
     }
 
     // Awaits a chip write, then ends it with `written`.
@@ -1465,6 +1510,13 @@ impl LogsTfPage {
             .flex_none()
             .gap_2()
             .child(
+                Button::new(ids::LOGSTF_ADD)
+                    .outline()
+                    .icon(IconName::Plus)
+                    .label(tr!("logs_tf.add.title"))
+                    .on_click(cx.listener(|page, _, window, cx| page.open_add(window, cx))),
+            )
+            .child(
                 Button::new(ids::LOGSTF_REFRESH)
                     .outline()
                     .icon(IconName::RefreshCw)
@@ -1516,7 +1568,7 @@ impl LogsTfPage {
         v_flex().gap_2().children(progress).children(error)
     }
 
-    // One chip per tracked player in order, each with its x, then "+ Add player", wrapping.
+    // One chip per tracked player in order, each with its x, wrapping.
     fn chips(&self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let mut row = h_flex().flex_wrap().gap_2();
         for player in &self.players {
@@ -1558,10 +1610,7 @@ impl LogsTfPage {
                 }));
             row = row.child(h_flex().gap_0p5().child(chip).child(rename).child(remove));
         }
-        row.child(
-            filter_badge(ids::LOGSTF_ADD, false, tr!("logs_tf.add.chip"), window, cx)
-                .on_click(cx.listener(|page, _, window, cx| page.open_add(window, cx))),
-        )
+        row
     }
 
     // Everything above the logs, the list's first item: the credit, chips and their buttons,
@@ -1644,24 +1693,22 @@ impl LogsTfPage {
         Some(block.into_any_element())
     }
 
-    // The no-player explanation and its way to track someone.
+    // The no-player card, as the libraries' empty states look, with its way to track someone.
     fn empty_state(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        v_flex()
-            .items_center()
-            .gap_4()
-            .py_12()
-            .child(labelled(
-                div().text_sm().text_color(cx.theme().muted_foreground),
-                ids::LOGSTF_EMPTY,
-                empty_text(),
-            ))
-            .child(
-                Button::new(ids::LOGSTF_EMPTY_ADD)
-                    .primary()
-                    .icon(IconName::Plus)
-                    .label(tr!("logs_tf.add.title"))
-                    .on_click(cx.listener(|page, _, window, cx| page.open_add(window, cx))),
-            )
+        let add = Button::new(ids::LOGSTF_EMPTY_ADD)
+            .primary()
+            .icon(IconName::Plus)
+            .label(tr!("logs_tf.add.title"))
+            .on_click(cx.listener(|page, _, window, cx| page.open_add(window, cx)));
+        empty_state_with_action(
+            ids::LOGSTF_EMPTY_TITLE,
+            IconName::ChartLine,
+            tr!("logs_tf.empty_title"),
+            Some(ids::LOGSTF_EMPTY),
+            empty_text(),
+            Some(add.into_any_element()),
+            cx,
+        )
     }
 }
 

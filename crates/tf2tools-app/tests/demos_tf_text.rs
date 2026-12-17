@@ -55,3 +55,16 @@ fn a_list_error_says_what_to_do() {
         "demos.tf isn't responding right now. Try again later."
     );
 }
+
+#[test]
+fn a_slow_page_says_how_long_and_how_far_it_has_looked() {
+    use std::time::Duration;
+    use tf2tools_app::pages::demos_tf::text::loading_text;
+    let secs = Duration::from_secs;
+    assert_eq!(loading_text(secs(2), 1).as_ref(), "Loading demos...");
+    assert_eq!(loading_text(secs(3), 1).as_ref(), "Loading demos... 3 s");
+    assert_eq!(
+        loading_text(secs(1), 4).as_ref(),
+        "Loading demos... checked 4 pages, 1 s"
+    );
+}
