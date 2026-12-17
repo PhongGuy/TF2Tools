@@ -618,11 +618,14 @@ impl SettingsPage {
 
     /// Rereads the saved settings on return, so a field left untouched shows what changed
     /// while the page was hidden; an edited field keeps its edit. A hidden page measures nothing.
+    /// Logs opened on the logs.tf page store full bodies without a sync, so the logs cache is
+    /// measured again too.
     pub fn set_hidden(&mut self, hidden: bool, cx: &mut Context<Self>) {
         self.hidden = hidden;
         if !hidden {
             self.load(false, cx);
             self.pack.update(cx, |pack, cx| pack.measure(cx));
+            self.trim.update(cx, |trim, cx| trim.request(cx));
         }
     }
 
