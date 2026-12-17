@@ -370,7 +370,6 @@ fn ask<T: Copy + Send + 'static>(
             let muted = cx.theme().muted_foreground;
             frame
                 .apply(dialog, &*window, &*cx)
-                .close_button(false)
                 // The kit binds Enter to Confirm; v5 focuses Cancel on open, so Enter cancels
                 // here too and only a click on confirm-ok answers yes.
                 .on_ok(answer(no))

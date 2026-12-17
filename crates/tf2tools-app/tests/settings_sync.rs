@@ -605,7 +605,7 @@ fn resync_all_is_disabled_without_a_sync_hub(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn the_stores_card_holds_the_rows_then_the_cache_and_mature_controls(cx: &mut TestAppContext) {
+fn the_stores_card_holds_the_rows_then_the_cache_control(cx: &mut TestAppContext) {
     let env = support::env();
     let (s, _hub, _runs) = shell(cx, &env);
     open_settings(cx, &s);
@@ -615,11 +615,7 @@ fn the_stores_card_holds_the_rows_then_the_cache_and_mature_controls(cx: &mut Te
             .iter()
             .map(|(kind, ..)| ids::settings_sync(*kind)),
     );
-    order.extend([
-        ids::SETTINGS_CACHE_LABEL.into(),
-        ids::SETTINGS_CACHE.into(),
-        ids::SETTINGS_MATURE_ADDONS.into(),
-    ]);
+    order.extend([ids::SETTINGS_CACHE_LABEL.into(), ids::SETTINGS_CACHE.into()]);
     let tops: Vec<_> = order
         .iter()
         .map(|id| {

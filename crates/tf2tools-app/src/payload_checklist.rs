@@ -233,7 +233,6 @@ fn open_checklist(
             };
             frame
                 .apply(dialog, &*window, &*cx)
-                .close_button(false)
                 // Enter and Escape both back out; only a click on Install installs.
                 .on_ok(back_out())
                 .on_cancel(back_out())

@@ -47,6 +47,9 @@ settings:
     hours: { one: "%{count} Stunde", other: "%{count} Stunden" }
     days: { one: "%{count} Tag", other: "%{count} Tage" }
     days_hours: "%{days} Tg. %{hours} Std."
+  mature:
+    title: "Inhalte für Erwachsene"
+    description: "Add-ons, die GameBanana als nicht jugendfrei markiert"
   addons:
     mature: "Add-ons für Erwachsene anzeigen"
   storage:
@@ -3167,6 +3170,8 @@ header:
   badge:
     connected: "TF2 verbunden"
     missing: "TF2 nicht gefunden"
+    connected_tip: "TF2 gefunden unter %{path}. TF2Tools installiert in den Ordner tf/custom."
+    missing_tip: "TF2Tools findet TF2 nicht. Lege den Ordner in den Einstellungen fest."
   sync:
     curated: "Kuratierte HUDs werden synchronisiert..."
     progress:

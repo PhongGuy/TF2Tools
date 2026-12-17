@@ -2,12 +2,15 @@
 //! scroll and whenever its control leaves the pointer, so it never stays behind when a panel
 //! scrolls or redraws under it. Every tooltip box wraps at one width, so none runs off the window.
 
+use std::cell::Cell;
+use std::rc::Rc;
+
 use gpui_kit::component::text::Text;
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::{
-    AnyView, App, AppContext as _, Context, InteractiveElement as _, IntoElement,
+    AnyView, App, AppContext as _, Bounds, Context, InteractiveElement as _, IntoElement,
     ParentElement as _, Pixels, Point, Render, SharedString, StatefulInteractiveElement as _,
-    Styled as _, TestSupportExt as _, Window, div, px,
+    Styled as _, TestSupportExt as _, Window, canvas, div, point, px,
 };
 
 // GPUI lays a tooltip out at its one-line width and only flips it left of the pointer, so a long
@@ -66,8 +69,63 @@ pub(crate) fn tip_view(
     cx.new(|_| Tip { id, text, shift }).into()
 }
 
+/// Where a control's bounds sit while it draws, for a tooltip that anchors to it.
+pub(crate) type Spot = Rc<Cell<Bounds<Pixels>>>;
+
+/// An invisible child that records its parent's bounds into `spot` each frame.
+pub(crate) fn record(spot: &Spot) -> impl IntoElement + use<> {
+    let spot = Rc::clone(spot);
+    canvas(move |bounds, _, _| spot.set(bounds), |_, _, _, _| {})
+        .absolute()
+        .top_0()
+        .left_0()
+        .size_full()
+}
+
+/// How far to move a tooltip that GPUI puts a pixel below and right of `mouse`, so it starts
+/// level with the top of `control` and just right of `row`, clear of the buttons beside it.
+pub(crate) fn beside_row(
+    mouse: Point<Pixels>,
+    control: Bounds<Pixels>,
+    row: Bounds<Pixels>,
+) -> Point<Pixels> {
+    point(
+        row.right() + px(4.) - (mouse.x + px(1.)),
+        control.top() - (mouse.y + px(1.)),
+    )
+}
+
+/// A builder for `.tooltip(...)` that shows `text` level with `control` and right of `row`,
+/// however far into the control the pointer stopped.
+pub(crate) fn tip_beside_row(
+    id: &'static str,
+    text: impl Into<SharedString>,
+    control: Spot,
+    row: Spot,
+) -> impl Fn(&mut Window, &mut App) -> AnyView + 'static {
+    let text = text.into();
+    move |window, cx| {
+        let shift = beside_row(window.mouse_position(), control.get(), row.get());
+        tip_view(id, text.clone(), shift, cx)
+    }
+}
+
 #[cfg(test)]
 mod tests {
+    mod beside {
+        use super::super::beside_row;
+        use gpui_kit::{Bounds, point, px, size};
+
+        #[test]
+        fn a_tooltip_moves_level_with_its_control_and_right_of_its_row() {
+            let control = Bounds::new(point(px(100.), px(40.)), size(px(28.), px(28.)));
+            let row = Bounds::new(point(px(10.), px(40.)), size(px(150.), px(28.)));
+            let at = beside_row(point(px(120.), px(66.)), control, row);
+            // GPUI starts the tooltip at (121, 67); it must start at (164, 40).
+            assert_eq!((at.x, at.y), (px(43.), px(-27.)));
+        }
+    }
+
     use std::sync::Arc;
 
     use gpui_kit::test::TestWindowExt as _;

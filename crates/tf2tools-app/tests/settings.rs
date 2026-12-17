@@ -633,7 +633,9 @@ fn the_notices_wrap_to_the_box_at_the_smallest_window(cx: &mut TestAppContext) {
             .filter(|(file, _)| file == notice.file())
             .flat_map(|(_, text)| text.split_whitespace())
             .collect();
-        let words: String = notice.text().split_whitespace().collect();
+        // A first line repeating the notice's title is left out, the title row says it.
+        let flowed = tf2tools_app::notices::reflow(notice.text(), notice.title());
+        let words: String = flowed.split_whitespace().collect();
         assert_eq!(shown, words, "{} lost words", notice.file());
     }
     // Walk the box a few rows at a time so every short notice's rows are laid out once, each
@@ -1273,7 +1275,7 @@ impl Drop for Unlock {
 }
 
 #[gpui_kit::test]
-fn storage_logs_tf_and_stores_follow_audio_in_that_order(cx: &mut TestAppContext) {
+fn storage_logs_tf_mature_and_stores_follow_audio_in_that_order(cx: &mut TestAppContext) {
     let env = support::env();
     let s = support::shell_window(cx, &env, Tf2State::Missing { saved: None });
     let page = open_settings(cx, &s);
@@ -1286,8 +1288,8 @@ fn storage_logs_tf_and_stores_follow_audio_in_that_order(cx: &mut TestAppContext
         ids::SETTINGS_VOLUME.into(),
         ids::SETTINGS_STORAGE.into(),
         ids::SETTINGS_LOG_NICKNAMES.into(),
-        ids::SETTINGS_RESYNC_ALL.into(),
         ids::SETTINGS_MATURE_ADDONS.into(),
+        ids::SETTINGS_RESYNC_ALL.into(),
         ids::SETTINGS_NOTICES.into(),
     ];
     let tops: Vec<_> = order
@@ -1339,4 +1341,73 @@ fn the_tf2_path_shows_whole_in_its_tooltip(cx: &mut TestAppContext) {
         support::label_of(cx, s.win, ids::SETTINGS_PATH_TIP),
         Some(env.game.display().to_string())
     );
+}
+
+// Settings' cards sit at the content padding like every other page, not a further 24 px in.
+#[gpui_kit::test]
+fn settings_cards_keep_the_pages_padding(cx: &mut TestAppContext) {
+    let env = support::env();
+    let s = support::shell_window(cx, &env, Tf2State::Missing { saved: None });
+    let _page = open_settings(cx, &s);
+    let root = support::bounds_of(cx, s.win, ids::page(Page::Settings)).unwrap();
+    let language = support::bounds_of(cx, s.win, ids::SETTINGS_LANGUAGE).unwrap();
+    // The card's 1 px border and 16 px padding sit between its edge and the Select.
+    let inset = language.left() - root.left();
+    assert!(
+        (inset - (CONTENT_PADDING + px(17.))).abs() < px(0.5),
+        "{inset:?} from the page's edge"
+    );
+}
+
+// The mature add-ons switch has its own card ahead of Stores, not the foot of the sync rows.
+#[gpui_kit::test]
+fn the_mature_switch_has_its_own_card_before_stores(cx: &mut TestAppContext) {
+    let env = support::env();
+    let s = support::shell_window(cx, &env, Tf2State::Missing { saved: None });
+    let _page = open_settings(cx, &s);
+    assert_eq!(
+        support::label_of(cx, s.win, ids::SETTINGS_MATURE_TITLE).as_deref(),
+        Some("Mature content")
+    );
+    let title = support::bounds_of(cx, s.win, ids::SETTINGS_MATURE_TITLE).unwrap();
+    let switch = support::bounds_of(cx, s.win, ids::SETTINGS_MATURE_ADDONS).unwrap();
+    let resync = support::bounds_of(cx, s.win, ids::SETTINGS_RESYNC_ALL).unwrap();
+    assert!(title.bottom() <= switch.top(), "{title:?} over {switch:?}");
+    assert!(
+        switch.bottom() < resync.top(),
+        "{switch:?} before Stores {resync:?}"
+    );
+}
+
+// Tab walks Settings' controls: within a few presses a Settings button holds focus, and the
+// first press shows where it went.
+#[gpui_kit::test]
+fn tab_reaches_the_settings_buttons(cx: &mut TestAppContext) {
+    let env = support::env();
+    let s = support::shell_window(cx, &env, Tf2State::Missing { saved: None });
+    let _page = open_settings(cx, &s);
+    let watched = [
+        ids::SIDEBAR_TOGGLE,
+        ids::PLAY_TF2,
+        ids::SETTINGS_UPDATE_CHECK,
+        ids::SETTINGS_BROWSE,
+        ids::SETTINGS_DETECT,
+        ids::SETTINGS_VOLUME,
+        ids::SETTINGS_LOG_NICKNAMES,
+        ids::SETTINGS_MATURE_ADDONS,
+        ids::SETTINGS_RESYNC_ALL,
+        ids::SETTINGS_NOTICES,
+    ];
+    let mut path = Vec::new();
+    for _ in 0..30 {
+        support::press(cx, s.win, "tab");
+        let at = watched
+            .iter()
+            .find(|id| support::focused_of(cx, s.win, **id) == Some(true));
+        path.push(at.copied().unwrap_or("?"));
+        if at == Some(&ids::SETTINGS_BROWSE) {
+            return;
+        }
+    }
+    panic!("Tab never reached Browse: {path:?}");
 }
