@@ -495,40 +495,32 @@ fn escape_and_the_clear_button_empty_the_search(cx: &mut TestAppContext) {
     support::assert_search_clears(cx, s.win, &input, ids::MAPS_GB_SEARCH_CLEAR);
 }
 
-// At 800x600 the search box keeps the first row, the gamemode and Show selects share the
-// second, and Sort wraps under them at the right edge; nothing runs past the header.
+// At 800x600 the four controls take two rows: the search box shrinks beside Sort, and the
+// gamemode and Show selects share the second.
 #[gpui_kit::test]
-fn at_800_by_600_the_header_wraps_inside_the_page(cx: &mut TestAppContext) {
+fn at_800_by_600_the_toolbar_takes_two_rows(cx: &mut TestAppContext) {
     let (env, server) = (support::env(), support::StoreServer::start());
     let s = maps_shell(cx, &env, &server);
     seed_maps(&env);
     cx.simulate_window_resize(s.win, gpui_kit::size(px(800.), px(600.)));
     let page = open_maps(cx, &s);
     open_gamebanana(cx, &s, &page);
-    let at =
-        |cx: &mut TestAppContext, id: &'static str| support::bounds_of(cx, s.win, id).expect(id);
-    let header = at(cx, ids::STORE_HEADER);
-    let (search, sort) = (at(cx, ids::MAPS_GB_SEARCH), at(cx, ids::MAPS_GB_SORT));
-    let (mode, show) = (at(cx, ids::MAPS_GB_GAMEMODE), at(cx, ids::MAPS_GB_SHOW));
-    assert!(
-        mode.top() > search.top(),
-        "the selects sit under the search"
-    );
-    assert_eq!(mode.top(), show.top(), "gamemode and Show share a row");
-    assert!(sort.top() > mode.top(), "Sort wraps under the selects");
-    assert_eq!(sort.right(), header.right(), "{sort:?} {header:?}");
-    for b in [search, sort, mode, show] {
-        assert!(
-            b.left() >= header.left() && b.right() <= header.right(),
-            "{b:?} outside {header:?}"
-        );
-    }
+    let top = |cx: &mut TestAppContext, id: &'static str| {
+        support::bounds_of(cx, s.win, id).unwrap().top()
+    };
+    let (search, sort) = (top(cx, ids::MAPS_GB_SEARCH), top(cx, ids::MAPS_GB_SORT));
+    let (mode, show) = (top(cx, ids::MAPS_GB_GAMEMODE), top(cx, ids::MAPS_GB_SHOW));
+    assert_eq!(search, sort, "search and Sort share the first row");
+    assert_eq!(mode, show, "gamemode and Show share the second row");
+    assert!(mode > search);
+    let search = support::bounds_of(cx, s.win, ids::MAPS_GB_SEARCH).unwrap();
     assert!(search.size.width >= px(160.), "{search:?}");
 }
 
-// With room, the selects and Sort share the row under the search box, Sort at the right edge.
+// With room, Sort ends the search row at the header's right edge and the selects share the row
+// under it.
 #[gpui_kit::test]
-fn at_1400_the_selects_and_sort_share_a_row(cx: &mut TestAppContext) {
+fn at_1400_sort_ends_the_search_row_and_the_selects_sit_under_it(cx: &mut TestAppContext) {
     let (env, server) = (support::env(), support::StoreServer::start());
     let s = maps_shell(cx, &env, &server);
     seed_maps(&env);
@@ -541,10 +533,10 @@ fn at_1400_the_selects_and_sort_share_a_row(cx: &mut TestAppContext) {
     let (search, sort) = (at(cx, ids::MAPS_GB_SEARCH), at(cx, ids::MAPS_GB_SORT));
     let (mode, show) = (at(cx, ids::MAPS_GB_GAMEMODE), at(cx, ids::MAPS_GB_SHOW));
     assert_eq!(search.size, gpui_kit::size(px(288.), px(36.)));
+    assert_eq!(sort.top(), search.top());
+    assert_eq!(sort.right(), header.right(), "{sort:?} {header:?}");
     assert_eq!(mode.top() - search.bottom(), px(24.));
     assert_eq!(mode.left(), search.left());
     assert_eq!(show.top(), mode.top());
-    assert_eq!(sort.top(), mode.top());
-    assert!(mode.right() < show.left() && show.right() < sort.left());
-    assert_eq!(sort.right(), header.right(), "{sort:?} {header:?}");
+    assert!(mode.right() < show.left());
 }

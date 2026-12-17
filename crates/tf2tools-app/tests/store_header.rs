@@ -192,6 +192,103 @@ fn rows_wrap_in_a_narrow_window(cx: &mut TestAppContext) {
     assert_eq!(right(bounds(cx, win, "sort")), edge);
 }
 
+// A search box with no Favorites or chips shares its row: Sort and the action end that row at
+// the right, and only the filters take the row below.
+#[gpui_kit::test]
+fn sort_joins_a_lone_search_box(cx: &mut TestAppContext) {
+    let slots = Slots {
+        search: true,
+        count: true,
+        filters: 2,
+        filter_width: 150.,
+        sort: true,
+        action: true,
+        ..Slots::default()
+    };
+    let win = open(cx, 1200., slots);
+    let row = bounds(cx, win, ids::STORE_HEADER_ROW);
+    let [search, count, sort, action] =
+        ["search", "count", "sort", "action"].map(|id| bounds(cx, win, id));
+    assert_eq!(search.size.width, px(288.));
+    for b in [count, sort, action] {
+        assert_eq!(b.origin.y, search.origin.y, "{b:?} off the search row");
+    }
+    assert!(right(search) < count.origin.x);
+    assert!(right(count) < sort.origin.x);
+    assert!(right(sort) < action.origin.x);
+    assert_eq!(right(action), right(row));
+    let filters = bounds(cx, win, ids::STORE_HEADER_FILTERS);
+    let [first, second] = ["filter-0", "filter-1"].map(|id| bounds(cx, win, id));
+    assert!(first.origin.y > search.origin.y);
+    assert_eq!(first.origin.x, filters.origin.x);
+    assert_eq!(second.origin.y, first.origin.y);
+
+    // Without filters there is nothing left for a second row.
+    let no_filters = Slots {
+        filters: 0,
+        ..slots
+    };
+    let win = open(cx, 1200., no_filters);
+    assert!(!support::present(cx, win, ids::STORE_HEADER_FILTERS));
+    assert_eq!(
+        bounds(cx, win, "sort").origin.y,
+        bounds(cx, win, "search").origin.y
+    );
+}
+
+// Favorites or a chip after the search box keeps Sort on the filter row, as on most stores.
+#[gpui_kit::test]
+fn sort_stays_with_the_filters_beside_favorites_or_a_chip(cx: &mut TestAppContext) {
+    for (favorites, chips) in [(true, 0), (false, 1)] {
+        let slots = Slots {
+            search: true,
+            favorites,
+            chips,
+            filters: 1,
+            filter_width: 150.,
+            sort: true,
+            ..Slots::default()
+        };
+        let win = open(cx, 1200., slots);
+        let (search, sort) = (bounds(cx, win, "search"), bounds(cx, win, "sort"));
+        let filter = bounds(cx, win, "filter-0");
+        assert!(sort.origin.y > search.origin.y, "{sort:?} {search:?}");
+        assert_eq!(sort.origin.y, filter.origin.y);
+    }
+}
+
+// In a narrow window the lone search box shrinks toward 160 px before Sort wraps, so a 450 px
+// header holds search and Sort on one row and two filters on the next.
+#[gpui_kit::test]
+fn a_lone_search_box_shrinks_before_sort_wraps(cx: &mut TestAppContext) {
+    let slots = Slots {
+        search: true,
+        filters: 2,
+        filter_width: 150.,
+        sort: true,
+        ..Slots::default()
+    };
+    let win = open(cx, 450., slots);
+    let edge = right(bounds(cx, win, ids::STORE_HEADER));
+    let (search, sort) = (bounds(cx, win, "search"), bounds(cx, win, "sort"));
+    assert_eq!(sort.origin.y, search.origin.y, "{sort:?} {search:?}");
+    assert_eq!(right(sort), edge);
+    assert!(
+        search.size.width >= px(160.) && search.size.width < px(288.),
+        "{search:?}"
+    );
+    assert!(right(search) <= sort.origin.x);
+    let [first, second] = ["filter-0", "filter-1"].map(|id| bounds(cx, win, id));
+    assert!(first.origin.y > search.origin.y);
+    assert_eq!(second.origin.y, first.origin.y);
+    assert!(right(second) <= edge);
+    // Narrower still, Sort wraps under the search box and nothing leaves the header.
+    let win = open(cx, 300., slots);
+    let (search, sort) = (bounds(cx, win, "search"), bounds(cx, win, "sort"));
+    assert!(sort.origin.y > search.origin.y);
+    assert!(right(sort) <= px(300.) && right(search) <= px(300.));
+}
+
 // Every store tab draws its top through the one header, whichever source chip is chosen.
 #[gpui_kit::test]
 fn every_store_tab_draws_the_shared_header(cx: &mut TestAppContext) {

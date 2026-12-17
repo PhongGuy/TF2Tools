@@ -397,3 +397,58 @@ fn the_serveme_rows_keep_their_place_across_a_source_round_trip(cx: &mut TestApp
     assert_eq!(past_top(cx, &page), before);
     assert!(support::present(cx, s.win, ids::map_row("bulk_0300")));
 }
+
+// With room, serveme.tf's search, count, Sort and Refresh share one row, Refresh at its right
+// edge; there are no filters, so no second row.
+#[gpui_kit::test]
+fn the_serveme_toolbar_is_one_row(cx: &mut TestAppContext) {
+    let env = support::env();
+    let server = support::StoreServer::start();
+    let s = shell(cx, &env, &server, Tf2State::Missing { saved: None });
+    open_maps(cx, &s);
+    let at =
+        |cx: &mut TestAppContext, id: &'static str| support::bounds_of(cx, s.win, id).expect(id);
+    let header = at(cx, ids::STORE_HEADER);
+    let search = at(cx, ids::MAPS_SEARCH);
+    let (count, sort, refresh) = (
+        at(cx, ids::MAPS_COUNT),
+        at(cx, ids::MAPS_SORT),
+        at(cx, ids::MAPS_REFRESH),
+    );
+    for b in [count, sort, refresh] {
+        assert!(
+            (support::mid_y(b) - support::mid_y(search)).abs() <= px(1.),
+            "{b:?} off the search row {search:?}"
+        );
+    }
+    assert_eq!(search.left(), header.left());
+    assert!(search.right() < count.left() && count.right() < sort.left());
+    assert!(sort.right() < refresh.left());
+    assert_eq!(refresh.right(), header.right(), "{refresh:?} {header:?}");
+    assert!(!support::present(cx, s.win, ids::STORE_HEADER_FILTERS));
+}
+
+// At 800x600 the search box gives up width first; whatever wraps stays inside the header.
+#[gpui_kit::test]
+fn at_800_by_600_the_serveme_toolbar_stays_inside_the_page(cx: &mut TestAppContext) {
+    let env = support::env();
+    let server = support::StoreServer::start();
+    let s = shell(cx, &env, &server, Tf2State::Missing { saved: None });
+    cx.simulate_window_resize(s.win, gpui_kit::size(px(800.), px(600.)));
+    open_maps(cx, &s);
+    let header = support::bounds_of(cx, s.win, ids::STORE_HEADER).unwrap();
+    for id in [
+        ids::MAPS_SEARCH,
+        ids::MAPS_COUNT,
+        ids::MAPS_SORT,
+        ids::MAPS_REFRESH,
+    ] {
+        let b = support::bounds_of(cx, s.win, id).expect(id);
+        assert!(
+            b.left() >= header.left() && b.right() <= header.right(),
+            "{id} {b:?} leaves {header:?}"
+        );
+    }
+    let search = support::bounds_of(cx, s.win, ids::MAPS_SEARCH).unwrap();
+    assert!(search.size.width >= px(160.), "{search:?}");
+}

@@ -2,7 +2,6 @@
 //! row and whatever hangs below it. Layout only; each page builds its own controls.
 
 use gpui_kit::component::{h_flex, v_flex};
-use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, InteractiveElement as _, IntoElement, ParentElement as _, RenderOnce,
     Styled as _, TestSupportExt as _, Window, div, px,
@@ -90,17 +89,60 @@ impl StoreHeader {
         self
     }
 
+    // A search box with no Favorites or chips after it leaves its row mostly empty, so Sort and
+    // the actions take that row's right and only the filters need the row below.
+    fn sort_joins_search(&self) -> bool {
+        self.search.is_some() && self.favorites.is_none() && self.chips.is_empty()
+    }
+
+    // Sort and the actions, kept together at a row's right edge.
+    fn right_group(&mut self) -> Option<AnyElement> {
+        if self.sort.is_none() && self.actions.is_empty() {
+            return None;
+        }
+        let actions = (!self.actions.is_empty()).then(|| {
+            h_flex()
+                .gap_2()
+                .items_center()
+                .children(self.actions.drain(..))
+        });
+        let group = h_flex()
+            .ml_auto()
+            .gap_4()
+            .items_center()
+            .children(self.sort.take())
+            .children(actions);
+        Some(group.into_any_element())
+    }
+
     // Search, Favorites and the chips wrap as one group that takes the row's slack, so the
-    // count keeps the right edge however many chips there are.
+    // count keeps the right edge however many chips there are. A lone search box shrinks
+    // toward its minimum before Sort wraps under it.
     fn search_row(&mut self) -> Option<AnyElement> {
         let empty = self.search.is_none() && self.favorites.is_none() && self.chips.is_empty();
         if empty && self.count.is_none() {
             return None;
         }
+        let joined = self.sort_joins_search();
         let search = self
             .search
             .take()
             .map(|el| div().flex_1().min_w(px(160.)).max_w(px(288.)).child(el));
+        let count = self.count.take().map(|el| div().flex_none().child(el));
+        let row = h_flex()
+            .id(ids::STORE_HEADER_ROW)
+            .test_support()
+            .w_full()
+            .gap_4()
+            .items_center();
+        if joined {
+            let row = row
+                .flex_wrap()
+                .children(search)
+                .children(count)
+                .children(self.right_group());
+            return Some(row.into_any_element());
+        }
         let left = h_flex()
             .flex_1()
             .min_w_0()
@@ -110,30 +152,16 @@ impl StoreHeader {
             .children(search)
             .children(self.favorites.take())
             .children(self.chips.drain(..));
-        let count = self.count.take().map(|el| div().flex_none().child(el));
-        let row = h_flex()
-            .id(ids::STORE_HEADER_ROW)
-            .test_support()
-            .w_full()
-            .gap_4()
-            .items_center()
-            .child(left)
-            .children(count);
-        Some(row.into_any_element())
+        Some(row.child(left).children(count).into_any_element())
     }
 
-    // Filters wrap one by one from the left; Sort and the actions stay together at the right.
+    // Filters wrap one by one from the left; Sort and the actions stay together at the right,
+    // unless the search row already took them.
     fn filter_row(&mut self) -> Option<AnyElement> {
-        let right = self.sort.is_some() || !self.actions.is_empty();
-        if self.filters.is_empty() && !right {
+        let right = self.right_group();
+        if self.filters.is_empty() && right.is_none() {
             return None;
         }
-        let actions = (!self.actions.is_empty()).then(|| {
-            h_flex()
-                .gap_2()
-                .items_center()
-                .children(self.actions.drain(..))
-        });
         let row = h_flex()
             .id(ids::STORE_HEADER_FILTERS)
             .test_support()
@@ -142,16 +170,7 @@ impl StoreHeader {
             .items_center()
             .flex_wrap()
             .children(self.filters.drain(..))
-            .when(right, |row| {
-                row.child(
-                    h_flex()
-                        .ml_auto()
-                        .gap_4()
-                        .items_center()
-                        .children(self.sort.take())
-                        .children(actions),
-                )
-            });
+            .children(right);
         Some(row.into_any_element())
     }
 }
