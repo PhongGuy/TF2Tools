@@ -250,7 +250,9 @@ fn the_weapon_panel_hint_follows_the_pick(cx: &mut TestAppContext) {
     support::settle(cx, s.win);
     assert_eq!(
         support::label_of(cx, s.win, ids::CROSSHAIRS_DETAILS_HINT).as_deref(),
-        Some("Pick a crosshair in the gallery first, then click a weapon to give it that crosshair")
+        Some(
+            "Pick a crosshair in the gallery first, then click a weapon to give it that crosshair"
+        )
     );
     select_first(cx, &s);
     support::settle(cx, s.win);

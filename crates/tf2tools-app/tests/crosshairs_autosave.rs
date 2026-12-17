@@ -432,7 +432,10 @@ fn saved_choices_partly_in_tf2_say_some_and_remove_stays_on(cx: &mut TestAppCont
     let tf2 = Tf2Install::from_path(&env.game).unwrap();
     s.services
         .library
-        .assign_many(&BoardTarget::Cell(TfClass::Scout, WeaponSlot::Primary).scripts(), &crosshair)
+        .assign_many(
+            &BoardTarget::Cell(TfClass::Scout, WeaponSlot::Primary).scripts(),
+            &crosshair,
+        )
         .unwrap();
     s.services
         .library
@@ -440,7 +443,10 @@ fn saved_choices_partly_in_tf2_say_some_and_remove_stays_on(cx: &mut TestAppCont
         .unwrap();
     s.services
         .library
-        .assign_many(&BoardTarget::Cell(TfClass::Soldier, WeaponSlot::Primary).scripts(), &crosshair)
+        .assign_many(
+            &BoardTarget::Cell(TfClass::Soldier, WeaponSlot::Primary).scripts(),
+            &crosshair,
+        )
         .unwrap();
     let _page = open(cx, &s);
     assert_eq!(

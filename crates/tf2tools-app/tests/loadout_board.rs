@@ -119,7 +119,9 @@ fn clicks_become_events_and_nothing_reaches_the_game(cx: &mut TestAppContext) {
     let env = support::env();
     let (win, host, events, services) = open(cx, &env, Loadout::default());
     // Headers act only with a pick, so the host holds one for their clicks.
-    set(cx, &host, |h| h.selected = Some(CrosshairRef::Builtin("dot".to_owned())));
+    set(cx, &host, |h| {
+        h.selected = Some(CrosshairRef::Builtin("dot".to_owned()))
+    });
     support::settle(cx, win);
     let before = custom_entries(&env);
     support::click_id(

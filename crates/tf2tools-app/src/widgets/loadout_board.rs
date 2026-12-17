@@ -208,11 +208,10 @@ impl LoadoutBoard<'_> {
             .text_xs()
             .font_weight(FontWeight::MEDIUM)
             .text_color(muted)
-            .when(picked, |h| {
-                h.cursor_pointer()
-                    .border_1()
-                    .border_color(theme.border)
-            })
+            // A transparent border at rest keeps the header still when a pick arrives.
+            .border_1()
+            .border_color(gpui_kit::transparent_black())
+            .when(picked, |h| h.cursor_pointer().border_color(theme.border))
             .when(everything, |h| {
                 h.bg(button)
                     .text_color(button_fg)
