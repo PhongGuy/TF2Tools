@@ -3103,7 +3103,16 @@ header:
       sounds: "Синхронизация звуков: %{done} / %{total}"
       crosshairs: "Синхронизация прицелов: %{done} / %{total}"
       gamebanana_huds: "Синхронизация HUD с GameBanana: %{done} / %{total}"
-      store: "Синхронизация магазина: %{done} / %{total}"
+      addons: "Синхронизация дополнений mastercomfig: %{done} / %{total}"
+      gamebanana_addons: "Синхронизация дополнений с GameBanana: %{done} / %{total}"
+      gamebanana_maps: "Синхронизация карт с GameBanana: %{done} / %{total}"
+    starting:
+      sounds: "Синхронизация звуков..."
+      crosshairs: "Синхронизация прицелов..."
+      gamebanana_huds: "Синхронизация HUD с GameBanana..."
+      addons: "Синхронизация дополнений mastercomfig..."
+      gamebanana_addons: "Синхронизация дополнений с GameBanana..."
+      gamebanana_maps: "Синхронизация карт с GameBanana..."
 
 activity_log:
   clear_all: "Очистить"

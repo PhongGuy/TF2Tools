@@ -11,6 +11,8 @@ use std::time::Duration;
 use gpui_kit::{App, AppContext, Context, Entity, EventEmitter, Global, SharedString, Task};
 use tf2tools_core::{CatalogueKind, StoreClient, StoreKind, SyncPart, SyncProgress};
 
+use crate::addons_sync::addons_sync;
+use crate::maps_sync::maps_sync;
 use crate::sync_messages::{SyncFailure, describe_sync, sync_stopped};
 use crate::tokio_bridge;
 
@@ -352,5 +354,16 @@ impl SyncRow {
             SyncRow::Catalogue(CatalogueKind::GameBananaMaps) => "gamebanana-maps",
             SyncRow::Catalogue(_) => "catalogue",
         }
+    }
+}
+
+/// A Stores card row's latest tick while its sync runs: the hub's for a store, the catalogue's
+/// own sync otherwise. None while idle or when that sync is not installed.
+pub fn row_progress(row: SyncRow, cx: &App) -> Option<SyncTick> {
+    match row {
+        SyncRow::Store(kind) => sync_hub(cx)?.read(cx).progress(kind),
+        SyncRow::Catalogue(CatalogueKind::GameBananaMaps) => maps_sync(cx)?.read(cx).progress(),
+        SyncRow::Catalogue(CatalogueKind::GameBananaAddons) => addons_sync(cx)?.read(cx).progress(),
+        SyncRow::Catalogue(_) => None,
     }
 }

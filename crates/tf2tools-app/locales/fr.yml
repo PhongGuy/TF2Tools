@@ -3130,7 +3130,16 @@ header:
       sounds: "Synchronisation des sons\u00A0: %{done} / %{total}"
       crosshairs: "Synchronisation des viseurs\u00A0: %{done} / %{total}"
       gamebanana_huds: "Synchronisation des HUD GameBanana\u00A0: %{done} / %{total}"
-      store: "Synchronisation du magasin\u00A0: %{done} / %{total}"
+      addons: "Synchronisation des add-ons mastercomfig\u00A0: %{done} / %{total}"
+      gamebanana_addons: "Synchronisation des add-ons GameBanana\u00A0: %{done} / %{total}"
+      gamebanana_maps: "Synchronisation des cartes GameBanana\u00A0: %{done} / %{total}"
+    starting:
+      sounds: "Synchronisation des sons..."
+      crosshairs: "Synchronisation des viseurs..."
+      gamebanana_huds: "Synchronisation des HUD GameBanana..."
+      addons: "Synchronisation des add-ons mastercomfig..."
+      gamebanana_addons: "Synchronisation des add-ons GameBanana..."
+      gamebanana_maps: "Synchronisation des cartes GameBanana..."
 
 activity_log:
   clear_all: "Tout effacer"
