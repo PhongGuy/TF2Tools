@@ -111,10 +111,10 @@ fn the_toolbar_starts_under_the_top_bar(cx: &mut TestAppContext) {
     support::assert_starts_under_top_bar(cx, win, ids::page(Page::CrosshairStore), ids::STORE_SORT);
 }
 
-// v5's Card is py-6 with a px-6 body: the image starts 25 px below the card's outer top, the name
-// 24 px below the image, and the button sits 25 px from the sides and bottom.
+// The image starts at the card's top edge, inside its 1 px border; the px-6 body puts the name
+// 24 px below the image and the button 25 px from the sides and bottom.
 #[gpui_kit::test]
-fn the_crosshair_card_pads_24_px_like_v5(cx: &mut TestAppContext) {
+fn the_crosshair_card_image_starts_at_its_top_edge(cx: &mut TestAppContext) {
     let env = support::env();
     let server = support::StoreServer::start();
     let (win, page) = support::store_window(cx, &env, &server, seed, CrosshairStorePage::new);
@@ -125,7 +125,7 @@ fn the_crosshair_card_pads_24_px_like_v5(cx: &mut TestAppContext) {
     let image = support::bounds_of(cx, win, ids::store_card_image(C, &gb(1))).unwrap();
     let name = support::bounds_of(cx, win, ids::store_card_name(C, &gb(1))).expect("the name");
     let button = support::bounds_of(cx, win, ids::store_download(C, &gb(1))).unwrap();
-    assert_eq!(image.top() - card.top(), px(25.), "{image:?} in {card:?}");
+    assert_eq!(image.top() - card.top(), px(1.), "{image:?} in {card:?}");
     assert_eq!(
         name.top() - image.bottom(),
         px(24.),
@@ -166,9 +166,9 @@ fn the_card_download_button_spans_the_card_as_v5(cx: &mut TestAppContext) {
     );
 }
 
-// v5's crosshair card measures 418 px tall at 1200x900.
+// The crosshair card at 1200x900: its 16:9 image, one tag row and the button, about 394 px.
 #[gpui_kit::test]
-fn the_crosshair_card_is_v5s_height(cx: &mut TestAppContext) {
+fn the_crosshair_card_keeps_its_height(cx: &mut TestAppContext) {
     let env = support::env();
     let server = support::StoreServer::start();
     let (win, page) = support::store_window(cx, &env, &server, seed, CrosshairStorePage::new);
@@ -177,7 +177,7 @@ fn the_crosshair_card_is_v5s_height(cx: &mut TestAppContext) {
     });
     let card = support::bounds_of(cx, win, ids::store_card(C, &gb(1))).unwrap();
     let height = f32::from(card.size.height);
-    assert!((416.0..=421.0).contains(&height), "{card:?}");
+    assert!((392.0..=397.0).contains(&height), "{card:?}");
 }
 
 // The HUD GameBanana tab's toolbar: the 288x36 search alone at the left over the cards' edge,
@@ -269,7 +269,7 @@ fn the_crosshair_card_shows_one_row_of_tags(cx: &mut TestAppContext) {
         likes.bottom() + px(32.) <= button.top(),
         "{likes:?} crowds {button:?}"
     );
-    assert_eq!(card.size.height, px(417.), "{card:?}");
+    assert_eq!(card.size.height, px(393.), "{card:?}");
 }
 
 #[gpui_kit::test]

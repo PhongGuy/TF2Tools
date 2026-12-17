@@ -70,7 +70,7 @@ impl CrosshairStorePage {
                 )
             })
         };
-        let config = StoreGridConfig::new(KIND).image_card(px(268.5));
+        let config = StoreGridConfig::new(KIND).image_card(px(244.5));
         // The cards scroll with the page, so the banner scrolls away above them.
         let scroll = ScrollHandle::new();
         let grid = cx.new(|cx| StoreGrid::new(config, render, window, cx));

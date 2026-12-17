@@ -840,7 +840,7 @@ fn only_a_tag_row_grows_the_card() {
     use gpui_kit::px;
     use tf2tools_app::pages::addon_store::card::card_height;
     let w = px(272.);
-    assert_eq!(card_height(w, false), px(24.) + w * (9. / 16.) + px(154.));
+    assert_eq!(card_height(w, false), w * (9. / 16.) + px(154.));
     assert!(card_height(w, true) > card_height(w, false));
 }
 
@@ -881,9 +881,9 @@ fn a_card_shows_three_tags_and_a_click_filters_without_opening_it(cx: &mut TestA
     let card = support::bounds_of(cx, w.win, ids::addon_gb_card("guis", GbId::new(1))).unwrap();
     let chip = support::bounds_of(cx, w.win, tag(0)).unwrap();
     assert!(chip.bottom() <= card.bottom(), "{chip:?} inside {card:?}");
-    let likes =
-        support::bounds_of(cx, w.win, ids::addon_gb_card_likes("guis", GbId::new(1))).unwrap();
-    assert!(chip.bottom() <= likes.top(), "the tags sit above the likes");
+    let rank =
+        support::bounds_of(cx, w.win, ids::addon_gb_card_rank("guis", GbId::new(1))).unwrap();
+    assert!(chip.bottom() <= rank.top(), "the tags sit above the number");
     support::click_id(cx, w.win, tag(1));
     support::settle(cx, w.win);
     let open = cx
@@ -900,18 +900,93 @@ fn a_card_shows_three_tags_and_a_click_filters_without_opening_it(cx: &mut TestA
     assert_eq!(support::addons::shown(cx, &tab), [1]);
 }
 
+// Most downloaded is sorted by rank, so the card shows the rank; another sort shows likes.
 #[gpui_kit::test]
-fn an_untagged_card_keeps_its_likes_level_with_a_tagged_neighbour(cx: &mut TestAppContext) {
+fn an_add_on_card_shows_its_download_rank_only_under_most_downloaded(cx: &mut TestAppContext) {
+    use tf2tools_core::GbAddonSort;
+    let (env, server) = (support::env(), support::StoreServer::start());
+    let w = window(cx, &env, &server, |env| synced(env, "guis", &[3, 7]));
+    let tab = open_section(cx, &w, "guis");
+    let rank = |id| ids::addon_gb_card_rank("guis", GbId::new(id));
+    let likes = |id| ids::addon_gb_card_likes("guis", GbId::new(id));
+    assert_eq!(support::label_of(cx, w.win, rank(3)).as_deref(), Some("#1"));
+    assert_eq!(support::label_of(cx, w.win, rank(7)).as_deref(), Some("#2"));
+    assert!(!support::present(cx, w.win, likes(7)), "one number a card");
+    cx.update(|cx| tab.update(cx, |t, cx| t.set_sort(GbAddonSort::MostLiked, cx)));
+    support::wait_real(cx, "most liked first", |cx| shown(cx, &tab) == [7, 3]);
+    support::settle(cx, w.win);
+    assert_eq!(support::label_of(cx, w.win, likes(7)).as_deref(), Some("7"));
+    assert_eq!(support::label_of(cx, w.win, likes(3)).as_deref(), Some("3"));
+    assert!(!support::present(cx, w.win, rank(7)), "one number a card");
+}
+
+// Each section ranks its own add-ons, so a grid of every section says which section a rank is in.
+#[gpui_kit::test]
+fn a_rank_names_its_section_where_sections_are_mixed(cx: &mut TestAppContext) {
+    let (env, server) = (support::env(), support::StoreServer::start());
+    let w = window(cx, &env, &server, |env| {
+        seed_gb_addons(env, &[(1, "guis", None, 1), (2, "skins", None, 1)]);
+        mark_synced(env, &["guis", "skins"]);
+    });
+    support::click_id(
+        cx,
+        w.win,
+        ids::store_source_chip(Page::AddonStore, "gamebanana"),
+    );
+    let tab = cx
+        .update(|cx| w.page.read(cx).gamebanana())
+        .expect("the tab is built on first show");
+    support::wait_real(cx, "every section", |cx| shown(cx, &tab) == [2, 1]);
+    support::settle(cx, w.win);
+    assert_eq!(cx.update(|cx| tab.read(cx).section()), None);
+    assert_eq!(
+        support::label_of(cx, w.win, ids::addon_gb_card_rank("skins", GbId::new(2))).as_deref(),
+        Some("#1 in Skins")
+    );
+    assert_eq!(
+        support::label_of(cx, w.win, ids::addon_gb_card_rank("guis", GbId::new(1))).as_deref(),
+        Some("#1 in GUIs")
+    );
+    open_section(cx, &w, "guis");
+    assert_eq!(
+        support::label_of(cx, w.win, ids::addon_gb_card_rank("guis", GbId::new(1))).as_deref(),
+        Some("#1")
+    );
+}
+
+#[gpui_kit::test]
+fn an_add_on_card_without_a_picture_shows_the_puzzle_icon(cx: &mut TestAppContext) {
+    use gpui_kit::assets::IconName;
+    use tf2tools_app::pages::addon_store::catalogue_tab::PLACEHOLDER;
+    let (env, server) = (support::env(), support::StoreServer::start());
+    let w = window(cx, &env, &server, |env| synced(env, "guis", &[1]));
+    open_section(cx, &w, "guis");
+    let id = GbId::new(1);
+    let card = support::bounds_of(cx, w.win, ids::addon_gb_card("guis", id)).unwrap();
+    let image = support::bounds_of(cx, w.win, ids::addon_gb_card_image("guis", id)).unwrap();
+    let icon = support::bounds_of(cx, w.win, ids::addon_gb_card_placeholder("guis", id))
+        .expect("the placeholder");
+    assert!(image.contains(&icon.center()), "{icon:?} in {image:?}");
+    assert_eq!(
+        image.top() - card.top(),
+        gpui_kit::px(1.),
+        "{image:?} in {card:?}"
+    );
+    assert_eq!(PLACEHOLDER, IconName::Puzzle);
+}
+
+#[gpui_kit::test]
+fn an_untagged_card_keeps_its_number_level_with_a_tagged_neighbour(cx: &mut TestAppContext) {
     let (env, server) = (support::env(), support::StoreServer::start());
     let w = window(cx, &env, &server, |env| {
         synced(env, "guis", &[1, 2]);
         set_tags(env, 1, &["hud"]);
     });
     open_section(cx, &w, "guis");
-    let likes = |cx: &mut TestAppContext, id| {
-        support::bounds_of(cx, w.win, ids::addon_gb_card_likes("guis", GbId::new(id))).unwrap()
+    let rank = |cx: &mut TestAppContext, id| {
+        support::bounds_of(cx, w.win, ids::addon_gb_card_rank("guis", GbId::new(id))).unwrap()
     };
-    let (tagged, untagged) = (likes(cx, 1), likes(cx, 2));
+    let (tagged, untagged) = (rank(cx, 1), rank(cx, 2));
     assert_eq!(
         tagged.top(),
         untagged.top(),

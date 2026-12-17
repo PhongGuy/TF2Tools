@@ -5,7 +5,7 @@
 use rusqlite::types::Value;
 
 use super::StoreClient;
-use super::addon_catalog::{AddonCard, AddonCategory};
+use super::addon_catalog::{AddonCard, AddonCategory, rank_of};
 use super::addon_sections::AddonSection;
 use super::cards::{database, like_pattern, where_clause};
 use super::sync::get_meta;
@@ -168,6 +168,7 @@ impl StoreClient {
                                 profile_url
                             },
                             tags: clean_tags_json(&tags_json),
+                            download_rank: rank_of(r.get(14)?),
                         },
                         section,
                         cursor: GbAddonCursor {
@@ -353,7 +354,7 @@ fn page_sql(q: &GbAddonQuery, count: bool) -> (String, Vec<Value>) {
     let sql = format!(
         "SELECT a.gb_id, a.name, a.author, a.thumbnail_url, a.like_count, a.date_added,
                 a.category_id, a.category_name, a.obsolete, a.mature, a.profile_url,
-                a.tags_json, a.section, {key}
+                a.tags_json, a.section, {key}, a.download_rank
          FROM store_gb_addons a{scan}{clause}
          ORDER BY {order} LIMIT ?"
     );

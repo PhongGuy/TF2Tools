@@ -68,7 +68,14 @@ fn open(
 
 const OVERLONG: &str = "Casual Compatibility: Casual Compatible in every gamemode, for every class and every weapon slot";
 
-/// FlawHUD (7) with one overlong tag, ToonHUD (8) with `support::LONG_TAGS`, NoTags (9) with
+/// Three long titled tags, none sharing a card-wide row and none a resolution.
+const LONG_HUD_TAGS: [&str; 3] = [
+    "Menu Style: Classic Main Menu",
+    support::LONG_TAGS[1],
+    support::LONG_TAGS[2],
+];
+
+/// FlawHUD (7) with one overlong tag, ToonHUD (8) with `LONG_HUD_TAGS`, NoTags (9) with
 /// none; on the GameBanana tab.
 fn open_tagged(
     cx: &mut TestAppContext,
@@ -82,7 +89,7 @@ fn open_tagged(
         |env| {
             support::seed_gb_huds(env, &[(7, "FlawHUD"), (8, "ToonHUD"), (9, "NoTags")]);
             support::set_gb_tags(env, "store_huds_gb", 7, &[OVERLONG]);
-            support::set_gb_tags(env, "store_huds_gb", 8, &support::LONG_TAGS);
+            support::set_gb_tags(env, "store_huds_gb", 8, &LONG_HUD_TAGS);
             support::set_gb_tags(env, "store_huds_gb", 9, &[]);
         },
         HudStorePage::new,
@@ -781,7 +788,7 @@ fn the_gamebanana_card_tags_are_v5_s_21_px_badges(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn the_gamebanana_card_pads_24_px_above_its_image_like_v5(cx: &mut TestAppContext) {
+fn the_gamebanana_card_image_starts_at_its_top_edge(cx: &mut TestAppContext) {
     let env = support::env();
     let server = support::StoreServer::start();
     let (win, page) = open(cx, &env, &server);
@@ -790,7 +797,7 @@ fn the_gamebanana_card_pads_24_px_above_its_image_like_v5(cx: &mut TestAppContex
     let image = support::bounds_of(cx, win, ids::store_card_image(GB, &gb(7))).unwrap();
     assert_eq!(
         image.top() - card.top(),
-        gpui_kit::px(25.),
+        gpui_kit::px(1.),
         "{image:?} in {card:?}"
     );
 }
@@ -798,7 +805,7 @@ fn the_gamebanana_card_pads_24_px_above_its_image_like_v5(cx: &mut TestAppContex
 // v5's card body: px-6 under a gap-6 and over a py-6 inside the 1 px border, so the button sits
 // 25 px from the card's sides and bottom.
 #[gpui_kit::test]
-fn the_gamebanana_card_pads_24_px_like_v5(cx: &mut TestAppContext) {
+fn the_gamebanana_card_body_pads_24_px(cx: &mut TestAppContext) {
     let env = support::env();
     let server = support::StoreServer::start();
     let (win, page) = open(cx, &env, &server);
@@ -838,7 +845,7 @@ fn the_gamebanana_card_pads_24_px_like_v5(cx: &mut TestAppContext) {
         likes.bottom() + gpui_kit::px(8.) <= button.top(),
         "{likes:?} crowds {button:?}"
     );
-    assert_eq!(card.size.height, gpui_kit::px(465.5), "{card:?}");
+    assert_eq!(card.size.height, gpui_kit::px(441.5), "{card:?}");
 }
 
 #[gpui_kit::test]
@@ -907,7 +914,111 @@ fn three_long_tags_wrap_onto_three_rows_like_v5(cx: &mut TestAppContext) {
         likes.bottom() + gpui_kit::px(32.) <= button.top(),
         "{likes:?} crowds {button:?}"
     );
-    assert_eq!(card.size.height, gpui_kit::px(465.5), "{card:?}");
+    assert_eq!(card.size.height, gpui_kit::px(441.5), "{card:?}");
+}
+
+/// FlawHUD (7) tagged with three resolutions around one ordinary tag; on the GameBanana tab.
+fn open_with_resolutions(
+    cx: &mut TestAppContext,
+    env: &support::Env,
+    server: &support::StoreServer,
+) -> (AnyWindowHandle, Entity<HudStorePage>) {
+    let (win, page) = support::store_window(
+        cx,
+        env,
+        server,
+        |env| {
+            support::seed_gb_huds(env, &[(7, "FlawHUD")]);
+            let tags = [
+                "Resolution: 1920x1080",
+                "Minimal",
+                "Resolution: 1280x720",
+                "Resolution: 2560x1440",
+            ];
+            support::set_gb_tags(env, "store_huds_gb", 7, &tags);
+        },
+        HudStorePage::new,
+    );
+    support::click_id(
+        cx,
+        win,
+        ids::store_source_chip(Page::HudStore, "gamebanana"),
+    );
+    (win, page)
+}
+
+const RESOLUTIONS: &str = "Resolutions: 1920x1080, 1280x720, 2560x1440";
+
+// Three resolution tags read as one muted line under the one real tag chip, inside the body,
+// and the card keeps its height.
+#[gpui_kit::test]
+fn a_card_lists_its_resolutions_on_one_line_and_not_as_chips(cx: &mut TestAppContext) {
+    let env = support::env();
+    let server = support::StoreServer::start();
+    let (win, page) = open_with_resolutions(cx, &env, &server);
+    let _tab = gamebanana(cx, &page);
+    let id = gb(7);
+    assert_eq!(
+        support::label_of(cx, win, ids::store_card_resolutions(GB, &id)).as_deref(),
+        Some(RESOLUTIONS)
+    );
+    assert_eq!(
+        support::label_of(cx, win, ids::store_card_tag(GB, &id, 0)).as_deref(),
+        Some("Minimal")
+    );
+    assert!(
+        !support::present(cx, win, ids::store_card_tag(GB, &id, 1)),
+        "a resolution is no chip"
+    );
+    let card = support::bounds_of(cx, win, ids::store_card(GB, &id)).unwrap();
+    let button = support::bounds_of(cx, win, ids::store_download(GB, &id)).unwrap();
+    let tag = support::bounds_of(cx, win, ids::store_card_tag(GB, &id, 0)).unwrap();
+    let line = support::bounds_of(cx, win, ids::store_card_resolutions(GB, &id)).unwrap();
+    let likes = support::bounds_of(cx, win, ids::store_likes(GB, &id)).unwrap();
+    assert_eq!(line.size.height, gpui_kit::px(16.), "one line: {line:?}");
+    assert_eq!(
+        line.top() - tag.bottom(),
+        gpui_kit::px(4.),
+        "{line:?} under {tag:?}"
+    );
+    assert!(
+        line.left() >= button.left() && line.right() <= button.right(),
+        "{line:?} past {button:?}"
+    );
+    assert_eq!(
+        likes.top() - line.bottom(),
+        gpui_kit::px(8.),
+        "{likes:?} under {line:?}"
+    );
+    assert!(
+        likes.bottom() + gpui_kit::px(8.) <= button.top(),
+        "{likes:?} crowds {button:?}"
+    );
+    assert_eq!(card.size.height, gpui_kit::px(441.5), "{card:?}");
+}
+
+#[gpui_kit::test]
+fn the_detail_lists_the_resolutions_on_one_line_and_not_as_chips(cx: &mut TestAppContext) {
+    let env = support::env();
+    let server = support::StoreServer::start();
+    let (win, page) = open_with_resolutions(cx, &env, &server);
+    let _tab = gamebanana(cx, &page);
+    support::click_id(cx, win, ids::store_card(GB, &gb(7)));
+    support::wait_real(cx, "the detail", |cx| {
+        support::present(cx, win, ids::STORE_DETAIL_LIKES)
+    });
+    assert_eq!(
+        support::label_of(cx, win, ids::STORE_DETAIL_RESOLUTIONS).as_deref(),
+        Some(RESOLUTIONS)
+    );
+    assert_eq!(
+        support::label_of(cx, win, ids::store_detail_tag("tags", 0)).as_deref(),
+        Some("Minimal")
+    );
+    assert!(
+        !support::present(cx, win, ids::store_detail_tag("tags", 1)),
+        "a resolution is no chip"
+    );
 }
 
 #[gpui_kit::test]
@@ -1018,7 +1129,7 @@ fn a_search_with_no_match_says_v5_s_hint(cx: &mut TestAppContext) {
 fn a_gamebanana_card_tag_filters_the_tab(cx: &mut TestAppContext) {
     let env = support::env();
     let server = support::StoreServer::start();
-    // ToonHUD (8) carries support::LONG_TAGS; only it has "Casual Compatibility: Casual Compatible".
+    // ToonHUD (8) carries LONG_HUD_TAGS; only it has "Casual Compatibility: Casual Compatible".
     let (win, page) = open_tagged(cx, &env, &server);
     let tab = gamebanana(cx, &page);
     support::click_id(cx, win, ids::store_card_tag(GB, &gb(8), 1));

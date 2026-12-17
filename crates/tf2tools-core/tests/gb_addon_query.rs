@@ -65,6 +65,24 @@ fn pages(env: &StoreEnv, mut q: GbAddonQuery) -> Vec<Vec<u64>> {
 }
 
 #[tokio::test]
+async fn every_sort_returns_each_card_s_download_rank() {
+    let env = store_env().await;
+    seed(&env);
+    for sort in [MD, GbAddonSort::Newest, GbAddonSort::MostLiked] {
+        let q = GbAddonQuery::new(sort, 60).with_section(section("skins"));
+        let mut ranks: Vec<(u64, Option<u32>)> = env
+            .client
+            .gb_addon_cards(&q)
+            .unwrap()
+            .iter()
+            .map(|c| (c.card.id.get(), c.card.download_rank))
+            .collect();
+        ranks.sort_unstable();
+        assert_eq!(ranks, [(1, Some(1)), (2, Some(2))], "{sort:?}");
+    }
+}
+
+#[tokio::test]
 async fn all_sections_merge_by_rank_and_never_show_huds_or_crosshairs() {
     let env = store_env().await;
     seed(&env);
