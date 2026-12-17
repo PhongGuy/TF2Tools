@@ -820,6 +820,7 @@ profiles:
     graphics: { help: "Un preset mastercomfig et vos changements dessus.", leave: "Appliquer ce profil ne touchera pas à vos graphismes.", none: "Retire mastercomfig, pour que TF2 utilise ses propres réglages vidéo." }
     addons: { help: "Quels add-ons sont activés.", leave: "Appliquer ce profil ne touchera pas à vos add-ons.", none: "Désactive tous les add-ons." }
   card:
+    line: "%{slot} : %{text}"
     leave: "Laissé tel quel"
     hud_none: "Le HUD de TF2"
     sounds: "Touche\u00A0: %{hit}, élimination\u00A0: %{kill}"

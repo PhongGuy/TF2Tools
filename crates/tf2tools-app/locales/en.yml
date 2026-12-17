@@ -795,6 +795,7 @@ profiles:
     graphics: { help: "A mastercomfig preset and your changes to it.", leave: "Applying this profile won't touch your graphics.", none: "Takes mastercomfig out, so TF2 uses its own video settings." }
     addons: { help: "Which add-ons are on.", leave: "Applying this profile won't touch your add-ons.", none: "Turns every add-on off." }
   card:
+    line: "%{slot}: %{text}"
     leave: "Left as is"
     hud_none: "TF2's own HUD"
     sounds: "Hit: %{hit}, kill: %{kill}"

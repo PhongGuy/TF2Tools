@@ -1546,6 +1546,9 @@ pub fn profile_card_name(id: &ProfileId) -> ElementId {
     keyed("profile-card-name", id.as_str())
 }
 
+/// A card line's tooltip naming its slot.
+pub const PROFILE_CARD_LINE_TIP: &str = "profile-card-line-tip";
+
 /// One slot's line on a card: "profile-card-line:<id>:<slot>".
 pub fn profile_card_line(id: &ProfileId, slot: &str) -> ElementId {
     keyed("profile-card-line", &format!("{}:{slot}", id.as_str()))
