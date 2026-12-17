@@ -1189,6 +1189,10 @@ fn update_mode_offers_every_file_even_for_an_owned_item(cx: &mut TestAppContext)
         !support::present(cx, win, ids::STORE_DETAIL_BADGE),
         "update mode shows no In Library badge"
     );
+    assert!(
+        !support::present(cx, win, ids::STORE_DETAIL_SHOW),
+        "update mode keeps the player in the picker"
+    );
     support::click_id(cx, win, ids::store_file(1));
     assert_eq!(*picked.borrow(), ["flawhud-4k.zip"]);
     assert!(

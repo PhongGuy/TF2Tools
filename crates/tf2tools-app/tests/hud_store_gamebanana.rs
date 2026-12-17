@@ -217,6 +217,82 @@ fn a_download_from_the_store_lands_on_the_huds_page(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn the_detail_offers_show_in_library_after_its_download(cx: &mut TestAppContext) {
+    let env = support::env();
+    let server = support::StoreServer::start();
+    server.mount_gb_files(
+        7,
+        &[("flawhud.zip", support::hud_zip_bytes("flawhud"))],
+        Duration::ZERO,
+    );
+    let s = support::shell_window(
+        cx,
+        &env,
+        Tf2State::Found(Tf2Install::from_path(&env.game).unwrap()),
+    );
+    support::store_ready(cx, &server);
+    support::seed_gb_huds(&env, &[(7, "FlawHUD")]);
+    support::click_id(cx, s.win, ids::nav(Page::HudStore));
+    let page = cx
+        .update(|cx| s.shell.read(cx).hud_store_page())
+        .expect("the page");
+    support::click_id(
+        cx,
+        s.win,
+        ids::store_source_chip(Page::HudStore, "gamebanana"),
+    );
+    let _tab = gamebanana(cx, &page);
+    support::click_id(cx, s.win, ids::store_card(GB, &gb(7)));
+    support::wait_real(cx, "the file row", |cx| {
+        support::present(cx, s.win, ids::store_file(0))
+    });
+    assert!(
+        !support::present(cx, s.win, ids::STORE_DETAIL_SHOW),
+        "nothing to show before the download"
+    );
+    support::click_id(cx, s.win, ids::store_file(0));
+    let dl = cx.update(|cx| StoreDownloads::global(cx)).unwrap();
+    support::wait_real(cx, "the download", |cx| {
+        cx.update(|cx| !dl.read(cx).is_busy())
+    });
+    support::wait_real(cx, "the badge", |cx| {
+        support::present(cx, s.win, ids::STORE_DETAIL_BADGE)
+    });
+    assert_eq!(
+        support::label_of(cx, s.win, ids::STORE_DETAIL_SHOW).as_deref(),
+        Some("Show in library")
+    );
+    support::click_id(cx, s.win, ids::STORE_DETAIL_SHOW);
+    assert!(
+        !support::present(cx, s.win, ids::STORE_DETAIL),
+        "the dialog closes"
+    );
+    assert_eq!(cx.update(|cx| s.shell.read(cx).page()), Page::Huds);
+}
+
+#[gpui_kit::test]
+fn the_detail_of_an_owned_hud_offers_show_in_library(cx: &mut TestAppContext) {
+    let env = support::env();
+    let server = support::StoreServer::start();
+    let (win, page) = open(cx, &env, &server);
+    let _tab = gamebanana(cx, &page);
+    support::click_id(cx, win, ids::store_card(GB, &gb(7)));
+    assert!(support::present(cx, win, ids::STORE_DETAIL));
+    assert!(
+        !support::present(cx, win, ids::STORE_DETAIL_SHOW),
+        "FlawHUD is not in the library"
+    );
+    cx.update_window(win, |_, window, cx| window.close_dialog(cx))
+        .unwrap();
+    support::click_id(cx, win, ids::store_download(GB, &gb(8)));
+    assert!(support::present(cx, win, ids::STORE_DETAIL_BADGE));
+    assert_eq!(
+        support::label_of(cx, win, ids::STORE_DETAIL_SHOW).as_deref(),
+        Some("Show in library")
+    );
+}
+
+#[gpui_kit::test]
 fn the_card_download_button_spans_the_card_as_v5(cx: &mut TestAppContext) {
     let env = support::env();
     let server = support::StoreServer::start();

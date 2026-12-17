@@ -776,6 +776,8 @@ pub const STORE_DETAIL_BODY: &str = "store-detail-body";
 pub const STORE_DETAIL_SCROLLBAR: &str = "store-detail-scrollbar";
 /// The detail dialog's "In Library" badge; present only when owned.
 pub const STORE_DETAIL_BADGE: &str = "store-detail-badge";
+/// The detail dialog's "Show in library" button beside the badge; present only when owned.
+pub const STORE_DETAIL_SHOW: &str = "store-detail-show";
 /// The detail dialog's verified check after a curated HUD's name; present only when verified.
 pub const STORE_DETAIL_VERIFIED: &str = "store-detail-verified";
 /// The verified check's tooltip content.

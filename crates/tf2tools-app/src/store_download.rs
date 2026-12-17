@@ -176,11 +176,19 @@ pub enum DownloadEvent {
     },
 }
 
-/// A toast's "Show in library" click: the shell of window `win` opens `page`.
+/// A "Show in library" click on a toast or in the detail dialog: the shell of window `win`
+/// opens `page`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ShowInLibrary {
     pub page: Page,
     pub win: AnyWindowHandle,
+}
+
+/// Asks the shell of window `win` to open `page`, as every "Show in library" click does.
+pub fn show_in_library(page: Page, win: AnyWindowHandle, cx: &mut App) {
+    if let Some(downloads) = StoreDownloads::global(cx) {
+        downloads.update(cx, |_, cx| cx.emit(ShowInLibrary { page, win }));
+    }
 }
 
 /// The library page that lists what `kind`'s store downloads, if it has one.
@@ -464,11 +472,7 @@ impl StoreDownloads {
                 let action = ToastAction {
                     id: ids::STORE_DOWNLOAD_SHOW,
                     label: tr!("store_download.toast.show_in_library"),
-                    on_click: Rc::new(move |_, cx| {
-                        if let Some(downloads) = StoreDownloads::global(cx) {
-                            downloads.update(cx, |_, cx| cx.emit(ShowInLibrary { page, win }));
-                        }
-                    }),
+                    on_click: Rc::new(move |_, cx| show_in_library(page, win, cx)),
                 };
                 toast_with_action(window, cx, kind, title, description, action);
             }

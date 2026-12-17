@@ -6,7 +6,9 @@ use std::rc::Rc;
 
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::tag::Tag;
-use gpui_kit::component::{ActiveTheme as _, Disableable as _, WindowExt as _, h_flex, v_flex};
+use gpui_kit::component::{
+    ActiveTheme as _, Disableable as _, Sizable as _, WindowExt as _, h_flex, v_flex,
+};
 use gpui_kit::{
     AnyElement, AnyWindowHandle, App, AppContext as _, Context, Entity, FocusHandle,
     InteractiveElement as _, IntoElement, ParentElement as _, Pixels, Render, ScrollHandle,
@@ -26,7 +28,7 @@ use crate::services::{Services, run_blocking};
 use crate::shell::toast::{ToastKind, toast};
 use crate::store_download::{
     DownloadEvent, DownloadJob, DownloadTarget, StoreDownloads, busy_tip, download_bar,
-    format_bytes, progress_label,
+    format_bytes, library_page, progress_label, show_in_library,
 };
 use crate::store_messages::{
     describe_files, details_failed_title, files_phrase, listing_stopped, listing_stopped_phrase,
@@ -726,15 +728,33 @@ impl Render for StoreDetail {
             let mark = self.body.mark.as_ref()?;
             mark(row, window, cx)
         });
-        // The mark sits right after the name and the badge after it, 8 px apart as v5's row.
-        let badge = match (mark, badge) {
-            (None, badge) => badge.map(IntoElement::into_any_element),
-            (Some(mark), badge) => Some(
+        // An owned item offers the way to its library page; the click leaves the dialog first.
+        let show = library_page(self.item.kind)
+            .filter(|_| owned)
+            .map(|page| {
+                let win = self.win;
+                let label = tr!("store_download.toast.show_in_library");
+                Button::new(ids::STORE_DETAIL_SHOW)
+                    .outline()
+                    .small()
+                    .label(label.clone())
+                    .accessibility_label(label)
+                    .on_click(move |_, window, cx| {
+                        window.close_dialog(cx);
+                        show_in_library(page, win, cx);
+                    })
+            });
+        // The mark sits right after the name, then the badge and the button, 8 px apart as
+        // v5's row.
+        let badge = match (mark, badge, show) {
+            (None, badge, None) => badge.map(IntoElement::into_any_element),
+            (mark, badge, show) => Some(
                 h_flex()
                     .items_center()
                     .gap_2()
-                    .child(mark)
+                    .children(mark)
                     .children(badge)
+                    .children(show)
                     .into_any_element(),
             ),
         };
