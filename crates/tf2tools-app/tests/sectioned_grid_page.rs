@@ -15,7 +15,7 @@ use gpui_kit::{
 use tf2tools_app::ids;
 use tf2tools_app::shell::route::Page;
 use tf2tools_app::widgets::sectioned_grid::{
-    Scroll, SectionLayout, SectionRow, SectionSpec, SectionedGrid,
+    Scroll, SectionLayout, SectionRow, SectionSpec, SectionedGrid, section_rows,
 };
 
 use crate::support;
@@ -337,6 +337,10 @@ fn a_column_change_keeps_the_first_visible_card(cx: &mut TestAppContext) {
     cx.simulate_window_resize(win, size(px(500.), px(900.)));
     support::settle(cx, win);
     assert_eq!(cx.update(|cx| host.read(cx).grid.columns()), 2);
+    assert_eq!(
+        cx.update(|cx| host.read(cx).grid.rows()),
+        section_rows(&[cards("a", 6, false), cards("b", 121, true)], 2)
+    );
     assert_eq!(
         cx.update(|cx| host.read(cx).grid.first_visible()),
         Some((1, 40))
