@@ -3262,7 +3262,7 @@ graphics:
     saves: "Jede Änderung wird sofort gespeichert."
     outside: "mastercomfig %{version} wurde außerhalb von TF2Tools installiert"
     outside_unknown: "mastercomfig wurde außerhalb von TF2Tools installiert"
-    take_over_hint: "TF2Tools hat dieses mastercomfig nicht installiert. Übernimm es, um hier eine Voreinstellung zu wählen und Einstellungen zu ändern; deine Voreinstellung und Einstellungen bleiben erhalten und deine eigenen cfg-Dateien bleiben."
+    take_over_hint: "TF2Tools hat dieses mastercomfig nicht installiert. Übernimm es, um hier eine Voreinstellung zu wählen und Einstellungen zu ändern; deine Voreinstellung und Einstellungen werden übernommen, deine eigenen cfg-Dateien bleiben unberührt."
     install: "mastercomfig installieren"
     update_to: "Auf %{version} aktualisieren"
     check: "Nach Updates suchen"
