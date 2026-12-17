@@ -67,9 +67,10 @@ fn open_settings(cx: &mut TestAppContext, s: &support::ShellWindow) -> Entity<Se
     page
 }
 
-fn open_sounds_player(cx: &mut TestAppContext, s: &support::ShellWindow) -> Entity<Player> {
-    support::click_id(cx, s.win, ids::nav(Page::Sounds));
-    let page = cx.update(|cx| s.shell.read(cx).sounds_page()).unwrap();
+/// The Sound Store's player, the one that shows while idle, once it has read the saved volume.
+fn open_store_player(cx: &mut TestAppContext, s: &support::ShellWindow) -> Entity<Player> {
+    support::click_id(cx, s.win, ids::nav(Page::SoundStore));
+    let page = cx.update(|cx| s.shell.read(cx).sound_store_page()).unwrap();
     let player = cx.update(|cx| page.read(cx).player().clone());
     support::wait_real(cx, "the player", |cx| {
         cx.update(|cx| player.read(cx).is_ready())
@@ -133,10 +134,10 @@ fn player_window(
 }
 
 #[gpui_kit::test]
-fn leaving_sounds_and_coming_back_keeps_the_volume(cx: &mut TestAppContext) {
+fn leaving_the_sound_store_and_coming_back_keeps_the_volume(cx: &mut TestAppContext) {
     let env = support::env();
     let s = shell(cx, &env);
-    let player = open_sounds_player(cx, &s);
+    let player = open_store_player(cx, &s);
     let slider = player_slider(cx, &player);
     release(cx, s.win, &slider, 13.);
     support::wait_real(cx, "the saved volume", |_| saved(&s.services) == 13);
@@ -147,7 +148,7 @@ fn leaving_sounds_and_coming_back_keeps_the_volume(cx: &mut TestAppContext) {
         Some("Volume: 13%")
     );
 
-    let back = open_sounds_player(cx, &s);
+    let back = open_store_player(cx, &s);
     assert_eq!(
         support::label_of(cx, s.win, ids::SOUND_PLAYER_VOLUME_VALUE).as_deref(),
         Some("13")
@@ -323,7 +324,7 @@ fn the_next_play_uses_the_settings_volume(cx: &mut TestAppContext) {
 fn a_failed_save_tells_the_player_and_keeps_the_volume(cx: &mut TestAppContext) {
     let env = support::env();
     let s = shell(cx, &env);
-    let player = open_sounds_player(cx, &s);
+    let player = open_store_player(cx, &s);
     let connection = rusqlite::Connection::open(env.data.db_path()).unwrap();
     connection
         .execute_batch(

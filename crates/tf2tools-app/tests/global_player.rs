@@ -140,12 +140,12 @@ fn the_player_stops_from_another_page(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn the_idle_player_shows_only_on_the_sound_pages(cx: &mut TestAppContext) {
+fn the_idle_player_shows_only_on_the_sound_store(cx: &mut TestAppContext) {
     let env = support::env();
     let s = support::shell_window(cx, &env, missing());
     assert!(!support::present(cx, s.win, ids::SOUND_PLAYER), "HUDs");
     let _ = sounds_player(cx, &s);
-    assert!(support::present(cx, s.win, ids::SOUND_PLAYER), "Sounds");
+    assert!(!support::present(cx, s.win, ids::SOUND_PLAYER), "Sounds");
     let _ = store_player(cx, &s);
     assert!(
         support::present(cx, s.win, ids::SOUND_PLAYER),

@@ -28,7 +28,9 @@ use tf2tools_core::{
     ProfileId, Provenance, SoundEntry, SoundFormat, SoundId, SoundKind, Tf2Install,
 };
 
-use super::common::{SM_ICON_PX, YELLOW_500, badge_of, card_frame, needs_tf2, no_tf2_notice};
+use super::common::{
+    SM_ICON_PX, YELLOW_500, badge_of, card_frame, library_empty_state, needs_tf2, no_tf2_notice,
+};
 use crate::activity;
 use crate::audio::player::{NowPlaying, PLAYER_CLEARANCE, PlayState, Player, sound_player};
 use crate::i18n::{names, tr};
@@ -147,9 +149,7 @@ impl SoundsPage {
             load_generation: 0,
             player,
             search,
-            grid: CardGrid::new(ids::SOUNDS_GRID)
-                .with_foot(PLAYER_CLEARANCE)
-                .in_page(scroll.clone()),
+            grid: CardGrid::new(ids::SOUNDS_GRID).in_page(scroll.clone()),
             slots_width: Rc::new(Cell::new(px(1024.))),
             scroll,
             file_drop: FileDrop::default(),
@@ -1051,39 +1051,58 @@ fn add_to_profile_button(
         ]))
 }
 
-// v5's library empty state: a faint speaker and a muted line, plus a hint when nothing is
-// filtering.
-fn empty_library(searching: bool, cx: &App) -> AnyElement {
-    let muted = cx.theme().muted_foreground;
-    let (id, title) = if searching {
-        (ids::SOUNDS_NO_MATCH, tr!("sounds.empty.no_match"))
+// The library's empty state, laid out as HUDs' is: an empty library hints at what to add,
+// a search that matched nothing says only that.
+fn empty_library(searching: bool, actions: Option<AnyElement>, cx: &App) -> AnyElement {
+    let (id, title, description) = if searching {
+        (ids::SOUNDS_NO_MATCH, tr!("sounds.empty.no_match"), None)
     } else {
-        (ids::SOUNDS_EMPTY, tr!("sounds.empty.title"))
+        let hint = Some(tr!("sounds.empty.hint"));
+        (ids::SOUNDS_EMPTY, tr!("sounds.empty.title"), hint)
     };
-    v_flex()
-        .items_center()
-        .justify_center()
-        .py_12()
-        .child(
-            Icon::new(IconName::Volume2)
-                .with_size(Size::Size(px(48.)))
-                .text_color(muted.opacity(0.3))
-                .mb_4(),
-        )
-        .child(labelled(div().text_color(muted), id, title))
-        .children((!searching).then(|| {
-            div()
-                .mt_1()
-                .text_sm()
-                .text_color(muted)
-                .child(tr!("sounds.empty.hint"))
-        }))
-        .into_any_element()
+    library_empty_state(id, IconName::Volume2, title, description, actions, cx)
 }
 
 impl SoundsPage {
-    // "Your Library", a full-width search, then the grid of sounds whose name holds the search
-    // text. The filter is read from the input on every render, so a reload keeps it.
+    // The way forward from an empty library, as on HUDs: Add Sound runs the header button's
+    // import, and Browse Store goes where the sidebar's Sound Store does.
+    fn empty_actions(&self, cx: &mut Context<Self>) -> AnyElement {
+        let importing = self.busy == Some(Busy::Import);
+        h_flex()
+            .gap_2()
+            .child(
+                Button::new(ids::SOUNDS_EMPTY_ADD)
+                    .primary()
+                    .icon(IconName::Plus)
+                    .label(tr!("sounds.button.add"))
+                    .loading(importing)
+                    .disabled(self.busy.is_some())
+                    .on_click(cx.listener(|page, _, _, cx| page.add(cx))),
+            )
+            .child(
+                Button::new(ids::SOUNDS_EMPTY_BROWSE)
+                    .outline()
+                    .icon(IconName::Store)
+                    .label(tr!("sounds.button.browse_store"))
+                    .on_click(cx.listener(|_, _, _, cx| cx.emit(NavigateTo(Page::SoundStore)))),
+            )
+            .into_any_element()
+    }
+}
+
+impl SoundsPage {
+    // Room to keep under the page for the floating player: it shows here only while a sound
+    // plays, so an idle page keeps none.
+    fn player_clearance(&self, cx: &App) -> Pixels {
+        match self.player.read(cx).now_playing() {
+            Some(_) => PLAYER_CLEARANCE,
+            None => px(0.),
+        }
+    }
+
+    // The "Your Library" row with the search beside Add Sound, then the grid of sounds whose
+    // name holds the search text. The filter is read from the input on every render, so a
+    // reload keeps it.
     fn library(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let query = self.search.read(cx).value().to_lowercase();
         let shown: Vec<usize> = (0..self.sounds.len())
@@ -1093,7 +1112,9 @@ impl SoundsPage {
         let body = if !self.loaded {
             None
         } else if shown.is_empty() {
-            Some(empty_library(!query.is_empty(), cx))
+            let searching = !query.is_empty();
+            let actions = (!searching).then(|| self.empty_actions(cx));
+            Some(empty_library(searching, actions, cx))
         } else {
             // The held sound's key and phase; only its card shows Stop or the spinner.
             let player = self.player.read(cx);
@@ -1140,7 +1161,7 @@ impl SoundsPage {
         };
         let muted = cx.theme().muted_foreground;
         let importing = self.busy == Some(Busy::Import);
-        let floor = CARD_HEIGHT + PLAYER_CLEARANCE;
+        let floor = CARD_HEIGHT + self.player_clearance(cx);
         v_flex()
             .map(|library| fill_unless_grid(library, grid_shown, floor))
             .gap_4()
@@ -1150,31 +1171,51 @@ impl SoundsPage {
                     .gap_4()
                     .child(
                         div()
+                            .flex_none()
                             .text_lg()
                             .font_weight(FontWeight::SEMIBOLD)
                             .child(tr!("sounds.heading.library")),
                     )
                     .child(
-                        Button::new(ids::SOUNDS_ADD)
-                            .primary()
-                            .h_9()
-                            .px_3()
-                            .icon(IconName::Plus)
-                            .label(if importing {
-                                tr!("sounds.button.importing")
-                            } else {
-                                tr!("sounds.button.add")
-                            })
-                            .loading(importing)
-                            .disabled(self.busy.is_some() && !importing)
-                            .on_click(cx.listener(|page, _, _, cx| page.add(cx))),
+                        h_flex()
+                            .flex_1()
+                            .min_w_0()
+                            .justify_end()
+                            .gap_3()
+                            .child(
+                                div()
+                                    .id(ids::SOUNDS_SEARCH)
+                                    .test_support()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .max_w(px(256.))
+                                    .child(
+                                        search_input(
+                                            &self.search,
+                                            ids::SOUNDS_SEARCH_CLEAR,
+                                            muted,
+                                            cx,
+                                        )
+                                        .h_9(),
+                                    ),
+                            )
+                            .child(
+                                Button::new(ids::SOUNDS_ADD)
+                                    .flex_none()
+                                    .primary()
+                                    .h_9()
+                                    .px_3()
+                                    .icon(IconName::Plus)
+                                    .label(if importing {
+                                        tr!("sounds.button.importing")
+                                    } else {
+                                        tr!("sounds.button.add")
+                                    })
+                                    .loading(importing)
+                                    .disabled(self.busy.is_some() && !importing)
+                                    .on_click(cx.listener(|page, _, _, cx| page.add(cx))),
+                            ),
                     ),
-            )
-            .child(
-                div()
-                    .id(ids::SOUNDS_SEARCH)
-                    .test_support()
-                    .child(search_input(&self.search, ids::SOUNDS_SEARCH_CLEAR, muted, cx).h_9()),
             )
             .child(
                 div()
@@ -1188,6 +1229,7 @@ impl SoundsPage {
 
 impl Render for SoundsPage {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.grid.set_foot(self.player_clearance(cx));
         // The canvas records the slot row's painted width; a change asks for another frame,
         // since a refresh requested while drawing is dropped.
         let measured = Rc::clone(&self.slots_width);
