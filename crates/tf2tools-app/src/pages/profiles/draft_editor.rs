@@ -5,7 +5,7 @@
 use gpui_kit::assets::IconName;
 use gpui_kit::base::Radio;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::input::{Input, InputState};
+use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::select::{SelectItem, SelectState};
 use gpui_kit::component::tag::Tag;
 use gpui_kit::component::{ActiveTheme as _, Disableable as _, Sizable as _, h_flex, v_flex};
@@ -178,6 +178,16 @@ impl ProfileDraftEditor {
         });
         // `set_value` emits no input event, so the name is read back on every redraw request.
         let mut subscriptions = vec![cx.observe(&name, |editor, _, cx| editor.sync_name(cx))];
+        // Enter in the name saves; Save itself refuses a busy, blank or unchanged draft.
+        subscriptions.push(cx.subscribe_in(
+            &name,
+            window,
+            |editor, _, event: &InputEvent, window, cx| {
+                if matches!(event, InputEvent::PressEnter { .. }) {
+                    editor.save(window, cx);
+                }
+            },
+        ));
         let editor = cx.entity();
         let crumb = cx.new(|cx| EditorCrumb {
             editor: editor.downgrade(),
@@ -754,12 +764,13 @@ impl ProfileDraftEditor {
             .collect()
     }
 
-    // A slot header's ghost "Use current": fills that one slot from what is installed now.
+    // A slot header's outlined "Use current": fills that one slot from what is installed now.
     fn use_current_button(&self, slot: SlotKind, cx: &mut Context<Self>) -> impl IntoElement {
         let (disabled, why) = self.use_current_state(slot, cx);
         Button::new(ids::profile_slot_use_current(slot.key()))
-            .ghost()
+            .outline()
             .small()
+            .icon(IconName::Download)
             .label(tr!("profiles.editor.use_current"))
             .accessibility_label(tr!(
                 "profiles.editor.use_current_label",
