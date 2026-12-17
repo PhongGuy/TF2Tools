@@ -945,6 +945,7 @@ crosshairs_page:
     removed: "Retirés de TF2. Votre prochaine modification les y remettra"
     failed: "Impossible d'enregistrer dans TF2"
     not_yet: "Pas encore dans TF2. Votre prochaine modification les y mettra"
+    partly: "Certaines armes ne sont pas encore dans TF2. Votre prochaine modification les y mettra"
     own: "TF2 utilise ses propres viseurs"
   skip:
     line: "Ignorés (%{count})\u00A0: %{list}"
@@ -989,12 +990,14 @@ crosshairs_page:
     default: "Par défaut"
     mixed: "Mixte"
     not_in_tf2: "Pas dans TF2"
+    legend_not_in_tf2: "Pas encore dans TF2. TF2 garde ce qu'il avait sur ces armes jusqu'à votre prochaine modification"
   details:
     title:
       primary: "%{class}\u00A0: armes principales"
       secondary: "%{class}\u00A0: armes secondaires"
       melee: "%{class}\u00A0: armes de corps à corps"
     hint: "Cliquez sur une arme pour lui donner le viseur choisi"
+    hint_pick_first: "Choisissez d'abord un viseur dans la galerie, puis cliquez sur une arme pour lui donner ce viseur"
   conflict:
     title: "Conflits détectés"
     line: "\u00A0: scripts de viseur trouvés dans «\u00A0%{folder}\u00A0» — peuvent remplacer vos attributions"

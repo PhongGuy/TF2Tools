@@ -382,6 +382,7 @@ fn with_nothing_in_tf2_remove_is_disabled(cx: &mut TestAppContext) {
     let env = support::env();
     let s = window(cx, &env, found(&env));
     let _page = open(cx, &s);
+    assert!(!support::present(cx, s.win, ids::CROSSHAIRS_BOARD_LEGEND));
     assert_eq!(
         line(cx, &s).as_deref(),
         Some("TF2 is using its own crosshairs")
@@ -401,6 +402,10 @@ fn saved_choices_not_in_tf2_say_so_on_the_line_and_the_board(cx: &mut TestAppCon
             .unwrap();
     }
     let _page = open(cx, &s);
+    assert_eq!(
+        support::label_of(cx, s.win, ids::CROSSHAIRS_BOARD_LEGEND).as_deref(),
+        Some("Not in TF2 yet. TF2 keeps what it had on these weapons until your next change")
+    );
     assert_eq!(
         line(cx, &s).as_deref(),
         Some("Not in TF2 yet. Your next change puts them in")

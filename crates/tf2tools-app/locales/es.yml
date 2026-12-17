@@ -943,6 +943,7 @@ crosshairs_page:
     removed: "Quitadas de TF2. Tu próximo cambio las vuelve a poner"
     failed: "No se pudo guardar en TF2"
     not_yet: "Aún no están en TF2. Tu próximo cambio las pone"
+    partly: "Algunas armas aún no están en TF2. Tu próximo cambio las pone"
     own: "TF2 usa sus propias miras"
   skip:
     line: "Omitidas %{count}: %{list}"
@@ -987,12 +988,14 @@ crosshairs_page:
     default: "Predeterminada"
     mixed: "Mixtas"
     not_in_tf2: "No está en TF2"
+    legend_not_in_tf2: "Aún no está en TF2. TF2 mantiene lo que tenía en estas armas hasta tu próximo cambio"
   details:
     title:
       primary: "%{class}: arma principal"
       secondary: "%{class}: arma secundaria"
       melee: "%{class}: arma cuerpo a cuerpo"
     hint: "Haz clic en un arma para darle la mira elegida"
+    hint_pick_first: "Elige primero una mira en la galería y luego haz clic en un arma para darle esa mira"
   conflict:
     title: "Conflictos detectados"
     line: ": se encontraron scripts de mira en '%{folder}' que pueden anular tus asignaciones"

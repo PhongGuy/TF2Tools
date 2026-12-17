@@ -39,7 +39,7 @@ use crate::i18n::names::{class_name, slot_name};
 use crate::i18n::{plural, tr};
 use crate::ids::{self, IdScope};
 use crate::library_events::{LibraryChanged, LibraryEvents};
-use crate::loadout::{BoardTarget, Loadout};
+use crate::loadout::{BoardTarget, Loadout, SLOTS};
 use crate::local_messages::{
     describe_crosshair_import, describe_library, describe_png_write, describe_tf2_install,
 };
@@ -1399,6 +1399,21 @@ fn background_label(value: &'static str) -> SharedString {
     }
 }
 
+// The line under the board that says what a cell's dashed mark means.
+fn board_legend(cx: &App) -> AnyElement {
+    let text = tr!("crosshairs_page.board.legend_not_in_tf2");
+    h_flex()
+        .id(ids::CROSSHAIRS_BOARD_LEGEND)
+        .aria_label(text.clone())
+        .test_support()
+        .gap_1()
+        .text_xs()
+        .text_color(cx.theme().muted_foreground)
+        .child(Icon::new(IconName::CircleDashed).with_size(Size::Size(px(12.))))
+        .child(text)
+        .into_any_element()
+}
+
 impl Render for CrosshairsPage {
     // The bar, then the gallery beside (or over) the preview and the board, then the open
     // cell's weapons; the whole page scrolls when the window is short.
@@ -1479,6 +1494,17 @@ impl Render for CrosshairsPage {
                 board.details(assigner, on, app),
             )
         };
+        // The board's dashed mark is explained once, under the board, while any cell wears it.
+        let marked = TfClass::ALL.iter().any(|&class| {
+            SLOTS
+                .iter()
+                .any(|&slot| self.loadout.cell_not_in_game(class, slot))
+        });
+        let board = v_flex()
+            .gap_2()
+            .child(board)
+            .when(marked, |b| b.child(board_legend(cx)))
+            .into_any_element();
         let selection = self.selection_panel(background, cx);
         let main = if side_by_side {
             h_flex()
