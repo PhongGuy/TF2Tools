@@ -2328,6 +2328,12 @@ pub fn hud_maker_crumb(key: &PartKey) -> ElementId {
     keyed("hud-maker-crumb", key.as_str())
 }
 
+/// The chevron leading from step `key` of the panel title's way down to the next step:
+/// "hud-maker-crumb-chevron:<key>".
+pub fn hud_maker_crumb_chevron(key: &PartKey) -> ElementId {
+    keyed("hud-maker-crumb-chevron", key.as_str())
+}
+
 /// The clip a part paints inside on the HUD Maker canvas, its box cut to its parents and the
 /// screen: "hud-maker-part-clip:<key>".
 pub fn hud_maker_part_clip(key: &PartKey) -> ElementId {

@@ -4497,9 +4497,20 @@ fn the_panel_title_shows_the_way_down_and_each_step_selects(cx: &mut TestAppCont
         !support::present(cx, s.win, crumb(HV)),
         "the part is the title"
     );
+    // A chevron leads from one step to the next, and none trails the last step.
+    let chevron = |key: &str| ids::hud_maker_crumb_chevron(&PartKey::new(key));
+    assert!(support::present(cx, s.win, chevron(STATUS)));
+    assert!(
+        !support::present(cx, s.win, chevron(HH)),
+        "the way down ends on its last step"
+    );
     support::click_id(cx, s.win, crumb(HH));
     assert_eq!(selection(cx, &page).as_deref(), Some(HH));
     assert!(!support::present(cx, s.win, crumb(HH)));
+    assert!(
+        !support::present(cx, s.win, chevron(STATUS)),
+        "a single step has no chevron"
+    );
     support::click_id(cx, s.win, crumb(STATUS));
     assert_eq!(selection(cx, &page).as_deref(), Some(STATUS));
 }
