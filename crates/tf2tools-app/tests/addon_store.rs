@@ -239,6 +239,160 @@ fn a_long_addon_store_scrolls(cx: &mut TestAppContext) {
     assert_eq!(before.top() - after.top(), px(500.));
 }
 
+// A wide window shows four cards to a row, as every other store does.
+#[gpui_kit::test]
+fn mastercomfig_shows_four_columns_when_wide(cx: &mut TestAppContext) {
+    let env = support::env();
+    let server = support::StoreServer::start();
+    let assets: Vec<String> = (0..6)
+        .map(|i| format!("mastercomfig-addon-a{i:02}.vpk"))
+        .collect();
+    let uri = server.uri();
+    let rows = assets.clone();
+    let w = support::addon_store_window(cx, &env, &server, found(&env), move |env, _| {
+        let rows: Vec<(&str, &str, &str)> = rows
+            .iter()
+            .map(|a| (a.as_str(), "Addon", "9.100.1"))
+            .collect();
+        support::seed_addons(env, &uri, &rows);
+    });
+    cx.simulate_window_resize(w.win, size(px(1400.), px(900.)));
+    let mut cards: Vec<_> = assets
+        .iter()
+        .map(|a| support::bounds_of(cx, w.win, ids::store_card(A, &addon(a))).expect("a card"))
+        .collect();
+    cards.sort_by(|a, b| {
+        (a.top(), a.left())
+            .partial_cmp(&(b.top(), b.left()))
+            .unwrap()
+    });
+    for card in &cards[1..4] {
+        assert_eq!(card.top(), cards[0].top(), "four share the first row");
+    }
+    assert!(cards[3].left() > cards[2].left());
+    assert!(cards[4].top() > cards[0].top(), "the fifth starts row two");
+    assert_eq!(cards[4].left(), cards[0].left());
+    // At v5's 1200 px the grid keeps three columns.
+    cx.simulate_window_resize(w.win, size(px(1200.), px(900.)));
+    let mut tops: Vec<_> = assets
+        .iter()
+        .map(|a| support::bounds_of(cx, w.win, ids::store_card(A, &addon(a))).expect("a card"))
+        .map(|b| b.top())
+        .collect();
+    tops.sort_by(|a, b| a.partial_cmp(b).unwrap());
+    assert_eq!(tops[2], tops[0]);
+    assert!(tops[3] > tops[0], "three to a row at 1200 px");
+}
+
+// In the real shell the default 1200 px window keeps three 272 px cards to a row; four start
+// at 1280 px, where a card is 220 px wide. At both, every part of a card stays inside it.
+#[gpui_kit::test]
+fn mastercomfig_cards_hold_their_parts_at_the_default_and_the_first_four_column_width(
+    cx: &mut TestAppContext,
+) {
+    let (env, server) = (support::env(), support::StoreServer::start());
+    let s = support::maps::maps_shell(cx, &env, &server);
+    let assets: Vec<String> = (0..6)
+        .map(|i| format!("mastercomfig-addon-a{i:02}.vpk"))
+        .collect();
+    let names = [
+        "Flat Mouse",
+        "Low Memory",
+        "No Tutorial",
+        "Disable Pyroland Vision",
+        "Transparent Viewmodels",
+        "Null Canceling Movement",
+    ];
+    let rows: Vec<(&str, &str, &str)> = assets
+        .iter()
+        .zip(names)
+        .map(|(asset, name)| (asset.as_str(), name, "9.100.1"))
+        .collect();
+    support::seed_addons(&env, &server.uri(), &rows);
+    support::click_nav(cx, s.win, Page::AddonStore);
+    support::click_id(
+        cx,
+        s.win,
+        ids::store_source_chip(Page::AddonStore, "mastercomfig"),
+    );
+    let first = ids::store_card(A, &addon(&assets[0]));
+    support::wait_real(cx, "the cards", |cx| {
+        support::present(cx, s.win, first.clone())
+    });
+    for (window, columns, width) in [(1200., 3, 272.), (1280., 4, 220.)] {
+        cx.simulate_window_resize(s.win, size(px(window), px(900.)));
+        let cards: Vec<_> = assets
+            .iter()
+            .map(|a| support::bounds_of(cx, s.win, ids::store_card(A, &addon(a))).expect("a card"))
+            .collect();
+        let mut tops: Vec<_> = cards.iter().map(|c| c.top()).collect();
+        tops.sort_by(|a, b| a.partial_cmp(b).unwrap());
+        let top = tops[0];
+        let in_first_row = cards.iter().filter(|c| c.top() == top).count();
+        assert_eq!(in_first_row, columns, "columns at {window} px");
+        for (asset, card) in assets.iter().zip(&cards) {
+            assert!(
+                (card.size.width - px(width)).abs() <= px(1.),
+                "{card:?} at {window} px"
+            );
+            let id = addon(asset);
+            let parts = [
+                ids::store_card_name(A, &id),
+                ids::store_release_tag(A, &id),
+                ids::store_description(A, &id),
+                ids::store_download(A, &id),
+            ];
+            for part in parts {
+                let b = support::bounds_of(cx, s.win, part.clone())
+                    .unwrap_or_else(|| panic!("{part:?} is not drawn"));
+                assert!(
+                    b.left() >= card.left()
+                        && b.right() <= card.right()
+                        && b.top() >= card.top()
+                        && b.bottom() <= card.bottom(),
+                    "{part:?} {b:?} leaves {card:?} at {window} px"
+                );
+            }
+            // The footer button keeps its 32 px.
+            let button = support::bounds_of(cx, s.win, ids::store_download(A, &id)).unwrap();
+            assert_eq!(button.size.height, px(32.), "{button:?} at {window} px");
+        }
+    }
+}
+
+// The shared header: the release badge and subtitle first, Favorites on the next row at the
+// left, then Refresh at the right edge; both still click.
+#[gpui_kit::test]
+fn the_header_stacks_the_intro_favorites_and_refresh(cx: &mut TestAppContext) {
+    let env = support::env();
+    let server = support::StoreServer::start();
+    let (_hub, runs) = support::fake_hub(cx);
+    let w = support::addon_store_window(cx, &env, &server, found(&env), seed(server.uri()));
+    let header = support::bounds_of(cx, w.win, ids::STORE_HEADER).unwrap();
+    let tag = support::bounds_of(cx, w.win, ids::ADDON_STORE_TAG).unwrap();
+    let favorites = support::bounds_of(cx, w.win, ids::store_favorites_filter(A)).unwrap();
+    let refresh = support::bounds_of(cx, w.win, ids::STORE_REFRESH).unwrap();
+    assert!(tag.bottom() < favorites.top(), "{tag:?} {favorites:?}");
+    assert_eq!(favorites.left(), header.left());
+    assert_eq!(favorites.size.height, px(36.));
+    assert!(
+        favorites.bottom() < refresh.top(),
+        "{favorites:?} {refresh:?}"
+    );
+    assert_eq!(refresh.right(), header.right());
+    assert!(!support::present(cx, w.win, ids::STORE_SEARCH));
+    support::click_id(cx, w.win, ids::store_favorites_filter(A));
+    assert!(cx.update(|cx| w.page.read(cx).mastercomfig_favorites_only(cx)));
+    support::click_id(cx, w.win, ids::store_favorites_filter(A));
+    assert!(!cx.update(|cx| w.page.read(cx).mastercomfig_favorites_only(cx)));
+    support::click_id(cx, w.win, ids::STORE_REFRESH);
+    let run = runs
+        .recv_timeout(Duration::from_secs(5))
+        .expect("a sync run");
+    assert_eq!((run.kind, run.force), (A, true));
+    run.finish(Ok(SyncSummary::default()));
+}
+
 // v5's store skeletons sit in `grid-cols-1 sm:grid-cols-2 lg:grid-cols-3`.
 #[gpui_kit::test]
 fn the_addon_skeletons_follow_v5_s_responsive_columns(cx: &mut TestAppContext) {
