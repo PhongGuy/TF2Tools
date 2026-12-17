@@ -333,6 +333,7 @@ addon_store:
     mature: "Für Erwachsene"
     outdated: "Veraltet"
     rank: "Platz %{rank}"
+    rank_in: "Platz %{rank} in %{section}"
   badge:
     update: "Update"
     installed: "In TF2"

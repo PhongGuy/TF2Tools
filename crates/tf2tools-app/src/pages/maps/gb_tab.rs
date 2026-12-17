@@ -28,9 +28,7 @@ use crate::ids;
 use crate::local_messages::describe_store_status;
 use crate::maps_sync::{MapsSync, MapsSyncEvent, maps_sync};
 use crate::mature::MatureAddons;
-use crate::pages::addon_store::card::{
-    CardBadge, CardStat, OpenAddon, card_height, gb_addon_card,
-};
+use crate::pages::addon_store::card::{CardBadge, CardStat, OpenAddon, card_height, gb_addon_card};
 use crate::pages::addon_store::gamebanana_tab::CategoryOption;
 use crate::pages::common::{SkeletonTop, empty_state_with_action, skeleton_cards};
 use crate::remote_images::{ImageKey, RemoteImages};
@@ -394,7 +392,7 @@ impl GbMapsTab {
             };
             // The card's number is the one the grid is sorted by.
             let stat = match tab.sort {
-                GbMapSort::MostDownloaded => CardStat::DownloadRank,
+                GbMapSort::MostDownloaded => CardStat::DownloadRank { within: None },
                 GbMapSort::Newest | _ => CardStat::Likes,
             };
             let blurred = tab.blurred(card);

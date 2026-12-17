@@ -334,6 +334,7 @@ addon_store:
     mature: "Adulto"
     outdated: "Desatualizado"
     rank: "nº %{rank}"
+    rank_in: "nº %{rank} em %{section}"
   badge:
     update: "Atualização"
     installed: "No TF2"

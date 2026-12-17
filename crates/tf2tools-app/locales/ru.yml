@@ -308,6 +308,7 @@ addon_store:
     mature: "Для взрослых"
     outdated: "Устарело"
     rank: "№ %{rank}"
+    rank_in: "№ %{rank} в разделе «%{section}»"
   badge:
     update: "Обновление"
     installed: "В TF2"

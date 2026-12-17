@@ -1265,12 +1265,18 @@ impl CatalogueTab {
     ) -> AnyElement {
         let card = {
             let tab = this.read(cx);
-            // The card's number is the one the grid is sorted by.
-            let stat = match tab.sort {
-                GbAddonSort::MostDownloaded => CardStat::DownloadRank,
-                GbAddonSort::Newest | GbAddonSort::MostLiked | _ => CardStat::Likes,
-            };
             tab.feed.items().get(ix).map(|card| {
+                // The card's number is the one the grid is sorted by. Each section ranks its
+                // own items, so a grid of every section names the section beside the rank.
+                let stat = match tab.sort {
+                    GbAddonSort::MostDownloaded => CardStat::DownloadRank {
+                        within: tab
+                            .section
+                            .is_none()
+                            .then(|| addon_section_name(card.section)),
+                    },
+                    GbAddonSort::Newest | GbAddonSort::MostLiked | _ => CardStat::Likes,
+                };
                 let on_tag = tab.on_tag.clone();
                 let blurred = tab.blurred(card);
                 (card.card.clone(), card.section, blurred, on_tag, stat)

@@ -44,14 +44,16 @@ pub struct AddonCard {
     pub profile_url: String,
     /// The item's GameBanana tags, as the listing writes them.
     pub tags: Vec<String>,
-    /// Its 1-based place among its catalogue's items by downloads, 1 the most downloaded;
-    /// None for a card not read from the synced catalogue.
+    /// Its 1-based place by downloads, 1 the most downloaded: among its section's items for an
+    /// add-on, among all maps for a map. None for a card not read from the synced catalogue.
     pub download_rank: Option<u32>,
 }
 
 /// A stored `download_rank` column as the card's rank; None for NULL or a value no rank has.
 pub(crate) fn rank_of(stored: Option<i64>) -> Option<u32> {
-    stored.and_then(|r| u32::try_from(r).ok()).filter(|&r| r > 0)
+    stored
+        .and_then(|r| u32::try_from(r).ok())
+        .filter(|&r| r > 0)
 }
 
 /// One GameBanana subcategory a section can be narrowed to.

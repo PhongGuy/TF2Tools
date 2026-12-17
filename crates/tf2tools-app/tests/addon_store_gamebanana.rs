@@ -920,6 +920,40 @@ fn an_add_on_card_shows_its_download_rank_only_under_most_downloaded(cx: &mut Te
     assert!(!support::present(cx, w.win, rank(7)), "one number a card");
 }
 
+// Each section ranks its own add-ons, so a grid of every section says which section a rank is in.
+#[gpui_kit::test]
+fn a_rank_names_its_section_where_sections_are_mixed(cx: &mut TestAppContext) {
+    let (env, server) = (support::env(), support::StoreServer::start());
+    let w = window(cx, &env, &server, |env| {
+        seed_gb_addons(env, &[(1, "guis", None, 1), (2, "skins", None, 1)]);
+        mark_synced(env, &["guis", "skins"]);
+    });
+    support::click_id(
+        cx,
+        w.win,
+        ids::store_source_chip(Page::AddonStore, "gamebanana"),
+    );
+    let tab = cx
+        .update(|cx| w.page.read(cx).gamebanana())
+        .expect("the tab is built on first show");
+    support::wait_real(cx, "every section", |cx| shown(cx, &tab) == [2, 1]);
+    support::settle(cx, w.win);
+    assert_eq!(cx.update(|cx| tab.read(cx).section()), None);
+    assert_eq!(
+        support::label_of(cx, w.win, ids::addon_gb_card_rank("skins", GbId::new(2))).as_deref(),
+        Some("#1 in Skins")
+    );
+    assert_eq!(
+        support::label_of(cx, w.win, ids::addon_gb_card_rank("guis", GbId::new(1))).as_deref(),
+        Some("#1 in GUIs")
+    );
+    open_section(cx, &w, "guis");
+    assert_eq!(
+        support::label_of(cx, w.win, ids::addon_gb_card_rank("guis", GbId::new(1))).as_deref(),
+        Some("#1")
+    );
+}
+
 #[gpui_kit::test]
 fn an_add_on_card_without_a_picture_shows_the_puzzle_icon(cx: &mut TestAppContext) {
     use gpui_kit::assets::IconName;

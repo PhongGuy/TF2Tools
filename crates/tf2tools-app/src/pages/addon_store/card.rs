@@ -57,12 +57,14 @@ pub fn display_tags(tags: &[String]) -> Vec<&str> {
 }
 
 /// The number a card shows under its author: the one its grid is sorted by.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CardStat {
     /// The like count.
     Likes,
-    /// The place by downloads, as "#12"; a card without a rank shows its likes.
-    DownloadRank,
+    /// The place by downloads, as "#12"; a card without a rank shows its likes. A grid that
+    /// mixes sections names the card's section in `within`, since each section ranks its own
+    /// items: "#12 in Skins".
+    DownloadRank { within: Option<SharedString> },
 }
 
 /// What a click on the card does.
@@ -91,9 +93,9 @@ impl CardBadge {
     }
 }
 
-/// A GameBanana add-on card: thumbnail (else the `placeholder` icon), name (tagged with `badge`, "In TF2" or "Update",
-/// when given, else "Outdated" when obsolete), author and the number `stat` names. A click
-/// calls `open`;
+/// A GameBanana add-on card: thumbnail (else the `placeholder` icon), name (tagged with
+/// `badge`, "In TF2" or "Update", when given, else "Outdated" when obsolete), author and the
+/// number `stat` names. A click calls `open`;
 /// with `reveal`, a "Mature" cover hides the thumbnail and a click on the cover calls
 /// `reveal` instead. A `star` rides the thumbnail's top right corner. With `on_tag`, a row of
 /// up to three tag buttons sits under the author, each handing its tag to `on_tag`.
@@ -147,14 +149,12 @@ pub fn gb_addon_card(
         .items_center()
         .justify_center();
     let shot = match image {
-        Some(RemoteImage::Ready(image)) => {
-            shot.child(
-                img(image)
-                    .size_full()
-                    .object_fit(ObjectFit::Cover)
-                    .rounded_t(top),
-            )
-        }
+        Some(RemoteImage::Ready(image)) => shot.child(
+            img(image)
+                .size_full()
+                .object_fit(ObjectFit::Cover)
+                .rounded_t(top),
+        ),
         _ => shot.child(
             div()
                 .id(ids::addon_gb_card_placeholder(section, card.id))
@@ -216,9 +216,13 @@ pub fn gb_addon_card(
             badge.text,
         ))
     });
-    let rank = card
-        .download_rank
-        .filter(|_| stat == CardStat::DownloadRank);
+    let rank = match stat {
+        CardStat::DownloadRank { within } => card.download_rank.map(|rank| match within {
+            Some(section) => tr!("addon_store.card.rank_in", rank = rank, section = section),
+            None => tr!("addon_store.card.rank", rank = rank),
+        }),
+        CardStat::Likes => None,
+    };
     let number = match rank {
         Some(rank) => h_flex()
             .gap_1()
@@ -227,7 +231,7 @@ pub fn gb_addon_card(
             .child(labelled(
                 div(),
                 ids::addon_gb_card_rank(section, card.id),
-                tr!("addon_store.card.rank", rank = rank),
+                rank,
             ))
             .into_any_element(),
         None => count_stat(
