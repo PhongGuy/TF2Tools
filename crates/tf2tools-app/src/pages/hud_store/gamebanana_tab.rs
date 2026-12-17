@@ -91,8 +91,9 @@ impl GameBananaTab {
     }
 }
 
-/// Redraws `grid`'s cards whenever a card's file listing starts or ends.
-#[must_use = "dropping the subscription stops the cards showing a listing in flight"]
+/// Redraws `grid`'s cards whenever a card's file listing starts or ends, for as long as the
+/// returned subscription is kept.
+#[must_use]
 pub fn redraw_on_listing<T: 'static>(
     quick: &Entity<QuickDownload>,
     grid: &Entity<StoreGrid>,
