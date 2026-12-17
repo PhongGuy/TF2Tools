@@ -207,21 +207,21 @@ fn each_card_shows_its_five_slots(cx: &mut TestAppContext) {
     assert_eq!(
         lines(cx, &s, id),
         [
-            "rayshud",
-            "Hit: Classic Ding, kill: Bell",
-            "1 weapon crosshair",
-            "Left as is",
-            "Left as is"
+            "HUD: rayshud",
+            "Sounds: Hit: Classic Ding, kill: Bell",
+            "Crosshairs: 1 weapon crosshair",
+            "Graphics: Left as is",
+            "Add-ons: Left as is"
         ]
     );
     assert_eq!(
         lines(cx, &s, vanilla.id()),
         [
-            "TF2's own HUD",
-            "TF2's own sounds",
-            "TF2's own crosshairs",
-            "Left as is",
-            "Left as is"
+            "HUD: TF2's own HUD",
+            "Sounds: TF2's own sounds",
+            "Crosshairs: TF2's own crosshairs",
+            "Graphics: Left as is",
+            "Add-ons: Left as is"
         ]
     );
     assert_eq!(

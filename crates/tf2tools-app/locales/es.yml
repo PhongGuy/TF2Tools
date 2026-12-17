@@ -818,6 +818,7 @@ profiles:
     graphics: { help: "Un preset de mastercomfig y tus cambios sobre él.", leave: "Aplicar este perfil no tocará tus gráficos.", none: "Quita mastercomfig, así TF2 usa sus propios ajustes de vídeo." }
     addons: { help: "Qué add-ons están activados.", leave: "Aplicar este perfil no tocará tus add-ons.", none: "Desactiva todos los add-ons." }
   card:
+    line: "%{slot}: %{text}"
     leave: "Se queda como está"
     hud_none: "El HUD propio de TF2"
     sounds: "Impacto: %{hit}, baja: %{kill}"
@@ -878,6 +879,8 @@ profiles:
     pick_hud: "Elige un HUD o elige Ninguno"
     loading: "Leyendo lo que tienes ahora…"
     note_title: "Rellenado con lo que tienes ahora"
+    note_seeded: "Empieza con %{name}"
+    note_seeded_body: "El resto se rellena con lo que tienes ahora. Ponle un nombre y guárdalo, o cambia lo que deba ser distinto."
     hud_empty: "Aún no hay HUDs en tu biblioteca."
     xh_everywhere: "Poner en todas las armas"
     xh_on: { one: "En %{count} arma", other: "En %{count} armas" }
@@ -1065,6 +1068,10 @@ confirm:
     title: "Se necesita mastercomfig"
     body: "Este add-on necesita mastercomfig. ¿Instalar ambos?"
     ok: "Instalar ambos"
+  take_over_mastercomfig:
+    title: "¿Tomar el control de mastercomfig?"
+    body: "TF2Tools gestionará este mastercomfig a partir de ahora. Tu preajuste y los ajustes de tu modules.cfg se conservan, el modules.cfg anterior se guarda como modules.cfg.bak y tus otros archivos cfg no se tocan."
+    ok: "Tomar el control"
   import_modules_cfg:
     title: "¿Traer tu modules.cfg?"
     body: "Se leen sus ajustes; lo que TF2Tools no pueda leer se queda en modules.cfg.bak."
@@ -3261,7 +3268,7 @@ graphics:
     saves: "Cada cambio se guarda al instante."
     outside: "mastercomfig %{version} está instalado fuera de TF2Tools"
     outside_unknown: "mastercomfig está instalado fuera de TF2Tools"
-    take_over_hint: "Toma el control para elegir un preajuste y cambiar los ajustes aquí."
+    take_over_hint: "TF2Tools no instaló este mastercomfig. Toma el control para elegir un preajuste y cambiar los ajustes aquí; tu preajuste y tus ajustes se conservan y tus propios archivos cfg se quedan."
     install: "Instalar mastercomfig"
     update_to: "Actualizar a %{version}"
     check: "Buscar actualizaciones"

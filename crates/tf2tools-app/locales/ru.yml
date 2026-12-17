@@ -793,6 +793,7 @@ profiles:
     graphics: { help: "Пресет mastercomfig и ваши изменения к нему.", leave: "Применение этого профиля не тронет вашу графику.", none: "Убирает mastercomfig, и TF2 берёт свои настройки видео." }
     addons: { help: "Какие дополнения включены.", leave: "Применение этого профиля не тронет ваши дополнения.", none: "Выключает все дополнения." }
   card:
+    line: "%{slot}: %{text}"
     leave: "Остаётся как есть"
     hud_none: "Стандартный HUD TF2"
     sounds: "Попадание: %{hit}, убийство: %{kill}"
@@ -853,6 +854,8 @@ profiles:
     pick_hud: "Выберите HUD или «Нет»"
     loading: "Читаем, что у вас сейчас стоит…"
     note_title: "Заполнено тем, что у вас сейчас стоит"
+    note_seeded: "Начинается с %{name}"
+    note_seeded_body: "Остальное заполнено тем, что у вас сейчас стоит. Дайте имя и сохраните или измените то, что должно быть иначе."
     hud_empty: "В вашей библиотеке пока нет HUD."
     xh_everywhere: "Поставить на все оружие"
     xh_on: { one: "Стоит на оружии: %{count}", few: "Стоит на оружии: %{count}", many: "Стоит на оружии: %{count}" }
@@ -1040,6 +1043,10 @@ confirm:
     title: "Нужен mastercomfig"
     body: "Этому дополнению нужен mastercomfig. Установить оба?"
     ok: "Установить оба"
+  take_over_mastercomfig:
+    title: "Взять mastercomfig под управление?"
+    body: "С этого момента TF2Tools управляет этим mastercomfig. Ваш пресет и настройки из modules.cfg сохраняются, старый modules.cfg остаётся как modules.cfg.bak, а другие ваши cfg-файлы не затрагиваются."
+    ok: "Взять под управление"
   import_modules_cfg:
     title: "Перенести ваш modules.cfg?"
     body: "Его настройки будут прочитаны; то, что TF2Tools не может прочитать, останется в modules.cfg.bak."
@@ -3236,7 +3243,7 @@ graphics:
     saves: "Каждое изменение сохраняется сразу."
     outside: "mastercomfig %{version} установлен не через TF2Tools"
     outside_unknown: "mastercomfig установлен не через TF2Tools"
-    take_over_hint: "Возьмите его под управление, чтобы выбирать пресет и менять настройки здесь."
+    take_over_hint: "Этот mastercomfig установлен не через TF2Tools. Возьмите его под управление, чтобы выбирать пресет и менять настройки здесь; ваш пресет и настройки сохранятся, а ваши cfg-файлы останутся."
     install: "Установить mastercomfig"
     update_to: "Обновить до %{version}"
     check: "Проверить обновления"

@@ -795,6 +795,7 @@ profiles:
     graphics: { help: "A mastercomfig preset and your changes to it.", leave: "Applying this profile won't touch your graphics.", none: "Takes mastercomfig out, so TF2 uses its own video settings." }
     addons: { help: "Which add-ons are on.", leave: "Applying this profile won't touch your add-ons.", none: "Turns every add-on off." }
   card:
+    line: "%{slot}: %{text}"
     leave: "Left as is"
     hud_none: "TF2's own HUD"
     sounds: "Hit: %{hit}, kill: %{kill}"
@@ -855,6 +856,8 @@ profiles:
     pick_hud: "Pick a HUD, or choose None"
     loading: "Reading what you have now…"
     note_title: "Filled in from what you have now"
+    note_seeded: "Starts with %{name}"
+    note_seeded_body: "The rest is filled in from what you have now. Name it and save, or change anything that should be different."
     hud_empty: "No HUDs in your library yet."
     xh_everywhere: "Put on every weapon"
     xh_on: { one: "On %{count} weapon", other: "On %{count} weapons" }
@@ -1042,6 +1045,10 @@ confirm:
     title: "mastercomfig needed"
     body: "This add-on needs mastercomfig. Install both?"
     ok: "Install both"
+  take_over_mastercomfig:
+    title: "Take over mastercomfig?"
+    body: "TF2Tools manages this mastercomfig from now on. Your preset and the settings in your modules.cfg carry over, the old modules.cfg is kept as modules.cfg.bak, and your other cfg files aren't touched."
+    ok: "Take over"
   import_modules_cfg:
     title: "Bring in your modules.cfg?"
     body: "Its settings are read in; anything TF2Tools can't read stays in modules.cfg.bak."
@@ -3238,7 +3245,7 @@ graphics:
     saves: "Every change saves at once."
     outside: "mastercomfig %{version} is installed outside TF2Tools"
     outside_unknown: "mastercomfig is installed outside TF2Tools"
-    take_over_hint: "Take over to pick a preset and change settings here."
+    take_over_hint: "TF2Tools didn't install this mastercomfig. Take it over to pick a preset and change settings here; your preset and settings carry over and your own cfg files stay."
     install: "Install mastercomfig"
     update_to: "Update to %{version}"
     check: "Check for updates"

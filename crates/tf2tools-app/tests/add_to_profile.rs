@@ -462,6 +462,8 @@ fn with_no_profiles_new_profile_opens_a_draft_with_the_hud(cx: &mut TestAppConte
     });
     assert_eq!(mode, Mode::Set);
     assert_eq!(folder.as_deref(), Some(hud.folder_name()));
+    let note = support::label_of(cx, s.win, ids::PROFILE_EDITOR_NOTE).unwrap();
+    assert!(note.starts_with("Starts with rayshud"), "{note}");
 }
 
 #[gpui_kit::test]

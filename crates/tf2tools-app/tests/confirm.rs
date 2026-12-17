@@ -277,6 +277,7 @@ fn only_confirms_that_lose_something_are_destructive() {
     }
     let safe = [
         Confirm::import_modules_cfg(),
+        Confirm::take_over_mastercomfig(),
         Confirm::addon_needs_mastercomfig(),
         Confirm::tf2_running(),
     ];
