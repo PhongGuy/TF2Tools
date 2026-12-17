@@ -927,7 +927,7 @@ fn at_800_by_600_a_hud_name_has_the_cards_width(cx: &mut TestAppContext) {
         s.win,
         gpui_kit::size(gpui_kit::px(800.), gpui_kit::px(600.)),
     );
-    let _page = open_huds(cx, &s);
+    let _page = revisit(cx, &s);
     let card = support::bounds_of(cx, s.win, ids::hud_card("7hud-extended")).unwrap();
     let badge = support::bounds_of(cx, s.win, ids::hud_badge("7hud-extended")).unwrap();
     let install = support::bounds_of(cx, s.win, ids::hud_install("7hud-extended")).unwrap();
