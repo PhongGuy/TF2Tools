@@ -739,6 +739,8 @@ pub const SOUND_PLAYER_SUBTITLE: &str = "sound-player-subtitle";
 pub const SOUND_PLAYER_VOLUME: &str = "sound-player-volume";
 /// Labelled "{n}", the player's volume.
 pub const SOUND_PLAYER_VOLUME_VALUE: &str = "sound-player-volume-value";
+/// The Sound Store's category button group.
+pub const SOUND_STORE_CATEGORIES: &str = "sound-store-categories";
 /// A store tab's header: intro, banner, the search row and the filter row.
 pub const STORE_HEADER: &str = "store-header";
 /// The store header's first row: search, Favorites, filter chips and the count.
@@ -2087,8 +2089,6 @@ pub fn store_card_repo(kind: StoreKind, id: &StoreItemId) -> ElementId {
     keyed("store-card-repo", &store_key(kind, id))
 }
 
-/// The Sound Store's category button group.
-pub const SOUND_STORE_CATEGORIES: &str = "sound-store-categories";
 /// The Sound Store's line naming GameBanana as its source.
 pub const SOUND_STORE_SOURCE: &str = "sound-store-source";
 
