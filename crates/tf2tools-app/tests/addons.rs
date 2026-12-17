@@ -1165,7 +1165,7 @@ fn at_800_by_600_a_card_keeps_its_buttons_and_name_inside(cx: &mut TestAppContex
             "{asset}: tag {tag:?} in {card:?}"
         );
     }
-    // The installed card's "Remove from TF2" is an icon with its name; Install keeps its label.
+    // "Remove from TF2" keeps its name, as a label or as the icon's, and stays on the card.
     assert_eq!(
         support::label_of(cx, s.win, ids::addon_uninstall(&name(FOOT))).as_deref(),
         Some("Remove from TF2")

@@ -933,9 +933,11 @@ fn at_800_by_600_a_hud_name_has_the_cards_width(cx: &mut TestAppContext) {
     let install = support::bounds_of(cx, s.win, ids::hud_install("7hud-extended")).unwrap();
     let delete = support::bounds_of(cx, s.win, ids::hud_delete("7hud-extended")).unwrap();
     assert!(
-        card.size.width < gpui_kit::px(280.),
+        card.size.width < gpui_kit::px(240.),
         "a narrow card: {card:?}"
     );
+    // A local card's text height plus the marks' row and its gap.
+    assert_eq!(card.size.height, gpui_kit::px(136. + 32. + 4.));
     // The badge row is the card's first; the action row still ends inside the card.
     assert!(
         badge.bottom() <= card.top() + gpui_kit::px(24. + 32.),
