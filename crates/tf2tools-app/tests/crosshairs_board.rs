@@ -239,8 +239,12 @@ fn headers_do_nothing_until_a_crosshair_is_picked(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn the_weapon_panel_hint_follows_the_pick(cx: &mut TestAppContext) {
+    use gpui_kit::{px, size};
     let env = support::env();
     let s = support::shell_window(cx, &env, found(&env));
+    // Opening the panel scrolls it into view; a window taller than the page keeps the
+    // gallery on screen for the pick that follows.
+    cx.simulate_window_resize(s.win, size(px(1600.), px(2400.)));
     let _page = open(cx, &s);
     support::click_id(
         cx,
