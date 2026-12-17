@@ -822,6 +822,7 @@ profiles:
     graphics: { help: "Um preset do mastercomfig e suas mudanças nele.", leave: "Aplicar este perfil não mexe nos seus gráficos.", none: "Remove o mastercomfig, assim o TF2 usa as próprias configurações de vídeo." }
     addons: { help: "Quais add-ons ficam ligados.", leave: "Aplicar este perfil não mexe nos seus add-ons.", none: "Desliga todos os add-ons." }
   card:
+    line: "%{slot}: %{text}"
     leave: "Fica como está"
     hud_none: "O HUD próprio do TF2"
     sounds: "Acerto: %{hit}, abate: %{kill}"
@@ -882,6 +883,8 @@ profiles:
     pick_hud: "Escolha um HUD ou escolha Nenhum"
     loading: "Lendo o que você tem agora…"
     note_title: "Preenchido com o que você tem agora"
+    note_seeded: "Começa com %{name}"
+    note_seeded_body: "O resto é preenchido com o que você tem agora. Dê um nome e salve, ou mude o que precisar ser diferente."
     hud_empty: "Ainda não há HUDs na sua biblioteca."
     xh_everywhere: "Colocar em todas as armas"
     xh_on: { one: "Em %{count} arma", other: "Em %{count} armas" }

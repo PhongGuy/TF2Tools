@@ -1358,3 +1358,36 @@ fn a_kept_addon_missing_from_the_library_still_shows_and_saves(cx: &mut TestAppC
     assert_eq!(addons.on, [addon(FLAT), addon(NULL)]);
     assert_eq!(game_files(&env), before);
 }
+
+#[gpui_kit::test]
+fn switching_sounds_to_set_starts_from_the_installed_sounds(cx: &mut TestAppContext) {
+    let env = support::env();
+    let s = support::shell_window(cx, &env, found(&env));
+    let seeded = seed(&s, &env);
+    let tf2 = tf2tools_core::Tf2Install::from_path(&env.game).unwrap();
+    s.services
+        .library
+        .install_sound(seeded.ding.id(), SoundKind::Hitsound, &tf2)
+        .unwrap();
+    let p = s
+        .services
+        .library
+        .create_profile(&ProfileDraft::new("Plain").with_sounds(SlotMode::None))
+        .unwrap();
+    let page = page(cx, &s);
+    let e = edit(cx, &s, &page, p.id());
+    support::wait_real(cx, "what is installed now", |cx| {
+        !support::disabled_of(cx, s.win, ids::profile_slot_use_current("sounds"))
+    });
+    support::click_id(cx, s.win, ids::profile_slot_mode("sounds", "set"));
+    support::settle(cx, s.win);
+    let (hit, kill) = cx.update(|cx| {
+        let d = e.read(cx).draft();
+        (
+            d.hit.as_ref().map(|h| h.folder.clone()),
+            d.kill.as_ref().map(|k| k.folder.clone()),
+        )
+    });
+    assert_eq!(hit.as_deref(), Some(seeded.ding.folder_name()));
+    assert_eq!(kill, None);
+}

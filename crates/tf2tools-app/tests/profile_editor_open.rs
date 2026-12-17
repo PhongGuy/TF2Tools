@@ -161,3 +161,32 @@ fn leaving_with_a_dirty_draft_asks_first(cx: &mut TestAppContext) {
     );
     assert_eq!(cx.update(|cx| s.shell.read(cx).page()), Page::Huds);
 }
+
+#[gpui_kit::test]
+fn enter_in_the_name_saves_the_new_profile(cx: &mut TestAppContext) {
+    let env = support::env();
+    let s = support::shell_window(cx, &env, found(&env));
+    seed(&s, &env);
+    let page = page(cx, &s);
+    let e = new_draft(cx, &s, &page);
+    type_name(cx, &s, &e, "Quick");
+    support::press(cx, s.win, "enter");
+    support::wait_real(cx, "the list", |cx| {
+        cx.update(|cx| page.read(cx).editor().is_none())
+    });
+    let made = s.services.library.profiles().unwrap();
+    assert!(made.iter().any(|p| p.name() == "Quick"));
+}
+
+#[gpui_kit::test]
+fn enter_with_a_blank_name_saves_nothing(cx: &mut TestAppContext) {
+    let env = support::env();
+    let s = support::shell_window(cx, &env, found(&env));
+    let page = page(cx, &s);
+    let e = new_draft(cx, &s, &page);
+    type_name(cx, &s, &e, "");
+    support::press(cx, s.win, "enter");
+    support::settle(cx, s.win);
+    assert!(cx.update(|cx| page.read(cx).editor().is_some()));
+    assert!(s.services.library.profiles().unwrap().is_empty());
+}
