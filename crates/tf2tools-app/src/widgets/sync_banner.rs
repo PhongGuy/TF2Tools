@@ -48,11 +48,14 @@ fn with_partial(syncing: SharedString, has_rows: bool) -> String {
     text
 }
 
-/// The banner's right-hand count: "{fetched} of {total} checked". It counts listing entries the
-/// sync has read, which is not the number of items the store holds.
-pub fn banner_count(tick: SyncTick) -> String {
+/// The banner's right-hand count: "{fetched} of {total} checked", or None until the sync knows
+/// its total. It counts listing entries the sync has read, not the items the store holds.
+pub fn banner_count(tick: SyncTick) -> Option<String> {
+    if tick.total == 0 {
+        return None;
+    }
     let (done, total) = (tick.fetched.to_string(), tick.total.to_string());
-    tr!("widgets.sync_banner.count", done = done, total = total).to_string()
+    Some(tr!("widgets.sync_banner.count", done = done, total = total).to_string())
 }
 
 /// The banner bar's fill in 0..=100; 0 while the total is still unknown.
@@ -101,7 +104,7 @@ pub fn addons_sync_banner(has_rows: bool, cx: &App) -> Option<AnyElement> {
     Some(banner_view(addons_tick_text(tick, has_rows), tick, cx))
 }
 
-/// The banner itself: `text`, the tick's count and its bar.
+/// The banner itself: `text`, the tick's count once it has one, and its bar.
 pub fn banner_view(text: String, tick: SyncTick, cx: &App) -> AnyElement {
     let theme = cx.theme();
     let banner = v_flex()
@@ -118,11 +121,13 @@ pub fn banner_view(text: String, tick: SyncTick, cx: &App) -> AnyElement {
                 .text_sm()
                 // The text takes the row's slack and wraps; the count keeps its width.
                 .child(labelled(div().flex_1().min_w_0(), ids::SYNC_BANNER, text))
-                .child(labelled(
-                    div().flex_none().text_color(theme.muted_foreground),
-                    ids::SYNC_BANNER_COUNT,
-                    banner_count(tick),
-                )),
+                .children(banner_count(tick).map(|count| {
+                    labelled(
+                        div().flex_none().text_color(theme.muted_foreground),
+                        ids::SYNC_BANNER_COUNT,
+                        count,
+                    )
+                })),
         )
         .child(Progress::new("sync-banner-bar").value(banner_percent(tick)));
     banner.into_any_element()

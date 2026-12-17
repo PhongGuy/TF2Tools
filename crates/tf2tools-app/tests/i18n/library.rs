@@ -29,7 +29,7 @@ use tf2tools_app::shell::route::Page;
 use tf2tools_app::sync_messages::describe_sync;
 use tf2tools_app::widgets::class_icon::class_short_name;
 use tf2tools_app::widgets::profile_menu::added_title;
-use tf2tools_app::widgets::sync_banner::maps_banner_text;
+use tf2tools_app::widgets::sync_banner::{banner_count, maps_banner_text};
 use tf2tools_core::{
     AddonSection, DraftItem, GbId, ProfileDraft, Provenance, SlotMode, SoundKind, StoreKind,
     SyncError, Tf2Install, TfClass, WeaponSlot,
@@ -1459,6 +1459,13 @@ fn map_texts_read_in_russian() {
         maps_banner_text(true),
         "Синхронизация карт с GameBanana... Загружены ещё не все элементы."
     );
+    // The count stands alone at the banner's right, so it starts with a capital.
+    let tick = tf2tools_app::sync::SyncTick {
+        fetched: 50,
+        total: 6802,
+        part: None,
+    };
+    assert_eq!(banner_count(tick).as_deref(), Some("Проверено 50 из 6802"));
     assert_eq!(
         texts(&Confirm::remove_map("cp_alpha"))[..3],
         [

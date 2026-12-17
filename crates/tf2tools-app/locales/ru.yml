@@ -1419,7 +1419,7 @@ widgets:
     addons: "Синхронизация дополнений с GameBanana..."
     addons_part: "Синхронизация дополнений с GameBanana: %{section}, раздел %{step} из %{steps}..."
     partial: "Загружены ещё не все элементы."
-    count: "проверено %{done} из %{total}"
+    count: "Проверено %{done} из %{total}"
   store_error:
     retry: "Повторить"
 
