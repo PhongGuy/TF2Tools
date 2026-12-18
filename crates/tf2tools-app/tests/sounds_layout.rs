@@ -261,3 +261,51 @@ fn at_900x600_the_sounds_page_scrolls_as_one_clear_of_the_player(cx: &mut TestAp
 fn at_1280x800_the_sounds_page_scrolls_as_one_clear_of_the_player(cx: &mut TestAppContext) {
     assert_sounds_scroll_as_one_page(cx, 1280., 800., 24);
 }
+
+// A sound started with the page at its end: the page follows the room made for the player, so
+// the last row stays above the player without another scroll.
+#[gpui_kit::test]
+fn a_sound_started_at_the_end_of_the_list_keeps_the_last_row_clear(cx: &mut TestAppContext) {
+    let env = support::env();
+    let s = support::shell_window(cx, &env, Tf2State::Found(tf2(&env)));
+    let cards = seed_many(&s, &env, 12);
+    resize(cx, &s, 900., 600.);
+    let page = open_sounds(cx, &s);
+    let scroll = page_scroll(cx, &page);
+    to_end(cx, &s, &scroll);
+    play(cx, &s, &page);
+    support::settle(cx, s.win);
+    let player = bounds(cx, s.win, ids::SOUND_PLAYER);
+    let last = drawn(cx, &s, &cards)
+        .into_iter()
+        .map(|b| b.bottom())
+        .fold(px(0.), Pixels::max);
+    assert!(
+        last > px(0.) && last <= player.top(),
+        "the last row ends at {last:?}, under the player {player:?}"
+    );
+    assert_eq!(
+        -scroll.offset().y,
+        scroll.max_offset().y,
+        "the page is at its new end"
+    );
+}
+
+// A sound started with the page at its top moves nothing: only rows the player would cover
+// are worth a scroll.
+#[gpui_kit::test]
+fn a_sound_started_at_the_top_of_the_list_leaves_the_page_where_it_is(cx: &mut TestAppContext) {
+    let env = support::env();
+    let s = support::shell_window(cx, &env, Tf2State::Found(tf2(&env)));
+    seed_many(&s, &env, 24);
+    resize(cx, &s, 900., 600.);
+    let page = open_sounds(cx, &s);
+    let scroll = page_scroll(cx, &page);
+    assert!(
+        scroll.max_offset().y > PLAYER_CLEARANCE * 2.,
+        "the list is long enough to test"
+    );
+    play(cx, &s, &page);
+    support::settle(cx, s.win);
+    assert_eq!(scroll.offset().y, px(0.));
+}
