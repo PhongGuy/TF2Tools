@@ -213,7 +213,7 @@ fn the_table_scrolls_sideways_in_the_smallest_window(cx: &mut TestAppContext) {
     serve_sixes(&server);
     let s = shell(cx, &env, &server.uri(), &[(ARIE, "Arie")]);
     cx.simulate_window_resize(s.win, size(px(800.), px(600.)));
-    let _page = open_page(cx, &s);
+    let page = open_page(cx, &s);
     let table = support::bounds_of(cx, s.win, ids::LOGSTF_CLASS_TABLE).unwrap();
     let last = ids::logstf_class_head("Ubers/10 min");
     let ubers = support::bounds_of(cx, s.win, last.clone()).unwrap();
@@ -224,6 +224,9 @@ fn the_table_scrolls_sideways_in_the_smallest_window(cx: &mut TestAppContext) {
     // The class names keep their room rather than squashing.
     let name = support::bounds_of(cx, s.win, ids::logstf_class_head("Class")).unwrap();
     assert!(name.size.width >= px(100.), "class column {name:?}");
+    let scout = support::bounds_of(cx, s.win, ids::logstf_class_name(TfClass::Scout)).unwrap();
+    let played_id = ids::logstf_class_value(TfClass::Scout, "Played");
+    let played = support::bounds_of(cx, s.win, played_id.clone()).unwrap();
     let wheel = ScrollEvent {
         position: point(table.center().x, table.top() + px(10.)),
         delta: ScrollDelta::Pixels(point(px(-2000.), px(0.))),
@@ -240,6 +243,74 @@ fn the_table_scrolls_sideways_in_the_smallest_window(cx: &mut TestAppContext) {
         ubers.right() <= table.right() + px(1.) && ubers.left() >= table.left(),
         "Ubers {ubers:?} outside {table:?}"
     );
+    // Only the numbers moved: the Class title and the class names stay where they were.
+    let name_after = support::bounds_of(cx, s.win, ids::logstf_class_head("Class")).unwrap();
+    let scout_after = support::bounds_of(cx, s.win, ids::logstf_class_name(TfClass::Scout));
+    assert_eq!(name_after.left(), name.left(), "the Class title moved");
+    assert_eq!(
+        scout_after.unwrap().left(),
+        scout.left(),
+        "Scout's name moved"
+    );
+    let played_after = support::bounds_of(cx, s.win, played_id).unwrap();
+    assert!(
+        played_after.left() < played.left(),
+        "{played:?} then {played_after:?}"
+    );
+    assert!(
+        ubers.left() >= name_after.right(),
+        "{ubers:?} over the names"
+    );
+
+    // A click on a number still opens the row, whose weapons scroll in a box of their own.
+    support::click_id(cx, s.win, ids::logstf_class_value(TfClass::Scout, "KA/D"));
+    support::wait_real(cx, "the weapons", |cx| {
+        cx.update(|cx| page.read(cx).class_weapons().map(|(c, _)| c)) == Some(TfClass::Scout)
+    });
+    let table = support::bounds_of(cx, s.win, ids::LOGSTF_CLASS_TABLE).unwrap();
+    let weapons = support::bounds_of(cx, s.win, ids::LOGSTF_CLASS_WEAPONS_SCROLL).expect("box");
+    let head = support::bounds_of(cx, s.win, ids::LOGSTF_CLASS_WEAPONS_HEAD).unwrap();
+    assert!(
+        weapons.left() >= table.left() && weapons.right() <= table.right(),
+        "{weapons:?} outside {table:?}"
+    );
+    assert!(head.right() > weapons.right(), "the weapons overflow");
+    let wheel = ScrollEvent {
+        position: point(weapons.center().x, weapons.top() + px(10.)),
+        delta: ScrollDelta::Pixels(point(px(-2000.), px(0.))),
+        ..Default::default()
+    };
+    cx.update_window(s.win, |_, w, cx| {
+        let _ = w.dispatch_event(wheel.to_platform_input(), cx);
+    })
+    .unwrap();
+    let weapons = support::bounds_of(cx, s.win, ids::LOGSTF_CLASS_WEAPONS_SCROLL).unwrap();
+    let head = support::bounds_of(cx, s.win, ids::LOGSTF_CLASS_WEAPONS_HEAD).unwrap();
+    assert!(
+        head.right() <= weapons.right() + px(1.),
+        "the last weapons column {head:?} is past {weapons:?}"
+    );
+}
+
+#[gpui_kit::test]
+fn the_table_fits_a_roomy_window_without_a_bar_strip(cx: &mut TestAppContext) {
+    let env = support::env();
+    let server = support::StoreServer::start();
+    serve_sixes(&server);
+    let s = shell(cx, &env, &server.uri(), &[(ARIE, "Arie")]);
+    cx.simulate_window_resize(s.win, size(px(1200.), px(900.)));
+    let _page = open_page(cx, &s);
+    let table = support::bounds_of(cx, s.win, ids::LOGSTF_CLASS_TABLE).unwrap();
+    let ubers = support::bounds_of(cx, s.win, ids::logstf_class_head("Ubers/10 min")).unwrap();
+    assert!(ubers.right() <= table.right(), "{ubers:?} past {table:?}");
+    let last = TfClass::ALL
+        .into_iter()
+        .map(|class| {
+            let row = support::bounds_of(cx, s.win, ids::logstf_class(class)).unwrap();
+            row.bottom()
+        })
+        .fold(px(0.), gpui_kit::Pixels::max);
+    assert_eq!(last, table.bottom(), "a strip under the last row");
 }
 
 // The class rows' tops, in TF2 class order.

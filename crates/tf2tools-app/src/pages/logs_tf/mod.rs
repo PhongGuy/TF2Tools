@@ -25,9 +25,9 @@ use gpui_kit::component::{Disableable as _, Sizable as _, WindowExt as _, h_flex
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, Entity, FontWeight, InteractiveElement as _,
-    IntoElement, ListAlignment, ListOffset, ListState, ParentElement as _, Render, SharedString,
-    StatefulInteractiveElement as _, Styled as _, Subscription, Task, TestSupportExt as _, Window,
-    div, px,
+    IntoElement, ListAlignment, ListOffset, ListState, ParentElement as _, Render, ScrollHandle,
+    SharedString, StatefulInteractiveElement as _, Styled as _, Subscription, Task,
+    TestSupportExt as _, Window, div, px,
 };
 use tf2tools_core::{
     ClassAverage, ClassWeapons, DemoQuery, LogDetail, LogRow, LogState, LogsCacheError,
@@ -121,8 +121,10 @@ pub struct LogsTfPage {
     // The kill matrix tab and its sort, kept the same way.
     matrix: MatrixKind,
     matrix_sort: Option<MatrixSort>,
-    // The class table's sort, kept across ranges and players.
+    // The class table's sort, kept across ranges and players, and how far its numbers are
+    // scrolled sideways.
     class_sort: Option<ClassSort>,
+    class_scroll: ScrollHandle,
     list: ListState,
     // Which optional row columns fit, from the list's width at the last frame; the list's
     // state cannot be asked while it lays its own items out.
@@ -258,6 +260,7 @@ impl LogsTfPage {
             matrix: MatrixKind::Kills,
             matrix_sort: None,
             class_sort: None,
+            class_scroll: ScrollHandle::new(),
             list: ListState::new(1, ListAlignment::Top, px(200.)),
             fit: list::Fit::ALL,
             sync,
@@ -1667,6 +1670,7 @@ impl LogsTfPage {
                             self.selected_class,
                             self.class_sort,
                             weapons,
+                            &self.class_scroll,
                             window,
                             cx,
                         )

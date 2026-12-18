@@ -3225,6 +3225,16 @@ pub fn logstf_class(class: TfClass) -> ElementId {
     keyed("logstf-class", &class.name().to_lowercase())
 }
 
+/// The icon and name starting a class row, which stay put while its numbers scroll sideways:
+/// "logstf-class-name:<class>".
+pub fn logstf_class_name(class: TfClass) -> ElementId {
+    keyed("logstf-class-name", &class.name().to_lowercase())
+}
+
+/// The number cells of the class table's title line and of each class row, the part that
+/// scrolls sideways in a narrow window. One per line, scoped by its row.
+pub const LOGSTF_CLASS_NUMBERS: &str = "logstf-class-numbers";
+
 /// A class row's stat value, labelled with its text: "logstf-class-value:<class>:<label>".
 pub fn logstf_class_value(class: TfClass, label: &str) -> ElementId {
     keyed(
@@ -3244,6 +3254,8 @@ pub const LOGSTF_CLASS_WEAPONS: &str = "logstf-class-weapons";
 pub const LOGSTF_CLASS_WEAPONS_TITLE: &str = "logstf-class-weapons-title";
 /// Labelled with the block's muted note: logs still being counted, or no weapon stats.
 pub const LOGSTF_CLASS_WEAPONS_NOTE: &str = "logstf-class-weapons-note";
+/// The box around the class weapons table, which scrolls it sideways in a narrow window.
+pub const LOGSTF_CLASS_WEAPONS_SCROLL: &str = "logstf-class-weapons-scroll";
 /// The column titles atop the class weapons table.
 pub const LOGSTF_CLASS_WEAPONS_HEAD: &str = "logstf-class-weapons-head";
 

@@ -8,7 +8,7 @@ use gpui_kit::component::{ActiveTheme as _, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, Entity, FontWeight, InteractiveElement as _, IntoElement, MouseButton,
-    ParentElement as _, Pixels, Role, StatefulInteractiveElement as _, Styled as _,
+    ParentElement as _, Pixels, Role, ScrollHandle, StatefulInteractiveElement as _, Styled as _,
     TestSupportExt as _, WeakEntity, Window, div, px, transparent_black,
 };
 use tf2tools_core::{ClassAverage, LogsRange, TfClass};
@@ -22,7 +22,7 @@ use crate::ids;
 use crate::services::Services;
 use crate::widgets::class_icon::class_icon;
 use crate::widgets::labelled;
-use crate::widgets::scroll::sideways;
+use crate::widgets::scroll::{scrolled_part, sideways};
 
 const ICON_SIZE: f32 = 20.;
 const ROW_PAD: Pixels = px(8.);
@@ -52,7 +52,8 @@ const LABEL_HEIGHT: f32 = 24.;
 /// The summary line for `logs` in `range` back from `newest` and the range slider, so the
 /// range is picked before the stats are read, then the class table in `sort`'s order. A played
 /// row opens its weapons; `selected` is highlighted with `weapons`, the open block, under it.
-/// With no class played there is no table: the no-logs line says it once instead.
+/// With no class played there is no table: the no-logs line says it once instead. `scroll` is
+/// the table's sideways offset, kept by the page.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn class_grid(
     averages: &[ClassAverage; 9],
@@ -64,15 +65,16 @@ pub(super) fn class_grid(
     selected: Option<TfClass>,
     sort: Option<ClassSort>,
     weapons: Option<AnyElement>,
+    scroll: &ScrollHandle,
     window: &mut Window,
     cx: &mut App,
 ) -> impl IntoElement {
     let muted = cx.theme().muted_foreground;
     // The table comes after the picker, which takes `page`, so it is built first.
-    let table = averages
-        .iter()
-        .any(ClassAverage::played)
-        .then(|| class_table(averages, page.clone(), selected, sort, weapons, window, cx));
+    let table = averages.iter().any(ClassAverage::played).then(|| {
+        let page = page.clone();
+        class_table(averages, page, selected, sort, weapons, scroll, window, cx)
+    });
     v_flex()
         .gap_2()
         .child(
@@ -142,18 +144,19 @@ fn range_picker(slider: &Entity<SliderState>, page: WeakEntity<LogsTfPage>) -> i
 }
 
 // The column titles over one row per class in a bordered box. Below its natural width the
-// table keeps every column and scrolls sideways inside the box instead of squashing.
+// table keeps every column: the numbers scroll sideways as one under `scroll`, while the class
+// names stay put and each row stays one button.
+#[allow(clippy::too_many_arguments)]
 fn class_table(
     averages: &[ClassAverage; 9],
     page: WeakEntity<LogsTfPage>,
     selected: Option<TfClass>,
     sort: Option<ClassSort>,
     mut weapons: Option<AnyElement>,
+    scroll: &ScrollHandle,
     window: &mut Window,
     cx: &mut App,
 ) -> impl IntoElement {
-    let numbers: Pixels = COLUMNS.iter().map(|(_, width)| *width).sum();
-    let min_width = CLASS_MIN + numbers + GAP * COLUMNS.len() as f32 + ROW_PAD * 2. + px(2.);
     let theme = cx.theme();
     let (border, radius) = (theme.border, theme.radius_lg);
     // Every title is a button filling its column that sorts by it, or flips it when it leads.
@@ -183,10 +186,12 @@ fn class_table(
         .text_color(theme.muted_foreground)
         .font_weight(FontWeight::MEDIUM)
         .child(title(ClassStat::Class).flex_1().min_w(CLASS_MIN))
-        .children(COLUMNS.map(|(stat, width)| title(stat).w(width)));
+        .child(numbers(
+            scroll,
+            COLUMNS.map(|(stat, width)| title(stat).w(width).flex_none()),
+        ));
     let mut rows = v_flex()
         .w_full()
-        .min_w(min_width)
         .text_sm()
         .child(head)
         .child(div().h(px(1.)).bg(border));
@@ -195,7 +200,7 @@ fn class_table(
         let class = average.class();
         let open = selected == Some(class);
         rows = rows
-            .child(class_row(average, open, page.clone(), window, cx))
+            .child(class_row(average, open, page.clone(), scroll, window, cx))
             .children(open.then(|| weapons.take()).flatten());
     }
     div()
@@ -203,7 +208,17 @@ fn class_table(
         .border_1()
         .border_color(border)
         .overflow_hidden()
-        .child(sideways(ids::LOGSTF_CLASS_TABLE, rows))
+        .child(sideways(ids::LOGSTF_CLASS_TABLE, rows).pinned(scroll))
+}
+
+// The number cells of the title line or of a class row: the part of the line that scrolls
+// sideways, spaced as the line spaces its cells and aligned as the line aligns them.
+fn numbers<E: IntoElement>(
+    scroll: &ScrollHandle,
+    cells: impl IntoIterator<Item = E>,
+) -> impl IntoElement {
+    scrolled_part(ids::LOGSTF_CLASS_NUMBERS, scroll)
+        .child(h_flex().flex_none().items_start().gap(GAP).children(cells))
 }
 
 // The shared shape of the title line and every class row, so their columns line up; the
@@ -226,6 +241,7 @@ fn class_row(
     average: &ClassAverage,
     open: bool,
     page: WeakEntity<LogsTfPage>,
+    scroll: &ScrollHandle,
     window: &mut Window,
     cx: &mut App,
 ) -> impl IntoElement {
@@ -267,6 +283,8 @@ fn class_row(
             }
         });
     let name = h_flex()
+        .id(ids::logstf_class_name(class))
+        .test_support()
         .flex_1()
         .min_w(CLASS_MIN)
         .gap_2()
@@ -281,7 +299,7 @@ fn class_row(
         .aria_label(names::class_name(class))
         .test_support()
         .child(name)
-        .children(cells);
+        .child(numbers(scroll, cells));
     if !average.played() {
         return row.opacity(0.5).into_any_element();
     }
