@@ -212,7 +212,8 @@ fn class_table(
 }
 
 // The number cells of the title line or of a class row: the part of the line that scrolls
-// sideways, spaced as the line spaces its cells and aligned as the line aligns them.
+// sideways, spaced as the line spaces its cells. They sit at its top, as the titles need;
+// a row's cells share one height, so they read as centred there.
 fn numbers<E: IntoElement>(
     scroll: &ScrollHandle,
     cells: impl IntoIterator<Item = E>,
