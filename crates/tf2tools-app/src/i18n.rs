@@ -1818,6 +1818,11 @@ mod tests {
             MAKER_LINT,
         ),
         (
+            "pages/sound_store/card.rs",
+            "each argument is a separate part of the card",
+            MAKER_LINT,
+        ),
+        (
             "pages/graphics/model.rs",
             "GitHub",
             "a site's name, passed into the shared source sentences",

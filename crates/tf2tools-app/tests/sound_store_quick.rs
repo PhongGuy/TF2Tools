@@ -226,7 +226,10 @@ fn a_listing_that_lands_behind_an_open_detail_starts_nothing(cx: &mut TestAppCon
     assert!(support::present(cx, w.win, ids::STORE_DETAIL));
     support::let_pass(cx, LANDED);
     assert_eq!(fetches(&server), 0, "the player picks in the dialog");
-    assert!(support::present(cx, w.win, ids::store_file(0)));
+    // The detail's own listing is as slow as the card's, so its row is waited for.
+    support::wait_real(cx, "the detail's file row", |cx| {
+        support::present(cx, w.win, ids::store_file(0))
+    });
     assert_eq!(library_sounds(cx), 0);
 }
 
