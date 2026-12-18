@@ -1981,7 +1981,7 @@ hud_maker:
     unreadable: "No se pudo leer el archivo de esta parte, así que no se puede mover."
     refused: "Esta parte no se puede mover así."
   placeholder:
-    name: "Ponle nombre a tu HUD"
+    name: "Nombra tu HUD"
     find_part: "Buscar una parte..."
     preset: "Nombre"
     snapshot: "Nombre"
