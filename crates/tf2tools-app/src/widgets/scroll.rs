@@ -7,8 +7,8 @@ use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, Axis, Div, ElementId, InteractiveElement as _, IntoElement,
-    ParentElement as _, Pixels, RenderOnce, ScrollHandle, StatefulInteractiveElement as _,
-    Styled as _, TestSupportExt as _, Window, canvas, div, px,
+    ParentElement as _, Pixels, RenderOnce, ScrollHandle, Stateful,
+    StatefulInteractiveElement as _, Styled as _, TestSupportExt as _, Window, canvas, div, px,
 };
 
 /// The width of the bar's track, drawn at the right edge of its holder.
@@ -70,6 +70,7 @@ pub fn sideways(id: impl Into<ElementId>, content: impl IntoElement) -> Sideways
         offset_key: id.clone(),
         id,
         content: content.into_any_element(),
+        pinned: None,
     }
 }
 
@@ -79,6 +80,7 @@ pub struct Sideways {
     id: ElementId,
     offset_key: ElementId,
     content: AnyElement,
+    pinned: Option<ScrollHandle>,
 }
 
 impl Sideways {
@@ -89,16 +91,41 @@ impl Sideways {
         self.offset_key = key.into();
         self
     }
+
+    /// Scrolls only the `scrolled_part`s inside the content, which stays unclipped so the
+    /// cells before each part keep their place. The parts track `handle`, which the caller
+    /// keeps across frames; the strip, the bar and the wheel handling work as without it.
+    pub fn pinned(mut self, handle: &ScrollHandle) -> Self {
+        self.pinned = Some(handle.clone());
+        self
+    }
+}
+
+/// The scrolling end of one row in a `pinned` sideways box: as wide as its one child, a
+/// `flex_none` line of cells, until the row runs out of room; then it shrinks and clips the
+/// line, moved by `handle`'s offset. Rows built alike keep their columns lined up, since they
+/// share the offset. The part carries `id`, which must be unique within its row.
+pub fn scrolled_part(id: impl Into<ElementId>, handle: &ScrollHandle) -> Stateful<Div> {
+    // A flex box, so the line keeps its own width for the handle to measure the overflow by.
+    div()
+        .id(id.into())
+        .flex()
+        .min_w_0()
+        .overflow_hidden()
+        .track_scroll(handle)
 }
 
 impl RenderOnce for Sideways {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         // The offset lives under the shared key; whether the content overflows is each box's
         // own, since parts of a split table can differ in width.
-        let handle = window
-            .use_keyed_state(self.offset_key.clone(), cx, |_, _| ScrollHandle::default())
-            .read(cx)
-            .clone();
+        let pinned = self.pinned.is_some();
+        let handle = self.pinned.unwrap_or_else(|| {
+            window
+                .use_keyed_state(self.offset_key.clone(), cx, |_, _| ScrollHandle::default())
+                .read(cx)
+                .clone()
+        });
         let state = window.use_keyed_state((self.id.clone(), "overflows"), cx, |_, _| false);
         let overflows = *state.read(cx);
         // Overflow is known only once the area is laid out, so a probe after it records any
@@ -127,14 +154,18 @@ impl RenderOnce for Sideways {
             .relative()
             .w_full()
             .when(overflows, |el| el.pb(BAR_WIDTH))
-            .child(
+            .child(if pinned {
+                // The scrolled parts inside the content clip and move themselves.
+                div().w_full().child(self.content).into_any_element()
+            } else {
                 h_flex()
                     .id((self.id.clone(), "area"))
                     .w_full()
                     .overflow_hidden()
                     .track_scroll(&handle)
-                    .child(div().flex_none().min_w_full().child(self.content)),
-            )
+                    .child(div().flex_none().min_w_full().child(self.content))
+                    .into_any_element()
+            })
             .child(probe)
             .child(ScrollableMask::new(Axis::Horizontal, &handle).id(self.id))
             .child(
@@ -144,5 +175,91 @@ impl RenderOnce for Sideways {
                         .viewport_from_layout(),
                 ),
             )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gpui_kit::test::TestWindowExt as _;
+    use gpui_kit::{
+        AppContext as _, Bounds, Context, InputEvent as _, Render, ScrollDelta, ScrollEvent,
+        TestAppContext, WindowOptions, point,
+    };
+
+    const ROWS: [(&str, &str, &str); 2] =
+        [("row-a", "pin-a", "cell-a"), ("row-b", "pin-b", "cell-b")];
+
+    // Two rows in one pinned box, each a fixed cell before a cell far wider than any window.
+    struct Table {
+        handle: ScrollHandle,
+    }
+
+    impl Render for Table {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            let rows = ROWS.map(|(row, pin, cell)| {
+                let wide = div().id(cell).test_support().w(px(5000.)).h(px(20.));
+                h_flex()
+                    .id(row)
+                    .w_full()
+                    .child(
+                        div()
+                            .id(pin)
+                            .test_support()
+                            .flex_none()
+                            .w(px(100.))
+                            .h(px(20.)),
+                    )
+                    .child(
+                        scrolled_part("part", &self.handle).child(h_flex().flex_none().child(wide)),
+                    )
+            });
+            let table = sideways("table", v_flex().w_full().children(rows)).pinned(&self.handle);
+            div().size_full().child(table)
+        }
+    }
+
+    #[gpui_kit::test]
+    fn a_pinned_box_scrolls_the_scrolled_parts_as_one_and_leaves_the_rest(cx: &mut TestAppContext) {
+        cx.update(crate::init);
+        let opening = cx.update(|cx| {
+            gpui_kit::open_window(WindowOptions::default(), cx, |_, cx| {
+                cx.new(|_| Table {
+                    handle: ScrollHandle::new(),
+                })
+            })
+        });
+        let win = cx.foreground_executor().block_test(opening).unwrap().0;
+        let bounds = |cx: &mut TestAppContext| -> Vec<(Bounds<Pixels>, Bounds<Pixels>)> {
+            for _ in 0..2 {
+                cx.run_until_parked();
+                cx.update_window(win, |_, w, cx| {
+                    w.render_frame(cx);
+                    w.simulate_next_frame(cx);
+                })
+                .unwrap();
+            }
+            cx.update_window(win, |_, w, _| {
+                let of = |id: &'static str| w.try_find(id).expect(id).bounds();
+                ROWS.map(|(_, pin, cell)| (of(pin), of(cell))).to_vec()
+            })
+            .unwrap()
+        };
+        let before = bounds(cx);
+        let wheel = ScrollEvent {
+            position: point(px(200.), px(10.)),
+            delta: ScrollDelta::Pixels(point(px(-300.), px(0.))),
+            ..Default::default()
+        };
+        cx.update_window(win, |_, w, cx| {
+            let _ = w.dispatch_event(wheel.to_platform_input(), cx);
+        })
+        .unwrap();
+        let after = bounds(cx);
+        for (was, now) in before.iter().zip(&after) {
+            assert_eq!(now.0.left(), was.0.left(), "the pinned cell moved");
+            assert_eq!(now.1.left(), was.1.left() - px(300.), "the scrolled cell");
+            assert_eq!(was.1.left(), was.0.right(), "the cell starts after its pin");
+        }
     }
 }
