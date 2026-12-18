@@ -346,6 +346,11 @@ impl GbMapsTab {
         self.grid.set_page(page);
     }
 
+    /// The tab's own card grid, for its place in the page.
+    pub fn grid(&self) -> &CardGrid {
+        &self.grid
+    }
+
     /// The cards read so far for the current query.
     pub fn cards(&self) -> &[GbMapCard] {
         self.feed.items()
