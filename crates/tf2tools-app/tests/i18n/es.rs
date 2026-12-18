@@ -36,14 +36,14 @@ fn spanish_is_applied_as_given() {
     assert_eq!(&*rust_i18n::locale(), "es");
 }
 
-// The kit has no Spanish catalogue, so its own text falls back to English while the app's is Spanish.
+// The kit carries its own Spanish catalogue, so its text and the app's are both Spanish.
 #[test]
-fn the_kit_falls_back_to_english_in_spanish() {
+fn the_kit_speaks_spanish_too() {
     let _guard = LocaleGuard::switch("es");
     assert_eq!(&*kit::locale(), "es");
     assert_eq!(
         kit::_rust_i18n_translate(&kit::locale(), "Attachment.Remove"),
-        "Remove"
+        "Quitar"
     );
     assert_eq!(
         tf2tools_app::_rust_i18n_try_translate("es", "settings.language.title").as_deref(),
