@@ -21,7 +21,7 @@ use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, Entity, FontWeight, Global, InteractiveElement as _,
-    IntoElement, ParentElement as _, Pixels, Point, Render, ScrollHandle, SharedString,
+    IntoElement, ParentElement as _, Pixels, Render, ScrollHandle, SharedString,
     StatefulInteractiveElement as _, Styled as _, Subscription, TestSupportExt as _, WeakEntity,
     Window, div, px,
 };
@@ -106,7 +106,7 @@ impl MapsSource {
         }
     }
 
-    // The source's place in `ORDER`, which is also its slot in the page's saved offsets.
+    // The source's place in `ORDER`, which is also the slot of its scroll in the page.
     fn slot(self) -> usize {
         match self {
             MapsSource::All => 0,
@@ -149,11 +149,9 @@ pub struct MapsPage {
     load_generation: u64,
     /// The serveme.tf rows as one untitled table in the page's scroll.
     serveme: SectionedGrid,
-    /// The page's scroll, shared by the three sources; it moves the toolbar and the rows or
-    /// cards together.
-    page_scroll: ScrollHandle,
-    /// Where each source was left, by `MapsSource::slot`, so a source returns to its own place.
-    offsets: [Point<Pixels>; 3],
+    /// One page scroll per source, by `MapsSource::slot`; the showing source's moves the toolbar
+    /// and the rows or cards together, so a hidden source's changes never move the page.
+    scrolls: [ScrollHandle; 3],
     search: Entity<InputState>,
     sort_select: Labels,
     source: MapsSource,
@@ -215,9 +213,9 @@ impl MapsPage {
                 },
             ),
         ];
-        let page_scroll = ScrollHandle::new();
-        let serveme =
-            SectionedGrid::new(Page::Maps, ids::MAPS_LIST, Vec::new()).in_page(page_scroll.clone());
+        let scrolls: [ScrollHandle; 3] = Default::default();
+        let serveme = SectionedGrid::new(Page::Maps, ids::MAPS_LIST, Vec::new())
+            .in_page(scrolls[MapsSource::Serveme.slot()].clone());
         let mut page = Self {
             rows: Vec::new(),
             rows_version: 0,
@@ -232,8 +230,7 @@ impl MapsPage {
             downloading: None,
             load_generation: 0,
             serveme,
-            page_scroll,
-            offsets: Default::default(),
+            scrolls,
             search,
             sort_select,
             source: MapsSource::All,
@@ -351,13 +348,9 @@ impl MapsPage {
         let left = std::mem::replace(&mut self.source, source);
         if left != source {
             self.set_source_hidden(left, true, cx);
-            // The sources share one scroll, so each keeps its own place across a switch. The
-            // page clamps a restored offset at layout.
-            self.offsets[left.slot()] = self.page_scroll.offset();
-            self.page_scroll.set_offset(self.offsets[source.slot()]);
         }
         if source == MapsSource::GameBanana && self.gamebanana.is_none() {
-            let scroll = self.page_scroll.clone();
+            let scroll = self.scrolls[source.slot()].clone();
             self.gamebanana = Some(cx.new(|cx| {
                 let mut tab = GbMapsTab::new(window, cx);
                 tab.set_page(scroll);
@@ -374,7 +367,7 @@ impl MapsPage {
                 window,
                 cx,
             );
-            all.set_page(self.page_scroll.clone());
+            all.set_page(self.scrolls[source.slot()].clone());
             self.all = Some(all);
         }
         // A source the page hid when it went away wakes when the player picks it.
@@ -412,19 +405,13 @@ impl MapsPage {
     }
 
     // Brings All in line with the page's rows; All's search and a row load both come here.
-    // All's grid may move the page to keep its place, which it must not do while hidden.
     fn refresh_all(&mut self, cx: &mut Context<Self>) {
-        let offset = self.page_scroll.offset();
         if let Some(all) = self.all.as_mut() {
             all.follow_serveme(&self.rows, self.rows_version, self.loaded, cx);
         }
-        if self.source != MapsSource::All {
-            self.page_scroll.set_offset(offset);
-        }
     }
 
-    // Lays the serveme.tf rows out as one untitled table under their column titles. A hidden
-    // table leaves the page where the shown source has it; `Top` then applies on its return.
+    // Lays the serveme.tf rows out as one untitled table under their column titles.
     fn lay_serveme(&mut self, scroll: Scroll) {
         let compact = Rc::clone(&self.compact);
         let layout = SectionLayout::Table {
@@ -432,14 +419,7 @@ impl MapsPage {
         };
         let spec = SectionSpec::new("serveme", "", layout, self.shown.len())
             .caption(move |cx| Self::column_titles(compact.get(), cx).into_any_element());
-        let offset = self.page_scroll.offset();
         self.serveme.set_sections(vec![spec], scroll);
-        if self.source != MapsSource::Serveme {
-            self.page_scroll.set_offset(offset);
-            if scroll == Scroll::Top {
-                self.offsets[MapsSource::Serveme.slot()] = Point::default();
-            }
-        }
     }
 
     // Only a drawn source holds image wants; serveme.tf's rows hold none, so it has nothing
@@ -960,12 +940,14 @@ impl Render for MapsPage {
             .gap_4()
             .child(self.source_strip(cx));
         self.compact.set(window.viewport_size().width < WIDE_WINDOW);
+        // The page div tracks the showing source's scroll, so each source keeps its own place.
+        let scroll = self.scrolls[self.source.slot()].clone();
         // Only one source renders, so the tab's ids never meet the list's. The All and GameBanana
         // cards scroll with the page, so the lines and the toolbar above them scroll away.
         if self.source == MapsSource::GameBanana {
             let page = page
                 .relative()
-                .track_scroll(&self.page_scroll)
+                .track_scroll(&scroll)
                 .overflow_y_scroll()
                 .child(
                     div()
@@ -976,7 +958,7 @@ impl Render for MapsPage {
                         .child(tr!("maps.gb.info")),
                 )
                 .child(v_flex().flex_1().children(self.gamebanana.clone()));
-            return scroll_area(ids::page_scrollbar(Page::Maps), &self.page_scroll, page)
+            return scroll_area(ids::page_scrollbar(Page::Maps), &scroll, page)
                 .size_full()
                 .into_any_element();
         }
@@ -1009,7 +991,7 @@ impl Render for MapsPage {
             let grid = all.render_grid(!missing, serveme_empty, serveme_refresh, cx);
             let page = page
                 .relative()
-                .track_scroll(&self.page_scroll)
+                .track_scroll(&scroll)
                 .overflow_y_scroll()
                 .child(header)
                 .when(missing, |page| {
@@ -1026,7 +1008,7 @@ impl Render for MapsPage {
                         }))
                         .child(grid),
                 );
-            return scroll_area(ids::page_scrollbar(Page::Maps), &self.page_scroll, page)
+            return scroll_area(ids::page_scrollbar(Page::Maps), &scroll, page)
                 .size_full()
                 .into_any_element();
         }
@@ -1035,7 +1017,7 @@ impl Render for MapsPage {
         let rows = self.rows(!missing, cx);
         let page = page
             .relative()
-            .track_scroll(&self.page_scroll)
+            .track_scroll(&scroll)
             .overflow_y_scroll()
             .child(self.toolbar(cx))
             .when(missing, |page| {
@@ -1049,7 +1031,7 @@ impl Render for MapsPage {
                     .child(tr!("maps.serveme_info")),
             )
             .child(rows);
-        scroll_area(ids::page_scrollbar(Page::Maps), &self.page_scroll, page)
+        scroll_area(ids::page_scrollbar(Page::Maps), &scroll, page)
             .size_full()
             .into_any_element()
     }
