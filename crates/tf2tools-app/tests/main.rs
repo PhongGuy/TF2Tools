@@ -182,6 +182,7 @@ mod ids;
 mod kept_pages;
 mod kill_icons;
 mod last_row;
+mod layout_direction;
 mod leftovers;
 mod library_events;
 mod library_pack;

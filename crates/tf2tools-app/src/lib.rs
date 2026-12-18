@@ -68,6 +68,9 @@ pub mod widgets;
 
 /// Kit init, the theme and the app's key bindings. Tests and the pilot call it.
 pub fn init(cx: &mut gpui_kit::App) {
+    // The kit mirrors its own widgets for a right-to-left system language, but the app's layout
+    // is not written to mirror, so pin left to right before the kit picks a direction.
+    gpui_base::LayoutDirection::Ltr.set_global(cx);
     gpui_kit::init(cx);
     // The kit keeps a tooltip up for a grace period after its button leaves the pointer, drawn
     // where the button was, so a scroll, click or page change left it floating over other
