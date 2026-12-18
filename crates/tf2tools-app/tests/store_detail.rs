@@ -614,7 +614,7 @@ fn detail_badges_sit_v5_s_6_px_apart(cx: &mut TestAppContext) {
         move |env| support::seed_curated(env, "rayshud", "rayshud", "raysfire", Some(&repo), json),
         |_, _| support::Blank,
     );
-    let _d = detail(
+    let d = detail(
         cx,
         win,
         item(
@@ -625,12 +625,25 @@ fn detail_badges_sit_v5_s_6_px_apart(cx: &mut TestAppContext) {
         ),
         true,
     );
-    support::wait_real(cx, "the badges", |cx| {
-        support::present(cx, win, ids::store_detail_tag("tags", 1))
+    // Wait for both rows and for the file listing, whose landing re-centres the dialog, then
+    // take each row's two badges from one frame so a late move cannot land between them.
+    support::wait_real(cx, "both badge rows and the file listing", |cx| {
+        ["flags", "tags"]
+            .iter()
+            .all(|row| support::present(cx, win, ids::store_detail_tag(row, 1)))
+            && cx.update(|cx| !matches!(d.read(cx).files(), FilesState::Loading))
     });
+    support::settle(cx, win);
     for row in ["flags", "tags"] {
-        let first = support::bounds_of(cx, win, ids::store_detail_tag(row, 0)).unwrap();
-        let second = support::bounds_of(cx, win, ids::store_detail_tag(row, 1)).unwrap();
+        let [first, second] = cx
+            .update_window(win, |_, w, _| {
+                [0, 1].map(|i| {
+                    w.try_find(ids::store_detail_tag(row, i))
+                        .map(|e| e.bounds())
+                        .expect("a badge")
+                })
+            })
+            .unwrap();
         assert_eq!(second.top(), first.top(), "{row}: one line");
         assert_eq!(second.left() - first.right(), px(6.), "{row}");
     }
