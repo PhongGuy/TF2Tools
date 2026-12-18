@@ -119,3 +119,29 @@ fn the_vendored_platforms_carry_the_open_dialog_filters() {
         assert!(vendor.join("LICENSE-APACHE").is_file(), "{crate_dir}");
     }
 }
+
+// The pilot harness is its own workspace, so it needs the same patches or pilot builds break.
+#[test]
+fn the_pilot_harness_uses_the_vendored_platform_crates_too() {
+    let lock = "tools/tf2tools-pilot/Cargo.lock";
+    for name in ["gpui_platform_linux", "gpui_platform_windows"] {
+        let blocks = lock_blocks_in(lock, name);
+        assert_eq!(blocks.len(), 1, "{name}: {blocks:?}");
+        assert!(
+            !blocks[0].contains("source ="),
+            "pilot resolves {name} from a registry: {}",
+            blocks[0]
+        );
+    }
+    assert_eq!(
+        lock_names_with_prefix(lock, "gpui-pre"),
+        ["gpui-pre-macros"]
+    );
+    let scheduler = lock_blocks_in(lock, "gpui_scheduler");
+    assert_eq!(scheduler.len(), 1, "{scheduler:?}");
+    assert!(
+        scheduler[0].contains("source = \"registry+"),
+        "{}",
+        scheduler[0]
+    );
+}
