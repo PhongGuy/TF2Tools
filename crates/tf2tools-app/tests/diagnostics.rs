@@ -89,7 +89,9 @@ fn rust_log_error_still_feeds_the_crash_buffer() {
 // prints every later test's warnings; a test that installs one runs in `in_own_process`.
 #[test]
 fn the_shared_test_process_has_no_global_subscriber() {
-    let unset =
-        tracing::dispatcher::get_default(|d| d.is::<tracing::subscriber::NoSubscriber>());
-    assert!(unset, "a test installed a global subscriber in the shared process");
+    let unset = tracing::dispatcher::get_default(|d| d.is::<tracing::subscriber::NoSubscriber>());
+    assert!(
+        unset,
+        "a test installed a global subscriber in the shared process"
+    );
 }
