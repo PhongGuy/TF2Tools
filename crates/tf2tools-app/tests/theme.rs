@@ -96,7 +96,7 @@ fn bundled_inter_resolves_a_distinct_face_per_weight() {
     use std::sync::Arc;
 
     use gpui_kit::{FontWeight, TextSystem, font};
-    use gpui_wgpu::CosmicTextSystem;
+    use gpui_renderer_wgpu::CosmicTextSystem;
 
     let text = TextSystem::new(Arc::new(CosmicTextSystem::new_without_system_fonts(
         "Inter",
@@ -134,7 +134,7 @@ fn chinese_ui_text_draws_through_the_first_installed_fallback() {
         Font, FontId, FontWeight, PlatformTextSystem as _, SharedString, TextRun, TextSystem,
         WindowTextSystem, font, px,
     };
-    use gpui_wgpu::CosmicTextSystem;
+    use gpui_renderer_wgpu::CosmicTextSystem;
     use tf2tools_app::theme::{FONTS, UI_FONT_FALLBACKS, ui_font};
 
     // A separate probe finds the family, so the shaping system loads no CJK face early.

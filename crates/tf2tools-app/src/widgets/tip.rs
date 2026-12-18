@@ -135,7 +135,7 @@ mod tests {
         TestDispatcher, TestSupportExt as _, Window, WindowBounds, WindowOptions, div, font, point,
         px, size,
     };
-    use gpui_wgpu::CosmicTextSystem;
+    use gpui_renderer_wgpu::CosmicTextSystem;
 
     use super::{MAX_WIDTH, tip_box};
     use crate::theme::UI_FONT_FALLBACKS;

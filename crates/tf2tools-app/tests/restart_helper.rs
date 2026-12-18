@@ -5,11 +5,11 @@ use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 fn linux_dir() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../vendor/gpui-pre-linux/src/linux")
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../vendor/gpui_platform_linux/src/linux")
 }
 
 // The bytes `LinuxPlatform::restart` ships, pulled in the same way.
-const SHIPPED: &str = include_str!("../../../vendor/gpui-pre-linux/src/linux/restart.sh");
+const SHIPPED: &str = include_str!("../../../vendor/gpui_platform_linux/src/linux/restart.sh");
 
 fn script() -> String {
     SHIPPED.to_owned()

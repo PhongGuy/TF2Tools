@@ -175,9 +175,9 @@ fn platform_filters(kind: PickKind) -> Vec<(String, Vec<String>)> {
 }
 
 #[cfg(any(target_os = "linux", target_os = "freebsd"))]
-use gpui_linux::set_next_open_filters;
+use gpui_platform_linux::set_next_open_filters;
 #[cfg(windows)]
-use gpui_windows::set_next_open_filters;
+use gpui_platform_windows::set_next_open_filters;
 
 // Other platforms open GPUI's dialog unfiltered.
 #[cfg(not(any(target_os = "linux", target_os = "freebsd", windows)))]

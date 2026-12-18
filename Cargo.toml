@@ -63,12 +63,12 @@ winreg = "=0.56.0"
 windows-sys = { version = "=0.61.2", features = ["Win32_Graphics_Gdi", "Win32_UI_WindowsAndMessaging"] }
 tracing-subscriber = { version = "0.3.23", default-features = false, features = ["fmt", "ansi", "env-filter", "std"] }
 wiremock = "0.6.5"
-# Windows resources for the exe icon; the version gpui-pre already resolves.
+# Windows resources for the exe icon; the version gpui already resolves.
 embed-resource = "=3.0.12"
-# UI: the kit trio is pinned exactly at 0.13.0, so a kit bump is a deliberate change.
-gpui-kit = "=0.13.0"
-gpui-component = "=0.13.0"
-gpui-base = "=0.13.0"
+# UI: the kit trio is pinned exactly at 1.0.0, so a kit bump is a deliberate change.
+gpui-kit = "=1.0.0"
+gpui-component = "=1.0.0"
+gpui-base = "=1.0.0"
 # Already locked through the kit; the app's generated translation code names `rust_i18n::`.
 rust-i18n = "=4.2.4"
 # Already locked through cosmic-text and the kit; the app reads the system's preferred locales.
@@ -104,6 +104,6 @@ strip = true
 
 # Small fixes, see the README in each vendor/ directory.
 [patch.crates-io]
-gpui-pre-linux = { path = "vendor/gpui-pre-linux" }
-gpui-pre-windows = { path = "vendor/gpui-pre-windows" }
+gpui_platform_linux = { path = "vendor/gpui_platform_linux" }
+gpui_platform_windows = { path = "vendor/gpui_platform_windows" }
 vpk = { path = "vendor/vpk" }
