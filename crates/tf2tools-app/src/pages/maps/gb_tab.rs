@@ -17,11 +17,12 @@ use gpui_kit::{
     Task, TestSupportExt as _, WeakEntity, Window, div, px,
 };
 use tf2tools_core::{
-    AddonSection, GbAddonEntry, GbId, GbMapCard, GbMapCursor, GbMapGamemode, GbMapQuery, GbMapShow,
-    GbMapSort,
+    AddonSection, Favorite, GbAddonEntry, GbId, GbMapCard, GbMapCursor, GbMapGamemode, GbMapQuery,
+    GbMapShow, GbMapSort, StoreItemId, StoreKind,
 };
 
 use crate::addon_detail::open_addon_detail;
+use crate::favorites::{Favorites, favorite_star, favorites_toggle};
 use crate::gb_addon_installs::{GbAddonInstalls, GbAddonOffer};
 use crate::i18n::{self, Phrase, tr};
 use crate::ids;
@@ -155,6 +156,8 @@ pub struct GbMapsTab {
     gamemode: Option<u32>,
     show: GbMapShow,
     search: String,
+    /// Only starred maps are listed; not kept between runs.
+    favorites_only: bool,
     /// The catalogue's first-level gamemodes, A to Z; empty until read.
     gamemodes: Vec<GbMapGamemode>,
     search_input: Entity<InputState>,
@@ -215,6 +218,10 @@ impl GbMapsTab {
             installs.reload(cx);
             installs.check_updates(cx);
         });
+        // A star set here, in All or in the detail dialog repaints this tab's cards.
+        if let Some(favorites) = Favorites::global(cx) {
+            subscriptions.push(cx.observe(&favorites, |_, _, cx| cx.notify()));
+        }
         if let Some(images) = RemoteImages::global(cx) {
             subscriptions.push(cx.observe(&images, |_, _, cx| cx.notify()));
             let released = viewer.clone();
@@ -308,6 +315,7 @@ impl GbMapsTab {
             gamemode: None,
             show: GbMapShow::All,
             search: String::new(),
+            favorites_only: false,
             gamemodes: Vec::new(),
             search_input,
             sort_select,
@@ -426,6 +434,20 @@ impl GbMapsTab {
                 let _ = weak.update(cx, |tab, cx| tab.reveal(id, cx));
             })
         });
+        // The same favorite the detail dialog's star writes, so both toggle one row.
+        let star = favorite_star(
+            ids::store_favorite(StoreKind::Addons, &StoreItemId::GameBanana(id)),
+            Favorite::gb_addon(
+                AddonSection::MAPS,
+                id,
+                &card.name,
+                &card.author,
+                card.thumbnail_url.clone(),
+                &card.profile_url,
+                card.mature,
+            ),
+            cx,
+        );
         gb_addon_card(
             AddonSection::MAPS.key(),
             &card,
@@ -435,7 +457,7 @@ impl GbMapsTab {
             badge,
             open,
             reveal,
-            None,
+            Some(star),
             None,
             window,
             cx,
@@ -479,6 +501,18 @@ impl GbMapsTab {
     /// Whether the tab lists every synced map or only the library's.
     pub fn show(&self) -> GbMapShow {
         self.show
+    }
+
+    /// Whether the tab lists only starred maps.
+    pub fn favorites_only(&self) -> bool {
+        self.favorites_only
+    }
+
+    /// Lists only starred maps, or every map again; a change starts the query over.
+    pub fn set_favorites_only(&mut self, on: bool, cx: &mut Context<Self>) {
+        if on != std::mem::replace(&mut self.favorites_only, on) {
+            self.restart(cx);
+        }
     }
 
     /// The store search box.
@@ -624,6 +658,7 @@ impl GbMapsTab {
             .with_search(self.search.clone())
             .with_mature(self.mature)
             .with_show(self.show)
+            .with_favorites_only(self.favorites_only)
     }
 
     // Reads the page after the last card on a pool thread; a page of an older query is dropped.
@@ -933,9 +968,9 @@ impl GbMapsTab {
         images.update(cx, |images, cx| images.want(&self.viewer, keys, cx));
     }
 
-    // The shared store header: the banner, the search box with Sort ending its row, then the
-    // gamemode and Show Selects below. Maps have no Favorites filter.
-    fn toolbar(&self, cx: &App) -> StoreHeader {
+    // The shared store header: the banner, the search box with Favorites after it, then the
+    // gamemode and Show Selects below with Sort ending their row.
+    fn toolbar(&self, cx: &mut Context<Self>) -> StoreHeader {
         let muted = cx.theme().muted_foreground;
         let select = |id: &'static str, width: f32, state: AnyElement| {
             div().id(id).test_support().w(px(width)).child(state)
@@ -959,9 +994,12 @@ impl GbMapsTab {
                 SORT_WIDTH,
                 Select::new(&self.sort_select).h_9().into_any_element(),
             ));
+        let favorites = favorites_toggle(ids::MAPS_GB_FAVORITES.into(), self.favorites_only)
+            .on_click(cx.listener(|tab, _, _, cx| tab.set_favorites_only(!tab.favorites_only, cx)));
         StoreHeader::new()
             .banner(maps_sync_banner(!self.feed.items().is_empty(), cx))
             .search(search)
+            .favorites(favorites)
             .filter(select(
                 ids::MAPS_GB_GAMEMODE,
                 192.,
@@ -1005,7 +1043,25 @@ impl GbMapsTab {
         if self.error.is_some() || !self.feed.is_end() {
             return None;
         }
-        let unfiltered = self.search.trim().is_empty() && self.gamemode.is_none();
+        // With the filter on and no map starred, the star is what the player is missing,
+        // whatever the library or the sync hold.
+        let is_map = |f: &Favorite| f.section() == Some(AddonSection::MAPS);
+        if self.favorites_only
+            && Favorites::global(cx)
+                .is_some_and(|f| f.read(cx).none_matching(StoreKind::Addons, is_map))
+        {
+            return Some(empty_state_with_action(
+                ids::MAPS_GB_EMPTY,
+                IconName::Star,
+                tr!("store_grid.favorites.empty"),
+                Some(ids::STORE_EMPTY_HINT),
+                tr!("store_grid.favorites.empty_hint"),
+                None,
+                cx,
+            ));
+        }
+        let unfiltered =
+            self.search.trim().is_empty() && self.gamemode.is_none() && !self.favorites_only;
         // The library lists without the catalogue, so the sync neither explains nor fills it.
         if self.show == GbMapShow::Installed && unfiltered {
             return Some(empty_state_with_action(
@@ -1040,7 +1096,9 @@ impl GbMapsTab {
             }
         }
         // The hint names what narrowed the grid; with nothing narrowing it, the catalogue is empty.
-        let hint = if !self.search.trim().is_empty() {
+        let hint = if self.favorites_only {
+            tr!("store_grid.hint.filters")
+        } else if !self.search.trim().is_empty() {
             tr!("maps.gb.hint.search")
         } else if self.gamemode.is_some() {
             tr!("maps.gb.hint.gamemode")
@@ -1112,6 +1170,7 @@ pub(super) fn start_maps_sync(cx: &mut App) {
 impl Render for GbMapsTab {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.follow_language(window, cx);
+        let toolbar = self.toolbar(cx);
         // A failed read's message sits above the grid, or alone before the first card.
         let error = self.error.as_ref().map(Phrase::text).map(|message| {
             let this = cx.entity().downgrade();
@@ -1131,7 +1190,7 @@ impl Render for GbMapsTab {
             .w_full()
             .flex_1()
             .gap_6()
-            .child(self.toolbar(cx))
+            .child(toolbar)
             .children(error)
             .children(self.body(window, cx))
     }

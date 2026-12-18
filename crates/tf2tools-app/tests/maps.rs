@@ -314,7 +314,7 @@ fn long_shell(cx: &mut TestAppContext, n: usize) -> (support::ShellWindow, Entit
 }
 
 // Scrolls the page so the serveme.tf rows start at item `ix`.
-fn scroll_to_item(
+pub fn scroll_to_item(
     cx: &mut TestAppContext,
     s: &support::ShellWindow,
     page: &Entity<MapsPage>,
@@ -328,7 +328,7 @@ fn scroll_to_item(
     support::settle(cx, s.win);
 }
 
-fn past_top(cx: &mut TestAppContext, page: &Entity<MapsPage>) -> gpui_kit::Pixels {
+pub fn past_top(cx: &mut TestAppContext, page: &Entity<MapsPage>) -> gpui_kit::Pixels {
     cx.update(|cx| page.read(cx).serveme_grid().scrolled_past_top())
 }
 
@@ -401,7 +401,7 @@ fn the_serveme_rows_keep_their_place_across_a_source_round_trip(cx: &mut TestApp
 }
 
 // `long_shell` with enough synced GameBanana maps that their cards scroll past the grid's top.
-fn long_shell_with_cards(
+pub fn long_shell_with_cards(
     cx: &mut TestAppContext,
     n: usize,
 ) -> (support::ShellWindow, Entity<MapsPage>) {
@@ -416,7 +416,7 @@ fn long_shell_with_cards(
 }
 
 // Switches the source directly, since the chips scroll out of view with the page.
-fn show(
+pub fn show(
     cx: &mut TestAppContext,
     s: &support::ShellWindow,
     page: &Entity<MapsPage>,

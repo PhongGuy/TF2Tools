@@ -36,6 +36,18 @@ pub fn star_row(env: &support::Env, kind: &str, source: &str, key: &str, name: &
         .unwrap();
 }
 
+/// A starred GameBanana map, as the Maps page's stars store it.
+pub fn star_map_row(env: &support::Env, id: u64) {
+    rusqlite::Connection::open(env.data.db_path())
+        .unwrap()
+        .execute(
+            "INSERT INTO store_favorites (kind, source, item_key, name, section, added_at)
+             VALUES ('addons', 'gb', ?1, 'a map', 'maps', 1)",
+            [id.to_string()],
+        )
+        .unwrap();
+}
+
 /// The saved item keys of `kind`, sorted.
 fn saved(env: &support::Env, kind: &str) -> Vec<String> {
     let conn = rusqlite::Connection::open(env.data.db_path()).unwrap();
@@ -646,6 +658,27 @@ fn no_starred_mastercomfig_addon_says_there_are_no_favorites_yet(cx: &mut TestAp
     });
     favorites_loaded(cx);
     support::click_id(cx, w.win, ids::store_favorites_filter(StoreKind::Addons));
+    assert_eq!(
+        support::label_of(cx, w.win, ids::STORE_EMPTY).as_deref(),
+        Some("No favorites yet")
+    );
+}
+
+// A starred map is an Addons favorite too, but it is no mastercomfig add-on.
+#[gpui_kit::test]
+fn with_only_a_map_starred_the_mastercomfig_favorites_view_says_none_yet(cx: &mut TestAppContext) {
+    let (env, server) = (support::env(), support::StoreServer::start());
+    let uri = server.uri();
+    let state = Tf2State::Found(Tf2Install::from_path(&env.game).unwrap());
+    let w = support::addon_store_window(cx, &env, &server, state, move |env, _| {
+        support::seed_addons(env, &uri, &[(FLAT, "Flat Mouse", "9.100.1")]);
+        star_map_row(env, 10);
+    });
+    favorites_loaded(cx);
+    support::click_id(cx, w.win, ids::store_favorites_filter(StoreKind::Addons));
+    support::wait_real(cx, "the empty favorites view", |cx| {
+        support::present(cx, w.win, ids::STORE_EMPTY)
+    });
     assert_eq!(
         support::label_of(cx, w.win, ids::STORE_EMPTY).as_deref(),
         Some("No favorites yet")

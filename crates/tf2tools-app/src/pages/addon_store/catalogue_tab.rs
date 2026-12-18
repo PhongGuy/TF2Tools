@@ -1186,7 +1186,13 @@ impl CatalogueTab {
             ));
         }
         if self.favorites_only
-            && Favorites::global(cx).is_some_and(|f| f.read(cx).none_of_kind(StoreKind::Addons))
+            && Favorites::global(cx).is_some_and(|favorites| {
+                // Starred maps are Addons favorites too, and none of them is listed here.
+                let is_addon = |f: &Favorite| f.section().is_some_and(|s| s != AddonSection::MAPS);
+                favorites
+                    .read(cx)
+                    .none_matching(StoreKind::Addons, is_addon)
+            })
         {
             return Some(empty_state_card(
                 ids::ADDON_EMPTY,

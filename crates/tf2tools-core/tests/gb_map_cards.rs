@@ -3,7 +3,10 @@
 use crate::common;
 
 use common::{StoreEnv, sql, store_env};
-use tf2tools_core::{GbId, GbMapCard, GbMapQuery, GbMapShow, GbMapSort};
+use tf2tools_core::{
+    AddonSection, Favorite, GbId, GbMapCard, GbMapQuery, GbMapShow, GbMapSort, StoreItemId,
+    StoreKind,
+};
 
 const MD: GbMapSort = GbMapSort::MostDownloaded;
 
@@ -61,6 +64,24 @@ fn card(env: &StoreEnv, q: &GbMapQuery, id: u64) -> GbMapCard {
         .into_iter()
         .find(|c| c.card.id == GbId::new(id))
         .unwrap()
+}
+
+/// Stars map `id` as the Maps page does: an add-on favorite in the Maps section.
+fn star(env: &StoreEnv, id: u64, mature: bool) {
+    let favorite = Favorite::gb_addon(
+        AddonSection::MAPS,
+        GbId::new(id),
+        format!("map {id}"),
+        "vex",
+        None,
+        format!("https://gamebanana.com/mods/{id}"),
+        mature,
+    );
+    env.client.favorite(&favorite).unwrap();
+}
+
+fn favorites(sort: GbMapSort, limit: u32) -> GbMapQuery {
+    GbMapQuery::new(sort, limit).with_favorites_only(true)
 }
 
 #[tokio::test]
@@ -240,4 +261,104 @@ async fn the_count_matches_the_pages_in_both_shows() {
             "{show:?}"
         );
     }
+}
+
+#[tokio::test]
+async fn favorites_only_keeps_starred_maps_in_sort_order_and_pages() {
+    let env = store_env().await;
+    seed(&env);
+    star(&env, 12, false);
+    star(&env, 15, false);
+    assert_eq!(read(&env, &favorites(MD, 60)), [12, 15]);
+    assert_eq!(read(&env, &favorites(GbMapSort::Newest, 60)), [15, 12]);
+    assert_eq!(
+        pages(&env, favorites(MD, 1)),
+        vec![vec![12], vec![15], vec![]]
+    );
+    assert_eq!(
+        pages(&env, favorites(GbMapSort::Newest, 1)),
+        vec![vec![15], vec![12], vec![]]
+    );
+    assert_eq!(env.client.gb_map_count(&favorites(MD, 1)).unwrap(), 2);
+    assert_eq!(
+        read(&env, &favorites(MD, 60).with_favorites_only(false)),
+        [10, 11, 12, 15, 14, 16],
+        "off lists every map again"
+    );
+}
+
+#[tokio::test]
+async fn favorites_only_ignores_a_starred_item_of_another_kind() {
+    let env = store_env().await;
+    seed(&env);
+    // A GameBanana HUD shares the id space's numbers but is another store's favorite.
+    sql(&env.dir)
+        .execute(
+            "INSERT INTO store_favorites (kind, source, item_key, name, added_at)
+             VALUES ('huds_gb', 'gb', '10', 'some hud', 1)",
+            [],
+        )
+        .unwrap();
+    assert!(read(&env, &favorites(MD, 60)).is_empty());
+    star(&env, 11, false);
+    assert_eq!(read(&env, &favorites(MD, 60)), [11]);
+    assert_eq!(env.client.gb_map_count(&favorites(MD, 60)).unwrap(), 1);
+}
+
+#[tokio::test]
+async fn favorites_only_respects_mature_gamemode_and_search() {
+    let env = store_env().await;
+    seed(&env);
+    for (id, mature) in [(10, false), (11, false), (12, false), (13, true)] {
+        star(&env, id, mature);
+    }
+    assert_eq!(read(&env, &favorites(MD, 60)), [10, 11, 12]);
+    let mature = favorites(MD, 60).with_mature(true);
+    assert_eq!(read(&env, &mature), [10, 11, 12, 13]);
+    assert_eq!(
+        read(&env, &favorites(MD, 60).with_gamemode(Some(5373))),
+        [10]
+    );
+    assert_eq!(read(&env, &mature.with_gamemode(Some(5373))), [10, 13]);
+    let search = favorites(MD, 60).with_search("VEX");
+    assert_eq!(read(&env, &search), [10, 12]);
+    assert_eq!(env.client.gb_map_count(&search).unwrap(), 2);
+}
+
+#[tokio::test]
+async fn favorites_only_in_installed_lists_a_starred_library_map_gone_from_the_catalogue() {
+    let env = store_env().await;
+    seed(&env);
+    for id in [10, 12, 99] {
+        star(&env, id, false);
+    }
+    let installed = favorites(MD, 1).with_show(GbMapShow::Installed);
+    assert_eq!(
+        pages(&env, installed.clone()),
+        vec![vec![12], vec![99], vec![]],
+        "11 is installed but not starred; 10 is starred but not in the library"
+    );
+    assert_eq!(env.client.gb_map_count(&installed).unwrap(), 2);
+    assert_eq!(
+        read(&env, &favorites(MD, 60)),
+        [10, 12],
+        "the catalogue view has no row for 99"
+    );
+}
+
+#[tokio::test]
+async fn a_dropped_map_is_not_listed_but_its_star_stays() {
+    let env = store_env().await;
+    seed(&env);
+    star(&env, 14, false);
+    assert_eq!(read(&env, &favorites(MD, 60)), [14]);
+    sql(&env.dir)
+        .execute("DELETE FROM store_gb_maps WHERE gb_id = 14", [])
+        .unwrap();
+    assert!(read(&env, &favorites(MD, 60)).is_empty());
+    assert_eq!(env.client.gb_map_count(&favorites(MD, 60)).unwrap(), 0);
+    let kept = env.client.favorites(StoreKind::Addons).unwrap();
+    assert_eq!(kept.len(), 1);
+    assert_eq!(*kept[0].id(), StoreItemId::GameBanana(GbId::new(14)));
+    assert_eq!(kept[0].section(), Some(AddonSection::MAPS));
 }
