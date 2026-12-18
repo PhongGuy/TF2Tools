@@ -20,7 +20,7 @@ use crate::library_mark::LibraryMark;
 use crate::pages::common::{badge_rows, card_frame, card_top_radius, tag_button};
 use crate::remote_images::RemoteImage;
 use crate::store_detail::OnTag;
-use crate::store_download::{ButtonHold, download_button_held};
+use crate::store_download::{card_hold, download_button_held};
 use crate::widgets::labelled;
 
 /// v5 shows at most this many tags on a GameBanana card.
@@ -163,18 +163,13 @@ pub fn gamebanana_card(
     // Only a whole item is owned; a partly held pack still offers its files.
     let in_library = mark == LibraryMark::Whole;
     // An owned item's button only opens it, so it promises no start while another downloads.
-    let hold = match (working, in_library) {
-        (true, _) => ButtonHold::Working,
-        (false, true) => ButtonHold::Opens,
-        (false, false) => ButtonHold::Free,
-    };
     let button = download_button_held(
         kind,
         &card.id,
         mark.icon(),
         mark.label(),
         in_library,
-        hold,
+        card_hold(working, in_library),
         move |window, cx| {
             // Kit buttons let clicks bubble, and the card behind would open the dialog too.
             cx.stop_propagation();

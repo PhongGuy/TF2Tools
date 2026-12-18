@@ -473,6 +473,12 @@ pub fn wait_real(
     }
 }
 
+/// Runs the app for `time` of real time, so a slow answer from the fake server can land.
+pub fn let_pass(cx: &mut TestAppContext, time: Duration) {
+    let until = Instant::now() + time;
+    wait_real(cx, "the time to pass", |_| Instant::now() >= until);
+}
+
 /// Waits out a window open, which GPUI runs on a later tick; dropping the task would cancel it.
 pub trait Opened<T> {
     fn opened(self, cx: &TestAppContext) -> gpui_kit::Result<T>;
@@ -1196,6 +1202,32 @@ impl StoreServer {
                 )
                 .mount(&self.server),
         );
+    }
+
+    /// GameBanana `api` item (`Mod`, `Sound`) `gb_id` lists its one file `file` only after
+    /// `delay`; the file's `body` itself is served at once.
+    pub fn mount_slow_listing(
+        &self,
+        api: &str,
+        gb_id: u64,
+        file: &str,
+        body: Vec<u8>,
+        delay: Duration,
+    ) {
+        let url = format!("{}/dl/{gb_id}/0", self.uri());
+        let listing = serde_json::json!({
+            "_idRow": gb_id, "_sName": "item",
+            "_aFiles": [{
+                "_idRow": 1, "_sFile": file, "_nFilesize": body.len(),
+                "_sDownloadUrl": url, "_sMd5Checksum": ""
+            }]
+        });
+        self.mount_bytes_after(
+            &format!("/apiv11/{api}/{gb_id}"),
+            serde_json::to_vec(&listing).unwrap(),
+            delay,
+        );
+        self.mount_bytes_after(&format!("/dl/{gb_id}/0"), body, Duration::ZERO);
     }
 
     /// GitHub's latest mastercomfig release `tag`, listing only the base VPK at this server's
