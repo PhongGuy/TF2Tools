@@ -63,7 +63,7 @@ fn a_downloaded_crosshair_lands_on_the_crosshairs_page(cx: &mut TestAppContext) 
     support::wait_real(cx, "the grid", |cx| {
         cx.update(|cx| page.read(cx).grid().read(cx).is_loaded())
     });
-    support::click_id(cx, s.win, ids::store_download(C, &gb(7)));
+    support::click_id(cx, s.win, ids::store_card(C, &gb(7)));
     support::wait_real(cx, "the file row", |cx| {
         support::present(cx, s.win, ids::store_file(0))
     });
@@ -156,7 +156,7 @@ fn a_download_whose_name_is_taken_names_the_numbered_one(cx: &mut TestAppContext
     support::wait_real(cx, "the grid", |cx| {
         cx.update(|cx| page.read(cx).grid().read(cx).is_loaded())
     });
-    support::click_id(cx, s.win, ids::store_download(C, &gb(7)));
+    support::click_id(cx, s.win, ids::store_card(C, &gb(7)));
     support::wait_real(cx, "the file row", |cx| {
         support::present(cx, s.win, ids::store_file(0))
     });
@@ -196,7 +196,7 @@ fn the_store_detail_is_padded_like_v5(cx: &mut TestAppContext) {
     assert_eq!(b.size.width, gpui_kit::px(672.));
 }
 
-fn pack_zip() -> Vec<u8> {
+pub(crate) fn pack_zip() -> Vec<u8> {
     let v = tf2tools_core::rgba_to_vtf(
         &tf2tools_core::RgbaImage::from_pixels(8, 8, vec![255; 8 * 8 * 4]).unwrap(),
     )
@@ -335,7 +335,7 @@ fn the_download_toast_opens_the_library(cx: &mut TestAppContext) {
     support::wait_real(cx, "the grid", |cx| {
         cx.update(|cx| page.read(cx).grid().read(cx).is_loaded())
     });
-    support::click_id(cx, s.win, ids::store_download(C, &gb(7)));
+    support::click_id(cx, s.win, ids::store_card(C, &gb(7)));
     support::wait_real(cx, "the file row", |cx| {
         support::present(cx, s.win, ids::store_file(0))
     });

@@ -22,6 +22,7 @@ use crate::store_detail::{DetailItem, OnTag, open_detail};
 use crate::store_download::SessionDownloads;
 use crate::store_grid::{CardRenderer, StoreGrid, StoreGridConfig, tag_handler};
 use crate::store_pack::{PackFlavour, choose_button};
+use crate::store_quick_download::{QuickDownload, card_download, redraw_on_listing};
 use crate::sync::sync_hub;
 use crate::widgets::scroll::scroll_area;
 use crate::widgets::sync_banner::sync_banner;
@@ -32,6 +33,7 @@ const KIND: StoreKind = StoreKind::Crosshairs;
 pub struct CrosshairStorePage {
     grid: Entity<StoreGrid>,
     downloaded: SessionDownloads,
+    quick: Entity<QuickDownload>,
     on_tag: OnTag,
     scroll: ScrollHandle,
     _subscriptions: Vec<Subscription>,
@@ -41,12 +43,14 @@ impl CrosshairStorePage {
     /// Needs the `Services` global. The grid starts loading at once.
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let downloaded = SessionDownloads::new(KIND);
+        let quick = cx.new(|_| QuickDownload::default());
         let page = cx.entity().downgrade();
         // A tag chip, on a card or in a detail, narrows this page's grid to that tag, replacing
         // any tag already set.
         let on_tag = tag_handler(page.clone(), |page: &Self| &page.grid);
         let render: CardRenderer = {
             let (downloaded, on_tag) = (downloaded.clone(), Rc::clone(&on_tag));
+            let quick = quick.clone();
             Rc::new(move |card, image, window, cx| {
                 let mark = LibraryMark::of(downloaded.in_library(card), card.partly_in_library);
                 let (page, id) = (page.clone(), card.id.clone());
@@ -55,15 +59,25 @@ impl CrosshairStorePage {
                         page.update(cx, |page, cx| page.open(&id, window, cx));
                     }
                 });
+                // Only a whole item counts as owned; the detail reads a partly held pack's
+                // share itself.
+                let item = DetailItem {
+                    kind: KIND,
+                    id: card.id.clone(),
+                    name: card.name.clone(),
+                    in_library: mark == LibraryMark::Whole,
+                };
+                // The button downloads a one-file crosshair at once, else opens the detail too.
+                let download = card_download(&quick, item, mark, Rc::clone(&open));
                 gamebanana_card(
                     KIND,
                     card,
                     image,
                     mark,
                     IconName::Crosshair,
-                    Rc::clone(&open),
                     open,
-                    false,
+                    download,
+                    quick.read(cx).listing() == Some(&card.id),
                     Rc::clone(&on_tag),
                     window,
                     cx,
@@ -86,9 +100,11 @@ impl CrosshairStorePage {
         subscriptions.push(cx.observe(&grid, |_, _, cx| cx.notify()));
         subscriptions.extend(downloaded.track(&grid, cx));
         subscriptions.extend(downloaded.track_shares(&grid, cx));
+        subscriptions.push(redraw_on_listing(&quick, &grid, cx));
         Self {
             grid,
             downloaded,
+            quick,
             on_tag,
             scroll,
             _subscriptions: subscriptions,
@@ -105,9 +121,18 @@ impl CrosshairStorePage {
         self.scroll.clone()
     }
 
-    /// Hides or shows the page's grid; see `StoreGrid::set_hidden`.
+    /// Hides or shows the page's grid; see `StoreGrid::set_hidden`. Hiding also drops a card's
+    /// file listing in flight, so nothing starts or opens behind the player.
     pub fn set_hidden(&mut self, hidden: bool, cx: &mut Context<Self>) {
+        if hidden {
+            self.quick.update(cx, |quick, cx| quick.cancel(cx));
+        }
         self.grid.update(cx, |grid, cx| grid.set_hidden(hidden, cx));
+    }
+
+    /// The item whose files a card's Download button is listing now, if any.
+    pub fn listing(&self, cx: &App) -> Option<StoreItemId> {
+        self.quick.read(cx).listing().cloned()
     }
 
     /// Opens the shared `StoreDetail` for the grid's card `id`, with `in_library` read now; a card

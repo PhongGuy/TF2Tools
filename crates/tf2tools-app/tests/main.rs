@@ -50,6 +50,7 @@ mod crosshair_picker_strip;
 mod crosshair_repair;
 mod crosshair_store;
 mod crosshair_store_download;
+mod crosshair_store_quick;
 mod crosshair_tile_sites;
 mod crosshairs;
 mod crosshairs_autosave;
