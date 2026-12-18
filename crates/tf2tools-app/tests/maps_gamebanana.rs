@@ -12,7 +12,7 @@ use tf2tools_app::ids;
 use tf2tools_app::pages::maps::MapsSource;
 use tf2tools_app::shell::route::Page;
 use tf2tools_app::store_grid::SEARCH_DEBOUNCE;
-use tf2tools_core::{AddonSection, Favorite, GbId, GbMapSort};
+use tf2tools_core::{AddonSection, Favorite, GbId, GbMapSort, StoreItemId, StoreKind};
 
 #[gpui_kit::test]
 fn the_gamebanana_source_shows_the_synced_maps_without_the_network(cx: &mut TestAppContext) {
@@ -656,6 +656,27 @@ fn favorites_on_with_nothing_starred_says_so(cx: &mut TestAppContext) {
     assert!(!support::present(cx, s.win, ids::MAPS_GB_SYNC));
 }
 
+// A starred add-on is an Addons favorite too, but it is no map.
+#[gpui_kit::test]
+fn with_only_an_addon_starred_the_maps_favorites_view_says_none_yet(cx: &mut TestAppContext) {
+    let (env, server) = (support::env(), support::StoreServer::start());
+    let s = maps_shell(cx, &env, &server);
+    seed_maps(&env);
+    star(&s, AddonSection::ALL[0], 99);
+    load_favorites(cx);
+    let page = open_maps(cx, &s);
+    open_gamebanana(cx, &s, &page);
+    support::click_id(cx, s.win, ids::MAPS_GB_FAVORITES);
+    support::wait_real(cx, "the favorites hint", |cx| {
+        support::label_of(cx, s.win, ids::STORE_EMPTY_HINT).as_deref()
+            == Some("Click the star on a card to keep it here.")
+    });
+    assert_eq!(
+        support::label_of(cx, s.win, ids::MAPS_GB_EMPTY).as_deref(),
+        Some("No favorites yet")
+    );
+}
+
 #[gpui_kit::test]
 fn the_favorites_filter_lists_only_starred_maps(cx: &mut TestAppContext) {
     let (env, server) = (support::env(), support::StoreServer::start());
@@ -682,7 +703,8 @@ fn favorites_and_installed_together_list_starred_library_maps(cx: &mut TestAppCo
     let s = maps_shell_found(cx, &env, &server);
     seed_maps(&env);
     seed_map_library(&env);
-    star_maps(cx, &s, &[11]);
+    // 99 is in the library but gone from the catalogue; 12's folder is deleted, 10 is unstarred.
+    star_maps(cx, &s, &[11, 99]);
     let page = open_maps(cx, &s);
     let tab = open_gamebanana(cx, &s, &page);
     support::click_id(cx, s.win, ids::MAPS_GB_SHOW);
@@ -694,7 +716,9 @@ fn favorites_and_installed_together_list_starred_library_maps(cx: &mut TestAppCo
     support::wait_real(cx, "the library", |cx| shown(cx, &tab) == [10, 11, 12, 99]);
     support::settle(cx, s.win);
     support::click_id(cx, s.win, ids::MAPS_GB_FAVORITES);
-    support::wait_real(cx, "the starred library map", |cx| shown(cx, &tab) == [11]);
+    support::wait_real(cx, "the starred library maps", |cx| {
+        shown(cx, &tab) == [11, 99]
+    });
 }
 
 // The toolbar scrolls away with the cards, so the filter is set on the tab directly.
@@ -764,4 +788,119 @@ fn starred_maps_that_match_nothing_hint_at_the_filters(cx: &mut TestAppContext) 
         support::label_of(cx, s.win, ids::MAPS_GB_EMPTY).as_deref(),
         Some("No maps found")
     );
+}
+
+fn map_star(id: u64) -> gpui_kit::ElementId {
+    ids::store_favorite(StoreKind::Addons, &StoreItemId::GameBanana(GbId::new(id)))
+}
+
+fn star_label(cx: &mut TestAppContext, s: &support::ShellWindow, id: u64) -> Option<String> {
+    support::label_of(cx, s.win, map_star(id))
+}
+
+// The section and mature flag saved for GameBanana favorite `id`, if it is starred.
+fn saved_star(env: &support::Env, id: u64) -> Option<(String, bool)> {
+    use rusqlite::OptionalExtension as _;
+    support::sql(env)
+        .query_row(
+            "SELECT section, mature FROM store_favorites
+             WHERE kind = 'addons' AND source = 'gb' AND item_key = ?1",
+            [id.to_string()],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .optional()
+        .unwrap()
+}
+
+#[gpui_kit::test]
+fn a_map_card_star_saves_without_opening_the_detail(cx: &mut TestAppContext) {
+    let (env, server) = (support::env(), support::StoreServer::start());
+    let s = maps_shell(cx, &env, &server);
+    seed_maps(&env);
+    load_favorites(cx);
+    let page = open_maps(cx, &s);
+    open_gamebanana(cx, &s, &page);
+    assert_eq!(
+        star_label(cx, &s, 10).as_deref(),
+        Some("Add to favorites"),
+        "a map card has its star"
+    );
+    support::click_id(cx, s.win, map_star(10));
+    support::wait_real(cx, "the filled star", |cx| {
+        star_label(cx, &s, 10).as_deref() == Some("Remove from favorites")
+    });
+    support::wait_real(cx, "the saved star", |_| saved_star(&env, 10).is_some());
+    assert_eq!(saved_star(&env, 10), Some(("maps".to_owned(), false)));
+    assert!(
+        !support::present(cx, s.win, ids::ADDON_DETAIL),
+        "the star opens no dialog"
+    );
+    assert_eq!(star_label(cx, &s, 11).as_deref(), Some("Add to favorites"));
+}
+
+#[gpui_kit::test]
+fn the_card_star_and_the_detail_star_are_one_favorite(cx: &mut TestAppContext) {
+    let (env, server) = (support::env(), support::StoreServer::start());
+    let s = maps_shell(cx, &env, &server);
+    seed_maps(&env);
+    load_favorites(cx);
+    let page = open_maps(cx, &s);
+    open_gamebanana(cx, &s, &page);
+    assert!(support::present(cx, s.win, map_star(10)), "the card star");
+    support::click_id(cx, s.win, map_star(10));
+    support::wait_real(cx, "the saved star", |_| saved_star(&env, 10).is_some());
+    support::click_id(cx, s.win, ids::addon_gb_card("maps", GbId::new(10)));
+    let detail =
+        ids::store_detail_favorite(StoreKind::Addons, &StoreItemId::GameBanana(GbId::new(10)));
+    support::wait_real(cx, "the detail star, filled", |cx| {
+        support::label_of(cx, s.win, detail.clone()).as_deref() == Some("Remove from favorites")
+    });
+    support::click_id(cx, s.win, detail.clone());
+    support::wait_real(cx, "the card star, emptied", |cx| {
+        star_label(cx, &s, 10).as_deref() == Some("Add to favorites")
+    });
+    support::wait_real(cx, "the removed star", |_| saved_star(&env, 10).is_none());
+}
+
+// The star sits over the mature cover, so starring a blurred map neither needs nor makes a reveal.
+#[gpui_kit::test]
+fn a_mature_map_card_stars_without_a_reveal(cx: &mut TestAppContext) {
+    use tf2tools_app::mature::MatureAddons;
+    let (env, server) = (support::env(), support::StoreServer::start());
+    let s = maps_shell(cx, &env, &server);
+    seed_maps(&env);
+    support::sql(&env)
+        .execute("UPDATE store_gb_maps SET mature = 1 WHERE gb_id = 11", [])
+        .unwrap();
+    load_favorites(cx);
+    cx.update(|cx| MatureAddons::global(cx).update(cx, |m, cx| m.set(true, cx)));
+    let page = open_maps(cx, &s);
+    let tab = open_gamebanana(cx, &s, &page);
+    support::wait_real(cx, "the mature map", |cx| shown(cx, &tab) == [10, 11, 12]);
+    let reveal = ids::addon_gb_card_reveal("maps", GbId::new(11));
+    support::wait_real(cx, "the cover", |cx| {
+        support::present(cx, s.win, reveal.clone())
+    });
+    assert!(support::present(cx, s.win, map_star(11)), "the card star");
+    support::click_id(cx, s.win, map_star(11));
+    support::wait_real(cx, "the saved star", |_| saved_star(&env, 11).is_some());
+    assert_eq!(saved_star(&env, 11), Some(("maps".to_owned(), true)));
+    assert!(!cx.update(|cx| tab.read(cx).is_revealed(GbId::new(11))));
+    assert!(support::present(cx, s.win, reveal), "the cover stays");
+    assert!(!support::present(cx, s.win, ids::ADDON_DETAIL));
+}
+
+// A restart reads the stars back from the database, which loading the favorites does here.
+#[gpui_kit::test]
+fn a_map_star_survives_a_restart(cx: &mut TestAppContext) {
+    let (env, server) = (support::env(), support::StoreServer::start());
+    let s = maps_shell(cx, &env, &server);
+    seed_maps(&env);
+    star_maps(cx, &s, &[12]);
+    let page = open_maps(cx, &s);
+    open_gamebanana(cx, &s, &page);
+    support::wait_real(cx, "the filled star", |cx| {
+        star_label(cx, &s, 12).as_deref() == Some("Remove from favorites")
+    });
+    assert_eq!(star_label(cx, &s, 10).as_deref(), Some("Add to favorites"));
 }

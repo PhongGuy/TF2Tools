@@ -19,7 +19,7 @@ use tf2tools_app::shell::route::Page;
 use tf2tools_app::store_grid::SEARCH_DEBOUNCE;
 use tf2tools_app::sync::SyncSummary;
 use tf2tools_app::widgets::sectioned_grid::SectionRow;
-use tf2tools_core::GbId;
+use tf2tools_core::{GbId, StoreItemId, StoreKind};
 
 const STORE: Page = Page::Maps;
 const MOST_PLAYED: [&str; 5] = [
@@ -520,4 +520,52 @@ fn an_empty_serveme_section_offers_a_refresh_that_fetches_the_list(cx: &mut Test
     let before = asked(&server);
     support::click_id(cx, s.win, ids::store_section_retry(STORE, "serveme"));
     support::wait_real(cx, "the refetch", |_| asked(&server) > before);
+}
+
+// All draws the same cards as the GameBanana source, so a star set here is set there too.
+#[gpui_kit::test]
+fn a_star_on_a_map_in_all_shows_on_the_gamebanana_source(cx: &mut TestAppContext) {
+    use tf2tools_app::favorites::Favorites;
+    let (env, server) = (support::env(), support::StoreServer::start());
+    let s = maps_shell(cx, &env, &server);
+    seed_maps(&env);
+    cx.update(|cx| {
+        Favorites::install(cx);
+    });
+    support::wait_real(cx, "the favorites", |cx| {
+        cx.update(|cx| Favorites::global(cx).is_some_and(|f| f.read(cx).is_loaded()))
+    });
+    let page = open_maps(cx, &s);
+    open_all(cx, &s, &page);
+    assert!(
+        !support::present(cx, s.win, ids::MAPS_GB_FAVORITES),
+        "All has no Favorites filter"
+    );
+    to_end(cx, &s, &page);
+    let star = ids::store_favorite(StoreKind::Addons, &StoreItemId::GameBanana(GbId::new(10)));
+    assert_eq!(
+        support::label_of(cx, s.win, star.clone()).as_deref(),
+        Some("Add to favorites"),
+        "a map card in All has its star"
+    );
+    support::click_id(cx, s.win, star.clone());
+    support::wait_real(cx, "the filled star in All", |cx| {
+        support::label_of(cx, s.win, star.clone()).as_deref() == Some("Remove from favorites")
+    });
+    // All has scrolled its chips away, so the source is switched directly.
+    cx.update_window(s.win, |_, window, cx| {
+        page.update(cx, |p, cx| {
+            p.select_source(MapsSource::GameBanana, window, cx)
+        })
+    })
+    .unwrap();
+    let tab = cx
+        .update(|cx| page.read(cx).gamebanana())
+        .expect("the tab is built on first show");
+    support::wait_real(cx, "the first map page", |cx| {
+        cx.update(|cx| tab.read(cx).is_loaded())
+    });
+    support::wait_real(cx, "the filled star on GameBanana", |cx| {
+        support::label_of(cx, s.win, star.clone()).as_deref() == Some("Remove from favorites")
+    });
 }

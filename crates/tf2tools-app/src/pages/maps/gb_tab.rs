@@ -18,11 +18,11 @@ use gpui_kit::{
 };
 use tf2tools_core::{
     AddonSection, Favorite, GbAddonEntry, GbId, GbMapCard, GbMapCursor, GbMapGamemode, GbMapQuery,
-    GbMapShow, GbMapSort, StoreKind,
+    GbMapShow, GbMapSort, StoreItemId, StoreKind,
 };
 
 use crate::addon_detail::open_addon_detail;
-use crate::favorites::{Favorites, favorites_toggle};
+use crate::favorites::{Favorites, favorite_star, favorites_toggle};
 use crate::gb_addon_installs::{GbAddonInstalls, GbAddonOffer};
 use crate::i18n::{self, Phrase, tr};
 use crate::ids;
@@ -218,6 +218,10 @@ impl GbMapsTab {
             installs.reload(cx);
             installs.check_updates(cx);
         });
+        // A star set here, in All or in the detail dialog repaints this tab's cards.
+        if let Some(favorites) = Favorites::global(cx) {
+            subscriptions.push(cx.observe(&favorites, |_, _, cx| cx.notify()));
+        }
         if let Some(images) = RemoteImages::global(cx) {
             subscriptions.push(cx.observe(&images, |_, _, cx| cx.notify()));
             let released = viewer.clone();
@@ -430,6 +434,20 @@ impl GbMapsTab {
                 let _ = weak.update(cx, |tab, cx| tab.reveal(id, cx));
             })
         });
+        // The same favorite the detail dialog's star writes, so both toggle one row.
+        let star = favorite_star(
+            ids::store_favorite(StoreKind::Addons, &StoreItemId::GameBanana(id)),
+            Favorite::gb_addon(
+                AddonSection::MAPS,
+                id,
+                &card.name,
+                &card.author,
+                card.thumbnail_url.clone(),
+                &card.profile_url,
+                card.mature,
+            ),
+            cx,
+        );
         gb_addon_card(
             AddonSection::MAPS.key(),
             &card,
@@ -439,7 +457,7 @@ impl GbMapsTab {
             badge,
             open,
             reveal,
-            None,
+            Some(star),
             None,
             window,
             cx,

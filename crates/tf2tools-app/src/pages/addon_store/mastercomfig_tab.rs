@@ -473,7 +473,11 @@ impl MastercomfigTab {
         let shown = |item: &&StoreItem| self.shown.as_ref().is_none_or(|s| s.contains(item.id()));
         // Nothing starred yet says so; starred add-ons the list no longer holds read as a filter.
         if !self.items.iter().any(|item| shown(&item)) {
-            let unstarred = Favorites::global(cx).is_some_and(|f| f.read(cx).none_of_kind(KIND));
+            // GameBanana add-ons and maps share the kind, so only mastercomfig's own stars count.
+            let unstarred = Favorites::global(cx).is_some_and(|favorites| {
+                let own = |f: &Favorite| matches!(f.id(), StoreItemId::Addon(_));
+                favorites.read(cx).none_matching(KIND, own)
+            });
             let (title, hint) = if unstarred {
                 (
                     tr!("store_grid.favorites.empty"),

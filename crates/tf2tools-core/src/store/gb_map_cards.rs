@@ -236,8 +236,8 @@ fn starred(column: &str) -> String {
 }
 
 /// The catalogue page query and its parameters. Browsing walks one of migration 20's
-/// `(gamemode?, key, gb_id DESC)` indexes; a search or favorites filter scans the table once
-/// instead.
+/// `(gamemode?, key, gb_id DESC)` indexes; a search scans the table once instead, and a
+/// favorites filter looks the starred ids up by rowid and sorts them.
 fn catalogue_sql(q: &GbMapQuery) -> (String, Vec<Value>) {
     let mut filters = Vec::new();
     let mut params = Vec::new();

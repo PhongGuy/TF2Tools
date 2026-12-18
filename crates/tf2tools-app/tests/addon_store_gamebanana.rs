@@ -703,6 +703,28 @@ fn no_starred_gamebanana_addon_says_no_favorites_yet(cx: &mut TestAppContext) {
     );
 }
 
+// A starred map is an Addons favorite too, but it is no add-on of this store.
+#[gpui_kit::test]
+fn with_only_a_map_starred_the_gamebanana_favorites_view_says_none_yet(cx: &mut TestAppContext) {
+    let (env, server) = (support::env(), support::StoreServer::start());
+    let w = window(cx, &env, &server, |env| {
+        synced(env, "textures", &[5]);
+        crate::store_favorites::star_map_row(env, 10);
+    });
+    open_section(cx, &w, "textures");
+    support::wait_real(cx, "the favorites", |cx| {
+        cx.update(|cx| Favorites::global(cx).is_some_and(|f| f.read(cx).is_loaded()))
+    });
+    support::click_id(cx, w.win, ids::addon_favorites_filter("textures"));
+    support::wait_real(cx, "the empty favorites view", |cx| {
+        support::present(cx, w.win, ids::ADDON_EMPTY)
+    });
+    assert_eq!(
+        support::label_of(cx, w.win, ids::ADDON_EMPTY).as_deref(),
+        Some("No favorites yet")
+    );
+}
+
 #[gpui_kit::test]
 fn the_addon_detail_star_stars_the_item(cx: &mut TestAppContext) {
     let (env, server) = (support::env(), support::StoreServer::start());
