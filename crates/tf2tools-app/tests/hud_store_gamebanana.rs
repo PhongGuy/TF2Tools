@@ -424,32 +424,10 @@ fn a_click_on_a_one_file_card_still_opens_the_detail(cx: &mut TestAppContext) {
     assert_eq!(fetches(&server), 0);
 }
 
-/// GameBanana Mod `gb_id` lists its one file `name` only after `delay`; the file itself is
-/// served at once.
+/// GameBanana Mod `gb_id` lists its one HUD archive `name` only after `delay`.
 fn mount_slow_listing(server: &support::StoreServer, gb_id: u64, name: &str, delay: Duration) {
     let body = support::hud_zip_bytes(name);
-    let url = format!("{}/dl/{gb_id}/0", server.uri());
-    let listing = serde_json::json!({
-        "_idRow": gb_id, "_sName": "item",
-        "_aFiles": [{
-            "_idRow": 1, "_sFile": format!("{name}.zip"), "_nFilesize": body.len(),
-            "_sDownloadUrl": url, "_sMd5Checksum": ""
-        }]
-    });
-    server.mount_bytes_after(
-        &format!("/apiv11/Mod/{gb_id}"),
-        serde_json::to_vec(&listing).unwrap(),
-        delay,
-    );
-    server.mount_bytes_after(&format!("/dl/{gb_id}/0"), body, Duration::ZERO);
-}
-
-/// Runs the app for `time` of real time, so a slow answer from the fake server can land.
-fn let_pass(cx: &mut TestAppContext, time: Duration) {
-    let until = std::time::Instant::now() + time;
-    support::wait_real(cx, "the time to pass", |_| {
-        std::time::Instant::now() >= until
-    });
+    server.mount_slow_listing("Mod", gb_id, &format!("{name}.zip"), body, delay);
 }
 
 const LISTING: Duration = Duration::from_millis(400);
@@ -464,7 +442,7 @@ fn a_listing_that_lands_after_the_tab_is_left_does_nothing(cx: &mut TestAppConte
     let _tab = gamebanana(cx, &page);
     support::click_id(cx, win, ids::store_download(GB, &gb(7)));
     support::click_id(cx, win, ids::store_source_chip(Page::HudStore, "curated"));
-    let_pass(cx, LANDED);
+    support::let_pass(cx, LANDED);
     assert_eq!(fetches(&server), 0, "nothing downloads behind the player");
     assert!(!support::present(cx, win, ids::STORE_DETAIL));
     assert_eq!(library_folders(cx), ["toonhud"]);
@@ -490,7 +468,7 @@ fn a_listing_that_lands_after_all_is_left_does_nothing(cx: &mut TestAppContext) 
         listings(&server) == 1
     });
     support::click_id(cx, win, ids::store_source_chip(Page::HudStore, "curated"));
-    let_pass(cx, LANDED);
+    support::let_pass(cx, LANDED);
     assert_eq!(fetches(&server), 0, "nothing downloads behind the player");
     assert!(!support::present(cx, win, ids::STORE_DETAIL));
 }
@@ -505,7 +483,7 @@ fn a_listing_that_lands_behind_an_open_detail_starts_nothing(cx: &mut TestAppCon
     support::click_id(cx, win, ids::store_download(GB, &gb(7)));
     support::click_id(cx, win, ids::store_card(GB, &gb(7)));
     assert!(support::present(cx, win, ids::STORE_DETAIL));
-    let_pass(cx, LANDED);
+    support::let_pass(cx, LANDED);
     assert_eq!(fetches(&server), 0, "the player picks in the dialog");
     assert!(support::present(cx, win, ids::store_file(0)));
     assert_eq!(library_folders(cx), ["toonhud"]);
@@ -542,7 +520,7 @@ fn a_listing_that_lands_while_another_download_runs_leaves_the_card(cx: &mut Tes
         win,
         cx
     ))));
-    let_pass(cx, LANDED);
+    support::let_pass(cx, LANDED);
     assert!(
         !support::present(cx, win, ids::STORE_DETAIL),
         "no dialog out of nowhere"
@@ -595,7 +573,7 @@ fn a_click_on_another_card_replaces_the_listing_in_flight(cx: &mut TestAppContex
     support::wait_real(cx, "the second HUD in the library", |cx| {
         library_folders(cx).contains(&"ninehud".to_owned())
     });
-    let_pass(cx, LANDED);
+    support::let_pass(cx, LANDED);
     assert_eq!(fetches(&server), 0, "the first card's listing was dropped");
     assert_eq!(library_folders(cx), ["ninehud"]);
     assert_eq!(cx.update(|cx| tab.read(cx).listing(cx)), None);

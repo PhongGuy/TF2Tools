@@ -108,6 +108,8 @@ pub struct SoundsPage {
     /// The slot row's width at the last paint, so each slot can fit its row to its card.
     slots_width: Rc<Cell<Pixels>>,
     scroll: ScrollHandle,
+    /// Whether a sound played at the last render, to catch the moment the player appears.
+    playing: bool,
     /// Whether files from the desktop are dragged over the page, to show the drop target.
     file_drop: FileDrop,
     _tf2: Subscription,
@@ -139,6 +141,7 @@ impl SoundsPage {
         });
         // The grid scrolls with the page, so the slots scroll away above the cards.
         let scroll = ScrollHandle::new();
+        let playing = player.read(cx).now_playing().is_some();
         let mut page = Self {
             win: window.window_handle(),
             sounds: Rc::from([]),
@@ -152,6 +155,7 @@ impl SoundsPage {
             grid: CardGrid::new(ids::SOUNDS_GRID).in_page(scroll.clone()),
             slots_width: Rc::new(Cell::new(px(1024.))),
             scroll,
+            playing,
             file_drop: FileDrop::default(),
             _tf2: tf2,
             _library: library,
@@ -1100,6 +1104,23 @@ impl SoundsPage {
         }
     }
 
+    // As the player appears the page grows by its room but the scroll stays put, so a page near
+    // its end would leave its last rows under the player. Scroll down by the part of the old end
+    // that room covers; the page clamps an overshoot at layout.
+    fn follow_the_player(&mut self, cx: &App) {
+        let playing = self.player.read(cx).now_playing().is_some();
+        if playing && !self.playing {
+            let mut offset = self.scroll.offset();
+            let left = self.scroll.max_offset().y + offset.y;
+            let covered = PLAYER_CLEARANCE - left;
+            if covered > px(0.) {
+                offset.y -= covered;
+                self.scroll.set_offset(offset);
+            }
+        }
+        self.playing = playing;
+    }
+
     // The "Your Library" row with the search beside Add Sound, then the grid of sounds whose
     // name holds the search text. The filter is read from the input on every render, so a
     // reload keeps it.
@@ -1229,6 +1250,7 @@ impl SoundsPage {
 
 impl Render for SoundsPage {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.follow_the_player(cx);
         self.grid.set_foot(self.player_clearance(cx));
         // The canvas records the slot row's painted width; a change asks for another frame,
         // since a refresh requested while drawing is dropped.

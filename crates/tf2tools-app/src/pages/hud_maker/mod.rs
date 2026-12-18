@@ -179,9 +179,13 @@ const PARTS_MIN_ROWS: f32 = 3.;
 // its hide button, padding and border, so the whole bar fits two rows; narrower, the save row
 // moves into More.
 const TOOLBAR_TWO_ROWS: Pixels = px(416.);
-// The toolbar's name field: its width with room to spare, and the least it shrinks to.
+// The narrowest toolbar whose one row holds Save and Install with their words in the longest
+// language, beside the name at its least width; narrower, the two draw as icons.
+const TOOLBAR_LABELLED: Pixels = px(800.);
+// The toolbar's name field: its width with room to spare, and the least it shrinks to, which
+// still shows the whole placeholder in every language.
 const NAME_MAX: Pixels = px(200.);
-const NAME_MIN: Pixels = px(120.);
+const NAME_MIN: Pixels = px(160.);
 // Estimates for the scene tab row: pixels per label letter (ASCII, then any wider letter such
 // as Cyrillic) and per tab, and the least kept for the note, which cuts itself short rather than
 // push the tabs into a menu.
@@ -3231,6 +3235,12 @@ impl HudMakerPage {
     // In the toolbar's row the name is `flexible`; in the More menu's column it keeps its width.
     fn save_row(&self, flexible: bool, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let name = self.trimmed_name(cx);
+        // Only the toolbar's own row runs short of room; the More menu's column keeps the words.
+        let icons_only = flexible && self.toolbar_tight();
+        let (save_label, install_label) = (
+            tr!("hud_maker.toolbar.save"),
+            tr!("hud_maker.toolbar.install"),
+        );
         let error = self
             .name_error
             .as_ref()
@@ -3267,7 +3277,13 @@ impl HudMakerPage {
         let save = Button::new(ids::HUD_MAKER_SAVE)
             .primary()
             .icon(IconName::Save)
-            .label(tr!("hud_maker.toolbar.save"))
+            .map(|b| {
+                if icons_only {
+                    b.accessibility_label(save_label.clone())
+                } else {
+                    b.label(save_label.clone())
+                }
+            })
             .when(saving_over, |b| {
                 b.accessibility_label(tr!("crosshair_maker.saving"))
             })
@@ -3277,27 +3293,42 @@ impl HudMakerPage {
         let install = Button::new(ids::HUD_MAKER_INSTALL)
             .primary()
             .icon(IconName::Download)
-            .label(tr!("hud_maker.toolbar.install"))
+            .map(|b| {
+                if icons_only {
+                    b.accessibility_label(install_label.clone())
+                } else {
+                    b.label(install_label.clone())
+                }
+            })
             .when(!self.can_install(cx), |b| {
                 b.tooltip(install_tip(self.saving, require_tf2(cx).is_ok()))
             })
             .loading(self.installing)
             .disabled(self.installing || !self.can_install(cx))
             .on_click(cx.listener(|page, _, window, cx| page.install(window, cx)));
-        // A missing name is the one reason Save waits on the player, so only it gets a tip; the
-        // holder shows it even though the button is disabled.
+        // A missing name is the one reason Save waits on the player, so it gets a tip; a button
+        // drawn as an icon says its word on hover instead. The holder shows either even though
+        // the button is disabled.
         let save = if name.is_empty() {
             tipped(
                 &ids::HUD_MAKER_SAVE.into(),
                 tr!("hud_maker.save_tip.name_first"),
                 save,
             )
+        } else if icons_only {
+            tipped(&ids::HUD_MAKER_SAVE.into(), save_label, save)
         } else {
             save.into_any_element()
         };
+        // An Install that cannot run already says why, so only a ready one says its word.
+        let install = if icons_only && self.can_install(cx) {
+            tipped(&ids::HUD_MAKER_INSTALL.into(), install_label, install)
+        } else {
+            install.into_any_element()
+        };
         std::iter::once(name_field.into_any_element())
             .chain(Some(save))
-            .chain(Some(install.into_any_element()))
+            .chain(Some(install))
             .collect()
     }
 
@@ -4192,6 +4223,12 @@ impl HudMakerPage {
     /// the columns, never the toolbar's own height.
     pub(super) fn toolbar_compact(&self) -> bool {
         self.columns_area().size.width - TOOLBAR_GAP * 2. < TOOLBAR_TWO_ROWS
+    }
+
+    /// True when the toolbar's row is too narrow for Save and Install to keep their words, so
+    /// they draw as icons. It reads the columns, never the toolbar's own width.
+    fn toolbar_tight(&self) -> bool {
+        self.columns_area().size.width - TOOLBAR_GAP * 2. < TOOLBAR_LABELLED
     }
 
     // The screen shape menu, then Undo and Redo, the name and save row, the zoom menu and the

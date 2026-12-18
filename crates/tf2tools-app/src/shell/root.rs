@@ -2,14 +2,16 @@
 
 use gpui_kit::component::{ActiveTheme as _, v_flex};
 use gpui_kit::{
-    AnyElement, Context, Entity, FontWeight, InteractiveElement as _, IntoElement,
-    ParentElement as _, Render, Styled as _, TestSupportExt as _, Window, div,
+    AnyElement, Context, DispatchPhase, Entity, FontWeight, InteractiveElement as _, IntoElement,
+    MouseDownEvent, MouseMoveEvent, ParentElement as _, Render, Styled as _, TestSupportExt as _,
+    Window, canvas, div,
 };
 
 use super::{Shell, error_view};
 use crate::i18n::tr;
 use crate::ids;
 use crate::services::StartupError;
+use crate::theme::sync_ring;
 
 /// What the main window shows while and after the app starts.
 pub enum AppRoot {
@@ -22,6 +24,18 @@ pub enum AppRoot {
     },
 }
 
+impl AppRoot {
+    /// The root in its `Loading` state. From here on every keystroke in the app brightens the
+    /// focus ring, and `render` dims it again on a pointer event.
+    pub fn new(cx: &mut Context<Self>) -> Self {
+        // An interceptor, since a key a binding consumes (Tab moving focus) never reaches a
+        // key listener.
+        cx.intercept_keystrokes(|_, window, cx| sync_ring(window, cx))
+            .detach();
+        Self::Loading
+    }
+}
+
 impl Render for AppRoot {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let page = match self {
@@ -29,8 +43,29 @@ impl Render for AppRoot {
             Self::Ready(shell) => shell.clone().into_any_element(),
             Self::Failed { error } => error_view::render(error, cx).into_any_element(),
         };
+        // Painted first, so its capture-phase listeners see every pointer event before any
+        // control can stop it, and the ring dims again the moment the mouse takes over.
+        let ring_watch = canvas(
+            |_, _, _| {},
+            |_, _, window, _| {
+                window.on_mouse_event(|_: &MouseMoveEvent, phase, window, cx| {
+                    if phase == DispatchPhase::Capture {
+                        sync_ring(window, cx);
+                    }
+                });
+                window.on_mouse_event(|_: &MouseDownEvent, phase, window, cx| {
+                    if phase == DispatchPhase::Capture {
+                        sync_ring(window, cx);
+                    }
+                });
+            },
+        )
+        .absolute()
+        .size_0();
         // Every text below inherits the UI font with its Chinese fallbacks.
-        crate::theme::with_ui_font(div().size_full(), cx).child(page)
+        crate::theme::with_ui_font(div().size_full(), cx)
+            .child(ring_watch)
+            .child(page)
     }
 }
 

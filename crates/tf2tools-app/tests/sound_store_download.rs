@@ -19,7 +19,7 @@ fn gb(id: u64) -> StoreItemId {
 }
 
 /// A 16-bit stereo 44.1 kHz WAV of `frames` silent frames.
-fn wav(frames: u32) -> Vec<u8> {
+pub(crate) fn wav(frames: u32) -> Vec<u8> {
     let data_len = frames * 4;
     let mut out = Vec::new();
     out.extend_from_slice(b"RIFF");
@@ -68,7 +68,7 @@ fn the_detail_lists_files_plays_the_preview_and_has_no_carousel(cx: &mut TestApp
         support::label_of(cx, w.win, ids::store_download(S, &gb(5))).as_deref(),
         Some("Download")
     );
-    support::click_id(cx, w.win, ids::store_download(S, &gb(5)));
+    support::click_id(cx, w.win, ids::store_card_image(S, &gb(5)));
     support::wait_real(cx, "the file row", |cx| {
         support::present(cx, w.win, ids::store_file(0))
     });
@@ -98,7 +98,7 @@ fn a_downloaded_sound_lands_in_the_library_and_the_card_flips(cx: &mut TestAppCo
     let env = support::env();
     let server = support::StoreServer::start();
     let w = store(cx, &env, &server);
-    support::click_id(cx, w.win, ids::store_download(S, &gb(5)));
+    support::click_id(cx, w.win, ids::store_card_image(S, &gb(5)));
     support::wait_real(cx, "the file row", |cx| {
         support::present(cx, w.win, ids::store_file(0))
     });
@@ -156,7 +156,7 @@ fn the_sound_detail_badges_are_the_cards_21_px_badges(cx: &mut TestAppContext) {
     let env = support::env();
     let server = support::StoreServer::start();
     let w = store(cx, &env, &server);
-    support::click_id(cx, w.win, ids::store_download(S, &gb(5)));
+    support::click_id(cx, w.win, ids::store_card_image(S, &gb(5)));
     support::wait_real(cx, "the detail tags", |cx| {
         support::present(cx, w.win, ids::store_detail_tag("tags", 0))
     });
@@ -202,7 +202,7 @@ fn choose_sounds_opens_the_pack_over_the_detail(cx: &mut TestAppContext) {
     let env = support::env();
     let server = support::StoreServer::start();
     let w = pack_store(cx, &env, &server, Duration::ZERO);
-    support::click_id(cx, w.win, ids::store_download(S, &gb(5)));
+    support::click_id(cx, w.win, ids::store_card_image(S, &gb(5)));
     support::wait_real(cx, "the file row", |cx| {
         support::present(cx, w.win, ids::store_pack_choose(0))
     });
@@ -257,7 +257,7 @@ fn choose_sounds_waits_while_a_download_runs(cx: &mut TestAppContext) {
     let env = support::env();
     let server = support::StoreServer::start();
     let w = pack_store(cx, &env, &server, Duration::from_secs(2));
-    support::click_id(cx, w.win, ids::store_download(S, &gb(5)));
+    support::click_id(cx, w.win, ids::store_card_image(S, &gb(5)));
     support::wait_real(cx, "the file row", |cx| {
         support::present(cx, w.win, ids::store_pack_choose(0))
     });
@@ -274,7 +274,7 @@ fn choose_sounds_waits_while_a_download_runs(cx: &mut TestAppContext) {
 }
 
 /// A Sound Store over `pack_store`'s two-sound pack whose library already holds `held` of it.
-fn partly_held_store(
+pub(crate) fn partly_held_store(
     cx: &mut TestAppContext,
     env: &support::Env,
     server: &support::StoreServer,
@@ -363,7 +363,7 @@ fn picking_part_of_a_pack_leaves_the_rest_downloadable(cx: &mut TestAppContext) 
     let env = support::env();
     let server = support::StoreServer::start();
     let w = partly_held_store(cx, &env, &server, &[]);
-    support::click_id(cx, w.win, ids::store_download(S, &gb(5)));
+    support::click_id(cx, w.win, ids::store_card_image(S, &gb(5)));
     support::wait_real(cx, "the file row", |cx| {
         support::present(cx, w.win, ids::store_pack_choose(0))
     });
@@ -399,7 +399,7 @@ fn a_download_with_the_pointer_over_the_cards_updates_the_card_at_once(cx: &mut 
     let env = support::env();
     let server = support::StoreServer::start();
     let w = partly_held_store(cx, &env, &server, &[]);
-    support::click_id(cx, w.win, ids::store_download(S, &gb(5)));
+    support::click_id(cx, w.win, ids::store_card_image(S, &gb(5)));
     support::wait_real(cx, "the file row", |cx| {
         support::present(cx, w.win, ids::store_pack_choose(0))
     });

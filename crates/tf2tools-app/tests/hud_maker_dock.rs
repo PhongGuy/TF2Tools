@@ -2,13 +2,14 @@
 
 use crate::support;
 
-use gpui_kit::{Bounds, ElementId, Entity, Pixels, TestAppContext, px, size};
+use gpui_kit::test::TestWindowExt as _;
+use gpui_kit::{AppContext as _, Bounds, ElementId, Entity, Pixels, TestAppContext, px, size};
 use tf2tools_app::ids;
 use tf2tools_app::pages::hud_maker::HudMakerPage;
 use tf2tools_app::pages::hud_maker::view::{Panel, PanelMode, Places};
 use tf2tools_app::services::Tf2State;
 use tf2tools_app::shell::route::Page;
-use tf2tools_core::Tf2Install;
+use tf2tools_core::{PartKey, Tf2Install};
 
 // A rail is a slim strip at the area's edge, far narrower than either open panel.
 const RAIL_MAX: f32 = 48.;
@@ -188,7 +189,81 @@ fn the_docked_toolbar_fits_one_row_at_1280(cx: &mut TestAppContext) {
     // The name gives way only as far as it must, and never past a usable width.
     let name = bounds(cx, &s, ids::HUD_MAKER_NAME).size.width;
     assert!(
-        name >= px(120.) && name <= px(200.),
+        name >= px(160.) && name <= px(200.),
         "name is {name:?} wide"
     );
+}
+
+const HEALTH: &str = "HudPlayerStatus/HudPlayerHealth/PlayerStatusHealthValue";
+
+// Hovers a toolbar button's holder and reads the tooltip it shows.
+fn tip_of(cx: &mut TestAppContext, s: &support::ShellWindow, id: &'static str) -> Option<String> {
+    let holder = ids::hud_maker_tip_for(&id.into());
+    cx.update_window(s.win, |_, w, cx| w.hover(holder, cx))
+        .unwrap();
+    support::settle(cx, s.win);
+    cx.executor()
+        .advance_clock(std::time::Duration::from_millis(800));
+    support::settle(cx, s.win);
+    support::label_of(cx, s.win, ids::HUD_MAKER_TIP)
+}
+
+// At 1280x800 docked, Save and Install are icon squares that still say what they do, to a
+// screen reader and on hover; a wide window gives them their words back.
+#[gpui_kit::test]
+fn save_and_install_drop_their_words_at_1280_and_keep_their_names(cx: &mut TestAppContext) {
+    let env = support::env();
+    let s = stock_shell(cx, &env);
+    let page = open_maker(cx, &s);
+    resize(cx, &s, 1280., 800.);
+    // A saved, unchanged HUD with a name, so neither button has a more pressing tip to show.
+    cx.update(|cx| {
+        page.update(cx, |p, cx| {
+            let e = p.editor_mut().unwrap();
+            e.select(Some(PartKey::new(HEALTH)));
+            e.recolour_selected("255 0 0 255").unwrap();
+            cx.notify();
+        })
+    });
+    let input = cx.update(|cx| page.read(cx).name_input().clone());
+    cx.update_window(s.win, |_, window, cx| {
+        input.update(cx, |st, cx| st.set_value("My HUD", window, cx))
+    })
+    .unwrap();
+    support::click_id(cx, s.win, ids::HUD_MAKER_SAVE);
+    support::wait_real(cx, "the save", |cx| {
+        cx.update(|cx| !page.read(cx).is_saving())
+    });
+    for (id, name) in [
+        (ids::HUD_MAKER_SAVE, "Save"),
+        (ids::HUD_MAKER_INSTALL, "Install"),
+    ] {
+        let b = bounds(cx, &s, id);
+        assert!(
+            b.size.width <= b.size.height + px(1.),
+            "{id} still shows its words at 1280: {b:?}"
+        );
+        assert_eq!(
+            support::label_of(cx, s.win, id).as_deref(),
+            Some(name),
+            "{id}"
+        );
+        assert_eq!(tip_of(cx, &s, id).as_deref(), Some(name), "{id}");
+    }
+    resize(cx, &s, 1920., 1080.);
+    for (id, name) in [
+        (ids::HUD_MAKER_SAVE, "Save"),
+        (ids::HUD_MAKER_INSTALL, "Install"),
+    ] {
+        let b = bounds(cx, &s, id);
+        assert!(
+            b.size.width >= b.size.height * 1.5,
+            "{id} shows no words in a wide window: {b:?}"
+        );
+        assert_eq!(
+            support::label_of(cx, s.win, id).as_deref(),
+            Some(name),
+            "{id}"
+        );
+    }
 }
