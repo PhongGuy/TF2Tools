@@ -1,6 +1,8 @@
 use tf2tools_app::diagnostics::log_filter;
 use tracing_subscriber::filter::LevelFilter;
 
+use crate::support;
+
 #[test]
 fn the_filter_defaults_to_warn() {
     assert_eq!(log_filter(None).max_level_hint(), Some(LevelFilter::WARN));
@@ -22,14 +24,21 @@ fn rust_log_wins_when_it_parses() {
     );
 }
 
+// `init` installs the global subscriber, so each test that calls it runs in a child process.
 #[test]
 fn init_twice_is_harmless() {
+    if !support::in_own_process("diagnostics::init_twice_is_harmless") {
+        return;
+    }
     tf2tools_app::diagnostics::init();
     tf2tools_app::diagnostics::init();
 }
 
 #[test]
 fn warnings_reach_the_crash_buffer() {
+    if !support::in_own_process("diagnostics::warnings_reach_the_crash_buffer") {
+        return;
+    }
     tf2tools_app::diagnostics::init();
     tracing::warn!("m5p global probe");
     assert!(
@@ -73,5 +82,16 @@ fn rust_log_error_still_feeds_the_crash_buffer() {
     assert!(
         stdout.contains("1 passed"),
         "the child ran no test: {stdout}"
+    );
+}
+
+// Every test shares this process and each is its own thread, so one global subscriber here
+// prints every later test's warnings; a test that installs one runs in `in_own_process`.
+#[test]
+fn the_shared_test_process_has_no_global_subscriber() {
+    let unset = tracing::dispatcher::get_default(|d| d.is::<tracing::subscriber::NoSubscriber>());
+    assert!(
+        unset,
+        "a test installed a global subscriber in the shared process"
     );
 }
