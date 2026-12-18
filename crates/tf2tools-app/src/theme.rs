@@ -4,7 +4,7 @@
 use std::borrow::Cow;
 
 use gpui_kit::component::{ActiveTheme as _, Colorize as _, Theme, ThemeMode, ThemeRegistry};
-use gpui_kit::{Anchor, App, Font, FontFallbacks, Hsla, SharedString, Styled, font};
+use gpui_kit::{Anchor, App, Font, FontFallbacks, Hsla, SharedString, Styled, Window, font};
 
 /// The shipped theme set, holding the one dark theme.
 pub const THEME_JSON: &str = include_str!("../assets/theme/tf2tools.json");
@@ -79,6 +79,27 @@ pub fn install(cx: &mut App) {
     });
 }
 
+/// The focus ring's colour while the keyboard drives: zinc-300, whose half-alpha band clears
+/// 3:1 on the page, card and muted surfaces. The theme file's dimmer `ring` serves the mouse.
+pub const KEYBOARD_RING: &str = "#d4d4d8";
+
+/// Sets the theme's `ring` for how `window` was last driven: `KEYBOARD_RING` after a key,
+/// the theme file's `ring` after the mouse. Writes, and so redraws, only on a change.
+pub fn sync_ring(window: &Window, cx: &mut App) {
+    let theme = cx.theme();
+    let hex = if window.last_input_was_keyboard() {
+        Some(KEYBOARD_RING)
+    } else {
+        theme.dark_theme.colors.ring.as_deref()
+    };
+    let Some(ring) = hex.and_then(|hex| Hsla::parse_hex(hex).ok()) else {
+        return;
+    };
+    if theme.ring != ring {
+        Theme::update(cx, |t| t.ring = ring);
+    }
+}
+
 /// A hovered card's fill. A hover background replaces the card's own instead of layering on
 /// it, so v5's translucent accent/50 would land on the page background and match the card;
 /// the opaque accent keeps v5's step above the resting card.
@@ -101,13 +122,16 @@ mod tests {
     use std::path::{Path, PathBuf};
     use std::rc::Rc;
 
+    use gpui_kit::component::{ActiveTheme as _, Colorize as _};
     use gpui_kit::test::TestWindowExt as _;
     use gpui_kit::{
-        AppContext as _, Context, Font, FontStyle, FontWeight, IntoElement, ParentElement as _,
-        Render, Styled as _, TestAppContext, Window, WindowOptions, canvas, div,
+        AppContext as _, Context, Font, FontStyle, FontWeight, Hsla, IntoElement,
+        ParentElement as _, Render, Rgba, Styled as _, TestAppContext, Window, WindowOptions,
+        canvas, div,
     };
 
-    use super::{UI_FONT_FALLBACKS, ui_font, with_ui_font};
+    use super::{KEYBOARD_RING, UI_FONT_FALLBACKS, ui_font, with_ui_font};
+    use crate::shell::root::AppRoot;
 
     #[test]
     fn the_fallbacks_try_simplified_chinese_faces_first() {
@@ -169,6 +193,82 @@ mod tests {
         assert_eq!(font.family.as_ref(), "Inter");
         assert_eq!(font.weight, FontWeight::BOLD, "a child's weight still wins");
         assert_eq!(font.fallbacks, ui_font("Inter").fallbacks);
+    }
+
+    fn hex(hex: &str) -> Hsla {
+        Hsla::parse_hex(hex).unwrap()
+    }
+
+    // WCAG relative luminance of an opaque sRGB colour.
+    fn luminance(color: Rgba) -> f32 {
+        let linear = |c: f32| {
+            if c <= 0.04045 {
+                c / 12.92
+            } else {
+                ((c + 0.055) / 1.055).powf(2.4)
+            }
+        };
+        0.2126 * linear(color.r) + 0.7152 * linear(color.g) + 0.0722 * linear(color.b)
+    }
+
+    // WCAG contrast of the kit's focus band, `ring` at half alpha, against the opaque
+    // `surface` it is painted on.
+    fn band_contrast(ring: Hsla, surface: Hsla) -> f32 {
+        let (ring, surface) = (Rgba::from(ring), Rgba::from(surface));
+        let mix = |top: f32, under: f32| top * 0.5 + under * 0.5;
+        let band = Rgba {
+            r: mix(ring.r, surface.r),
+            g: mix(ring.g, surface.g),
+            b: mix(ring.b, surface.b),
+            a: 1.,
+        };
+        let (a, b) = (luminance(band), luminance(surface));
+        (a.max(b) + 0.05) / (a.min(b) + 0.05)
+    }
+
+    #[gpui_kit::test]
+    fn the_keyboard_ring_band_clears_three_to_one_on_every_surface(cx: &mut TestAppContext) {
+        cx.update(crate::init);
+        let theme = cx.update(|cx| cx.theme().clone());
+        for (name, surface) in [
+            ("background", theme.background),
+            ("group_box", theme.group_box),
+            ("muted", theme.muted),
+        ] {
+            let contrast = band_contrast(hex(KEYBOARD_RING), surface);
+            assert!(contrast >= 3.0, "{name}: {contrast}");
+        }
+    }
+
+    #[gpui_kit::test]
+    fn the_mouse_ring_is_the_theme_file_ring(cx: &mut TestAppContext) {
+        cx.update(crate::init);
+        assert_eq!(cx.update(|cx| cx.theme().ring), hex("#71717b"));
+    }
+
+    #[gpui_kit::test]
+    fn the_ring_brightens_for_the_keyboard_and_dims_again_for_the_mouse(cx: &mut TestAppContext) {
+        cx.update(crate::init);
+        let opening = cx.update(|cx| {
+            gpui_kit::open_window(WindowOptions::default(), cx, |_, cx| cx.new(AppRoot::new))
+        });
+        let win = cx.foreground_executor().block_test(opening).unwrap().0;
+        cx.run_until_parked();
+        let after_tab = cx
+            .update_window(win, |_, w, cx| {
+                w.render_frame(cx);
+                w.press("tab", cx);
+                cx.theme().ring
+            })
+            .unwrap();
+        assert_eq!(after_tab, hex(KEYBOARD_RING), "Tab brightens the ring");
+        let after_move = cx
+            .update_window(win, |_, w, cx| {
+                w.hover(crate::ids::STARTUP_LOADING, cx);
+                cx.theme().ring
+            })
+            .unwrap();
+        assert_eq!(after_move, hex("#71717b"), "a mouse move restores it");
     }
 
     fn rust_files(dir: &Path, out: &mut Vec<PathBuf>) {
