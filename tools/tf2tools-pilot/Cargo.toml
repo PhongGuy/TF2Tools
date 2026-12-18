@@ -14,10 +14,10 @@ publish = false
 tf2tools-app = { path = "../../crates/tf2tools-app" }
 tf2tools-core = { path = "../../crates/tf2tools-core" }
 # This crate keeps its own lock, so the kit trio's exact pins are repeated here.
-gpui-kit = "=0.13.0"
-gpui-component = "=0.13.0"
-gpui-base = "=0.13.0"
-gpui-pilot-host = { git = "https://github.com/PhongGuy/gpui-pilot", tag = "v0.15.11" }
+gpui-kit = "=1.0.0"
+gpui-component = "=1.0.0"
+gpui-base = "=1.0.0"
+gpui-pilot-host = { git = "https://github.com/PhongGuy/gpui-pilot", tag = "v0.16.0" }
 anyhow = "1"
 zip = "9"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
@@ -36,12 +36,12 @@ update-test-key = ["tf2tools-app/update-test-key"]
 [dev-dependencies]
 tempfile = "3"
 # The test platform records file dialogs, so a test can see a pick reach one.
-gpui-kit = { version = "=0.13.0", features = ["test-support"] }
+gpui-kit = { version = "=1.0.0", features = ["test-support"] }
 
 # Patch the same vendored crates as the root workspace, so the app builds here as it does there; see vendor/*/README.md.
 [patch.crates-io]
-gpui-pre-linux = { path = "../../vendor/gpui-pre-linux" }
-gpui-pre-windows = { path = "../../vendor/gpui-pre-windows" }
+gpui_platform_linux = { path = "../../vendor/gpui_platform_linux" }
+gpui_platform_windows = { path = "../../vendor/gpui_platform_windows" }
 vpk = { path = "../../vendor/vpk" }
 
 # Headless frame numbers need an optimised host and app.

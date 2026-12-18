@@ -40,14 +40,14 @@ fn french_is_applied_as_given() {
     assert_eq!(&*rust_i18n::locale(), "fr");
 }
 
-// The kit has no French catalogue, so its own text falls back to English while the app's is French.
+// The kit carries its own French catalogue, so its text and the app's are both French.
 #[test]
-fn the_kit_falls_back_to_english_in_french() {
+fn the_kit_speaks_french_too() {
     let _guard = LocaleGuard::switch("fr");
     assert_eq!(&*kit::locale(), "fr");
     assert_eq!(
         kit::_rust_i18n_translate(&kit::locale(), "Attachment.Remove"),
-        "Remove"
+        "Retirer"
     );
     assert_eq!(
         tf2tools_app::_rust_i18n_try_translate("fr", "settings.language.title").as_deref(),
