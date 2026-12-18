@@ -573,6 +573,16 @@ pub enum ButtonHold {
     Opens,
 }
 
+/// The hold of a store card's button: `working` while its own click is being answered, else
+/// open-only once the item is `owned`, else free to start a download.
+pub fn card_hold(working: bool, owned: bool) -> ButtonHold {
+    match (working, owned) {
+        (true, _) => ButtonHold::Working,
+        (false, true) => ButtonHold::Opens,
+        (false, false) => ButtonHold::Free,
+    }
+}
+
 /// A card's button: the progress label and bar while this item downloads, else a Button with
 /// `icon` labelled `rest`, disabled while another download runs (which it says on hover) or the
 /// caller's `blocked` holds.

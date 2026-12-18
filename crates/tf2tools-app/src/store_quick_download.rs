@@ -1,14 +1,18 @@
 //! A store card's shortcut past the detail dialog: an item with exactly one file downloads
 //! straight from its card's Download button.
 
+use std::rc::Rc;
+
 use gpui_kit::component::WindowExt as _;
-use gpui_kit::{Context, Task, Window};
+use gpui_kit::{App, Context, Entity, Subscription, Task, Window};
 use tf2tools_core::StoreItemId;
 
 use crate::gb_card::OpenCard;
+use crate::library_mark::LibraryMark;
 use crate::services::Services;
 use crate::store_detail::DetailItem;
 use crate::store_download::start_whole;
+use crate::store_grid::StoreGrid;
 use crate::tokio_bridge;
 
 /// The one file listing a store's cards may have in flight for their Download buttons. Its
@@ -80,4 +84,36 @@ impl QuickDownload {
         self.listing = Some((listed, task));
         cx.notify();
     }
+}
+
+/// What a card's Download button does for `item`: with none of it in the library it lists the
+/// files through `quick`, falling back to `open`; an item held whole or in part calls `open`,
+/// since what is left of a pack is the player's pick in the dialog.
+pub fn card_download(
+    quick: &Entity<QuickDownload>,
+    item: DetailItem,
+    mark: LibraryMark,
+    open: OpenCard,
+) -> OpenCard {
+    match mark {
+        LibraryMark::Whole | LibraryMark::Part { .. } => open,
+        LibraryMark::Absent => {
+            let quick = quick.clone();
+            Rc::new(move |window: &mut Window, cx: &mut App| {
+                let (item, open) = (item.clone(), Rc::clone(&open));
+                quick.update(cx, |quick, cx| quick.start(item, open, window, cx));
+            })
+        }
+    }
+}
+
+/// Redraws `grid`'s cards whenever a card's file listing starts or ends, for as long as the
+/// returned subscription is kept.
+pub fn redraw_on_listing<T: 'static>(
+    quick: &Entity<QuickDownload>,
+    grid: &Entity<StoreGrid>,
+    cx: &mut Context<T>,
+) -> Subscription {
+    let grid = grid.clone();
+    cx.observe(quick, move |_, _, cx| grid.update(cx, |_, cx| cx.notify()))
 }

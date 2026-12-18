@@ -14,16 +14,16 @@ use gpui_kit::{
 };
 use tf2tools_core::{Favorite, StoreCard, StoreItemId, StoreKind};
 
-use super::body::sound_body;
 use super::model::{LibraryMark, category_label};
 use crate::audio::player::{PlayState, Player};
 use crate::counts::count_stat;
 use crate::favorites::favorite_star;
+use crate::gb_card::OpenCard;
 use crate::i18n::tr;
 use crate::ids;
 use crate::pages::common::{badge_rows, card_frame, card_top_radius, tag_badge, tag_button};
-use crate::store_detail::{DetailItem, OnTag, open_detail};
-use crate::store_download::download_button;
+use crate::store_detail::OnTag;
+use crate::store_download::{card_hold, download_button_held};
 use crate::store_preview::play_preview;
 use crate::widgets::labelled;
 
@@ -41,14 +41,23 @@ pub(super) struct CardState {
     pub playing: Option<PlayState>,
     /// How much of this item the library holds, as stored or downloaded this session.
     pub mark: LibraryMark,
+    /// Whether the card's own Download click is still listing the item's files.
+    pub working: bool,
 }
 
-/// One sound card's content (everything inside the shared `store_card` cell). Each tag is a
-/// button handing its text to `on_tag`; the category badge stays plain.
+/// One sound card's content (everything inside the shared `store_card` cell). A click on the
+/// card calls `open` and its button calls `download`, spinning while `state.working`. Each tag
+/// is a button handing its text to `on_tag`; the category badge stays plain.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "each argument is a separate part of the card"
+)]
 pub(super) fn sound_card(
     card: &StoreCard,
     state: CardState,
     player: &WeakEntity<Player>,
+    open: OpenCard,
+    download: OpenCard,
     on_tag: OnTag,
     window: &mut Window,
     cx: &mut App,
@@ -56,30 +65,21 @@ pub(super) fn sound_card(
     let play = play_button(card, state, player);
     // Only a whole item counts as owned; the detail reads a partly held pack's share itself.
     let whole = state.mark == LibraryMark::Whole;
-    let item = DetailItem {
-        kind: StoreKind::Sounds,
-        id: card.id.clone(),
-        name: card.name.clone(),
-        in_library: whole,
-    };
-    let button = {
-        let (item, player, on_tag) = (item.clone(), player.clone(), Rc::clone(&on_tag));
-        download_button(
-            StoreKind::Sounds,
-            &card.id,
-            state.mark.icon(),
-            state.mark.label(),
-            whole,
-            false,
-            move |window, cx| {
-                // Kit buttons let clicks bubble, and the card behind opens the dialog too.
-                cx.stop_propagation();
-                let body = sound_body(player.clone(), Some(Rc::clone(&on_tag)));
-                open_detail(item.clone(), body, window, cx);
-            },
-            cx,
-        )
-    };
+    // An owned sound's button only opens it, so it promises no start while another downloads.
+    let button = download_button_held(
+        StoreKind::Sounds,
+        &card.id,
+        state.mark.icon(),
+        state.mark.label(),
+        whole,
+        card_hold(state.working, whole),
+        move |window, cx| {
+            // Kit buttons let clicks bubble, and the card behind would open the dialog too.
+            cx.stop_propagation();
+            download(window, cx);
+        },
+        cx,
+    );
     // The tags are built before the theme is borrowed, since a tag button reads `cx` itself.
     let tags: Vec<AnyElement> = card
         .tags
@@ -126,16 +126,12 @@ pub(super) fn sound_card(
         category_label(card.category.as_deref()),
     );
     // The grid already wraps this card in its `store_card` id, so the click target gets its own.
-    let (open_player, open_tag) = (player.clone(), on_tag);
     card_frame(cx)
         .id(ids::SOUND_STORE_CARD_TARGET)
         .cursor_pointer()
         // v5's hover:bg-accent/50, made opaque because a hover fill replaces the card's own.
         .hover(move |card| card.bg(hover))
-        .on_click(move |_, window, cx| {
-            let body = sound_body(open_player.clone(), Some(Rc::clone(&open_tag)));
-            open_detail(item.clone(), body, window, cx);
-        })
+        .on_click(move |_, window, cx| open(window, cx))
         .size_full()
         .flex()
         .flex_col()
