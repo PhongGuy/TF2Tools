@@ -116,7 +116,13 @@ impl Favorites {
 
     /// Whether nothing of `kind` is starred yet; false until the startup read has finished.
     pub fn none_of_kind(&self, kind: StoreKind) -> bool {
-        self.loaded && !self.items.keys().any(|(k, _)| *k == kind)
+        self.none_matching(kind, |_| true)
+    }
+
+    /// Whether none of `kind`'s favorites passes `keep`, for a view that shows only some of a
+    /// kind's stars; false until the startup read has finished.
+    pub fn none_matching(&self, kind: StoreKind, keep: impl Fn(&Favorite) -> bool) -> bool {
+        self.loaded && !self.items.values().any(|f| f.kind() == kind && keep(f))
     }
 
     /// `kind`'s favorites, newest added first.

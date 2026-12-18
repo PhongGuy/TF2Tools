@@ -3118,6 +3118,8 @@ pub const MAPS_GB_INFO: &str = "maps-gb-info";
 pub const MAPS_GB_SEARCH: &str = "maps-gb-search";
 /// The x inside the GameBanana maps search box that empties it; present only while it holds text.
 pub const MAPS_GB_SEARCH_CLEAR: &str = "maps-gb-search-clear";
+/// The GameBanana maps Favorites toggle, after the search box.
+pub const MAPS_GB_FAVORITES: &str = "maps-gb-favorites";
 /// Wraps the GameBanana maps sort select.
 pub const MAPS_GB_SORT: &str = "maps-gb-sort";
 /// Wraps the GameBanana maps gamemode select.

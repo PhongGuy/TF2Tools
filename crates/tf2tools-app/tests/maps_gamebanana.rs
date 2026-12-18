@@ -2,15 +2,17 @@
 
 use crate::support;
 use crate::support::maps::{
-    maps_shell, maps_shell_found, open_gamebanana, open_maps, seed_maps, shown, wheel_into_view,
+    fake_maps_sync, maps_shell, maps_shell_found, open_gamebanana, open_maps, seed_map_library,
+    seed_maps, shown, wheel_into_view,
 };
 
-use gpui_kit::{TestAppContext, px};
+use gpui_kit::{Bounds, Pixels, TestAppContext, px};
+use tf2tools_app::favorites::Favorites;
 use tf2tools_app::ids;
 use tf2tools_app::pages::maps::MapsSource;
 use tf2tools_app::shell::route::Page;
 use tf2tools_app::store_grid::SEARCH_DEBOUNCE;
-use tf2tools_core::{GbId, GbMapSort};
+use tf2tools_core::{AddonSection, Favorite, GbId, GbMapSort};
 
 #[gpui_kit::test]
 fn the_gamebanana_source_shows_the_synced_maps_without_the_network(cx: &mut TestAppContext) {
@@ -495,48 +497,271 @@ fn escape_and_the_clear_button_empty_the_search(cx: &mut TestAppContext) {
     support::assert_search_clears(cx, s.win, &input, ids::MAPS_GB_SEARCH_CLEAR);
 }
 
-// At 800x600 the four controls take two rows: the search box shrinks beside Sort, and the
-// gamemode and Show selects share the second.
+// The toolbar's five controls, in reading order, with their bounds.
+fn controls(
+    cx: &mut TestAppContext,
+    s: &support::ShellWindow,
+) -> [(&'static str, Bounds<Pixels>); 5] {
+    [
+        ids::MAPS_GB_SEARCH,
+        ids::MAPS_GB_FAVORITES,
+        ids::MAPS_GB_GAMEMODE,
+        ids::MAPS_GB_SHOW,
+        ids::MAPS_GB_SORT,
+    ]
+    .map(|id| (id, support::bounds_of(cx, s.win, id).expect(id)))
+}
+
+// Installs the app's favorites, which the test shell leaves out, and waits for their read.
+fn load_favorites(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        Favorites::install(cx);
+    });
+    support::wait_real(cx, "the favorites", |cx| {
+        cx.update(|cx| Favorites::global(cx).is_some_and(|f| f.read(cx).is_loaded()))
+    });
+}
+
+// Stars GameBanana item `id` under `section`, as the detail dialog's star stores it.
+fn star(s: &support::ShellWindow, section: AddonSection, id: u64) {
+    let favorite = Favorite::gb_addon(
+        section,
+        GbId::new(id),
+        format!("item {id}"),
+        "vex",
+        None,
+        format!("https://gamebanana.com/mods/{id}"),
+        false,
+    );
+    s.services.store.favorite(&favorite).unwrap();
+}
+
+// Stars maps `maps`, then loads the app's favorites with them.
+fn star_maps(cx: &mut TestAppContext, s: &support::ShellWindow, maps: &[u64]) {
+    for id in maps {
+        star(s, AddonSection::MAPS, *id);
+    }
+    load_favorites(cx);
+}
+
 #[gpui_kit::test]
-fn at_800_by_600_the_toolbar_takes_two_rows(cx: &mut TestAppContext) {
+fn the_favorites_toggle_sits_right_of_the_search_box(cx: &mut TestAppContext) {
+    let (env, server) = (support::env(), support::StoreServer::start());
+    let s = maps_shell(cx, &env, &server);
+    seed_maps(&env);
+    let page = open_maps(cx, &s);
+    let tab = open_gamebanana(cx, &s, &page);
+    let search = support::bounds_of(cx, s.win, ids::MAPS_GB_SEARCH).unwrap();
+    let favorites = support::bounds_of(cx, s.win, ids::MAPS_GB_FAVORITES).expect("the toggle");
+    assert_eq!(favorites.left() - search.right(), px(8.));
+    assert_eq!(favorites.center().y, search.center().y);
+    assert_eq!(
+        support::label_of(cx, s.win, ids::MAPS_GB_FAVORITES).as_deref(),
+        Some("Favorites")
+    );
+    assert!(!cx.update(|cx| tab.read(cx).favorites_only()));
+}
+
+// At 800x600 the header keeps its two rows: search and Favorites, then the filter block, where
+// Sort wraps under the gamemode and Show selects. Nothing overlaps or leaves the header.
+#[gpui_kit::test]
+fn at_800_by_600_the_toolbar_keeps_its_two_rows(cx: &mut TestAppContext) {
     let (env, server) = (support::env(), support::StoreServer::start());
     let s = maps_shell(cx, &env, &server);
     seed_maps(&env);
     cx.simulate_window_resize(s.win, gpui_kit::size(px(800.), px(600.)));
     let page = open_maps(cx, &s);
     open_gamebanana(cx, &s, &page);
-    let top = |cx: &mut TestAppContext, id: &'static str| {
-        support::bounds_of(cx, s.win, id).unwrap().top()
-    };
-    let (search, sort) = (top(cx, ids::MAPS_GB_SEARCH), top(cx, ids::MAPS_GB_SORT));
-    let (mode, show) = (top(cx, ids::MAPS_GB_GAMEMODE), top(cx, ids::MAPS_GB_SHOW));
-    assert_eq!(search, sort, "search and Sort share the first row");
-    assert_eq!(mode, show, "gamemode and Show share the second row");
-    assert!(mode > search);
-    let search = support::bounds_of(cx, s.win, ids::MAPS_GB_SEARCH).unwrap();
+    let all = controls(cx, &s);
+    let [search, favorites, mode, show, sort] = all.map(|(_, b)| b);
+    assert_eq!(
+        favorites.center().y,
+        search.center().y,
+        "search and Favorites share the first row: {search:?} {favorites:?}"
+    );
+    assert!(favorites.left() > search.right());
+    assert_eq!(mode.top(), show.top(), "gamemode and Show share a row");
+    assert!(mode.top() >= search.bottom(), "{mode:?} under {search:?}");
+    assert!(sort.top() >= search.bottom(), "{sort:?} under {search:?}");
     assert!(search.size.width >= px(160.), "{search:?}");
+    let header = support::bounds_of(cx, s.win, ids::STORE_HEADER).expect("the header");
+    let view = support::bounds_of(cx, s.win, ids::page(Page::Maps)).expect("the page");
+    assert!(
+        header.left() >= view.left() && header.right() <= view.right(),
+        "the header {header:?} leaves the page {view:?}"
+    );
+    let card = support::bounds_of(cx, s.win, ids::addon_gb_card("maps", GbId::new(10))).unwrap();
+    for (i, (id, b)) in all.iter().enumerate() {
+        assert!(
+            b.left() >= header.left()
+                && b.right() <= header.right()
+                && b.top() >= header.top()
+                && b.bottom() <= header.bottom(),
+            "{id} at {b:?} leaves the header {header:?}"
+        );
+        assert!(
+            card.top() >= b.bottom(),
+            "the card {card:?} under {id} {b:?}"
+        );
+        for (other, o) in &all[i + 1..] {
+            assert!(!b.intersects(o), "{id} {b:?} overlaps {other} {o:?}");
+        }
+    }
 }
 
-// With room, Sort ends the search row at the header's right edge and the selects share the row
-// under it.
+// With room, Favorites follows the search box and Sort ends the filter row at the header's
+// right edge, level with the selects.
 #[gpui_kit::test]
-fn at_1400_sort_ends_the_search_row_and_the_selects_sit_under_it(cx: &mut TestAppContext) {
+fn at_1400_sort_ends_the_filter_row(cx: &mut TestAppContext) {
     let (env, server) = (support::env(), support::StoreServer::start());
     let s = maps_shell(cx, &env, &server);
     seed_maps(&env);
     cx.simulate_window_resize(s.win, gpui_kit::size(px(1400.), px(900.)));
     let page = open_maps(cx, &s);
     open_gamebanana(cx, &s, &page);
-    let at =
-        |cx: &mut TestAppContext, id: &'static str| support::bounds_of(cx, s.win, id).expect(id);
-    let header = at(cx, ids::STORE_HEADER);
-    let (search, sort) = (at(cx, ids::MAPS_GB_SEARCH), at(cx, ids::MAPS_GB_SORT));
-    let (mode, show) = (at(cx, ids::MAPS_GB_GAMEMODE), at(cx, ids::MAPS_GB_SHOW));
+    let [search, favorites, mode, show, sort] = controls(cx, &s).map(|(_, b)| b);
+    let header = support::bounds_of(cx, s.win, ids::STORE_HEADER).expect("the header");
     assert_eq!(search.size, gpui_kit::size(px(288.), px(36.)));
-    assert_eq!(sort.top(), search.top());
-    assert_eq!(sort.right(), header.right(), "{sort:?} {header:?}");
+    assert_eq!(favorites.center().y, search.center().y);
+    assert_eq!(favorites.left() - search.right(), px(8.));
     assert_eq!(mode.top() - search.bottom(), px(24.));
     assert_eq!(mode.left(), search.left());
     assert_eq!(show.top(), mode.top());
     assert!(mode.right() < show.left());
+    assert_eq!(sort.top(), mode.top(), "{sort:?} {mode:?}");
+    assert_eq!(sort.right(), header.right(), "{sort:?} {header:?}");
+}
+
+// The filter explains itself before the sync does: an empty catalogue offers Sync, but with
+// Favorites on and nothing starred the tab says so and offers no sync.
+#[gpui_kit::test]
+fn favorites_on_with_nothing_starred_says_so(cx: &mut TestAppContext) {
+    let (env, server) = (support::env(), support::StoreServer::start());
+    let s = maps_shell(cx, &env, &server);
+    let (_sync, _runs) = fake_maps_sync(cx);
+    load_favorites(cx);
+    let page = open_maps(cx, &s);
+    let tab = open_gamebanana(cx, &s, &page);
+    assert!(support::present(cx, s.win, ids::MAPS_GB_SYNC));
+    support::click_id(cx, s.win, ids::MAPS_GB_FAVORITES);
+    support::wait_real(cx, "the favorites hint", |cx| {
+        support::label_of(cx, s.win, ids::STORE_EMPTY_HINT).as_deref()
+            == Some("Click the star on a card to keep it here.")
+    });
+    assert!(cx.update(|cx| tab.read(cx).favorites_only()));
+    assert_eq!(
+        support::label_of(cx, s.win, ids::MAPS_GB_EMPTY).as_deref(),
+        Some("No favorites yet")
+    );
+    assert!(!support::present(cx, s.win, ids::MAPS_GB_SYNC));
+}
+
+#[gpui_kit::test]
+fn the_favorites_filter_lists_only_starred_maps(cx: &mut TestAppContext) {
+    let (env, server) = (support::env(), support::StoreServer::start());
+    let s = maps_shell(cx, &env, &server);
+    seed_maps(&env);
+    // An add-on star whose id is no map changes nothing.
+    star(&s, AddonSection::ALL[0], 99);
+    star_maps(cx, &s, &[10, 12]);
+    let page = open_maps(cx, &s);
+    let tab = open_gamebanana(cx, &s, &page);
+    assert_eq!(shown(cx, &tab), [10, 11, 12]);
+    support::click_id(cx, s.win, ids::MAPS_GB_FAVORITES);
+    support::wait_real(cx, "the starred maps", |cx| shown(cx, &tab) == [10, 12]);
+    assert_eq!(cx.update(|cx| tab.read(cx).shown()), Some(2));
+    support::settle(cx, s.win);
+    support::click_id(cx, s.win, ids::MAPS_GB_FAVORITES);
+    support::wait_real(cx, "every map again", |cx| shown(cx, &tab) == [10, 11, 12]);
+    assert!(!cx.update(|cx| tab.read(cx).favorites_only()));
+}
+
+#[gpui_kit::test]
+fn favorites_and_installed_together_list_starred_library_maps(cx: &mut TestAppContext) {
+    let (env, server) = (support::env(), support::StoreServer::start());
+    let s = maps_shell_found(cx, &env, &server);
+    seed_maps(&env);
+    seed_map_library(&env);
+    star_maps(cx, &s, &[11]);
+    let page = open_maps(cx, &s);
+    let tab = open_gamebanana(cx, &s, &page);
+    support::click_id(cx, s.win, ids::MAPS_GB_SHOW);
+    support::click_id(
+        cx,
+        s.win,
+        ids::select_option(ids::MAPS_GB_SHOW, "Installed"),
+    );
+    support::wait_real(cx, "the library", |cx| shown(cx, &tab) == [10, 11, 12, 99]);
+    support::settle(cx, s.win);
+    support::click_id(cx, s.win, ids::MAPS_GB_FAVORITES);
+    support::wait_real(cx, "the starred library map", |cx| shown(cx, &tab) == [11]);
+}
+
+// The toolbar scrolls away with the cards, so the filter is set on the tab directly.
+#[gpui_kit::test]
+fn toggling_favorites_resets_only_the_gamebanana_scroll(cx: &mut TestAppContext) {
+    use crate::maps::{long_shell_with_cards, past_top, scroll_to_item, show};
+    let (s, page) = long_shell_with_cards(cx, 600);
+    scroll_to_item(cx, &s, &page, 300);
+    let serveme = past_top(cx, &page);
+    assert!(serveme > px(0.));
+
+    // The chips have scrolled out of view with the page, so the source is switched directly.
+    show(cx, &s, &page, MapsSource::GameBanana);
+    let tab = cx
+        .update(|cx| page.read(cx).gamebanana())
+        .expect("the tab is built on first show");
+    support::wait_real(cx, "the first map page", |cx| {
+        cx.update(|cx| tab.read(cx).is_loaded())
+    });
+    support::settle(cx, s.win);
+    let scrolled =
+        |cx: &mut TestAppContext| cx.update(|cx| tab.read(cx).grid().scrolled_past_top());
+    cx.update(|cx| tab.read(cx).grid().set_scrolled_past_top(px(600.)));
+    support::settle(cx, s.win);
+    assert!(scrolled(cx) > px(0.));
+    // Setting the filter to what it already is starts no new query, so the cards stay put.
+    cx.update(|cx| tab.update(cx, |t, cx| t.set_favorites_only(false, cx)));
+    support::settle(cx, s.win);
+    assert!(scrolled(cx) > px(0.), "an unchanged filter moved the cards");
+
+    cx.update(|cx| tab.update(cx, |t, cx| t.set_favorites_only(true, cx)));
+    support::wait_real(cx, "the filtered page", |cx| {
+        cx.update(|cx| tab.read(cx).is_loaded())
+    });
+    support::settle(cx, s.win);
+    assert_eq!(scrolled(cx), px(0.), "the new query starts at its top");
+
+    show(cx, &s, &page, MapsSource::Serveme);
+    assert_eq!(
+        past_top(cx, &page),
+        serveme,
+        "the Favorites filter moved serveme.tf's rows"
+    );
+}
+
+#[gpui_kit::test]
+fn starred_maps_that_match_nothing_hint_at_the_filters(cx: &mut TestAppContext) {
+    let (env, server) = (support::env(), support::StoreServer::start());
+    let s = maps_shell(cx, &env, &server);
+    seed_maps(&env);
+    star_maps(cx, &s, &[10]);
+    let page = open_maps(cx, &s);
+    let tab = open_gamebanana(cx, &s, &page);
+    support::wait_real(cx, "the gamemodes", |cx| {
+        cx.update(|cx| tab.read(cx).gamemodes().len() == 3)
+    });
+    support::click_id(cx, s.win, ids::MAPS_GB_GAMEMODE);
+    support::click_id(cx, s.win, ids::select_option(ids::MAPS_GB_GAMEMODE, "5383"));
+    support::wait_real(cx, "Achievement/Idle", |cx| shown(cx, &tab) == [11]);
+    support::settle(cx, s.win);
+    support::click_id(cx, s.win, ids::MAPS_GB_FAVORITES);
+    support::wait_real(cx, "the filters hint", |cx| {
+        support::label_of(cx, s.win, ids::STORE_EMPTY_HINT).as_deref()
+            == Some("Try adjusting your search or filter criteria.")
+    });
+    assert_eq!(
+        support::label_of(cx, s.win, ids::MAPS_GB_EMPTY).as_deref(),
+        Some("No maps found")
+    );
 }
