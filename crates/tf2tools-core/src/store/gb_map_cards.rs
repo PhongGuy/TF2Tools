@@ -1,5 +1,5 @@
-//! Paged reads of the synced GameBanana maps catalogue: one sort, optional gamemode and
-//! search filters, and a keyset cursor that continues after the last card.
+//! Paged reads of the synced GameBanana maps catalogue: one sort, optional gamemode,
+//! search and favorites filters, and a keyset cursor that continues after the last card.
 
 use rusqlite::types::Value;
 
@@ -53,6 +53,8 @@ pub struct GbMapQuery {
     pub search: Option<String>,
     /// Show maps GameBanana rates mature; the Installed view always shows them.
     pub mature: bool,
+    /// Keep only maps the player starred.
+    pub favorites_only: bool,
     /// Continue after this card; `None` reads the first page.
     pub after: Option<GbMapCursor>,
     /// The most cards to return.
@@ -69,6 +71,7 @@ impl GbMapQuery {
             gamemode: None,
             search: None,
             mature: false,
+            favorites_only: false,
             after: None,
             limit,
         }
@@ -96,6 +99,12 @@ impl GbMapQuery {
     /// Show or hide mature maps.
     pub fn with_mature(mut self, mature: bool) -> Self {
         self.mature = mature;
+        self
+    }
+
+    /// Keep only starred maps, or every map.
+    pub fn with_favorites_only(mut self, on: bool) -> Self {
+        self.favorites_only = on;
         self
     }
 
@@ -217,8 +226,18 @@ impl StoreClient {
     }
 }
 
+/// The filter keeping rows whose `column` is a starred map. A map star is an add-on favorite,
+/// keyed by its GameBanana id as text, so the list is cast back to compare with the id.
+fn starred(column: &str) -> String {
+    format!(
+        "{column} IN (SELECT CAST(item_key AS INTEGER) FROM store_favorites \
+         WHERE kind = 'addons' AND source = 'gb')"
+    )
+}
+
 /// The catalogue page query and its parameters. Browsing walks one of migration 20's
-/// `(gamemode?, key, gb_id DESC)` indexes; a search scans the table once instead.
+/// `(gamemode?, key, gb_id DESC)` indexes; a search or favorites filter scans the table once
+/// instead.
 fn catalogue_sql(q: &GbMapQuery) -> (String, Vec<Value>) {
     let mut filters = Vec::new();
     let mut params = Vec::new();
@@ -235,6 +254,9 @@ fn catalogue_sql(q: &GbMapQuery) -> (String, Vec<Value>) {
         filters.push("(m.name LIKE ? ESCAPE '\\' OR m.author LIKE ? ESCAPE '\\')".to_owned());
         params.push(Value::Text(pattern.clone()));
         params.push(Value::Text(pattern));
+    }
+    if q.favorites_only {
+        filters.push(starred("m.gb_id"));
     }
     // Rank ascends while the id tiebreak descends, so its keyset cannot be one row-value
     // comparison; the split form still seeks the rank index.
@@ -260,7 +282,11 @@ fn catalogue_sql(q: &GbMapQuery) -> (String, Vec<Value>) {
         }
     };
     let clause = where_clause(&filters);
-    let scan = if search.is_some() { " NOT INDEXED" } else { "" };
+    let scan = if search.is_some() || q.favorites_only {
+        " NOT INDEXED"
+    } else {
+        ""
+    };
     params.push(Value::Integer(i64::from(q.limit)));
     let sql = format!(
         "SELECT m.gb_id, m.name, m.author, m.thumbnail_url, m.like_count, m.date_added,
@@ -287,6 +313,9 @@ fn installed_sql(q: &GbMapQuery) -> (String, Vec<Value>) {
     if let Some(gamemode) = q.gamemode {
         inner.push("m.gamemode_id = ?".to_owned());
         params.push(Value::Integer(i64::from(gamemode)));
+    }
+    if q.favorites_only {
+        inner.push(starred("l.gb_id"));
     }
     let mut outer = Vec::new();
     if let Some(text) = q.search.as_deref().filter(|t| !t.trim().is_empty()) {

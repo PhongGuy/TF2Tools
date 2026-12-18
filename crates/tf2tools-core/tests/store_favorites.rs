@@ -220,6 +220,54 @@ async fn a_mastercomfig_name_and_a_gamebanana_addon_id_never_collide() {
 }
 
 #[tokio::test]
+async fn a_map_favorite_round_trips_its_maps_section_and_mature() {
+    let env = store_env().await;
+    let map = Favorite::gb_addon(
+        AddonSection::MAPS,
+        GbId::new(42),
+        "cp_alpha",
+        "vex",
+        Some("https://images.gamebanana.com/a.jpg".into()),
+        "https://gamebanana.com/mods/42",
+        true,
+    );
+    env.client.favorite(&map).unwrap();
+    let stored: (String, String, String, String, bool) = sql(&env.dir)
+        .query_row(
+            "SELECT kind, source, item_key, section, mature FROM store_favorites",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
+        )
+        .unwrap();
+    assert_eq!(
+        stored,
+        (
+            "addons".into(),
+            "gb".into(),
+            "42".into(),
+            "maps".into(),
+            true
+        )
+    );
+    let all = env.client.favorites(StoreKind::Addons).unwrap();
+    assert_eq!(all.len(), 1);
+    assert_eq!(*all[0].id(), gb(42));
+    assert_eq!(
+        (all[0].section(), all[0].mature()),
+        (Some(AddonSection::MAPS), true)
+    );
+    assert_eq!(
+        (all[0].name(), all[0].author(), all[0].thumbnail_url()),
+        (
+            "cp_alpha",
+            "vex",
+            Some("https://images.gamebanana.com/a.jpg")
+        )
+    );
+    assert_eq!(all[0].profile_url(), "https://gamebanana.com/mods/42");
+}
+
+#[tokio::test]
 async fn favorite_copies_the_download_fields_from_the_store_row() {
     let env = store_env().await;
     seed_addon(&env);
