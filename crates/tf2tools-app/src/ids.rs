@@ -3366,6 +3366,10 @@ pub const LOGSTF_TEAMS_SCROLL: &str = "logstf-teams-scroll";
 /// The open log's players table, which scrolls sideways in a narrow window.
 pub const LOGSTF_PLAYERS_SCROLL: &str = "logstf-players-scroll";
 
+/// The classes and number cells of the players table's title line and of each player's row,
+/// the part that scrolls sideways in a narrow window. One per line, scoped by its row.
+pub const LOGSTF_PLAYERS_STATS: &str = "logstf-players-stats";
+
 /// The tooltip that shows a player's whole name over a cut name in the open log.
 pub const LOGSTF_NAME_TIP: &str = "logstf-name-tip";
 

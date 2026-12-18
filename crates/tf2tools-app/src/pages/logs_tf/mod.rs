@@ -65,11 +65,13 @@ use text::{
 // Logs counted per backfill batch: small enough that one batch's transaction stays short.
 const WEAPON_BATCH: usize = 50;
 
-// The open log: its id, how far its body got and which of its rounds are open.
+// The open log: its id, how far its body got, which of its rounds are open and how far its
+// players table is scrolled sideways, so another log opens at the table's start.
 pub(super) struct OpenLog {
     pub(super) id: u64,
     pub(super) state: OpenState,
     pub(super) rounds: BTreeSet<usize>,
+    pub(super) players_scroll: ScrollHandle,
 }
 
 // A downloaded log reads its stored body and a pending one is fetched; either lands Ready,
@@ -618,6 +620,7 @@ impl LogsTfPage {
                 id,
                 state: OpenState::Loading,
                 rounds: BTreeSet::new(),
+                players_scroll: ScrollHandle::new(),
             });
             match self.rows.iter().find(|r| r.id() == id).map(LogRow::state) {
                 Some(LogState::Pending | LogState::Trimmed) => self.fetch_detail(id, cx),

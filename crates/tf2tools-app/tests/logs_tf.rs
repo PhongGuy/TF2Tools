@@ -1236,6 +1236,8 @@ fn an_open_log_fits_the_smallest_window(cx: &mut TestAppContext) {
     let table = support::bounds_of(cx, s.win, ids::LOGSTF_PLAYERS_SCROLL).unwrap();
     let cap = support::bounds_of(cx, s.win, ids::logstf_sort("CAP")).unwrap();
     assert!(cap.right() > table.right(), "the table overflows at 800 px");
+    let header = support::bounds_of(cx, s.win, ids::logstf_sort("Name")).unwrap();
+    let name = support::bounds_of(cx, s.win, ids::logstf_player_name(first)).unwrap();
     let wheel = ScrollEvent {
         position: point(table.center().x, table.top() + px(10.)),
         delta: ScrollDelta::Pixels(point(px(-2000.), px(0.))),
@@ -1252,6 +1254,13 @@ fn an_open_log_fits_the_smallest_window(cx: &mut TestAppContext) {
         cap.right() <= table.right() + px(1.) && cap.left() >= table.left(),
         "CAP {cap:?} outside {table:?}"
     );
+    // Only the classes and numbers moved: the Name title and the names stay where they were.
+    let header_after = support::bounds_of(cx, s.win, ids::logstf_sort("Name")).unwrap();
+    let name_after = support::bounds_of(cx, s.win, ids::logstf_player_name(first)).unwrap();
+    assert_eq!(header_after.left(), header.left(), "the Name title moved");
+    assert_eq!(name_after.left(), name.left(), "the name moved");
+    assert!(header_after.size.width >= px(100.), "{header_after:?}");
+    assert!(cap.left() >= header_after.right(), "{cap:?} over the names");
 }
 
 #[gpui_kit::test]
