@@ -17,17 +17,21 @@ use gpui_kit::{
 use tf2tools_core::{GbId, StoreCard, StoreItemId, StoreKind};
 
 use crate::audio::player::{PLAYER_CLEARANCE, PlayState, Player, sound_player};
+use crate::gb_card::OpenCard;
 use crate::i18n::tr;
 use crate::ids;
 use crate::shell::CONTENT_PADDING;
 use crate::shell::route::Page;
+use crate::store_detail::{DetailItem, open_detail};
 use crate::store_download::SessionDownloads;
 use crate::store_grid::{CardRenderer, CardSize, StoreGrid, StoreGridConfig, tag_handler};
 use crate::store_preview::{parse_preview_key, preview_key};
+use crate::store_quick_download::{QuickDownload, card_download, redraw_on_listing};
 use crate::sync::sync_hub;
 use crate::widgets::labelled;
 use crate::widgets::scroll::scroll_area;
 use crate::widgets::sync_banner::sync_banner;
+use body::sound_body;
 use card::{CardState, sound_card};
 use model::{Category, LibraryMark};
 
@@ -43,6 +47,7 @@ pub struct SoundStorePage {
     player: Entity<Player>,
     category: Category,
     downloaded: SessionDownloads,
+    quick: Entity<QuickDownload>,
     /// The key and phase of the preview the cards last drew as loading or playing.
     playing_key: Option<(SharedString, PlayState)>,
     scroll: ScrollHandle,
@@ -56,16 +61,44 @@ impl SoundStorePage {
         let player = sound_player(window, cx);
         let weak = player.downgrade();
         let downloaded = SessionDownloads::new(KIND);
+        let quick = cx.new(|_| QuickDownload::default());
         let render: CardRenderer = {
-            let downloaded = downloaded.clone();
+            let (downloaded, quick) = (downloaded.clone(), quick.clone());
             // A tag chip narrows this page's grid to that tag, replacing any tag already set.
             let on_tag = tag_handler(cx.entity().downgrade(), |page: &Self| &page.grid);
             Rc::new(move |card, _, window, cx| {
+                let mark = LibraryMark::of(downloaded.in_library(card), card.partly_in_library);
                 let state = CardState {
                     playing: card_playing(&weak, card, cx),
-                    mark: LibraryMark::of(downloaded.in_library(card), card.partly_in_library),
+                    mark,
+                    working: quick.read(cx).listing() == Some(&card.id),
                 };
-                sound_card(card, state, &weak, Rc::clone(&on_tag), window, cx)
+                // Only a whole item counts as owned; the detail reads a partly held pack's
+                // share itself.
+                let item = DetailItem {
+                    kind: KIND,
+                    id: card.id.clone(),
+                    name: card.name.clone(),
+                    in_library: mark == LibraryMark::Whole,
+                };
+                let (detail_item, player, body_tag) =
+                    (item.clone(), weak.clone(), Rc::clone(&on_tag));
+                let open: OpenCard = Rc::new(move |window: &mut Window, cx: &mut App| {
+                    let body = sound_body(player.clone(), Some(Rc::clone(&body_tag)));
+                    open_detail(detail_item.clone(), body, window, cx);
+                });
+                // The button downloads a one-file sound at once, else opens the detail too.
+                let download = card_download(&quick, item, mark, Rc::clone(&open));
+                sound_card(
+                    card,
+                    state,
+                    &weak,
+                    open,
+                    download,
+                    Rc::clone(&on_tag),
+                    window,
+                    cx,
+                )
             })
         };
         // The page always shows the player, so the last row keeps room to scroll clear of it.
@@ -111,11 +144,13 @@ impl SoundStorePage {
         }));
         subscriptions.extend(downloaded.track(&grid, cx));
         subscriptions.extend(downloaded.track_shares(&grid, cx));
+        subscriptions.push(redraw_on_listing(&quick, &grid, cx));
         Self {
             grid,
             player,
             category: Category::All,
             downloaded,
+            quick,
             playing_key: None,
             scroll,
             _subscriptions: subscriptions,
@@ -137,9 +172,18 @@ impl SoundStorePage {
         &self.player
     }
 
-    /// Hides or shows the page's grid (see `StoreGrid::set_hidden`).
+    /// Hides or shows the page's grid (see `StoreGrid::set_hidden`). Hiding also drops a card's
+    /// file listing in flight, so nothing starts or opens behind the player.
     pub fn set_hidden(&mut self, hidden: bool, cx: &mut Context<Self>) {
+        if hidden {
+            self.quick.update(cx, |quick, cx| quick.cancel(cx));
+        }
         self.grid.update(cx, |grid, cx| grid.set_hidden(hidden, cx));
+    }
+
+    /// The item whose files a card's Download button is listing now, if any.
+    pub fn listing(&self, cx: &App) -> Option<StoreItemId> {
+        self.quick.read(cx).listing().cloned()
     }
 
     /// The GameBanana id whose preview plays, if any.

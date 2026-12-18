@@ -254,6 +254,7 @@ mod sound_store;
 mod sound_store_download;
 mod sound_store_model;
 mod sound_store_play;
+mod sound_store_quick;
 mod sounds;
 mod sounds_drop;
 mod sounds_layout;

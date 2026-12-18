@@ -19,7 +19,7 @@ use crate::library_mark::LibraryMark;
 use crate::store_detail::{DetailItem, OnTag, open_detail};
 use crate::store_download::SessionDownloads;
 use crate::store_grid::{CardRenderer, StoreGrid, StoreGridConfig, tag_handler};
-use crate::store_quick_download::QuickDownload;
+use crate::store_quick_download::{QuickDownload, redraw_on_listing};
 use crate::sync::sync_hub;
 use crate::widgets::labelled;
 use crate::widgets::sync_banner::sync_banner;
@@ -91,17 +91,6 @@ impl GameBananaTab {
     pub fn is_in_library(&self, card: &StoreCard) -> bool {
         self.downloaded.in_library(card)
     }
-}
-
-/// Redraws `grid`'s cards whenever a card's file listing starts or ends, for as long as the
-/// returned subscription is kept.
-pub fn redraw_on_listing<T: 'static>(
-    quick: &Entity<QuickDownload>,
-    grid: &Entity<StoreGrid>,
-    cx: &mut Context<T>,
-) -> Subscription {
-    let grid = grid.clone();
-    cx.observe(quick, move |_, _, cx| grid.update(cx, |_, cx| cx.notify()))
 }
 
 /// The GameBanana HUD card: a click on it opens the detail, and its Download button downloads
