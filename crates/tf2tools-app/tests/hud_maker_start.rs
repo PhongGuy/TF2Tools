@@ -5,7 +5,7 @@
 use crate::support;
 
 use gpui_kit::test::TestWindowExt as _;
-use gpui_kit::{AppContext as _, Entity, TestAppContext};
+use gpui_kit::{AppContext as _, Entity, TestAppContext, px};
 use tf2tools_app::ids;
 use tf2tools_app::pages::hud_maker::{HudMakerPage, shortcuts};
 use tf2tools_app::services::Tf2State;
@@ -313,8 +313,14 @@ fn save_says_it_needs_a_name(cx: &mut TestAppContext) {
         tip_of(cx, &s, ids::HUD_MAKER_SAVE).as_deref(),
         Some("Give the HUD a name first")
     );
-    // Once named, Save is plain again, with no holder around it.
+    // Once named, the icon-only Save of a narrow toolbar says just its word on the next hover.
     set_name(cx, &s, &page, "Mine");
+    cx.update_window(s.win, |_, w, cx| w.hover(ids::HUD_MAKER_NAME, cx))
+        .unwrap();
+    support::settle(cx, s.win);
+    assert_eq!(tip_of(cx, &s, ids::HUD_MAKER_SAVE).as_deref(), Some("Save"));
+    // With its word showing in a wide window, Save is plain, with no holder around it.
+    cx.simulate_window_resize(s.win, gpui_kit::size(px(1920.), px(1080.)));
     let holder = ids::hud_maker_tip_for(&ids::HUD_MAKER_SAVE.into());
     assert!(!support::present(cx, s.win, holder));
 }

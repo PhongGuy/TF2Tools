@@ -1982,7 +1982,7 @@ hud_maker:
     unreadable: "Não foi possível ler o arquivo desta parte, então ela não pode ser movida."
     refused: "Esta parte não pode ser movida desse jeito."
   placeholder:
-    name: "Dê um nome ao seu HUD"
+    name: "Nomeie seu HUD"
     find_part: "Buscar uma parte..."
     preset: "Nome"
     snapshot: "Nome"
