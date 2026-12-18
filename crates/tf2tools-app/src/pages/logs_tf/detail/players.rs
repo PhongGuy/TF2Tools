@@ -3,8 +3,8 @@
 use gpui_kit::component::{ActiveTheme as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    App, Div, FontWeight, InteractiveElement as _, ParentElement as _, Pixels, Styled as _,
-    TestSupportExt as _, WeakEntity, div, px,
+    App, Div, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _, Pixels,
+    ScrollHandle, Styled as _, TestSupportExt as _, WeakEntity, div, px,
 };
 use tf2tools_core::{LogColumns, LogDetail, PlayerLine};
 
@@ -17,6 +17,7 @@ use crate::pages::logs_tf::sort::{PlayerColumn, PlayerSort, sort_players_shown};
 use crate::pages::logs_tf::text::{floored, one_decimal, reads_zero};
 use crate::services::Services;
 use crate::widgets::class_icon::class_icon;
+use crate::widgets::scroll::scrolled_part;
 
 // The table's fixed columns. The name is sized at its minimum so a long one never widens the
 // table, and grows into any room the window leaves, truncating what still does not fit.
@@ -34,11 +35,14 @@ const WIDE: Pixels = px(44.);
 type Column = (PlayerColumn, fn(&PlayerLine) -> String);
 
 /// The players table in `sort`'s order, with the columns this log recorded. Each header is a
-/// button that asks `page` to sort by its column; tracked players stay highlighted.
+/// button that asks `page` to sort by its column; tracked players stay highlighted. In a narrow
+/// window the team and name stay put while the classes and numbers scroll sideways as one
+/// under `scroll`, inside a `pinned` sideways box on the same handle.
 pub(super) fn players_table(
     log: &LogDetail,
     sort: PlayerSort,
     tracked: &super::Tracked,
+    scroll: &ScrollHandle,
     page: WeakEntity<LogsTfPage>,
     cx: &App,
 ) -> Div {
@@ -77,10 +81,21 @@ pub(super) fn players_table(
             .py_1()
             .text_color(cx.theme().muted_foreground)
             .font_weight(FontWeight::MEDIUM)
-            .child(header(PlayerColumn::Team).w(TEAM))
-            .child(header(PlayerColumn::Name).w(NAME_MIN).flex_grow(1.))
-            .child(header(PlayerColumn::Class).w(CLASSES).ml_2())
-            .children(columns.iter().map(|(c, _)| header(*c).w(width(*c)))),
+            .child(header(PlayerColumn::Team).w(TEAM).flex_none())
+            .child(
+                header(PlayerColumn::Name)
+                    .w(NAME_MIN)
+                    .flex_grow(1.)
+                    .flex_shrink_0(),
+            )
+            .child(stats(
+                scroll,
+                h_flex().items_start(),
+                header(PlayerColumn::Class).w(CLASSES).ml_2().flex_none(),
+                columns
+                    .iter()
+                    .map(|(c, _)| header(*c).w(width(*c)).flex_none()),
+            )),
     );
     let assets = &cx.global::<Services>().assets;
     let players = log.players();
@@ -117,13 +132,16 @@ pub(super) fn players_table(
                 div()
                     .id(ids::logstf_player_name(player.steam_id()))
                     .w(NAME_MIN)
-                    .flex_grow(1.),
+                    .flex_grow(1.)
+                    .flex_shrink_0(),
                 player.steam_id(),
                 player.name(),
                 tracked,
                 "player",
             ))
-            .child(
+            .child(stats(
+                scroll,
+                h_flex(),
                 // Kept clear of a cut-off name before it.
                 h_flex()
                     .w(CLASSES)
@@ -132,17 +150,30 @@ pub(super) fn players_table(
                     .gap_0p5()
                     .overflow_hidden()
                     .children(icons),
-            )
-            .children(columns.iter().map(|(column, cell)| {
-                let text = cell(player);
-                let zero = reads_zero(&text);
-                super::number(text)
-                    .w(width(*column))
-                    .when(zero, |el| el.text_color(cx.theme().muted_foreground))
-            })),
+                columns.iter().map(|(column, cell)| {
+                    let text = cell(player);
+                    let zero = reads_zero(&text);
+                    super::number(text)
+                        .w(width(*column))
+                        .when(zero, |el| el.text_color(cx.theme().muted_foreground))
+                }),
+            )),
         );
     }
     table
+}
+
+// The classes cell and the number cells of the title line or of a player's row: the part of
+// the line that scrolls sideways. `line` aligns the cells as its row does; they are spaced as
+// the row spaces its own.
+fn stats<E: IntoElement>(
+    scroll: &ScrollHandle,
+    line: Div,
+    classes: impl IntoElement,
+    numbers: impl IntoIterator<Item = E>,
+) -> impl IntoElement {
+    let line = line.flex_none().gap_1().child(classes).children(numbers);
+    scrolled_part(ids::LOGSTF_PLAYERS_STATS, scroll).child(line)
 }
 
 // A number column's width: the common one, or wider for a title that needs it.

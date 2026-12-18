@@ -192,10 +192,13 @@ fn log_body(
         .w_full()
         .gap_6()
         .text_xs()
-        .child(sideways(
-            ids::LOGSTF_PLAYERS_SCROLL,
-            players::players_table(log, sort, tracked, page.clone(), cx),
-        ))
+        .child(
+            sideways(
+                ids::LOGSTF_PLAYERS_SCROLL,
+                players::players_table(log, sort, tracked, &open.players_scroll, page.clone(), cx),
+            )
+            .pinned(&open.players_scroll),
+        )
         .child(sideways(
             ids::LOGSTF_TEAMS_SCROLL,
             banner::team_table(log, cx),

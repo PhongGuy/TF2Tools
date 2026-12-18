@@ -14,6 +14,7 @@ use crate::i18n::tr;
 use crate::ids;
 use crate::kill_icons::{ICON_SLOT, KillIconImages, SLOT_GAP, icon_slot, weapon_icon};
 use crate::widgets::labelled;
+use crate::widgets::scroll::sideways;
 
 // The name column keeps room for long logs.tf names; the rest fit "14029 (100%)" and
 // their own title on one line.
@@ -69,7 +70,8 @@ pub(super) fn class_weapons_block(
         .children((!rows.is_empty()).then(|| weapon_table(class, rows, names, icons, cx)))
 }
 
-// The column titles, then one line per weapon labelled as the class card's rows are.
+// The column titles, then one line per weapon labelled as the class card's rows are. A block
+// too narrow for them scrolls them sideways in a box of its own.
 fn weapon_table(
     class: TfClass,
     rows: Vec<WeaponRow>,
@@ -145,5 +147,6 @@ fn weapon_table(
             .child(cell(ACCURACY).child(w.accuracy))
     });
     let rows: Vec<_> = rows.collect();
-    v_flex().w_full().text_sm().child(head).children(rows)
+    let table = v_flex().w_full().text_sm().child(head).children(rows);
+    sideways(ids::LOGSTF_CLASS_WEAPONS_SCROLL, table)
 }
