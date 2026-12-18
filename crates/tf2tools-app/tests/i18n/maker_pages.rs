@@ -666,7 +666,28 @@ fn toolbar_and_meter_row_fit_at_800_by_600(cx: &mut TestAppContext, lang: &str) 
     }
 }
 
-// At 1280x800 with the default docks, the toolbar in `lang` keeps every control on its first row.
+// A medium input's padding and border, both sides, around its text.
+const INPUT_CHROME: Pixels = px(22.);
+
+// `text` shaped as a medium input draws it: the theme font, regular, at text-sm.
+fn input_text_width(cx: &mut TestAppContext, s: &support::ShellWindow, text: &str) -> Pixels {
+    use gpui_kit::component::ActiveTheme as _;
+    cx.update_window(s.win, |_, w, cx| {
+        let run = gpui_kit::TextRun {
+            len: text.len(),
+            font: gpui_kit::font(cx.theme().font_family.clone()),
+            ..Default::default()
+        };
+        let size = gpui_kit::rems(0.875).to_pixels(w.rem_size());
+        w.text_system()
+            .shape_line(text.to_owned().into(), size, &[run], None)
+            .width
+    })
+    .unwrap()
+}
+
+// At 1280x800 with the default docks, the toolbar in `lang` keeps every control on its first row
+// and the name box shows its whole placeholder.
 fn docked_toolbar_fits_one_row_at_1280(cx: &mut TestAppContext, lang: &str) {
     let _guard = LocaleGuard::switch(lang);
     let (_env, s, _page) = open_maker(cx);
@@ -687,18 +708,60 @@ fn docked_toolbar_fits_one_row_at_1280(cx: &mut TestAppContext, lang: &str) {
         ids::HUD_MAKER_TOOLBAR_COLLAPSE,
     ]
     .map(|id| (id, support::bounds_of(cx, s.win, id).unwrap()));
+    let bar = support::bounds_of(cx, s.win, ids::HUD_MAKER_TOOLBAR).unwrap();
+    let hint = tf2tools_app::_rust_i18n_try_translate(lang, "hud_maker.placeholder.name")
+        .expect("the name placeholder")
+        .into_owned();
+    let needed = input_text_width(cx, &s, &hint) + INPUT_CHROME;
     let first = row[1].1.top();
     for (id, b) in &row {
         assert!(
             (b.top() - first).abs() <= px(1.),
-            "{lang}: {id} wrapped to a second row: {row:?}"
+            "{lang}: {id} wrapped to a second row; toolbar {bar:?}, {hint:?} needs {needed:?}: \
+             {row:?}"
         );
     }
+    let name = row[2].1.size.width;
+    assert!(
+        name + px(0.5) >= needed,
+        "{lang}: the name box is {name:?} wide and cuts {hint:?}, which needs {needed:?}; \
+         toolbar {bar:?}: {row:?}"
+    );
 }
 
 #[gpui_kit::test]
 fn the_chinese_docked_toolbar_fits_one_row_at_1280(cx: &mut TestAppContext) {
     docked_toolbar_fits_one_row_at_1280(cx, "zh-CN");
+}
+
+#[gpui_kit::test]
+fn the_english_docked_toolbar_fits_one_row_at_1280(cx: &mut TestAppContext) {
+    docked_toolbar_fits_one_row_at_1280(cx, "en");
+}
+
+#[gpui_kit::test]
+fn the_german_docked_toolbar_fits_one_row_at_1280(cx: &mut TestAppContext) {
+    docked_toolbar_fits_one_row_at_1280(cx, "de");
+}
+
+#[gpui_kit::test]
+fn the_french_docked_toolbar_fits_one_row_at_1280(cx: &mut TestAppContext) {
+    docked_toolbar_fits_one_row_at_1280(cx, "fr");
+}
+
+#[gpui_kit::test]
+fn the_russian_docked_toolbar_fits_one_row_at_1280(cx: &mut TestAppContext) {
+    docked_toolbar_fits_one_row_at_1280(cx, "ru");
+}
+
+#[gpui_kit::test]
+fn the_spanish_docked_toolbar_fits_one_row_at_1280(cx: &mut TestAppContext) {
+    docked_toolbar_fits_one_row_at_1280(cx, "es");
+}
+
+#[gpui_kit::test]
+fn the_portuguese_docked_toolbar_fits_one_row_at_1280(cx: &mut TestAppContext) {
+    docked_toolbar_fits_one_row_at_1280(cx, "pt-BR");
 }
 
 #[gpui_kit::test]
