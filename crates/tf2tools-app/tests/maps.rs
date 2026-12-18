@@ -2,6 +2,7 @@
 //! in-game and remove rules in the real shell.
 
 use crate::support;
+use crate::support::maps::{open_all, open_gamebanana, seed_many_maps};
 
 use gpui_kit::{AppContext as _, Entity, TestAppContext, px};
 use tf2tools_app::ids;
@@ -9,6 +10,7 @@ use tf2tools_app::pages::maps::model::MapSort;
 use tf2tools_app::pages::maps::{MapListSource, MapsPage, MapsSource};
 use tf2tools_app::services::Tf2State;
 use tf2tools_app::shell::route::Page;
+use tf2tools_app::store_grid::SEARCH_DEBOUNCE;
 use tf2tools_core::{LogLevel, MapState, Tf2Install};
 
 const LIST: &str = include_str!(concat!(
@@ -396,6 +398,140 @@ fn the_serveme_rows_keep_their_place_across_a_source_round_trip(cx: &mut TestApp
     show(cx, MapsSource::Serveme);
     assert_eq!(past_top(cx, &page), before);
     assert!(support::present(cx, s.win, ids::map_row("bulk_0300")));
+}
+
+// `long_shell` with enough synced GameBanana maps that their cards scroll past the grid's top.
+fn long_shell_with_cards(
+    cx: &mut TestAppContext,
+    n: usize,
+) -> (support::ShellWindow, Entity<MapsPage>) {
+    let env = support::env();
+    let server = support::StoreServer::start();
+    let missing = Tf2State::Missing { saved: None };
+    let s = shell_listing(cx, &env, &server, missing, &long_list(n));
+    seed_many_maps(&env, 127);
+    cx.simulate_window_resize(s.win, gpui_kit::size(px(1280.), px(800.)));
+    let page = open_maps(cx, &s);
+    (s, page)
+}
+
+// Switches the source directly, since the chips scroll out of view with the page.
+fn show(
+    cx: &mut TestAppContext,
+    s: &support::ShellWindow,
+    page: &Entity<MapsPage>,
+    source: MapsSource,
+) {
+    cx.update_window(s.win, |_, window, cx| {
+        page.update(cx, |p, cx| p.select_source(source, window, cx))
+    })
+    .unwrap();
+    support::settle(cx, s.win);
+}
+
+#[gpui_kit::test]
+fn a_gamebanana_search_landing_while_serveme_shows_leaves_the_page_in_place(
+    cx: &mut TestAppContext,
+) {
+    let (s, page) = long_shell_with_cards(cx, 600);
+    let tab = open_gamebanana(cx, &s, &page);
+    cx.update(|cx| tab.read(cx).grid().set_scrolled_past_top(px(600.)));
+    support::settle(cx, s.win);
+    assert!(cx.update(|cx| tab.read(cx).grid().scrolled_past_top()) > px(0.));
+
+    show(cx, &s, &page, MapsSource::Serveme);
+    scroll_to_item(cx, &s, &page, 300);
+    let before = past_top(cx, &page);
+    assert!(before > px(0.));
+
+    // The debounced search lands with its tab hidden behind serveme.tf.
+    cx.update(|cx| tab.update(cx, |t, cx| t.search_typed("zz".into(), cx)));
+    cx.executor().advance_clock(SEARCH_DEBOUNCE);
+    support::wait_real(cx, "the hidden search", |cx| {
+        cx.update(|cx| tab.read(cx).search() == "zz")
+    });
+    support::settle(cx, s.win);
+    assert_eq!(
+        past_top(cx, &page),
+        before,
+        "a hidden GameBanana search moved serveme.tf's rows"
+    );
+    assert!(support::present(cx, s.win, ids::map_row("bulk_0300")));
+
+    show(cx, &s, &page, MapsSource::GameBanana);
+    assert_eq!(
+        cx.update(|cx| tab.read(cx).grid().scrolled_past_top()),
+        px(0.),
+        "the new query starts at its top"
+    );
+}
+
+#[gpui_kit::test]
+fn a_gamebanana_change_inside_all_while_serveme_shows_leaves_the_page_in_place(
+    cx: &mut TestAppContext,
+) {
+    let (s, page) = long_shell_with_cards(cx, 600);
+    let tab = open_all(cx, &s, &page);
+    // The last row sits in All's GameBanana section, under the serveme.tf rows.
+    cx.update(|cx| {
+        let grid = page.read(cx).all().expect("All").grid();
+        let last = grid.rows().len() - 1;
+        grid.set_scrolled_past_top(grid.row_top(last).expect("a laid-out row"));
+    });
+    support::settle(cx, s.win);
+
+    show(cx, &s, &page, MapsSource::Serveme);
+    scroll_to_item(cx, &s, &page, 300);
+    let before = past_top(cx, &page);
+    assert!(before > px(0.));
+
+    cx.update(|cx| tab.update(cx, |t, cx| t.search_typed("zz".into(), cx)));
+    cx.executor().advance_clock(SEARCH_DEBOUNCE);
+    support::wait_real(cx, "All's hidden search", |cx| {
+        cx.update(|cx| tab.read(cx).search() == "zz")
+    });
+    support::settle(cx, s.win);
+    assert_eq!(
+        past_top(cx, &page),
+        before,
+        "a change inside hidden All moved serveme.tf's rows"
+    );
+    assert!(support::present(cx, s.win, ids::map_row("bulk_0300")));
+}
+
+#[gpui_kit::test]
+fn a_serveme_sort_while_gamebanana_shows_leaves_the_page_in_place(cx: &mut TestAppContext) {
+    let (s, page) = long_shell_with_cards(cx, 600);
+    scroll_to_item(cx, &s, &page, 300);
+    assert!(past_top(cx, &page) > px(0.));
+
+    show(cx, &s, &page, MapsSource::GameBanana);
+    let tab = cx
+        .update(|cx| page.read(cx).gamebanana())
+        .expect("the tab is built on first show");
+    support::wait_real(cx, "the first map page", |cx| {
+        cx.update(|cx| tab.read(cx).is_loaded())
+    });
+    support::settle(cx, s.win);
+    cx.update(|cx| tab.read(cx).grid().set_scrolled_past_top(px(600.)));
+    support::settle(cx, s.win);
+    let before = cx.update(|cx| tab.read(cx).grid().scrolled_past_top());
+    assert!(before > px(0.));
+
+    cx.update(|cx| page.update(cx, |p, cx| p.set_sort(MapSort::MostPlayed, cx)));
+    support::settle(cx, s.win);
+    assert_eq!(
+        cx.update(|cx| tab.read(cx).grid().scrolled_past_top()),
+        before,
+        "a hidden serveme.tf sort moved GameBanana's cards"
+    );
+
+    show(cx, &s, &page, MapsSource::Serveme);
+    assert_eq!(
+        past_top(cx, &page),
+        px(0.),
+        "the new sort starts at its top"
+    );
 }
 
 // With room, serveme.tf's search, count, Sort and Refresh share one row, Refresh at its right

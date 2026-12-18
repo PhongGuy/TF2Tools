@@ -249,7 +249,7 @@ pub fn start(boot: Boot, cx: &mut App) -> Task<anyhow::Result<AnyWindowHandle>> 
     let open = gpui_kit::open_window(window_options(cx), cx, |window, cx| {
         // X11 takes its window class only from this call, never from the options' app id.
         window.set_app_id(APP_ID);
-        cx.new(|_| AppRoot::Loading)
+        cx.new(AppRoot::new)
     });
     cx.spawn(async move |cx| {
         let (win, root) = open.await?;
