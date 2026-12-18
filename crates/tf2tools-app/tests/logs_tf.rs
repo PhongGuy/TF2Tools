@@ -935,6 +935,71 @@ fn add_player_matches_refresh_in_size(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn chips_stay_clear_of_their_buttons_in_the_smallest_window(cx: &mut TestAppContext) {
+    use gpui_kit::{px, size};
+    let env = support::env();
+    let server = support::StoreServer::start();
+    server.mount_bytes("/api/v1/log", list_body(&[]));
+    let players = [(1, "Arie the medic main"), (2, "b4nny scrim account")];
+    let s = shell(cx, &env, &server.uri(), &players);
+    cx.simulate_window_resize(s.win, size(px(800.), px(600.)));
+    let _page = open_page(cx, &s);
+    let list = support::bounds_of(cx, s.win, ids::LOGSTF_LIST).unwrap();
+    let buttons = [ids::LOGSTF_ADD, ids::LOGSTF_REFRESH, ids::LOGSTF_PROFILE]
+        .map(|id| support::bounds_of(cx, s.win, id).expect("a button beside the chips"));
+    for (account, _) in players {
+        let id = sid(account);
+        let parts = [
+            ids::logstf_chip(id),
+            ids::logstf_chip_rename(id),
+            ids::logstf_chip_remove(id),
+        ];
+        for part in parts {
+            let chip = support::bounds_of(cx, s.win, part.clone()).expect("a chip part");
+            assert!(
+                chip.left() >= list.left() && chip.right() <= list.right(),
+                "{part:?} {chip:?} inside {list:?}"
+            );
+            for button in &buttons {
+                assert!(
+                    !chip.intersects(button),
+                    "{part:?} {chip:?} overlaps {button:?}"
+                );
+            }
+        }
+    }
+    for button in &buttons {
+        assert!(
+            button.left() >= list.left() && button.right() <= list.right(),
+            "{button:?} inside {list:?}"
+        );
+    }
+}
+
+#[gpui_kit::test]
+fn chips_and_their_buttons_share_a_line_in_a_wide_window(cx: &mut TestAppContext) {
+    use gpui_kit::{px, size};
+    let env = support::env();
+    let server = support::StoreServer::start();
+    server.mount_bytes("/api/v1/log", list_body(&[]));
+    let players = [(1, "Arie the medic main"), (2, "b4nny scrim account")];
+    let s = shell(cx, &env, &server.uri(), &players);
+    cx.simulate_window_resize(s.win, size(px(1600.), px(900.)));
+    let _page = open_page(cx, &s);
+    let chip = support::bounds_of(cx, s.win, ids::logstf_chip(sid(2))).unwrap();
+    let add = support::bounds_of(cx, s.win, ids::LOGSTF_ADD).unwrap();
+    let profile = support::bounds_of(cx, s.win, ids::LOGSTF_PROFILE).unwrap();
+    assert!(
+        add.top() < chip.bottom() && add.left() > chip.right(),
+        "{add:?} beside {chip:?}"
+    );
+    assert!(
+        (add.top() - profile.top()).abs() < px(1.),
+        "{add:?} on a line with {profile:?}"
+    );
+}
+
+#[gpui_kit::test]
 fn the_grid_scrolls_away_with_the_logs(cx: &mut TestAppContext) {
     let env = support::env();
     let server = support::StoreServer::start();

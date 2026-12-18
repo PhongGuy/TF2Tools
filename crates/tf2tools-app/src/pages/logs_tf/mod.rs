@@ -1509,11 +1509,13 @@ impl LogsTfPage {
         }
     }
 
-    // Refresh and the active player's logs.tf profile, beside the chips.
+    // Add player, Refresh and the active player's logs.tf profile, beside the chips. They
+    // wrap among themselves when the page is narrower than the three together.
     fn actions(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let syncing = self.is_syncing(cx);
         h_flex()
-            .flex_none()
+            .flex_wrap()
+            .max_w_full()
             .gap_2()
             .child(
                 Button::new(ids::LOGSTF_ADD)
@@ -1651,10 +1653,14 @@ impl LogsTfPage {
                 ),
             )
             .children((!self.players.is_empty()).then(|| {
+                // The chips never narrow below their widest chip, so when that and the buttons
+                // do not fit on one line the buttons wrap to their own line under the chips.
                 h_flex()
+                    .flex_wrap()
                     .items_start()
-                    .gap_4()
-                    .child(div().flex_1().min_w_0().child(self.chips(window, cx)))
+                    .gap_x_4()
+                    .gap_y_2()
+                    .child(div().flex_1().max_w_full().child(self.chips(window, cx)))
                     .child(self.actions(cx))
             }))
             .child(self.status(cx))
