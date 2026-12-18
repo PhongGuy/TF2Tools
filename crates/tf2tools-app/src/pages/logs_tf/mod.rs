@@ -25,9 +25,9 @@ use gpui_kit::component::{Disableable as _, Sizable as _, WindowExt as _, h_flex
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, Entity, FontWeight, InteractiveElement as _,
-    IntoElement, ListAlignment, ListOffset, ListState, ParentElement as _, Render, SharedString,
-    StatefulInteractiveElement as _, Styled as _, Subscription, Task, TestSupportExt as _, Window,
-    div, px,
+    IntoElement, ListAlignment, ListOffset, ListState, ParentElement as _, Render, ScrollHandle,
+    SharedString, StatefulInteractiveElement as _, Styled as _, Subscription, Task,
+    TestSupportExt as _, Window, div, px,
 };
 use tf2tools_core::{
     ClassAverage, ClassWeapons, DemoQuery, LogDetail, LogRow, LogState, LogsCacheError,
@@ -65,11 +65,13 @@ use text::{
 // Logs counted per backfill batch: small enough that one batch's transaction stays short.
 const WEAPON_BATCH: usize = 50;
 
-// The open log: its id, how far its body got and which of its rounds are open.
+// The open log: its id, how far its body got, which of its rounds are open and how far its
+// players table is scrolled sideways, so another log opens at the table's start.
 pub(super) struct OpenLog {
     pub(super) id: u64,
     pub(super) state: OpenState,
     pub(super) rounds: BTreeSet<usize>,
+    pub(super) players_scroll: ScrollHandle,
 }
 
 // A downloaded log reads its stored body and a pending one is fetched; either lands Ready,
@@ -121,8 +123,10 @@ pub struct LogsTfPage {
     // The kill matrix tab and its sort, kept the same way.
     matrix: MatrixKind,
     matrix_sort: Option<MatrixSort>,
-    // The class table's sort, kept across ranges and players.
+    // The class table's sort, kept across ranges and players, and how far its numbers are
+    // scrolled sideways.
     class_sort: Option<ClassSort>,
+    class_scroll: ScrollHandle,
     list: ListState,
     // Which optional row columns fit, from the list's width at the last frame; the list's
     // state cannot be asked while it lays its own items out.
@@ -258,6 +262,7 @@ impl LogsTfPage {
             matrix: MatrixKind::Kills,
             matrix_sort: None,
             class_sort: None,
+            class_scroll: ScrollHandle::new(),
             list: ListState::new(1, ListAlignment::Top, px(200.)),
             fit: list::Fit::ALL,
             sync,
@@ -615,6 +620,7 @@ impl LogsTfPage {
                 id,
                 state: OpenState::Loading,
                 rounds: BTreeSet::new(),
+                players_scroll: ScrollHandle::new(),
             });
             match self.rows.iter().find(|r| r.id() == id).map(LogRow::state) {
                 Some(LogState::Pending | LogState::Trimmed) => self.fetch_detail(id, cx),
@@ -1667,6 +1673,7 @@ impl LogsTfPage {
                             self.selected_class,
                             self.class_sort,
                             weapons,
+                            &self.class_scroll,
                             window,
                             cx,
                         )
