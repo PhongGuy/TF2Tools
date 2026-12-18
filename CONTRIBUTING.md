@@ -109,7 +109,7 @@ To add a language:
 
 1. Pick the code. The file name without `.yml` is the locale code. Use a bare language code, such as `es`, `de` or `fr`, when one file serves every region, and a region tag the UI kit uses, such as `pt-BR` or `zh-CN`, when the variants differ; gpui-component's `locales/ui.yml` lists the kit's codes.
 2. Copy `en.yml` to `<code>.yml` and translate the values, never the keys. The file must keep exactly the keys of `en.yml`, and the tests check it.
-3. Add the code and its native name with " (preview)" to `LANGUAGES` in `crates/tf2tools-app/src/i18n.rs`, as in `Português do Brasil (preview)`, and add the same pair to the pinned list in the test `english_comes_first_and_every_catalogue_is_offered` in that file.
+3. Add the code and its plain native name, such as `Português do Brasil`, to `LANGUAGES` in `crates/tf2tools-app/src/i18n.rs` with `preview: true`, and add the same entry to the pinned list in the test `english_comes_first_and_every_catalogue_is_offered` in that file. The picker adds the "(preview)" marker itself, so leave it out of the name.
 4. Add a plural rule to `plural_form` in the same file only if the language counts differently from `one` for 1 and `other` for everything else.
 5. Run `cargo test -p tf2tools-app --lib i18n::` and `cargo test -p tf2tools-app --test i18n`, then open a PR.
 
@@ -124,7 +124,7 @@ Rules for the files:
 - A string literal shaped like a catalogue key (for example "settings.json") fails the key-existence test, so section names must not collide with ordinary dotted text.
 - Dates, numbers and sizes come from the keys under `common.date`, `common.number` and `common.size`. Reorder `%{day}`, `%{month}` and `%{year}` instead of writing a date pattern, and write a no-break space as `"\u00A0"` inside double quotes. Compact counts come from `common.count`, whose `step` is the size of one tier: `1000` for thousands, `10000` for Chinese 万.
 
-A language stays "(preview)" in the picker until a native speaker has reviewed it.
+A language keeps `preview: true`, and so its "(preview)" marker in the picker, until a native speaker has reviewed it.
 
 After a language switch, some text, such as an open list, changes the next time it opens. A message already on screen stays in the language it was shown in until it closes.
 
