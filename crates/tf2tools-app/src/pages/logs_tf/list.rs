@@ -1,14 +1,16 @@
 //! The logs.tf page's one scrolling list: the chips and grid as its first item, then one row
 //! per log in logs.tf's column order, the open row followed by its panel.
 
+use std::rc::Rc;
+
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, Context, Div, ElementId, FontWeight, InteractiveElement as _, IntoElement,
-    ListState, ParentElement as _, Pixels, SharedString, StatefulInteractiveElement as _,
-    Styled as _, TestSupportExt as _, WeakEntity, div, list, px,
+    ParentElement as _, Pixels, SharedString, StatefulInteractiveElement as _, Styled as _,
+    TestSupportExt as _, WeakEntity, canvas, div, list, px,
 };
 use tf2tools_core::{LogRow, LogState, SteamId};
 
@@ -58,8 +60,7 @@ const TITLE_MIN_NARROW: Pixels = px(72.);
 const PADDING: Pixels = px(24.);
 
 /// How the rows fit the list's width. A narrow window moves Map under the title first, then
-/// gives up Length, then moves Date under Map and tightens the gaps, title and stats;
-/// before the first frame the list has no width yet.
+/// gives up Length, then moves Date under Map and tightens the gaps, title and stats.
 #[derive(Clone, Copy)]
 pub(super) struct Fit {
     map_column: bool,
@@ -104,8 +105,8 @@ impl Fit {
     }
 }
 
-pub(super) fn fit(list: &ListState) -> Fit {
-    let width = list.viewport_bounds().size.width.min(MAX_WIDTH);
+pub(super) fn fit(width: Pixels) -> Fit {
+    let width = width.min(MAX_WIDTH);
     let core = CHEVRON + DATE + CLASSES + Fit::ALL.stats_width() + TITLE_MIN + GAP * 4. + PADDING;
     let unknown = width <= px(0.);
     let roomy = unknown || width >= core;
@@ -124,8 +125,24 @@ pub(super) fn fit(list: &ListState) -> Fit {
 /// the logs, item `n` is the log at `rows[n - 1]`. The caller sizes it to fill the page.
 pub(super) fn page_list(page: &LogsTfPage, cx: &mut Context<LogsTfPage>) -> Div {
     let this = cx.entity().downgrade();
-    let rows = div().id(ids::LOGSTF_LIST).test_support().size_full().child(
-        list(page.list.clone(), move |ix, window, cx| {
+    // The rows are built while the list lays out, so the fit comes from this frame's width:
+    // a probe over the list's own box, prepainted just before it. A resize draws one frame
+    // only, so a fit read from the frame before would stay a frame behind.
+    let fit = Rc::clone(&page.fit);
+    let probe = canvas(
+        move |bounds, _, _| fit.set(self::fit(bounds.size.width)),
+        |_, _, _, _| {},
+    )
+    .absolute()
+    .size_full();
+    let rows = div()
+        .id(ids::LOGSTF_LIST)
+        .test_support()
+        .relative()
+        .size_full()
+        .child(probe)
+        .child(
+            list(page.list.clone(), move |ix, window, cx| {
             let Some(page) = this.upgrade() else {
                 return div().into_any_element();
             };
@@ -135,14 +152,14 @@ pub(super) fn page_list(page: &LogsTfPage, cx: &mut Context<LogsTfPage>) -> Div 
             } else {
                 let page = page.read(cx);
                 match page.rows.get(ix - 1) {
-                    Some(row) => log_item(row, page, page.fit, this.clone(), cx),
+                    Some(row) => log_item(row, page, page.fit.get(), this.clone(), cx),
                     None => div().into_any_element(),
                 }
             };
             centred(item)
         })
         .size_full(),
-    );
+        );
     scroll_beside(ids::LOGSTF_LIST_SCROLLBAR, &page.list, rows)
 }
 
