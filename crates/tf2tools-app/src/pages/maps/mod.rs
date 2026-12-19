@@ -28,6 +28,7 @@ use gpui_kit::{
 use tf2tools_core::{LogLevel, MapState, NewLogEntry, StoreClient};
 
 use crate::activity;
+use crate::favorites::favorites_toggle;
 use crate::i18n::{self, Phrase, tr};
 use crate::ids;
 use crate::map_messages::{
@@ -401,6 +402,14 @@ impl MapsPage {
             all.set_search(text, &self.rows, cx);
         }
         self.refresh_all(cx);
+        cx.notify();
+    }
+
+    /// Turns All's Favorites filter on or off; a no-op before All is built.
+    pub fn set_all_favorites_only(&mut self, on: bool, cx: &mut Context<Self>) {
+        if let Some(all) = self.all.as_mut() {
+            all.set_favorites_only(on, cx);
+        }
         cx.notify();
     }
 
@@ -985,9 +994,13 @@ impl Render for MapsPage {
                     search_input(all.search_input(), ids::STORE_SEARCH_CLEAR, muted, cx).h_9(),
                 );
             // The banner leads and the search row follows, as on every store tab.
+            let on = all.favorites_only();
+            let favorites = favorites_toggle(ids::store_all_favorites(Page::Maps), on)
+                .on_click(cx.listener(move |page, _, _, cx| page.set_all_favorites_only(!on, cx)));
             let header = StoreHeader::new()
                 .banner(all.sync_banner(cx))
-                .search(search);
+                .search(search)
+                .favorites(favorites);
             let grid = all.render_grid(!missing, serveme_empty, serveme_refresh, cx);
             let page = page
                 .relative()

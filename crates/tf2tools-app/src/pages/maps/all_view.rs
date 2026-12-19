@@ -5,6 +5,7 @@ use std::cell::Cell;
 use std::ops::Range;
 use std::rc::Rc;
 
+use gpui_kit::assets::IconName;
 use gpui_kit::component::button::Button;
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::{ActiveTheme as _, Sizable as _, h_flex};
@@ -23,6 +24,7 @@ use crate::i18n::tr;
 use crate::ids;
 use crate::maps_sync::maps_sync;
 use crate::pages::addon_store::card::card_height;
+use crate::pages::common::empty_state_with_action;
 use crate::shell::route::Page;
 use crate::widgets::labelled;
 use crate::widgets::sectioned_grid::{Scroll, SectionLayout, SectionSpec, SectionedGrid};
@@ -81,6 +83,11 @@ pub struct MapsAll {
     built: Built,
     /// The item ranges the grid last drew, per section.
     visible: Vec<(usize, Range<usize>)>,
+    /// Whether All lists only starred maps.
+    favorites_only: bool,
+    /// The source (an index into `KEYS`) of each section the grid holds. Favorites leaves out
+    /// a source with nothing starred, so a grid section is not always its source.
+    drawn: Vec<usize>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -152,6 +159,8 @@ impl MapsAll {
             compact,
             built: Built::default(),
             visible: Vec::new(),
+            favorites_only: false,
+            drawn: Vec::new(),
             _subscriptions: subscriptions,
         };
         all.serveme_total = loaded.then_some(all.shown.len() as u64);
@@ -175,6 +184,57 @@ impl MapsAll {
 
     pub fn search_input(&self) -> &Entity<InputState> {
         &self.search
+    }
+
+    /// Whether the Favorites filter is on.
+    pub fn favorites_only(&self) -> bool {
+        self.favorites_only
+    }
+
+    /// Lists only starred maps, or every map again, from the top.
+    pub(super) fn set_favorites_only(&mut self, on: bool, cx: &mut Context<MapsPage>) {
+        if on == self.favorites_only {
+            return;
+        }
+        self.favorites_only = on;
+        self.gamebanana
+            .update(cx, |tab, cx| tab.set_favorites_only(on, cx));
+        self.rebuild(Scroll::Top, cx);
+    }
+
+    // The sources the grid draws: both, but under Favorites only GameBanana, whose maps alone
+    // carry a star, and not even that once it has loaded with nothing starred.
+    fn sources(&self, cx: &App) -> Vec<usize> {
+        if !self.favorites_only {
+            return vec![0, 1];
+        }
+        let gb = self.gamebanana.read(cx);
+        if gb.is_loaded() && gb.error().is_none() && gb.cards().is_empty() {
+            Vec::new()
+        } else {
+            vec![1]
+        }
+    }
+
+    // What Favorites shows in place of the grid once no starred map is left to list.
+    fn favorites_empty(&self, cx: &App) -> AnyElement {
+        let (title, hint) = if self.query.trim().is_empty() {
+            (
+                tr!("store_grid.favorites.empty"),
+                tr!("store_grid.favorites.empty_hint"),
+            )
+        } else {
+            (tr!("maps.gb.empty"), tr!("maps.gb.hint.search"))
+        };
+        empty_state_with_action(
+            ids::STORE_EMPTY,
+            IconName::Star,
+            title,
+            Some(ids::STORE_EMPTY_HINT),
+            hint,
+            None,
+            cx,
+        )
     }
 
     /// The page's row indexes the serveme section lists, in order.
@@ -224,12 +284,16 @@ impl MapsAll {
             && (built.gb_len == 0
                 || tab.cards().get(built.gb_len - 1).map(|map| map.card.id) == built.gb_last);
 
+        let regrouped = self.sources(cx) != self.drawn;
         if searched {
             self.rebuild(Scroll::Top, cx);
-        } else if serveme_changed || !appended {
+        } else if serveme_changed || !appended || regrouped {
             self.rebuild(Scroll::Keep, cx);
         } else {
-            self.grid.extend_last(len, more, total);
+            // GameBanana ends the grid whenever it is drawn, so only then can it grow in place.
+            if self.drawn.last() == Some(&1) {
+                self.grid.extend_last(len, more, total);
+            }
             self.note_gamebanana(cx);
         }
     }
@@ -271,7 +335,10 @@ impl MapsAll {
         )
         .total(gb_total)
         .more(gb_more);
-        self.grid.set_sections(vec![serveme, gamebanana], scroll);
+        let specs = [serveme, gamebanana];
+        self.drawn = self.sources(cx);
+        let sections = self.drawn.iter().map(|&s| specs[s].clone()).collect();
+        self.grid.set_sections(sections, scroll);
         self.forward_visible(cx);
     }
 
@@ -280,7 +347,7 @@ impl MapsAll {
         let range = self
             .visible
             .iter()
-            .find(|(section, _)| *section == 1)
+            .find(|(section, _)| self.drawn.get(*section) == Some(&1))
             .map_or(0..0, |(_, range)| range.clone());
         self.gamebanana
             .update(cx, |tab, cx| tab.set_visible(range, cx));
@@ -359,11 +426,18 @@ impl MapsAll {
         serveme_refresh: bool,
         cx: &mut Context<MapsPage>,
     ) -> AnyElement {
+        if self.favorites_only && self.drawn.is_empty() {
+            return self.favorites_empty(cx);
+        }
         let page = cx.entity().downgrade();
         let gamebanana = self.gamebanana.clone();
+        // The grid numbers the sections it holds; `drawn` gives each one's source.
+        let drawn = self.drawn.clone();
+        let source = move |section: usize| drawn.get(section).copied().unwrap_or(1);
+        let of = source.clone();
         let item =
             move |section: usize, ix: usize, _: Pixels, window: &mut Window, cx: &mut App| {
-                if section == 1 {
+                if of(section) == 1 {
                     return GbMapsTab::card_cell(&gamebanana, ix, window, cx);
                 }
                 let Some(entity) = page.upgrade() else {
@@ -392,8 +466,8 @@ impl MapsAll {
         let gamebanana = self.gamebanana.clone();
         let page = cx.entity().downgrade();
         let empty = move |section: usize, _: &mut Window, _: &mut App| -> AnyElement {
-            let key = KEYS[section.min(1)];
-            let line = &lines[section.min(1)];
+            let key = KEYS[source(section)];
+            let line = &lines[source(section)];
             let gamebanana = gamebanana.clone();
             let page = page.clone();
             h_flex()

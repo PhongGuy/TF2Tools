@@ -2149,6 +2149,11 @@ pub fn store_tag_filter(kind: StoreKind) -> ElementId {
     keyed("store-tag-filter", store_slug(kind))
 }
 
+/// The Favorites toggle beside an All view's search: "store-all-favorites:<page slug>".
+pub fn store_all_favorites(store: Page) -> ElementId {
+    keyed("store-all-favorites", store.slug())
+}
+
 /// A store grid's Favorites toggle beside search: "store-favorites-filter:<slug>".
 pub fn store_favorites_filter(kind: StoreKind) -> ElementId {
     keyed("store-favorites-filter", store_slug(kind))

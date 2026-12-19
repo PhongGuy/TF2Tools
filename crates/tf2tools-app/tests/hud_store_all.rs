@@ -60,6 +60,17 @@ fn open(
     server: &support::StoreServer,
     gb_rows: &[(i64, &str)],
 ) -> (AnyWindowHandle, Entity<AllView>) {
+    open_with(cx, env, server, gb_rows, |_| {})
+}
+
+/// As `open`, with `more` seeded after the HUDs and before the view opens.
+fn open_with(
+    cx: &mut TestAppContext,
+    env: &support::Env,
+    server: &support::StoreServer,
+    gb_rows: &[(i64, &str)],
+    more: impl FnOnce(&support::Env),
+) -> (AnyWindowHandle, Entity<AllView>) {
     let (win, page) = support::store_window(
         cx,
         env,
@@ -67,6 +78,7 @@ fn open(
         |env| {
             seed_curated(env);
             support::seed_gb_huds(env, gb_rows);
+            more(env);
         },
         |w, cx| support::TestPage::around(w, cx, AllView::new, AllView::set_page),
     );
@@ -349,4 +361,99 @@ fn a_typed_search_shows_gamebanana_busy_until_its_results_land(cx: &mut TestAppC
         !support::present(cx, win, busy.clone())
     });
     assert_eq!(count(cx, win, "gamebanana").as_deref(), Some("1"));
+}
+
+fn favorites_loaded(cx: &mut TestAppContext) {
+    use tf2tools_app::favorites::Favorites;
+    support::wait_real(cx, "the favorites", |cx| {
+        cx.update(|cx| Favorites::global(cx).is_some_and(|f| f.read(cx).is_loaded()))
+    });
+}
+
+fn section_keys(cx: &mut TestAppContext, all: &Entity<AllView>) -> Vec<String> {
+    cx.update(|cx| {
+        let sections = all.read(cx).grid().sections();
+        sections.iter().map(|s| s.key.to_string()).collect()
+    })
+}
+
+// All's Favorites toggle sits right of the search, lists only the starred HUDs of each source,
+// and works with the search: a source the two leave empty loses its section.
+#[gpui_kit::test]
+fn favorites_narrows_each_section_and_hides_an_empty_one(cx: &mut TestAppContext) {
+    use crate::store_favorites::star_row;
+    let env = support::env();
+    let server = support::StoreServer::start();
+    let rows = [(7, "FlawHUD"), (8, "ToonHUD")];
+    let (win, all) = open_with(cx, &env, &server, &rows, |env| {
+        star_row(env, "curated", "curated", "rayshud", "rayshud");
+        star_row(env, "huds_gb", "gb", "8", "ToonHUD");
+    });
+    favorites_loaded(cx);
+    let toggle = ids::store_all_favorites(STORE);
+    let search_box = support::bounds_of(cx, win, ids::STORE_SEARCH).unwrap();
+    let button = support::bounds_of(cx, win, toggle.clone()).expect("the Favorites toggle");
+    assert_eq!(button.left() - search_box.right(), gpui_kit::px(8.));
+    assert_eq!(button.center().y, search_box.center().y);
+    assert_eq!(
+        support::label_of(cx, win, toggle.clone()).as_deref(),
+        Some("Favorites")
+    );
+
+    support::click_id(cx, win, toggle.clone());
+    assert!(cx.update(|cx| all.read(cx).favorites_only()));
+    support::wait_real(cx, "both sections narrowed", |cx| {
+        count(cx, win, "curated").as_deref() == Some("1")
+            && count(cx, win, "gamebanana").as_deref() == Some("1")
+    });
+    assert_eq!(
+        cx.update(|cx| all.read(cx).curated().read(cx).shown_ids()),
+        ["rayshud"]
+    );
+    assert!(support::present(cx, win, ids::store_card(GB, &gb(8))));
+    assert!(!support::present(cx, win, ids::store_card(GB, &gb(7))));
+    assert_eq!(section_keys(cx, &all), ["curated", "gamebanana"]);
+
+    // "toon" matches no starred curated HUD, so only GameBanana keeps its section.
+    search(cx, &all, "toon");
+    support::wait_real(cx, "the curated section gone", |cx| {
+        !support::present(cx, win, ids::store_section(STORE, "curated"))
+    });
+    assert_eq!(section_keys(cx, &all), ["gamebanana"]);
+    assert_eq!(count(cx, win, "gamebanana").as_deref(), Some("1"));
+    assert!(support::present(cx, win, ids::store_card(GB, &gb(8))));
+
+    // Off again with the search cleared, every HUD is back.
+    search(cx, &all, "");
+    support::click_id(cx, win, toggle);
+    support::wait_real(cx, "every HUD back", |cx| {
+        count(cx, win, "curated").as_deref() == Some("2")
+            && count(cx, win, "gamebanana").as_deref() == Some("2")
+    });
+    assert_eq!(section_keys(cx, &all), ["curated", "gamebanana"]);
+}
+
+// With nothing starred both sections go, and the page says how to star a HUD.
+#[gpui_kit::test]
+fn favorites_with_nothing_starred_says_so(cx: &mut TestAppContext) {
+    let env = support::env();
+    let server = support::StoreServer::start();
+    let (win, all) = open(cx, &env, &server, &[(7, "FlawHUD")]);
+    favorites_loaded(cx);
+    support::click_id(cx, win, ids::store_all_favorites(STORE));
+    support::wait_real(cx, "the favorites hint", |cx| {
+        support::label_of(cx, win, ids::STORE_EMPTY_HINT).as_deref()
+            == Some("Click the star on a card to keep it here.")
+    });
+    assert_eq!(
+        support::label_of(cx, win, ids::STORE_EMPTY).as_deref(),
+        Some("No favorites yet")
+    );
+    assert!(section_keys(cx, &all).is_empty());
+    assert!(!support::present(
+        cx,
+        win,
+        ids::store_section(STORE, "curated")
+    ));
+    assert!(support::present(cx, win, ids::STORE_SEARCH));
 }
