@@ -6,9 +6,9 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, FontWeight, InteractiveElement as _, IntoElement, ObjectFit,
-    ParentElement as _, StatefulInteractiveElement as _, Styled as _, StyledImage as _,
-    TestSupportExt as _, Window, div, img, px,
+    AnyElement, App, InteractiveElement as _, IntoElement, ObjectFit, ParentElement as _,
+    StatefulInteractiveElement as _, Styled as _, StyledImage as _, TestSupportExt as _, Window,
+    div, img, px,
 };
 use tf2tools_core::{Favorite, StoreCard, StoreKind};
 
@@ -21,7 +21,7 @@ use crate::pages::common::{badge_rows, card_frame, card_top_radius, tag_button};
 use crate::remote_images::RemoteImage;
 use crate::store_detail::OnTag;
 use crate::store_download::{card_hold, download_button_held};
-use crate::widgets::labelled;
+use crate::widgets::{card_title, labelled};
 
 /// v5 shows at most this many tags on a GameBanana card.
 const CARD_TAGS: usize = 3;
@@ -205,13 +205,10 @@ pub fn gamebanana_card(
                         .child(
                             h_flex()
                                 .gap_1()
-                                .child(labelled(
-                                    div()
-                                        .truncate()
-                                        .line_height(px(24.))
-                                        .font_weight(FontWeight::SEMIBOLD),
+                                .child(card_title(
                                     ids::store_card_name(kind, &card.id),
                                     card.name.clone(),
+                                    px(24.),
                                 ))
                                 .children(in_library.then(|| {
                                     Icon::new(IconName::CircleCheck)

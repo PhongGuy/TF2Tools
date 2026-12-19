@@ -862,7 +862,7 @@ fn only_a_tag_row_grows_the_card() {
     use gpui_kit::px;
     use tf2tools_app::pages::addon_store::card::card_height;
     let w = px(272.);
-    assert_eq!(card_height(w, false), w * (9. / 16.) + px(154.));
+    assert_eq!(card_height(w, false), w * (9. / 16.) + px(178.));
     assert!(card_height(w, true) > card_height(w, false));
 }
 

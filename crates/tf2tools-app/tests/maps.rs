@@ -237,7 +237,27 @@ fn a_map_the_game_already_has_shows_already_in_tf2_without_actions(cx: &mut Test
     assert_eq!(state(cx, &page, "1cp_afkd"), Some(MapState::InGame));
     assert_eq!(
         support::label_of(cx, s.win, ids::map_state("1cp_afkd")).as_deref(),
-        Some("In TF2")
+        Some("Already in TF2")
+    );
+    // The longer wording still sits on one line inside the row's action column.
+    let label = support::bounds_of(cx, s.win, ids::map_state("1cp_afkd")).unwrap();
+    let row = support::bounds_of(cx, s.win, ids::map_row("1cp_afkd")).unwrap();
+    assert!(label.size.height < gpui_kit::px(24.), "{label:?}");
+    assert!(label.size.width < gpui_kit::px(140.), "{label:?}");
+    assert!(label.right() <= row.right(), "{label:?} {row:?}");
+    {
+        use gpui_kit::AppContext as _;
+        use gpui_kit::test::TestWindowExt as _;
+        cx.update_window(s.win, |_, w, cx| w.hover(ids::map_state("1cp_afkd"), cx))
+            .unwrap();
+    }
+    support::settle(cx, s.win);
+    cx.executor()
+        .advance_clock(std::time::Duration::from_millis(800));
+    support::settle(cx, s.win);
+    assert_eq!(
+        support::label_of(cx, s.win, ids::MAPS_STATE_TIP).as_deref(),
+        Some("TF2 already has this map. TF2Tools did not add it and will not remove it.")
     );
     assert!(!support::present(cx, s.win, ids::map_download("1cp_afkd")));
     assert!(!support::present(cx, s.win, ids::map_remove("1cp_afkd")));

@@ -690,7 +690,7 @@ fn the_curated_card_image_starts_at_its_top_edge(cx: &mut TestAppContext) {
         gpui_kit::px(25.),
         "{button:?} in {card:?}"
     );
-    assert_eq!(card.size.height, gpui_kit::px(391.5), "{card:?}");
+    assert_eq!(card.size.height, gpui_kit::px(415.5), "{card:?}");
 }
 
 #[gpui_kit::test]
@@ -934,7 +934,7 @@ fn the_curated_card_caps_its_flags_at_two_rows(cx: &mut TestAppContext) {
         gpui_kit::px(25.),
         "{button:?} in {card:?}"
     );
-    assert_eq!(card.size.height, gpui_kit::px(391.5), "{card:?}");
+    assert_eq!(card.size.height, gpui_kit::px(415.5), "{card:?}");
 }
 
 #[gpui_kit::test]

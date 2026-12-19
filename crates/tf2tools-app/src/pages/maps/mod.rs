@@ -50,6 +50,7 @@ use crate::widgets::search::search_input;
 use crate::widgets::sectioned_grid::{Scroll, SectionLayout, SectionSpec, SectionedGrid};
 use crate::widgets::store_error::error_line;
 use crate::widgets::store_header::StoreHeader;
+use crate::widgets::tip::tip;
 use crate::widgets::{Named as _, labelled};
 use all_view::MapsAll;
 use gb_tab::GbMapsTab;
@@ -871,7 +872,19 @@ fn map_row(
                 )
                 .into_any_element()
         }
-        MapState::InGame => state_label(tr!("maps.badge.in_game")).into_any_element(),
+        // TF2 had this map already, so the row offers nothing; the tooltip says why.
+        MapState::InGame => {
+            let text = tr!("maps.badge.in_game");
+            div()
+                .id(ids::map_state(&map.name))
+                .aria_label(text.clone())
+                .test_support()
+                .text_sm()
+                .text_color(muted)
+                .child(text)
+                .tooltip(tip(ids::MAPS_STATE_TIP, tr!("maps.badge.in_game_tip")))
+                .into_any_element()
+        }
         MapState::Available | _ => {
             let this_one = running.filter(|r| r.name == map.name);
             let label = match this_one {

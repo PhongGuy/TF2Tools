@@ -40,7 +40,7 @@ const STORE: Page = Page::HudStore;
 /// The section keys, in section order.
 const KEYS: [&str; 2] = ["curated", "gamebanana"];
 /// The text under a GameBanana HUD card's 16:9 thumbnail, as the GameBanana tab draws it.
-const GB_TEXT_HEIGHT: Pixels = px(293.);
+const GB_TEXT_HEIGHT: Pixels = px(317.);
 
 /// What the sections were last built from, so a source's notify rebuilds only on a real change.
 #[derive(Default)]
@@ -109,7 +109,7 @@ impl EventEmitter<AllViewEvent> for AllView {}
 
 impl AllView {
     /// Needs `Services`. Builds `CuratedTab::for_all` and an undrawn `StoreGrid`
-    /// (GameBananaHuds, `image_card(px(293.))`, Most Liked) and starts both loading.
+    /// (GameBananaHuds, `image_card(px(317.))`, Most Liked) and starts both loading.
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let search = cx.new(|cx| {
             InputState::new(window, cx)

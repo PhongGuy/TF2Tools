@@ -204,6 +204,10 @@ demos_tf:
   keep_looking: "查找更早的录像"
   map: "地图"
   all: "全部"
+  info: "上传到 demos.tf 的比赛录像。下载后会保存为录像文件，可在 TF2 中观看。"
+  players: "玩家："
+  players_tip: "你在 logs.tf 页面追踪的玩家。选择一名即可只看其录像。"
+  players_hint: "在 logs.tf 页面追踪一名玩家，即可在此只看其录像。"
   column:
     date: "日期"
     title: "标题"
@@ -735,7 +739,8 @@ maps:
     no_match: "没有符合搜索的地图"
   badge:
     downloaded: "已在 TF2 中"
-    in_game: "已在 TF2 中"
+    in_game: "TF2 中已有"
+    in_game_tip: "TF2 中已有此地图。它不是 TF2Tools 添加的，TF2Tools 也不会移除它。"
     gone: "已不在 GameBanana 上"
     not_installed: "不在 TF2 中"
     update: "更新"
@@ -3202,6 +3207,9 @@ activity_log:
   clear_filters: "清除筛选"
   cleared: "日志已清除"
   details: "详情"
+  repeat:
+    count: "×%{count}"
+    oldest: "最早：%{time}"
   empty:
     title: "没有日志条目"
     hint: "使用 TF2Tools 时，活动会显示在这里"
