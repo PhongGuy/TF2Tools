@@ -113,8 +113,9 @@ pub(super) fn page_list(page: &DemosTfPage, cx: &mut Context<DemosTfPage>) -> Di
     scroll_beside(ids::DEMOS_TF_LIST_SCROLLBAR, &page.list, rows)
 }
 
-// The format Select, map Input and range picker, the tracked players' chips, then the column titles in the rows' widths. A narrow list wraps the toolbar
-// instead of squeezing it.
+// What the page is, then the format Select, map Input and range picker, the tracked players'
+// chips and the column titles in the rows' widths. A narrow list wraps the toolbar instead of
+// squeezing it.
 fn top(
     page: &DemosTfPage,
     fit: Fit,
@@ -139,19 +140,52 @@ fn top(
         .child(format)
         .child(map)
         .child(range_picker(&page.range_slider, cx.entity().downgrade()));
+    let info = labelled(
+        div()
+            .w_full()
+            .text_sm()
+            .text_color(cx.theme().muted_foreground),
+        ids::DEMOS_TF_INFO,
+        tr!("demos_tf.info"),
+    );
     v_flex()
         .w_full()
         .gap_2()
+        .child(info)
         .child(tools)
-        .when(!page.players.is_empty(), |el| {
-            el.child(chips(page, window, cx))
-        })
+        .child(chips(page, window, cx))
         .child(column_header(fit, cx))
         .into_any_element()
 }
 
-// All, then one chip per tracked player, the one the list keeps to selected.
+// "Players:", then All and one chip per tracked player, the one the list keeps to selected.
+// With nobody tracked a line saying where to add a player stands in for the chips.
 fn chips(page: &DemosTfPage, window: &mut Window, cx: &mut Context<DemosTfPage>) -> Div {
+    let muted = cx.theme().muted_foreground;
+    let title = tr!("demos_tf.players");
+    let label = div()
+        .id(ids::DEMOS_TF_PLAYERS_LABEL)
+        .aria_label(title.clone())
+        .test_support()
+        .text_sm()
+        .font_weight(FontWeight::MEDIUM)
+        .text_color(muted)
+        .child(title);
+    if page.players.is_empty() {
+        // The hint takes the row's remaining width, so a long translation wraps under itself.
+        return h_flex()
+            .w_full()
+            .gap_2()
+            .items_start()
+            .child(label.flex_none())
+            .child(labelled(
+                div().flex_1().min_w_0().text_sm().text_color(muted),
+                ids::DEMOS_TF_PLAYERS_HINT,
+                tr!("demos_tf.players_hint"),
+            ));
+    }
+    let row = h_flex().flex_wrap().gap_2().items_center();
+    let label = label.tooltip(tip(ids::DEMOS_TF_TIP, tr!("demos_tf.players_tip")));
     let active = page.player();
     let all = filter_badge(
         ids::DEMOS_TF_ALL,
@@ -161,7 +195,7 @@ fn chips(page: &DemosTfPage, window: &mut Window, cx: &mut Context<DemosTfPage>)
         cx,
     )
     .on_click(cx.listener(|page, _, _, cx| page.select_player(None, cx)));
-    let mut row = h_flex().flex_wrap().gap_2().child(all);
+    let mut row = row.child(label).child(all);
     for player in &page.players {
         let id = player.steam_id();
         let chip = filter_badge(

@@ -205,6 +205,10 @@ demos_tf:
   keep_looking: "Ältere Demos durchsuchen"
   map: "Karte"
   all: "Alle"
+  info: "Auf demos.tf hochgeladene Matches. Ein Download speichert eine Demo-Datei, die du in TF2 ansehen kannst."
+  players: "Spieler:"
+  players_tip: "Spieler, die du auf der Seite logs.tf verfolgst. Wähle einen, um nur seine Demos zu sehen."
+  players_hint: "Verfolge einen Spieler auf der Seite logs.tf, um hier nur seine Demos zu sehen."
   column:
     date: "Datum"
     title: "Titel"
@@ -736,7 +740,8 @@ maps:
     no_match: "Keine Karten passen zu deiner Suche"
   badge:
     downloaded: "In TF2"
-    in_game: "In TF2"
+    in_game: "Bereits in TF2"
+    in_game_tip: "TF2 hat diese Karte bereits. TF2Tools hat sie nicht hinzugefügt und wird sie nicht entfernen."
     gone: "Nicht mehr auf GameBanana"
     not_installed: "Nicht in TF2"
     update: "Update"
@@ -3203,6 +3208,9 @@ activity_log:
   clear_filters: "Filter zurücksetzen"
   cleared: "Logs gelöscht"
   details: "Details"
+  repeat:
+    count: "×%{count}"
+    oldest: "Ältester: %{time}"
   empty:
     title: "Keine Logs gefunden"
     hint: "Hier erscheinen Aktivitäten, während du TF2Tools nutzt"
