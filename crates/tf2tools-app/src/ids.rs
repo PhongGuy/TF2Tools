@@ -965,6 +965,8 @@ pub const LOGS_ERROR: &str = "logs-error";
 pub const LOGS_RETRY: &str = "logs-retry";
 /// The list's last item, labelled "Load more", or "Loading..." while a page loads.
 pub const LOGS_MORE: &str = "logs-more";
+/// The tooltip over a card's repeat count, labelled with when its oldest row was written.
+pub const LOGS_COUNT_TIP: &str = "logs-count-tip";
 /// The Addons page's "TF2 not found" warning, present only without a TF2 install.
 pub const ADDONS_NO_TF2: &str = "addons-no-tf2";
 /// The Addons page's count line under the title.
@@ -1469,6 +1471,11 @@ pub fn log_action(id: i64) -> ElementId {
 /// A row's message: "log-message:<id>".
 pub fn log_message(id: i64) -> ElementId {
     keyed("log-message", &id.to_string())
+}
+
+/// How many repeated rows a card stands for, on its newest row's id: "log-count:<id>".
+pub fn log_count(id: i64) -> ElementId {
+    keyed("log-count", &id.to_string())
 }
 
 /// A row's "Details" toggle: "log-details-toggle:<id>".
@@ -3754,10 +3761,13 @@ pub fn map_remove(name: &str) -> ElementId {
     keyed("map-remove", name)
 }
 
-/// A row's state, labelled "In TF2": "map-state:<name>".
+/// A row's state, labelled "In TF2" or "Already in TF2": "map-state:<name>".
 pub fn map_state(name: &str) -> ElementId {
     keyed("map-state", name)
 }
+
+/// The tooltip on a map TF2 already had, saying TF2Tools leaves it alone.
+pub const MAPS_STATE_TIP: &str = "maps-state-tip";
 
 /// A GameBanana add-on tab's Favorites toggle: "addon-favorites-filter:<section>".
 pub fn addon_favorites_filter(section: &str) -> ElementId {

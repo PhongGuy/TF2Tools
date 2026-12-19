@@ -742,7 +742,8 @@ maps:
     no_match: "Aucune carte ne correspond à votre recherche"
   badge:
     downloaded: "Dans TF2"
-    in_game: "Dans TF2"
+    in_game: "Déjà dans TF2"
+    in_game_tip: "TF2 contient déjà cette carte. TF2Tools ne l'a pas ajoutée et ne la retirera pas."
     gone: "Retirée de GameBanana"
     not_installed: "Pas dans TF2"
     update: "Mise à jour"
@@ -3209,6 +3210,9 @@ activity_log:
   clear_filters: "Effacer les filtres"
   cleared: "Journal effacé"
   details: "Détails"
+  repeat:
+    count: "×%{count}"
+    oldest: "Le plus ancien\u00A0: %{time}"
   empty:
     title: "Aucune entrée trouvée"
     hint: "L'activité apparaîtra ici à mesure que vous utilisez TF2Tools"

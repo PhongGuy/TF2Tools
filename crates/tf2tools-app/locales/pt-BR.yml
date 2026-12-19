@@ -741,7 +741,8 @@ maps:
     no_match: "Nenhum mapa corresponde à sua busca"
   badge:
     downloaded: "No TF2"
-    in_game: "No TF2"
+    in_game: "Já no TF2"
+    in_game_tip: "O TF2 já tem este mapa. O TF2Tools não o adicionou e não vai removê-lo."
     gone: "Não está mais no GameBanana"
     not_installed: "Não está no TF2"
     update: "Atualização"
@@ -3208,6 +3209,9 @@ activity_log:
   clear_filters: "Limpar filtros"
   cleared: "Registros limpos"
   details: "Detalhes"
+  repeat:
+    count: "×%{count}"
+    oldest: "Mais antigo: %{time}"
   empty:
     title: "Nenhum registro encontrado"
     hint: "As atividades aparecem aqui conforme você usa o TF2Tools"
