@@ -296,7 +296,10 @@ fn the_page_says_what_it_is_and_labels_the_player_chips(cx: &mut TestAppContext)
     wait_ids(cx, &d.page, &[5]);
     assert_eq!(
         support::label_of(cx, d.s.win, ids::DEMOS_TF_INFO).as_deref(),
-        Some("Matches recorded and uploaded to demos.tf. Download a demo to watch it in TF2.")
+        Some(
+            "Matches recorded and uploaded to demos.tf. Download one to save a demo file you \
+             can watch in TF2."
+        )
     );
     assert_eq!(
         support::label_of(cx, d.s.win, ids::DEMOS_TF_PLAYERS_LABEL).as_deref(),

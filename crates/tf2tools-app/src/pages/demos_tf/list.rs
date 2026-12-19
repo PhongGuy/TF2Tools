@@ -171,14 +171,20 @@ fn chips(page: &DemosTfPage, window: &mut Window, cx: &mut Context<DemosTfPage>)
         .font_weight(FontWeight::MEDIUM)
         .text_color(muted)
         .child(title);
-    let row = h_flex().flex_wrap().gap_2().items_center();
     if page.players.is_empty() {
-        return row.child(label).child(labelled(
-            div().text_sm().text_color(muted),
-            ids::DEMOS_TF_PLAYERS_HINT,
-            tr!("demos_tf.players_hint"),
-        ));
+        // The hint takes the row's remaining width, so a long translation wraps under itself.
+        return h_flex()
+            .w_full()
+            .gap_2()
+            .items_start()
+            .child(label.flex_none())
+            .child(labelled(
+                div().flex_1().min_w_0().text_sm().text_color(muted),
+                ids::DEMOS_TF_PLAYERS_HINT,
+                tr!("demos_tf.players_hint"),
+            ));
     }
+    let row = h_flex().flex_wrap().gap_2().items_center();
     let label = label.tooltip(tip(ids::DEMOS_TF_TIP, tr!("demos_tf.players_tip")));
     let active = page.player();
     let all = filter_badge(

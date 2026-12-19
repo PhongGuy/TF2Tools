@@ -34,6 +34,29 @@ fn the_german_toolbar_fits_an_800_px_window(cx: &mut TestAppContext) {
     }
 }
 
+// The introduction and the no-players line are sentences, so they wrap inside the narrowest
+// window instead of running past its edge.
+#[gpui_kit::test]
+fn the_german_introduction_and_player_hint_wrap_inside_an_800_px_window(cx: &mut TestAppContext) {
+    let _guard = LocaleGuard::switch("de");
+    let (env, server) = (support::env(), support::StoreServer::start());
+    mount_first(&server, b"[]".to_vec());
+    let d = demos_tf_shell(cx, &env, &server.uri(), &[]);
+    wait_end(cx, &d.page);
+    cx.simulate_window_resize(d.s.win, size(px(800.), px(600.)));
+    support::settle(cx, d.s.win);
+    let page = support::bounds_of(cx, d.s.win, ids::page(Page::DemosTf)).unwrap();
+    for id in [ids::DEMOS_TF_INFO, ids::DEMOS_TF_PLAYERS_HINT] {
+        let text = support::label_of(cx, d.s.win, id).unwrap();
+        assert!(
+            !text.starts_with("Matches") && !text.starts_with("Track"),
+            "{id} not translated: {text}"
+        );
+        let part = support::bounds_of(cx, d.s.win, id).unwrap();
+        assert!(inside(part, page), "{id} at {part:?} leaves {page:?}");
+    }
+}
+
 // The page is kept across a switch, so its format Select's "any" row retitles in place.
 #[gpui_kit::test]
 fn the_kept_format_select_follows_a_language_switch(cx: &mut TestAppContext) {
