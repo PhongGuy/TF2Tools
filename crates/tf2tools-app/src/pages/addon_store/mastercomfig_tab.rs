@@ -11,8 +11,8 @@ use gpui_kit::component::{
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, Context, Entity, EventEmitter, FontWeight, HighlightStyle,
-    InteractiveElement as _, InteractiveText, IntoElement, ParentElement as _, Pixels, Render,
+    AnyElement, App, Context, Entity, EventEmitter, HighlightStyle, InteractiveElement as _,
+    InteractiveText, IntoElement, ParentElement as _, Pixels, Render,
     StatefulInteractiveElement as _, Styled as _, StyledText, Subscription, Task,
     TestSupportExt as _, UnderlineStyle, WeakEntity, Window, div, px, transparent_black,
 };
@@ -36,15 +36,15 @@ use crate::sync::sync_hub;
 use crate::widgets::card_grid::{SHELL_CHROME_WIDTH, columns_for_store, stretch_rows};
 use crate::widgets::store_error::store_error_line;
 use crate::widgets::store_header::StoreHeader;
-use crate::widgets::{clamp_lines, labelled};
+use crate::widgets::{card_title, clamp_lines};
 
 /// v5's placeholder cards while the store loads or a sync fills it.
 const SKELETON_CARDS: usize = 6;
 
-/// A card's height in All: py-6 and the 1 px borders, the 16 px name row and pb-2, gap-6, two
+/// A card's height in All: py-6 and the 1 px borders, two 20 px name lines and pb-2, gap-6, two
 /// 22.5 px description lines with the 16 px size row (mt-2) and pb-2, gap-6, then the 32 px
 /// footer button.
-pub const MC_CARD_HEIGHT: Pixels = px(50. + 16. + 8. + 24. + 45. + 8. + 16. + 8. + 24. + 32.);
+pub const MC_CARD_HEIGHT: Pixels = px(50. + 40. + 8. + 24. + 45. + 8. + 16. + 8. + 24. + 32.);
 
 /// The mastercomfig source. It reloads when TF2's state changes or an addon sync ends.
 pub struct MastercomfigTab {
@@ -630,13 +630,10 @@ fn addon_card(
                             .flex_1()
                             .items_center()
                             .gap_1p5()
-                            .child(labelled(
-                                div()
-                                    .truncate()
-                                    .line_height(px(16.))
-                                    .font_weight(FontWeight::SEMIBOLD),
+                            .child(card_title(
                                 ids::store_card_name(KIND, &id),
                                 item.name().to_owned(),
+                                px(20.),
                             ))
                             .children((state == AddonState::Installed).then(|| {
                                 div()
@@ -650,12 +647,12 @@ fn addon_card(
                                     )
                             })),
                     )
-                    // The star closes the name row, top right. Its slot is the name line's
-                    // 16 px and the button overflows it evenly, so the row keeps v5's height.
+                    // The star closes the name row, top right. Its slot is one name line's
+                    // 20 px and the button overflows it evenly, so it adds no height.
                     .child(
                         div()
                             .flex_none()
-                            .h(px(16.))
+                            .h(px(20.))
                             .flex()
                             .items_center()
                             .child(star),

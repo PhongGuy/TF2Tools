@@ -42,16 +42,17 @@ use crate::widgets::Named as _;
 use crate::widgets::card_grid::{
     CardGrid, SHELL_CHROME_WIDTH, columns_for_store, fill_unless_grid,
 };
-use crate::widgets::labelled;
 use crate::widgets::search::search_input;
 use crate::widgets::store_error::store_error_line;
 use crate::widgets::store_header::StoreHeader;
+use crate::widgets::{card_title, labelled};
 
 const KIND: StoreKind = StoreKind::CuratedHuds;
 /// v5's placeholder count while the store loads or a sync fills it.
 const SKELETON_CARDS: usize = 8;
-/// The gap-6 body of name block, flags and button under a card's 16:9 screenshot.
-const CARD_TEXT_HEIGHT: Pixels = px(243.);
+/// The gap-6 body of name block (two name lines), flags and button under a card's 16:9
+/// screenshot.
+const CARD_TEXT_HEIGHT: Pixels = px(267.);
 /// v5 shows at most this many flags on a card.
 const CARD_FLAGS: usize = 4;
 /// The flags wrap onto at most this many rows; a flag past them is hidden whole.
@@ -917,13 +918,10 @@ fn curated_card(
                                 .child(
                                     h_flex()
                                         .gap_1()
-                                        .child(labelled(
-                                            div()
-                                                .truncate()
-                                                .line_height(px(24.))
-                                                .font_weight(FontWeight::SEMIBOLD),
+                                        .child(card_title(
                                             ids::store_card_name(KIND, &id),
                                             hud.name.clone(),
+                                            px(24.),
                                         ))
                                         .children(downloaded.then(|| {
                                             Icon::new(IconName::CircleCheck)

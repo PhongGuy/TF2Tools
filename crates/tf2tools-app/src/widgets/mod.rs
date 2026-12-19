@@ -36,6 +36,26 @@ pub fn clamp_lines<E: Styled>(el: E, lines: usize) -> E {
     el.line_clamp(lines).text_ellipsis()
 }
 
+/// A card's name under `id`: semibold on at most two `line_height` lines, then an ellipsis,
+/// with the whole name as its label and in a tooltip, since a cut name reads nowhere else.
+pub(crate) fn card_title(
+    id: impl Into<ElementId>,
+    name: impl Into<SharedString>,
+    line_height: Pixels,
+) -> impl IntoElement {
+    let name = name.into();
+    clamp_lines(gpui_kit::div(), 2)
+        .id(id)
+        .aria_label(name.clone())
+        .test_support()
+        .min_w_0()
+        .overflow_hidden()
+        .line_height(line_height)
+        .font_weight(FontWeight::SEMIBOLD)
+        .tooltip(tip::tip(crate::ids::CARD_NAME_TIP, name.clone()))
+        .child(name)
+}
+
 /// Gives an icon-only button its words: the tooltip a player sees on hover and the name a
 /// screen reader and the pilot read, kept the same so the two never drift apart.
 pub(crate) trait Named {

@@ -836,7 +836,7 @@ fn the_gamebanana_card_body_pads_24_px(cx: &mut TestAppContext) {
         likes.bottom() + gpui_kit::px(8.) <= button.top(),
         "{likes:?} crowds {button:?}"
     );
-    assert_eq!(card.size.height, gpui_kit::px(441.5), "{card:?}");
+    assert_eq!(card.size.height, gpui_kit::px(465.5), "{card:?}");
 }
 
 #[gpui_kit::test]
@@ -905,7 +905,7 @@ fn three_long_tags_wrap_onto_three_rows_like_v5(cx: &mut TestAppContext) {
         likes.bottom() + gpui_kit::px(32.) <= button.top(),
         "{likes:?} crowds {button:?}"
     );
-    assert_eq!(card.size.height, gpui_kit::px(441.5), "{card:?}");
+    assert_eq!(card.size.height, gpui_kit::px(465.5), "{card:?}");
 }
 
 /// FlawHUD (7) tagged with three resolutions around one ordinary tag; on the GameBanana tab.
@@ -985,7 +985,7 @@ fn a_card_lists_its_resolutions_on_one_line_and_not_as_chips(cx: &mut TestAppCon
         likes.bottom() + gpui_kit::px(8.) <= button.top(),
         "{likes:?} crowds {button:?}"
     );
-    assert_eq!(card.size.height, gpui_kit::px(441.5), "{card:?}");
+    assert_eq!(card.size.height, gpui_kit::px(465.5), "{card:?}");
 }
 
 #[gpui_kit::test]

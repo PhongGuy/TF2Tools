@@ -8,7 +8,7 @@ use gpui_kit::component::spinner::Spinner;
 use gpui_kit::component::tag::Tag;
 use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, Size, h_flex, v_flex};
 use gpui_kit::{
-    AnyElement, App, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _,
+    AnyElement, App, InteractiveElement as _, IntoElement, ParentElement as _,
     StatefulInteractiveElement as _, Styled as _, TestSupportExt as _, WeakEntity, Window, div, px,
     transparent_black,
 };
@@ -25,7 +25,7 @@ use crate::pages::common::{badge_rows, card_frame, card_top_radius, tag_badge, t
 use crate::store_detail::OnTag;
 use crate::store_download::{card_hold, download_button_held};
 use crate::store_preview::play_preview;
-use crate::widgets::labelled;
+use crate::widgets::card_title;
 
 /// v5 shows at most this many tags beside the category badge.
 const CARD_TAGS: usize = 3;
@@ -160,13 +160,10 @@ pub(super) fn sound_card(
                                     h_flex()
                                         .min_w_0()
                                         .gap_1()
-                                        .child(labelled(
-                                            div()
-                                                .truncate()
-                                                .line_height(px(24.))
-                                                .font_weight(FontWeight::SEMIBOLD),
+                                        .child(card_title(
                                             ids::store_card_name(StoreKind::Sounds, &card.id),
                                             card.name.clone(),
+                                            px(24.),
                                         ))
                                         .children(whole.then(|| {
                                             Icon::new(IconName::CircleCheck)

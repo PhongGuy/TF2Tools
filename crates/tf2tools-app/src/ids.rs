@@ -1514,6 +1514,14 @@ pub fn addon_check(name: &AddonName) -> ElementId {
     keyed(ADDON_CHECK, name.as_str())
 }
 
+/// A library add-on card's name: "addon-name:<asset>", labelled with the whole name.
+pub fn addon_name(name: &AddonName) -> ElementId {
+    keyed("addon-name", name.as_str())
+}
+
+/// The tooltip naming a card's item in full, over a name its card may cut.
+pub const CARD_NAME_TIP: &str = "card-name-tip";
+
 /// A card's release tag badge: "addon-tag:<asset>".
 pub fn addon_tag(name: &AddonName) -> ElementId {
     keyed(ADDON_TAG, name.as_str())

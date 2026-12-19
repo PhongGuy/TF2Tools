@@ -36,8 +36,8 @@ use card::{CardState, sound_card};
 use model::{Category, LibraryMark};
 
 const KIND: StoreKind = StoreKind::Sounds;
-/// The sound card's height: its header, name row, two badge rows, stats and button.
-const CARD_HEIGHT: f32 = 326.;
+/// The sound card's height: its header, two name lines, two badge rows, stats and button.
+const CARD_HEIGHT: f32 = 350.;
 
 /// The Sound Store. Search, sort, count and paging belong to the grid, which this page lays out
 /// in v5's rows around the sync banner and category pills; its previews play through the app's
