@@ -52,16 +52,24 @@ fn assert_two_lines(
     assert_eq!(short_name.size.height, px(line), "{short_name:?}");
     let long_card = bounds(cx, win, long.0);
     let short_card = bounds(cx, win, short.0);
-    assert_eq!(long_card.size.height, short_card.size.height);
+    assert_eq!(
+        long_card.size.height, short_card.size.height,
+        "{long_card:?} beside {short_card:?}"
+    );
     assert!(
         long_name.right() <= long_card.right() - px(24.),
         "{long_name:?} leaves {long_card:?}"
     );
     assert_eq!(
         support::label_of(cx, win, long.1.clone()).as_deref(),
-        Some(LONG)
+        Some(LONG),
+        "the label is the whole name"
     );
-    assert_eq!(tip_of(cx, win, long.1).as_deref(), Some(LONG));
+    assert_eq!(
+        tip_of(cx, win, long.1).as_deref(),
+        Some(LONG),
+        "the tooltip is the whole name"
+    );
 }
 
 fn rename(env: &support::Env, table: &str, key: &str, id: i64) {
