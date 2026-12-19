@@ -3900,6 +3900,12 @@ pub const DEMOS_TF_FORMAT: &str = "demos-tf-format";
 
 /// The Demos.tf toolbar's map Input wrapper.
 pub const DEMOS_TF_MAP: &str = "demos-tf-map";
+/// The Demos.tf page's one-line introduction above the filters.
+pub const DEMOS_TF_INFO: &str = "demos-tf-info";
+/// The "Players:" label in front of the Demos.tf player chips.
+pub const DEMOS_TF_PLAYERS_LABEL: &str = "demos-tf-players-label";
+/// The line beside "Players:" while no player is tracked, saying where to add one.
+pub const DEMOS_TF_PLAYERS_HINT: &str = "demos-tf-players-hint";
 /// The Demos.tf "All" chip, selected while no tracked player filters the list.
 pub const DEMOS_TF_ALL: &str = "demos-tf-all";
 

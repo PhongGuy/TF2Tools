@@ -286,6 +286,61 @@ fn a_player_tracked_on_logs_tf_shows_up_on_return(cx: &mut TestAppContext) {
     });
 }
 
+#[gpui_kit::test]
+fn the_page_says_what_it_is_and_labels_the_player_chips(cx: &mut TestAppContext) {
+    use gpui_kit::test::TestWindowExt as _;
+    let (env, server) = (support::env(), support::StoreServer::start());
+    mount_first(&server, list_body(&server.uri(), &[demo(5)]));
+    mount_before(&server, 5, 200, b"[]".to_vec());
+    let d = demos_tf_shell(cx, &env, &server.uri(), &[(ARIE, "Arie")]);
+    wait_ids(cx, &d.page, &[5]);
+    assert_eq!(
+        support::label_of(cx, d.s.win, ids::DEMOS_TF_INFO).as_deref(),
+        Some("Matches recorded and uploaded to demos.tf. Download a demo to watch it in TF2.")
+    );
+    assert_eq!(
+        support::label_of(cx, d.s.win, ids::DEMOS_TF_PLAYERS_LABEL).as_deref(),
+        Some("Players:")
+    );
+    assert!(!support::present(cx, d.s.win, ids::DEMOS_TF_PLAYERS_HINT));
+    // The introduction leads the page and the label stands in front of the chips' row.
+    let info = support::bounds_of(cx, d.s.win, ids::DEMOS_TF_INFO).unwrap();
+    let format = support::bounds_of(cx, d.s.win, ids::DEMOS_TF_FORMAT).unwrap();
+    let label = support::bounds_of(cx, d.s.win, ids::DEMOS_TF_PLAYERS_LABEL).unwrap();
+    let all = support::bounds_of(cx, d.s.win, ids::DEMOS_TF_ALL).unwrap();
+    assert!(info.bottom() <= format.top(), "{info:?} {format:?}");
+    assert!(label.right() <= all.left(), "{label:?} {all:?}");
+    assert!(
+        label.top() < all.bottom() && all.top() < label.bottom(),
+        "{label:?} {all:?}"
+    );
+    cx.update_window(d.s.win, |_, w, cx| w.hover(ids::DEMOS_TF_PLAYERS_LABEL, cx))
+        .unwrap();
+    support::settle(cx, d.s.win);
+    cx.executor()
+        .advance_clock(std::time::Duration::from_millis(800));
+    support::settle(cx, d.s.win);
+    assert_eq!(
+        support::label_of(cx, d.s.win, ids::DEMOS_TF_TIP).as_deref(),
+        Some("Players you track on the logs.tf page. Pick one to see only their demos.")
+    );
+}
+
+#[gpui_kit::test]
+fn without_tracked_players_the_page_says_where_to_add_one(cx: &mut TestAppContext) {
+    let (_env, _server, d) = one_demo(cx);
+    assert!(support::present(cx, d.s.win, ids::DEMOS_TF_INFO));
+    assert_eq!(
+        support::label_of(cx, d.s.win, ids::DEMOS_TF_PLAYERS_LABEL).as_deref(),
+        Some("Players:")
+    );
+    assert_eq!(
+        support::label_of(cx, d.s.win, ids::DEMOS_TF_PLAYERS_HINT).as_deref(),
+        Some("Track a player on the logs.tf page to see only their demos here.")
+    );
+    assert!(!support::present(cx, d.s.win, ids::DEMOS_TF_ALL));
+}
+
 // The toolbar's format Select and map Input stand 36 px tall, as every other page's controls.
 #[gpui_kit::test]
 fn the_toolbar_controls_are_the_standard_height(cx: &mut TestAppContext) {
