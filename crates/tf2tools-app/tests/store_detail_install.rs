@@ -97,7 +97,10 @@ fn open(
     support::wait_real(cx, "the library lookup", |cx| {
         cx.update(|cx| d.read(cx).hud_checked())
     });
-    assert!(support::present(cx, s.win, ids::STORE_DETAIL));
+    assert!(
+        support::present(cx, s.win, ids::STORE_DETAIL),
+        "opening an item should show the store detail dialog"
+    );
     d
 }
 
