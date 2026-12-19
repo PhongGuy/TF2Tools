@@ -3180,6 +3180,9 @@ activity_log:
   clear_filters: "Clear filters"
   cleared: "Logs cleared"
   details: "Details"
+  repeat:
+    count: "×%{count}"
+    oldest: "Oldest: %{time}"
   empty:
     title: "No log entries found"
     hint: "Activity will appear here as you use TF2Tools"

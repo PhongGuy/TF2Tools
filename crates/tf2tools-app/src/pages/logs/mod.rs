@@ -35,9 +35,10 @@ use crate::widgets::label_option::LabelOption;
 use crate::widgets::labelled;
 use crate::widgets::scroll::{scroll_area, scroll_beside};
 use crate::widgets::store_error::error_line;
+use crate::widgets::tip::tip;
 use model::{
-    CATEGORIES, LEVELS, PAGE_SIZE, action_label, category_label, category_options, level_label,
-    level_options, relative_time,
+    CATEGORIES, Fold, LEVELS, PAGE_SIZE, action_label, category_label, category_options, fold_runs,
+    level_label, level_options, relative_time, same_event,
 };
 
 /// Tailwind green-500 and red-500, v5's info and error level icons.
@@ -50,6 +51,9 @@ type Labels = Entity<SelectState<Vec<LabelOption>>>;
 /// keeping its filters and open rows.
 pub struct LogsPage {
     entries: Vec<LogEntry>,
+    /// The cards shown: each run of equal rows in `entries` as one. The stored rows and the
+    /// paging stay unfolded.
+    folds: Vec<Fold>,
     category: Option<&'static str>,
     level: Option<LogLevel>,
     loaded: bool,
@@ -108,6 +112,7 @@ impl LogsPage {
         ];
         let mut page = Self {
             entries: Vec::new(),
+            folds: Vec::new(),
             category: None,
             level: None,
             loaded: false,
@@ -133,9 +138,14 @@ impl LogsPage {
         self.loaded
     }
 
-    /// The rows shown, newest first.
+    /// The rows loaded, newest first; repeats among them share one card.
     pub fn entries(&self) -> &[LogEntry] {
         &self.entries
+    }
+
+    /// The cards shown, each a run of equal rows in `entries`.
+    pub fn folds(&self) -> &[Fold] {
+        &self.folds
     }
 
     pub fn category(&self) -> Option<&'static str> {
@@ -219,12 +229,14 @@ impl LogsPage {
                 page.loading_more = false;
                 match loaded {
                     Ok(rows) => {
-                        // The new rows (and a new More item if this page was full) replace
-                        // the old More item, keeping the measured rows and the scroll.
-                        let old = page.entries.len();
+                        // The new cards (and a new More item if this page was full) replace
+                        // the old More item, keeping the measured cards and the scroll. Rows
+                        // that continue the last card's run only raise its count.
+                        let old = page.folds.len();
                         page.has_more = rows.len() == PAGE_SIZE as usize;
-                        let added = rows.len() + usize::from(page.has_more);
                         page.entries.extend(rows);
+                        fold_runs(&mut page.folds, &page.entries, same_event);
+                        let added = page.folds.len() - old + usize::from(page.has_more);
                         page.list.splice(old..old + 1, added);
                     }
                     Err(err) => {
@@ -342,8 +354,10 @@ impl LogsPage {
                         page.error = Some(phrase);
                     }
                 }
+                page.folds.clear();
+                fold_runs(&mut page.folds, &page.entries, same_event);
                 page.list
-                    .reset(page.entries.len() + usize::from(page.has_more));
+                    .reset(page.folds.len() + usize::from(page.has_more));
                 page.loaded = true;
                 page.landed = true;
                 cx.notify();
@@ -455,12 +469,18 @@ impl LogsPage {
                     return div().into_any_element();
                 };
                 let page = page.read(cx);
-                match page.entries.get(ix).cloned() {
-                    Some(entry) => {
+                // A card draws its run's newest row and names the oldest in its count's tip.
+                let fold = page.folds.get(ix).copied();
+                let run = fold.and_then(|f| page.entries.get(f.start..f.start + f.count));
+                match run.and_then(|run| Some((run.first()?.clone(), run.last()?.clone()))) {
+                    Some((entry, oldest)) => {
                         let expanded = page.expanded.get(&entry.id()).cloned();
-                        card(&entry, ix, expanded, now, this.clone(), cx)
+                        let repeats = fold
+                            .filter(|f| f.count > 1)
+                            .map(|f| (f.count, relative_time(oldest.timestamp(), now)));
+                        card(&entry, ix, repeats, expanded, now, this.clone(), cx)
                     }
-                    None if page.has_more && ix == page.entries.len() => {
+                    None if page.has_more && ix == page.folds.len() => {
                         more_row(page.loading_more, this.clone())
                     }
                     None => div().into_any_element(),
@@ -547,12 +567,31 @@ fn details(
         })
 }
 
+// How many equal rows a card stands for, muted beside its action; hovering it tells when the
+// oldest of them was written.
+fn repeat_count(id: i64, count: usize, oldest: String, cx: &App) -> impl IntoElement {
+    let text = tr!("activity_log.repeat.count", count = count);
+    div()
+        .id(ids::log_count(id))
+        .aria_label(text.clone())
+        .test_support()
+        .flex_none()
+        .text_xs()
+        .text_color(cx.theme().muted_foreground)
+        .tooltip(tip(
+            ids::LOGS_COUNT_TIP,
+            tr!("activity_log.repeat.oldest", time = oldest),
+        ))
+        .child(text)
+}
+
 // One row as v5 draws it: the level icon, then the time, category badge and action over
 // the message and any details. The list has no gap, so each card carries its own bottom
-// spacing.
+// spacing. `repeats` is how many rows the card stands for and the oldest one's time.
 fn card(
     entry: &LogEntry,
     ix: usize,
+    repeats: Option<(usize, String)>,
     expanded: Option<ScrollHandle>,
     now: DateTime<Utc>,
     page: WeakEntity<LogsPage>,
@@ -626,7 +665,10 @@ fn card(
                                     div().text_sm().font_weight(FontWeight::MEDIUM),
                                     ids::log_action(id),
                                     action_label(entry.action()),
-                                )),
+                                ))
+                                .when_some(repeats, |el, (count, oldest)| {
+                                    el.child(repeat_count(id, count, oldest, cx))
+                                }),
                         )
                         .child(labelled(
                             div().text_sm().text_color(theme.muted_foreground),

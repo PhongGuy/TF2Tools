@@ -1,9 +1,9 @@
-//! The Activity Log page's pure parts: the filter options, the page size and v5's
-//! relative time and level texts.
+//! The Activity Log page's pure parts: the filter options, the page size, the folding of
+//! repeated rows and v5's relative time and level texts.
 
 use chrono::{DateTime, Utc};
 use gpui_kit::SharedString;
-use tf2tools_core::LogLevel;
+use tf2tools_core::{LogEntry, LogLevel};
 
 use crate::i18n::{plural, tr};
 use crate::ids;
@@ -11,6 +11,38 @@ use crate::widgets::label_option::LabelOption;
 
 /// Rows fetched per query; the next page's `before` is the last row's id.
 pub const PAGE_SIZE: u32 = 100;
+
+/// A run of equal rows shown as one card: `count` rows from `start`, the newest of them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Fold {
+    pub start: usize,
+    pub count: usize,
+}
+
+/// Folds the rows of `rows` that `folds` does not cover yet: a row that is the `same` as the
+/// one before it joins that row's fold, any other starts its own. Called again after a page is
+/// appended, a run that continues into it grows the last fold instead of starting a new one.
+pub fn fold_runs<T>(folds: &mut Vec<Fold>, rows: &[T], same: impl Fn(&T, &T) -> bool) {
+    let covered = folds.last().map_or(0, |fold| fold.start + fold.count);
+    for ix in covered..rows.len() {
+        match folds.last_mut() {
+            Some(fold) if same(&rows[ix - 1], &rows[ix]) => fold.count += 1,
+            _ => folds.push(Fold {
+                start: ix,
+                count: 1,
+            }),
+        }
+    }
+}
+
+/// Whether two rows read the same in everything but their id and time.
+pub fn same_event(a: &LogEntry, b: &LogEntry) -> bool {
+    a.level() == b.level()
+        && a.category() == b.category()
+        && a.action() == b.action()
+        && a.message() == b.message()
+        && a.details() == b.details()
+}
 
 /// The category select: English label (the row's value and id), then the filter (`None` is
 /// every category). v5's order, then Profiles and Addons.
