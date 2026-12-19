@@ -255,3 +255,110 @@ fn clamped_text_ends_with_an_ellipsis() {
         text.text_overflow
     );
 }
+
+fn section_keys(cx: &mut TestAppContext, view: &Entity<AllView>) -> Vec<String> {
+    cx.update(|cx| {
+        let sections = view.read(cx).grid().sections();
+        sections.iter().map(|s| s.key.to_string()).collect()
+    })
+}
+
+fn gb_ids(cx: &mut TestAppContext, view: &Entity<AllView>) -> Vec<u64> {
+    cx.update(|cx| {
+        let tab = view.read(cx).gamebanana().read(cx);
+        tab.cards().iter().map(|c| c.card.id.get()).collect()
+    })
+}
+
+// All's Favorites toggle sits right of the search, lists only the starred add-ons of each
+// source, and works with the search: a source the two leave empty loses its section.
+#[gpui_kit::test]
+fn favorites_narrows_each_section_and_hides_an_empty_one(cx: &mut TestAppContext) {
+    use tf2tools_app::favorites::Favorites;
+    let (env, server) = (support::env(), support::StoreServer::start());
+    let (win, view) = open(cx, &env, &server, |env| {
+        seed_gb_addons(env, &[(1, "skins", None, 1), (2, "skins", None, 2)]);
+        mark_synced(env, &["skins", "effects", "guis", "textures", "gamefiles"]);
+        crate::store_favorites::star_row(env, "addons", "addon", LOW, "Bravo");
+        support::addons::sql(
+            env,
+            "INSERT INTO store_favorites (kind, source, item_key, name, section, added_at)
+             VALUES ('addons', 'gb', '2', 'Addon 2', 'skins', 1)",
+        );
+    });
+    support::wait_real(cx, "the favorites", |cx| {
+        cx.update(|cx| Favorites::global(cx).is_some_and(|f| f.read(cx).is_loaded()))
+    });
+    let toggle = ids::store_all_favorites(STORE);
+    let search_box = support::bounds_of(cx, win, ids::STORE_SEARCH).unwrap();
+    let button = support::bounds_of(cx, win, toggle.clone()).expect("the Favorites toggle");
+    assert_eq!(button.left() - search_box.right(), gpui_kit::px(8.));
+    assert_eq!(button.center().y, search_box.center().y);
+
+    support::click_id(cx, win, toggle.clone());
+    assert!(cx.update(|cx| view.read(cx).favorites_only()));
+    support::wait_real(cx, "both sections narrowed", |cx| {
+        count(cx, win, "mastercomfig").as_deref() == Some("1")
+            && count(cx, win, "gamebanana").as_deref() == Some("1")
+    });
+    assert_eq!(gb_ids(cx, &view), [2]);
+    let addon = |asset: &str| {
+        tf2tools_core::StoreItemId::Addon(tf2tools_core::AddonName::new(asset).unwrap())
+    };
+    let kind = tf2tools_core::StoreKind::Addons;
+    assert!(support::present(
+        cx,
+        win,
+        ids::store_card(kind, &addon(LOW))
+    ));
+    assert!(!support::present(
+        cx,
+        win,
+        ids::store_card(kind, &addon(FLAT))
+    ));
+    assert_eq!(section_keys(cx, &view), ["mastercomfig", "gamebanana"]);
+
+    // "addon" matches the GameBanana names only, so mastercomfig loses its section.
+    search(cx, &view, "addon");
+    support::wait_real(cx, "the mastercomfig section gone", |cx| {
+        !support::present(cx, win, ids::store_section(STORE, "mastercomfig"))
+            && count(cx, win, "gamebanana").as_deref() == Some("1")
+    });
+    assert_eq!(section_keys(cx, &view), ["gamebanana"]);
+    assert_eq!(gb_ids(cx, &view), [2]);
+    assert!(support::present(
+        cx,
+        win,
+        ids::addon_gb_card("skins", tf2tools_core::GbId::new(2))
+    ));
+
+    // Off again with the search cleared, every add-on is back.
+    search(cx, &view, "");
+    support::click_id(cx, win, toggle);
+    support::wait_real(cx, "every add-on back", |cx| {
+        count(cx, win, "mastercomfig").as_deref() == Some("2")
+            && count(cx, win, "gamebanana").as_deref() == Some("2")
+    });
+    assert_eq!(section_keys(cx, &view), ["mastercomfig", "gamebanana"]);
+}
+
+// With nothing starred both sections go, and the page says how to star an add-on.
+#[gpui_kit::test]
+fn favorites_with_nothing_starred_says_so(cx: &mut TestAppContext) {
+    let (env, server) = (support::env(), support::StoreServer::start());
+    let (win, view) = open(cx, &env, &server, |env| {
+        seed_gb_addons(env, &[(1, "skins", None, 1)]);
+        mark_synced(env, &["skins", "effects", "guis", "textures", "gamefiles"]);
+    });
+    support::click_id(cx, win, ids::store_all_favorites(STORE));
+    support::wait_real(cx, "the favorites hint", |cx| {
+        support::label_of(cx, win, ids::STORE_EMPTY_HINT).as_deref()
+            == Some("Click the star on a card to keep it here.")
+    });
+    assert_eq!(
+        support::label_of(cx, win, ids::STORE_EMPTY).as_deref(),
+        Some("No favorites yet")
+    );
+    assert!(section_keys(cx, &view).is_empty());
+    assert!(support::present(cx, win, ids::STORE_SEARCH));
+}

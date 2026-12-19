@@ -539,7 +539,7 @@ fn a_star_on_a_map_in_all_shows_on_the_gamebanana_source(cx: &mut TestAppContext
     open_all(cx, &s, &page);
     assert!(
         !support::present(cx, s.win, ids::MAPS_GB_FAVORITES),
-        "All has no Favorites filter"
+        "All draws its own Favorites toggle, not the GameBanana source's"
     );
     to_end(cx, &s, &page);
     let star = ids::store_favorite(StoreKind::Addons, &StoreItemId::GameBanana(GbId::new(10)));
@@ -568,4 +568,89 @@ fn a_star_on_a_map_in_all_shows_on_the_gamebanana_source(cx: &mut TestAppContext
     support::wait_real(cx, "the filled star on GameBanana", |cx| {
         support::label_of(cx, s.win, star.clone()).as_deref() == Some("Remove from favorites")
     });
+}
+
+// All's Favorites toggle sits right of the search. Only GameBanana's maps carry a star, so
+// with it on the serveme.tf section goes and GameBanana lists the starred maps alone.
+#[gpui_kit::test]
+fn favorites_lists_only_the_starred_maps(cx: &mut TestAppContext) {
+    use tf2tools_app::favorites::Favorites;
+    let (env, server) = (support::env(), support::StoreServer::start());
+    let s = maps_shell(cx, &env, &server);
+    seed_maps(&env);
+    crate::store_favorites::star_map_row(&env, 11);
+    cx.update(|cx| {
+        Favorites::install(cx);
+    });
+    support::wait_real(cx, "the favorites", |cx| {
+        cx.update(|cx| Favorites::global(cx).is_some_and(|f| f.read(cx).is_loaded()))
+    });
+    let page = open_maps(cx, &s);
+    let tab = open_all(cx, &s, &page);
+    let keys = |cx: &mut TestAppContext| -> Vec<String> {
+        cx.update(|cx| {
+            let sections = page.read(cx).all().expect("All").grid().sections();
+            sections.iter().map(|s| s.key.to_string()).collect()
+        })
+    };
+    assert_eq!(keys(cx), ["serveme", "gamebanana"]);
+    let toggle = ids::store_all_favorites(STORE);
+    let search_box = support::bounds_of(cx, s.win, ids::STORE_SEARCH).unwrap();
+    let button = support::bounds_of(cx, s.win, toggle.clone()).expect("the Favorites toggle");
+    assert_eq!(button.left() - search_box.right(), px(8.));
+    assert_eq!(button.center().y, search_box.center().y);
+
+    support::click_id(cx, s.win, toggle.clone());
+    assert!(cx.update(|cx| page.read(cx).all().expect("All").favorites_only()));
+    support::wait_real(cx, "the starred map alone", |cx| {
+        count(cx, s.win, "gamebanana").as_deref() == Some("1")
+    });
+    assert_eq!(keys(cx), ["gamebanana"]);
+    assert!(!support::present(
+        cx,
+        s.win,
+        ids::store_section(STORE, "serveme")
+    ));
+    assert_eq!(shown(cx, &tab), [11]);
+
+    // A search that matches no starred map leaves nothing to list.
+    cx.update(|cx| page.update(cx, |p, cx| p.set_all_search("alpha".into(), cx)));
+    cx.executor().advance_clock(SEARCH_DEBOUNCE);
+    support::wait_real(cx, "no starred map matching", |cx| {
+        support::label_of(cx, s.win, ids::STORE_EMPTY).as_deref() == Some("No maps found")
+    });
+    assert!(keys(cx).is_empty());
+
+    // Off again with the search cleared, both sections are back.
+    cx.update(|cx| page.update(cx, |p, cx| p.set_all_search(String::new(), cx)));
+    cx.executor().advance_clock(SEARCH_DEBOUNCE);
+    support::click_id(cx, s.win, toggle);
+    support::wait_real(cx, "every map back", |cx| {
+        count(cx, s.win, "gamebanana").as_deref() == Some("3")
+    });
+    assert_eq!(keys(cx), ["serveme", "gamebanana"]);
+}
+
+// With no map starred the grid goes, and the page says how to star one.
+#[gpui_kit::test]
+fn favorites_with_no_map_starred_says_so(cx: &mut TestAppContext) {
+    use tf2tools_app::favorites::Favorites;
+    let (env, server) = (support::env(), support::StoreServer::start());
+    let s = maps_shell(cx, &env, &server);
+    seed_maps(&env);
+    cx.update(|cx| {
+        Favorites::install(cx);
+    });
+    let page = open_maps(cx, &s);
+    open_all(cx, &s, &page);
+    support::click_id(cx, s.win, ids::store_all_favorites(STORE));
+    support::wait_real(cx, "the favorites hint", |cx| {
+        support::label_of(cx, s.win, ids::STORE_EMPTY_HINT).as_deref()
+            == Some("Click the star on a card to keep it here.")
+    });
+    assert_eq!(
+        support::label_of(cx, s.win, ids::STORE_EMPTY).as_deref(),
+        Some("No favorites yet")
+    );
+    assert!(support::present(cx, s.win, ids::STORE_SEARCH));
 }

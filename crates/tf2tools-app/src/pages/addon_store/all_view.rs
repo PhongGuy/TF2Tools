@@ -4,6 +4,7 @@
 use std::ops::Range;
 use std::rc::Rc;
 
+use gpui_kit::assets::IconName;
 use gpui_kit::component::button::Button;
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::{ActiveTheme as _, Sizable as _, h_flex, v_flex};
@@ -15,12 +16,15 @@ use gpui_kit::{
 };
 use tf2tools_core::{AddonSection, GbId, StoreItem, StoreItemId};
 
+use super::KIND;
 use super::card::card_height;
 use super::catalogue_tab::{CatalogueTab, start_addons_sync};
 use super::mastercomfig_tab::{MC_CARD_HEIGHT, MastercomfigTab};
 use crate::addons_sync::addons_sync;
+use crate::favorites::{Favorites, favorites_toggle};
 use crate::i18n::tr;
 use crate::ids;
+use crate::pages::common::empty_state_with_action;
 use crate::shell::route::Page;
 use crate::store_detail::OnTag;
 use crate::widgets::labelled;
@@ -86,6 +90,12 @@ pub struct AllView {
     /// The item ranges the grid last drew, per section.
     visible: Vec<(usize, Range<usize>)>,
     hidden: bool,
+    /// The starred mastercomfig add-ons as of turning Favorites on, so a star clicked off keeps
+    /// its card until the filter is next applied; `None` while Favorites is off.
+    starred: Option<Vec<StoreItemId>>,
+    /// The source (an index into `KEYS`) of each section the grid holds. Favorites leaves out
+    /// a source with nothing starred, so a grid section is not always its source.
+    drawn: Vec<usize>,
     /// Whether the add-ons sync is observed yet; one installed after the view is picked up at
     /// the next render, so the empty line and banner follow its runs either way.
     sync_observed: bool,
@@ -155,6 +165,8 @@ impl AllView {
             built: Built::default(),
             visible: Vec::new(),
             hidden: false,
+            starred: None,
+            drawn: Vec::new(),
             sync_observed: false,
             _subscriptions: subscriptions,
         };
@@ -190,6 +202,71 @@ impl AllView {
         cx.notify();
     }
 
+    /// Whether the Favorites filter is on.
+    pub fn favorites_only(&self) -> bool {
+        self.starred.is_some()
+    }
+
+    /// Lists only starred add-ons in both sections, or every add-on again, from the top.
+    pub fn set_favorites_only(&mut self, on: bool, cx: &mut Context<Self>) {
+        if on == self.favorites_only() {
+            return;
+        }
+        self.starred = on.then(|| {
+            let favorites = Favorites::global(cx);
+            let favorites = favorites.as_ref().map(|f| f.read(cx));
+            let items = self.mastercomfig.read(cx).items();
+            items
+                .iter()
+                .map(|item| item.id().clone())
+                .filter(|id| favorites.is_some_and(|f| f.contains(KIND, id)))
+                .collect()
+        });
+        self.gamebanana
+            .update(cx, |tab, cx| tab.set_favorites_only(on, cx));
+        self.rebuild(Scroll::Top, cx);
+        cx.notify();
+    }
+
+    // The sources the grid draws: both, but under Favorites a source that has loaded with
+    // nothing starred is left out. One still loading or failed keeps its line.
+    fn sources(&self, mastercomfig: usize, cx: &App) -> Vec<usize> {
+        if !self.favorites_only() {
+            return vec![0, 1];
+        }
+        let mc = self.mastercomfig.read(cx);
+        let gb = self.gamebanana.read(cx);
+        let empty = [
+            mc.is_loaded() && !mc.load_failed() && mastercomfig == 0,
+            gb.is_loaded() && gb.error().is_none() && gb.cards().is_empty(),
+        ];
+        (0..KEYS.len()).filter(|&source| !empty[source]).collect()
+    }
+
+    // What Favorites shows in place of the grid once neither source has a starred add-on.
+    fn favorites_empty(&self, cx: &App) -> AnyElement {
+        let (title, hint) = if self.search.trim().is_empty() {
+            (
+                tr!("store_grid.favorites.empty"),
+                tr!("store_grid.favorites.empty_hint"),
+            )
+        } else {
+            (
+                tr!("store_grid.no_match.search.items"),
+                tr!("store_grid.hint.search"),
+            )
+        };
+        empty_state_with_action(
+            ids::STORE_EMPTY,
+            IconName::Star,
+            title,
+            Some(ids::STORE_EMPTY_HINT),
+            hint,
+            None,
+            cx,
+        )
+    }
+
     /// Hides or shows the GameBanana source with the page. The mastercomfig tab is the page's
     /// own and shared with its chip, so the page hides and shows it.
     pub fn set_hidden(&mut self, hidden: bool, cx: &mut Context<Self>) {
@@ -218,11 +295,18 @@ impl AllView {
         }
     }
 
-    // The mastercomfig items whose display name holds the search, case-insensitively.
+    // The mastercomfig items whose display name holds the search, case-insensitively, and
+    // under Favorites only the ones starred when it was turned on.
     fn mastercomfig_shown(&self, items: &[StoreItem]) -> Vec<usize> {
         let needle = self.search.trim().to_lowercase();
+        let starred = |item: &StoreItem| {
+            self.starred
+                .as_ref()
+                .is_none_or(|starred| starred.contains(item.id()))
+        };
         (0..items.len())
             .filter(|&ix| items[ix].name().to_lowercase().contains(&needle))
+            .filter(|&ix| starred(&items[ix]))
             .collect()
     }
 
@@ -298,6 +382,7 @@ impl AllView {
             let total = tab.is_loaded().then_some(ids.len() as u64);
             (ids, total)
         };
+        let regrouped = self.sources(mc_ids.len(), cx) != self.drawn;
         let tab = self.gamebanana.read(cx);
         let (gb_search, generation, len) = (tab.search(), tab.generation(), tab.cards().len());
         let (more, total) = (has_more(tab), tab.total());
@@ -313,10 +398,13 @@ impl AllView {
 
         if searched {
             self.rebuild(Scroll::Top, cx);
-        } else if changed || !appended {
+        } else if changed || !appended || regrouped {
             self.rebuild(Scroll::Keep, cx);
         } else {
-            self.grid.extend_last(len, more, total);
+            // GameBanana ends the grid whenever it is drawn, so only then can it grow in place.
+            if self.drawn.last() == Some(&1) {
+                self.grid.extend_last(len, more, total);
+            }
             self.note_gamebanana(cx);
         }
     }
@@ -349,8 +437,10 @@ impl AllView {
         )
         .total(tab.total())
         .more(has_more(tab));
-        self.grid
-            .set_sections(vec![mastercomfig, gamebanana], scroll);
+        let specs = [mastercomfig, gamebanana];
+        self.drawn = self.sources(self.built.mc_shown.len(), cx);
+        let sections = self.drawn.iter().map(|&s| specs[s].clone()).collect();
+        self.grid.set_sections(sections, scroll);
         self.forward_visible(cx);
     }
 
@@ -373,7 +463,7 @@ impl AllView {
         let range = self
             .visible
             .iter()
-            .find(|(section, _)| *section == 1)
+            .find(|(section, _)| self.drawn.get(*section) == Some(&1))
             .map_or(0..0, |(_, range)| range.clone());
         self.gamebanana
             .update(cx, |tab, cx| tab.set_visible(range, cx));
@@ -409,19 +499,31 @@ impl Render for AllView {
             .test_support()
             .w_full()
             .child(search_input(&self.search_input, ids::STORE_SEARCH_CLEAR, muted, cx).h_9());
+        let on = self.favorites_only();
+        let favorites = favorites_toggle(ids::store_all_favorites(STORE), on)
+            .on_click(cx.listener(move |view, _, _, cx| view.set_favorites_only(!on, cx)));
         // The banner leads and the search row follows, as on every store tab.
         let header = StoreHeader::new()
             .banner(addons_sync_banner(
                 !self.gamebanana.read(cx).cards().is_empty(),
                 cx,
             ))
-            .search(search);
+            .search(search)
+            .favorites(favorites);
+        if on && self.drawn.is_empty() {
+            let nothing = self.favorites_empty(cx);
+            return v_flex().w_full().gap_6().child(header).child(nothing);
+        }
 
         let (mastercomfig, gamebanana) = (self.mastercomfig.clone(), self.gamebanana.clone());
         let shown = Rc::clone(&self.built.mc_shown);
+        // The grid numbers the sections it holds; `drawn` gives each one's source.
+        let drawn = self.drawn.clone();
+        let source = move |section: usize| drawn.get(section).copied().unwrap_or(1);
+        let of = source.clone();
         let item =
             move |section: usize, ix: usize, _: Pixels, window: &mut Window, cx: &mut App| {
-                if section != 0 {
+                if of(section) != 0 {
                     return CatalogueTab::card_cell(&gamebanana, ix, window, cx);
                 }
                 match shown.get(ix) {
@@ -435,8 +537,8 @@ impl Render for AllView {
         ];
         let gamebanana = self.gamebanana.clone();
         let empty = move |section: usize, _: &mut Window, _: &mut App| -> AnyElement {
-            let key = KEYS[section.min(1)];
-            let line = &lines[section.min(1)];
+            let key = KEYS[source(section)];
+            let line = &lines[source(section)];
             let gamebanana = gamebanana.clone();
             h_flex()
                 .gap_3()
