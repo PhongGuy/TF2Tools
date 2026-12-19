@@ -328,3 +328,73 @@ fn abbreviated_titles_and_cut_titles_explain_themselves_on_hover(cx: &mut TestAp
         Some("Log 3")
     );
 }
+
+// Where log 3's date and map sit against its title in the frame already drawn: in their own
+// columns either side of it, or as lines under it. It draws no further frame, since a resize
+// gives the app only the one.
+fn date_and_map_have_columns(cx: &mut TestAppContext, s: &support::ShellWindow) -> (bool, bool) {
+    use gpui_kit::AppContext as _;
+    use gpui_kit::test::TestWindowExt as _;
+    cx.update_window(s.win, |_, w, _| {
+        let at = |id: gpui_kit::ElementId| w.try_find(id).expect("drawn").bounds();
+        let title = at(ids::logstf_log_title(3));
+        let date = at(ids::logstf_log_date(3));
+        let map = at(ids::logstf_log_map(3));
+        (date.right() <= title.left(), map.left() >= title.right())
+    })
+    .unwrap()
+}
+
+#[gpui_kit::test]
+fn the_rows_get_their_columns_back_when_the_window_grows(cx: &mut TestAppContext) {
+    let env = support::env();
+    let server = support::StoreServer::start();
+    serve_two_logs(&server);
+    let s = shell(cx, &env, &server.uri(), &[(ARIE, "Arie")]);
+    cx.simulate_window_resize(s.win, size(px(800.), px(600.)));
+    let page = open_page(cx, &s);
+    to_end(cx, &page);
+    support::settle(cx, s.win);
+    assert_eq!(date_and_map_have_columns(cx, &s), (false, false));
+
+    // The date gets its column back first; the map needs a wider list still.
+    cx.simulate_window_resize(s.win, size(px(1280.), px(800.)));
+    cx.run_until_parked();
+    assert_eq!(
+        date_and_map_have_columns(cx, &s),
+        (true, false),
+        "the grown window"
+    );
+    cx.simulate_window_resize(s.win, size(px(1600.), px(900.)));
+    cx.run_until_parked();
+    assert_eq!(
+        date_and_map_have_columns(cx, &s),
+        (true, true),
+        "the wide window"
+    );
+}
+
+#[gpui_kit::test]
+fn the_rows_fold_their_columns_when_the_window_shrinks(cx: &mut TestAppContext) {
+    let env = support::env();
+    let server = support::StoreServer::start();
+    serve_two_logs(&server);
+    let s = shell(cx, &env, &server.uri(), &[(ARIE, "Arie")]);
+    // Tall enough that the rows stay on screen without scrolling, which would draw again.
+    cx.simulate_window_resize(s.win, size(px(1600.), px(1400.)));
+    let page = open_page(cx, &s);
+    to_end(cx, &page);
+    support::settle(cx, s.win);
+    assert_eq!(date_and_map_have_columns(cx, &s), (true, true));
+
+    cx.simulate_window_resize(s.win, size(px(800.), px(1400.)));
+    cx.run_until_parked();
+    assert_eq!(
+        date_and_map_have_columns(cx, &s),
+        (false, false),
+        "the shrunk window"
+    );
+    let list = support::bounds_of(cx, s.win, ids::LOGSTF_LIST).unwrap();
+    let last = support::bounds_of(cx, s.win, ids::logstf_log_stat(3, "DT/M")).unwrap();
+    assert!(last.right() <= list.right(), "{last:?} inside {list:?}");
+}

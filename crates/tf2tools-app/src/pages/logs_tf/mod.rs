@@ -14,7 +14,9 @@ pub mod text;
 pub use demo::{DemoFailure, DemoLookup};
 pub use list::STAT_COLUMNS;
 
+use std::cell::Cell;
 use std::collections::{BTreeSet, HashMap, HashSet};
+use std::rc::Rc;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::ActiveTheme as _;
@@ -128,9 +130,9 @@ pub struct LogsTfPage {
     class_sort: Option<ClassSort>,
     class_scroll: ScrollHandle,
     list: ListState,
-    // Which optional row columns fit, from the list's width at the last frame; the list's
-    // state cannot be asked while it lays its own items out.
-    fit: list::Fit,
+    // Which optional row columns fit, set from the list's width as each frame lays out,
+    // just before the list builds its rows.
+    fit: Rc<Cell<list::Fit>>,
     // The app-wide sync the page starts and watches; it keeps running while the page hides.
     sync: Entity<LogsSync>,
     // At most one reread follows the sync at a time; events meanwhile ask for one more.
@@ -264,7 +266,7 @@ impl LogsTfPage {
             class_sort: None,
             class_scroll: ScrollHandle::new(),
             list: ListState::new(1, ListAlignment::Top, px(200.)),
-            fit: list::Fit::ALL,
+            fit: Rc::new(Cell::new(list::Fit::ALL)),
             sync,
             rereading: false,
             reread_wanted: false,
@@ -1687,7 +1689,7 @@ impl LogsTfPage {
             )
             .children(empty.then(|| self.empty_state(cx)))
             .children(no_logs.map(|id| list::no_logs(id, cx)))
-            .children((!self.rows.is_empty()).then(|| list::column_header(self.fit, cx)))
+            .children((!self.rows.is_empty()).then(|| list::column_header(self.fit.get(), cx)))
     }
 
     // The block for the held weapons under the selected row, only once they are that class's:
@@ -1728,7 +1730,6 @@ impl LogsTfPage {
 impl Render for LogsTfPage {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.follow_language(window, cx);
-        self.fit = list::fit(&self.list);
         // A cache read has no window to move the slider with, so the frame after it does.
         self.move_slider(window, cx);
         // The page scrolls as one list, so the grid and the logs move together.
