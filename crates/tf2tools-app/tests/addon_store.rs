@@ -775,7 +775,8 @@ fn a_fixed_height_card_keeps_its_footer_inside_its_cell(cx: &mut TestAppContext)
     assert!((card.size.height - MC_CARD_HEIGHT).abs() < gpui_kit::px(1.));
     // Pinned from both sides: the footer ends one bottom padding (py-6) above the card's edge,
     // so nothing overflows, and the clamped description sits its fixed distance (size row,
-    // pb-2, gap-6) above the footer, so a too-tall constant leaves no slack between them.
+    // pb-2, gap-6) above the footer plus the second name line this one-line name leaves
+    // unused, so a too-tall constant leaves no further slack between them.
     let gap = card.bottom() - button.bottom();
     assert!(
         (gap - gpui_kit::px(24.)).abs() <= gpui_kit::px(1.),
@@ -785,7 +786,7 @@ fn a_fixed_height_card_keeps_its_footer_inside_its_cell(cx: &mut TestAppContext)
         support::bounds_of(cx, win, ids::store_description(StoreKind::Addons, &id)).unwrap();
     let slack = button.top() - description.bottom();
     assert!(
-        (slack - gpui_kit::px(56.)).abs() <= gpui_kit::px(1.),
+        (slack - gpui_kit::px(76.)).abs() <= gpui_kit::px(1.),
         "slack {slack:?}"
     );
 }

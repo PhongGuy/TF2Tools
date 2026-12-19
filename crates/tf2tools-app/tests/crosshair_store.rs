@@ -182,7 +182,7 @@ fn the_crosshair_card_keeps_its_height(cx: &mut TestAppContext) {
     });
     let card = support::bounds_of(cx, win, ids::store_card(C, &gb(1))).unwrap();
     let height = f32::from(card.size.height);
-    assert!((392.0..=397.0).contains(&height), "{card:?}");
+    assert!((416.0..=421.0).contains(&height), "{card:?}");
 }
 
 // The shared header: the 288x36 search at the left over the cards' edge and the count at the
@@ -287,7 +287,7 @@ fn the_crosshair_card_shows_one_row_of_tags(cx: &mut TestAppContext) {
         likes.bottom() + px(32.) <= button.top(),
         "{likes:?} crowds {button:?}"
     );
-    assert_eq!(card.size.height, px(393.), "{card:?}");
+    assert_eq!(card.size.height, px(417.), "{card:?}");
 }
 
 #[gpui_kit::test]

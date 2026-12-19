@@ -29,6 +29,7 @@ mod badge;
 mod button_names;
 mod button_state;
 mod card_grid;
+mod card_titles;
 mod carousel;
 mod class_icons;
 mod confirm;

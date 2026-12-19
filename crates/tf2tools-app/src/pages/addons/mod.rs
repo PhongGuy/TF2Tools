@@ -42,7 +42,7 @@ use crate::shell::toast::{ToastKind, toast, toast_error};
 use crate::store_download::StoreDownloads;
 use crate::widgets::card_grid::{SHELL_CHROME_WIDTH, cell_width, columns_for, stretch_rows};
 use crate::widgets::scroll::scroll_area;
-use crate::widgets::{Named as _, label_or_named, labelled};
+use crate::widgets::{Named as _, card_title, label_or_named, labelled};
 use model::{AddonAction, actions, count_line, movement_off, movement_on_text, needs_tf2};
 
 /// The Addons page. Built fresh on each visit; it reloads when TF2's state or the library changes.
@@ -814,13 +814,11 @@ fn addon_card(
                 .flex_1()
                 .items_center()
                 .gap_1p5()
-                .child(
-                    div()
-                        .truncate()
-                        .line_height(px(16.))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .child(addon.display_name().to_owned()),
-                )
+                .child(card_title(
+                    ids::addon_name(name),
+                    addon.display_name().to_owned(),
+                    px(20.),
+                ))
                 .children(check);
             let tag = h_flex().flex_none().child(badge_of(
                 ids::addon_tag(name),

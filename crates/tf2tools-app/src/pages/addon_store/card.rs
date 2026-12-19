@@ -21,11 +21,11 @@ use crate::pages::common::{
 };
 use crate::remote_images::RemoteImage;
 use crate::store_detail::OnTag;
-use crate::widgets::labelled;
+use crate::widgets::{card_title, labelled};
 
-/// The card's text area under its thumbnail, laid out like `gb_card`: p-6 around a 58 px header
-/// (name, author, pb 14 px), gap-6, then the mt-2 stats row.
-const CARD_TEXT_HEIGHT: Pixels = px(154.);
+/// The card's text area under its thumbnail, laid out like `gb_card`: p-6 around an 82 px header
+/// (two name lines, author, pb 14 px), gap-6, then the mt-2 stats row.
+const CARD_TEXT_HEIGHT: Pixels = px(178.);
 
 /// The gap between the author and the tag row, and the tag chips' own gap.
 const TAG_GAP: Pixels = px(4.);
@@ -266,6 +266,9 @@ pub fn gb_addon_card(
                 .min_w_0()
                 .p_6()
                 .gap_6()
+                // A one-line name leaves its second line's room above the stats, so the stats
+                // of every card in a row line up.
+                .justify_between()
                 .child(
                     v_flex()
                         .min_w_0()
@@ -275,14 +278,10 @@ pub fn gb_addon_card(
                                 .min_w_0()
                                 .gap_2()
                                 .items_center()
-                                .child(labelled(
-                                    div()
-                                        .min_w_0()
-                                        .truncate()
-                                        .line_height(px(24.))
-                                        .font_weight(FontWeight::SEMIBOLD),
+                                .child(card_title(
                                     ids::addon_gb_card_name(section, card.id),
                                     card.name.clone(),
+                                    px(24.),
                                 ))
                                 .children(outdated)
                                 .children(installed),
