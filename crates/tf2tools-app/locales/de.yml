@@ -736,7 +736,8 @@ maps:
     no_match: "Keine Karten passen zu deiner Suche"
   badge:
     downloaded: "In TF2"
-    in_game: "In TF2"
+    in_game: "Bereits in TF2"
+    in_game_tip: "TF2 hat diese Karte bereits. TF2Tools hat sie nicht hinzugefügt und wird sie nicht entfernen."
     gone: "Nicht mehr auf GameBanana"
     not_installed: "Nicht in TF2"
     update: "Update"

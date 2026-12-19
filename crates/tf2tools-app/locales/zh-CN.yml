@@ -735,7 +735,8 @@ maps:
     no_match: "没有符合搜索的地图"
   badge:
     downloaded: "已在 TF2 中"
-    in_game: "已在 TF2 中"
+    in_game: "TF2 中已有"
+    in_game_tip: "TF2 中已有此地图。它不是 TF2Tools 添加的，TF2Tools 也不会移除它。"
     gone: "已不在 GameBanana 上"
     not_installed: "不在 TF2 中"
     update: "更新"

@@ -711,7 +711,8 @@ maps:
     no_match: "Нет карт по вашему запросу"
   badge:
     downloaded: "В TF2"
-    in_game: "В TF2"
+    in_game: "Уже в TF2"
+    in_game_tip: "Эта карта уже есть в TF2. TF2Tools её не добавлял и удалять не будет."
     gone: "Нет на GameBanana"
     not_installed: "Не в TF2"
     update: "Обновление"
