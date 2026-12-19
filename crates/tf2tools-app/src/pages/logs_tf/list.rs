@@ -47,7 +47,7 @@ const CLASSES_NARROW: Pixels = px(40.);
 const STATS: [f32; 8] = [28., 28., 28., 48., 40., 40., 48., 40.];
 // The four-letter titles are about 29 px wide, so their narrow columns keep a few pixels
 // over that: with the 2 px gap it is all that parts a title from the one before it.
-const STATS_NARROW: [f32; 8] = [18., 18., 18., 36., 32., 32., 36., 32.];
+const STATS_NARROW: [f32; 8] = [16., 16., 16., 36., 34., 34., 36., 34.];
 const STAT_GAP: Pixels = px(8.);
 const STAT_GAP_NARROW: Pixels = px(2.);
 pub(crate) const GAP: Pixels = px(16.);

@@ -144,7 +144,9 @@ fn title_width(cx: &mut TestAppContext, s: &support::ShellWindow, text: &str) ->
 }
 
 // The stat titles are right-aligned in columns about as wide as their text, so each title's
-// text has to start clear of the column before it or the titles read as one word.
+// text has to start clear of the column before it or the titles read as one word. The app's
+// font runs about a tenth wider than the test font, so the gap asked for here is wider than
+// the one that must show on screen.
 #[gpui_kit::test]
 fn the_smallest_window_keeps_the_stat_titles_apart(cx: &mut TestAppContext) {
     let env = support::env();
@@ -170,7 +172,7 @@ fn the_smallest_window_keeps_the_stat_titles_apart(cx: &mut TestAppContext) {
         );
         let text_left = head.right() - title_width(cx, &s, column);
         if let Some(last_right) = last_right
-            && text_left - last_right < px(4.)
+            && text_left - last_right < px(7.)
         {
             tight.push(format!(
                 "{column} starts at {text_left:?}, the title before ends at {last_right:?}"
