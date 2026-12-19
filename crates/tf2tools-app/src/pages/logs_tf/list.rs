@@ -143,22 +143,22 @@ pub(super) fn page_list(page: &LogsTfPage, cx: &mut Context<LogsTfPage>) -> Div 
         .child(probe)
         .child(
             list(page.list.clone(), move |ix, window, cx| {
-            let Some(page) = this.upgrade() else {
-                return div().into_any_element();
-            };
-            let item = if ix == 0 {
-                // The chips and buttons take listeners, so the top builds inside the page.
-                page.update(cx, |page, cx| page.top(window, cx).into_any_element())
-            } else {
-                let page = page.read(cx);
-                match page.rows.get(ix - 1) {
-                    Some(row) => log_item(row, page, page.fit.get(), this.clone(), cx),
-                    None => div().into_any_element(),
-                }
-            };
-            centred(item)
-        })
-        .size_full(),
+                let Some(page) = this.upgrade() else {
+                    return div().into_any_element();
+                };
+                let item = if ix == 0 {
+                    // The chips and buttons take listeners, so the top builds inside the page.
+                    page.update(cx, |page, cx| page.top(window, cx).into_any_element())
+                } else {
+                    let page = page.read(cx);
+                    match page.rows.get(ix - 1) {
+                        Some(row) => log_item(row, page, page.fit.get(), this.clone(), cx),
+                        None => div().into_any_element(),
+                    }
+                };
+                centred(item)
+            })
+            .size_full(),
         );
     scroll_beside(ids::LOGSTF_LIST_SCROLLBAR, &page.list, rows)
 }
