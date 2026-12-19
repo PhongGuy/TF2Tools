@@ -3202,6 +3202,9 @@ activity_log:
   clear_filters: "清除筛选"
   cleared: "日志已清除"
   details: "详情"
+  repeat:
+    count: "×%{count}"
+    oldest: "最早：%{time}"
   empty:
     title: "没有日志条目"
     hint: "使用 TF2Tools 时，活动会显示在这里"
