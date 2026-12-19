@@ -8,7 +8,7 @@ use crate::LocaleGuard;
 use crate::library::shown_text;
 use crate::support;
 use support::demostf::{
-    demo, demos_tf_shell, list_body, mount_before, mount_first, wait_end, wait_ids,
+    demo, demos_tf_shell, list_body, mount_before, mount_first, to_end, wait_end, wait_ids,
 };
 use support::inside;
 
@@ -24,14 +24,19 @@ fn the_german_toolbar_fits_an_800_px_window(cx: &mut TestAppContext) {
     let empty = support::label_of(cx, d.s.win, ids::DEMOS_TF_EMPTY).unwrap();
     assert_ne!(empty, "No demos in this range", "not translated");
     let page = support::bounds_of(cx, d.s.win, ids::page(Page::DemosTf)).unwrap();
-    for id in [
-        ids::DEMOS_TF_RANGE,
-        ids::DEMOS_TF_FORMAT,
-        ids::DEMOS_TF_WIDEN,
-    ] {
+    for id in [ids::DEMOS_TF_RANGE, ids::DEMOS_TF_FORMAT] {
         let part = support::bounds_of(cx, d.s.win, id).unwrap();
         assert!(inside(part, page), "{id} at {part:?} leaves {page:?}");
     }
+    // The page is one scrolling list, and under the introduction the empty card's button
+    // starts below the fold at this size, so it is checked where the list ends.
+    to_end(cx, &d);
+    let widen = support::bounds_of(cx, d.s.win, ids::DEMOS_TF_WIDEN).unwrap();
+    assert!(
+        inside(widen, page),
+        "{} at {widen:?} leaves {page:?}",
+        ids::DEMOS_TF_WIDEN
+    );
 }
 
 // The introduction and the no-players line are sentences, so they wrap inside the narrowest
