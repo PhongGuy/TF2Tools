@@ -3761,10 +3761,13 @@ pub fn map_remove(name: &str) -> ElementId {
     keyed("map-remove", name)
 }
 
-/// A row's state, labelled "In TF2": "map-state:<name>".
+/// A row's state, labelled "In TF2" or "Already in TF2": "map-state:<name>".
 pub fn map_state(name: &str) -> ElementId {
     keyed("map-state", name)
 }
+
+/// The tooltip on a map TF2 already had, saying TF2Tools leaves it alone.
+pub const MAPS_STATE_TIP: &str = "maps-state-tip";
 
 /// A GameBanana add-on tab's Favorites toggle: "addon-favorites-filter:<section>".
 pub fn addon_favorites_filter(section: &str) -> ElementId {

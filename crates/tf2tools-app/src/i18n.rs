@@ -1097,7 +1097,6 @@ mod tests {
         "store_grid.facet_chip",
         "addon_store.badge.installed",
         "maps.badge.downloaded",
-        "maps.badge.in_game",
         "maps.badge.installed",
         "maps.gb.show.installed",
         "huds.button.installed",
@@ -1105,6 +1104,21 @@ mod tests {
         // A count sign, the same in every language.
         "activity_log.repeat.count",
     ];
+
+    // A map TF2 had already cannot be removed here, so it must not read like a downloaded one.
+    #[test]
+    fn a_map_tf2_already_had_reads_apart_from_a_downloaded_one_in_every_language() {
+        for code in LANGUAGES.iter().map(|l| l.code) {
+            let all = messages(code);
+            let (own, had) = (&all["maps.badge.downloaded"], &all["maps.badge.in_game"]);
+            assert_ne!(own, had, "{code}");
+            assert!(
+                had.chars().count() <= 16,
+                "{code}: {had} outgrows its column"
+            );
+            assert!(all.contains_key("maps.badge.in_game_tip"), "{code}");
+        }
+    }
 
     #[test]
     fn german_leaves_nothing_in_english() {
