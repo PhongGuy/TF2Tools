@@ -2592,7 +2592,8 @@ pub(crate) fn install_hud(
         let tf2 = match cx.update(|cx| require_tf2(cx)) {
             Ok(tf2) => tf2,
             Err(err) => {
-                let _ = cx.update(|cx| win.update(cx, |_, window, cx| toast_error(window, cx, &err)));
+                let _ =
+                    cx.update(|cx| win.update(cx, |_, window, cx| toast_error(window, cx, &err)));
                 return false;
             }
         };
@@ -2629,6 +2630,44 @@ pub(crate) fn install_hud(
         });
         announce(running, win, Some(ask), cx).await
     })
+}
+
+/// A store HUD's copy in the library: the HUD to install, and whether it is the HUD in TF2.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct HudPlace {
+    pub id: HudId,
+    pub name: String,
+    pub active: bool,
+}
+
+/// Finds the library HUD downloaded as store item `item` and whether it is the one HUD in
+/// `tf2`. Of several copies it takes the one in TF2, then the one changed last.
+pub(crate) fn hud_place(
+    s: &Services,
+    item: &StoreItemId,
+    tf2: Option<&Tf2Install>,
+) -> Result<Option<HudPlace>, OpError> {
+    let failed = |e: LibraryError| describe_library(&e).into_op(tr!("messages.action.load_huds"));
+    let huds = s.library.list_huds().map_err(failed)?;
+    let status = tf2.map(|t| s.library.hud_status(t)).transpose();
+    let active = match status.map_err(failed)? {
+        Some(HudStatus::Managed { id, .. }) => Some(id),
+        _ => None,
+    };
+    let from_item = |hud: &HudEntry| match (hud.provenance(), item) {
+        (Provenance::GameBanana { gb_id, .. }, StoreItemId::GameBanana(id)) => gb_id == id,
+        (Provenance::Curated { hud_id }, StoreItemId::Curated(id)) => hud_id == id,
+        _ => false,
+    };
+    let is_active = |hud: &HudEntry| active.as_ref() == Some(hud.id());
+    let found = (huds.iter())
+        .filter(|hud| from_item(hud))
+        .max_by_key(|hud| (is_active(hud), hud.updated_at().to_owned()));
+    Ok(found.map(|hud| HudPlace {
+        id: hud.id().clone(),
+        name: hud.name().to_owned(),
+        active: is_active(hud),
+    }))
 }
 
 /// The toast for a finished install of the HUD called `name`: a warning when the player's

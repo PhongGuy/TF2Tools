@@ -461,6 +461,7 @@ store_download:
 store_detail:
   button:
     update_with: "Mettre à jour avec ce fichier"
+    install_to_tf2: "Installer dans TF2"
   files:
     loading: "Chargement des fichiers..."
     none: "Aucun fichier à télécharger"

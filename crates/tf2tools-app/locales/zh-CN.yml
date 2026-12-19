@@ -458,6 +458,7 @@ store_download:
 store_detail:
   button:
     update_with: "用此文件更新"
+    install_to_tf2: "安装到 TF2"
   files:
     loading: "正在加载文件…"
     none: "没有可下载的文件"

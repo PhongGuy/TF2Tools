@@ -434,6 +434,7 @@ store_download:
 store_detail:
   button:
     update_with: "Обновить этим файлом"
+    install_to_tf2: "Установить в TF2"
   files:
     loading: "Загрузка файлов..."
     none: "Нет файлов для скачивания"
