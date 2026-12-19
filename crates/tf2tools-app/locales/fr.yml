@@ -207,6 +207,10 @@ demos_tf:
   keep_looking: "Chercher des démos plus anciennes"
   map: "Carte"
   all: "Tous"
+  info: "Matchs enregistrés et envoyés sur demos.tf. Téléchargez-en un pour enregistrer un fichier de démo à regarder dans TF2."
+  players: "Joueurs\u00A0:"
+  players_tip: "Joueurs que vous suivez sur la page logs.tf. Choisissez-en un pour ne voir que ses démos."
+  players_hint: "Suivez un joueur sur la page logs.tf pour ne voir ici que ses démos."
   column:
     date: "Date"
     title: "Titre"

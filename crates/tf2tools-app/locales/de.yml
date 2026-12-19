@@ -205,6 +205,10 @@ demos_tf:
   keep_looking: "Ältere Demos durchsuchen"
   map: "Karte"
   all: "Alle"
+  info: "Auf demos.tf hochgeladene Matches. Ein Download speichert eine Demo-Datei, die du in TF2 ansehen kannst."
+  players: "Spieler:"
+  players_tip: "Spieler, die du auf der Seite logs.tf verfolgst. Wähle einen, um nur seine Demos zu sehen."
+  players_hint: "Verfolge einen Spieler auf der Seite logs.tf, um hier nur seine Demos zu sehen."
   column:
     date: "Datum"
     title: "Titel"

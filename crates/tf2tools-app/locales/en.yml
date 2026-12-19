@@ -182,6 +182,10 @@ demos_tf:
   keep_looking: "Search older demos"
   map: "Map"
   all: "All"
+  info: "Matches recorded and uploaded to demos.tf. Download one to save a demo file you can watch in TF2."
+  players: "Players:"
+  players_tip: "Players you track on the logs.tf page. Pick one to see only their demos."
+  players_hint: "Track a player on the logs.tf page to see only their demos here."
   column:
     date: "Date"
     title: "Title"

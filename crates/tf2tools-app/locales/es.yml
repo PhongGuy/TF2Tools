@@ -205,6 +205,10 @@ demos_tf:
   keep_looking: "Buscar demos más antiguas"
   map: "Mapa"
   all: "Todos"
+  info: "Partidas grabadas y subidas a demos.tf. Descarga una para guardar un archivo de demo que puedes ver en TF2."
+  players: "Jugadores:"
+  players_tip: "Jugadores que sigues en la página logs.tf. Elige uno para ver solo sus demos."
+  players_hint: "Sigue a un jugador en la página logs.tf para ver aquí solo sus demos."
   column:
     date: "Fecha"
     title: "Título"
