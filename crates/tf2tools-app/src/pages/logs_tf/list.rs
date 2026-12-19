@@ -45,7 +45,9 @@ const CLASSES_NARROW: Pixels = px(40.);
 // The stat columns' widths in STAT_COLUMNS order, and tighter ones in smaller text for a
 // narrow window, so all eight stay on screen while the title gives way.
 const STATS: [f32; 8] = [28., 28., 28., 48., 40., 40., 48., 40.];
-const STATS_NARROW: [f32; 8] = [18., 18., 18., 36., 30., 28., 36., 30.];
+// The four-letter titles are about 29 px wide, so their narrow columns keep a few pixels
+// over that: with the 2 px gap it is all that parts a title from the one before it.
+const STATS_NARROW: [f32; 8] = [18., 18., 18., 36., 32., 32., 36., 32.];
 const STAT_GAP: Pixels = px(8.);
 const STAT_GAP_NARROW: Pixels = px(2.);
 pub(crate) const GAP: Pixels = px(16.);
@@ -56,8 +58,10 @@ const TITLE_MIN: Pixels = px(100.);
 // 448 px list.
 const GAP_NARROW: Pixels = px(8.);
 const TITLE_MIN_NARROW: Pixels = px(72.);
-// The row's horizontal padding, both sides.
-const PADDING: Pixels = px(24.);
+// The row's padding on each side. A narrow row gives some of it up to pay for the wider
+// stat titles, so the title column keeps its width.
+const PAD: Pixels = px(12.);
+const PAD_NARROW: Pixels = px(8.);
 
 /// How the rows fit the list's width. A narrow window moves Map under the title first, then
 /// gives up Length, then moves Date under Map and tightens the gaps, title and stats.
@@ -69,6 +73,7 @@ pub(super) struct Fit {
     gap: Pixels,
     title_min: Pixels,
     classes: Pixels,
+    pad: Pixels,
     narrow_stats: bool,
 }
 
@@ -80,6 +85,7 @@ impl Fit {
         gap: GAP,
         title_min: TITLE_MIN,
         classes: CLASSES,
+        pad: PAD,
         narrow_stats: false,
     };
 
@@ -107,7 +113,7 @@ impl Fit {
 
 pub(super) fn fit(width: Pixels) -> Fit {
     let width = width.min(MAX_WIDTH);
-    let core = CHEVRON + DATE + CLASSES + Fit::ALL.stats_width() + TITLE_MIN + GAP * 4. + PADDING;
+    let core = CHEVRON + DATE + CLASSES + Fit::ALL.stats_width() + TITLE_MIN + GAP * 4. + PAD * 2.;
     let unknown = width <= px(0.);
     let roomy = unknown || width >= core;
     Fit {
@@ -117,6 +123,7 @@ pub(super) fn fit(width: Pixels) -> Fit {
         gap: if roomy { GAP } else { GAP_NARROW },
         title_min: if roomy { TITLE_MIN } else { TITLE_MIN_NARROW },
         classes: if roomy { CLASSES } else { CLASSES_NARROW },
+        pad: if roomy { PAD } else { PAD_NARROW },
         narrow_stats: !roomy,
     }
 }
@@ -196,7 +203,7 @@ pub(super) fn column_header(fit: Fit, cx: &App) -> impl IntoElement {
     let cell = |w: Pixels, text: SharedString| div().w(w).flex_none().child(text);
     h_flex()
         .gap(fit.gap)
-        .px_3()
+        .px(fit.pad)
         .py_2()
         .border_b_1()
         .border_color(cx.theme().border)
@@ -281,7 +288,7 @@ fn log_item(
         .aria_label(row.title().to_owned())
         .test_support()
         .gap(fit.gap)
-        .px_3()
+        .px(fit.pad)
         .py_2()
         .text_sm()
         .when(open, |el| el.bg(theme.muted))

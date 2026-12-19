@@ -123,6 +123,66 @@ fn the_smallest_window_cuts_the_title_and_keeps_every_stat(cx: &mut TestAppConte
     }
 }
 
+// `text` as a column title draws it: the theme font, extra small and medium weight.
+fn title_width(cx: &mut TestAppContext, s: &support::ShellWindow, text: &str) -> gpui_kit::Pixels {
+    use gpui_kit::AppContext as _;
+    use gpui_kit::component::ActiveTheme as _;
+    cx.update_window(s.win, |_, w, cx| {
+        let mut font = gpui_kit::font(cx.theme().font_family.clone());
+        font.weight = gpui_kit::FontWeight::MEDIUM;
+        let run = gpui_kit::TextRun {
+            len: text.len(),
+            font,
+            ..Default::default()
+        };
+        let size = gpui_kit::rems(0.75).to_pixels(w.rem_size());
+        w.text_system()
+            .shape_line(text.to_owned().into(), size, &[run], None)
+            .width
+    })
+    .unwrap()
+}
+
+// The stat titles are right-aligned in columns about as wide as their text, so each title's
+// text has to start clear of the column before it or the titles read as one word.
+#[gpui_kit::test]
+fn the_smallest_window_keeps_the_stat_titles_apart(cx: &mut TestAppContext) {
+    let env = support::env();
+    let server = support::StoreServer::start();
+    serve_two_logs(&server);
+    let s = shell(cx, &env, &server.uri(), &[(ARIE, "Arie")]);
+    cx.simulate_window_resize(s.win, size(px(800.), px(600.)));
+    let page = open_page(cx, &s);
+    to_end(cx, &page);
+    let list = support::bounds_of(cx, s.win, ids::LOGSTF_LIST).unwrap();
+    let mut last_right = None;
+    let mut tight = Vec::new();
+    for column in STAT_COLUMNS {
+        let head = support::bounds_of(cx, s.win, ids::logstf_head(column)).unwrap();
+        let cell = support::bounds_of(cx, s.win, ids::logstf_log_stat(3, column)).unwrap();
+        assert!(
+            (cell.right() - head.right()).abs() < px(1.),
+            "{column} {head:?} over its numbers {cell:?}"
+        );
+        assert!(
+            head.right() <= list.right(),
+            "{column} {head:?} in {list:?}"
+        );
+        let text_left = head.right() - title_width(cx, &s, column);
+        if let Some(last_right) = last_right
+            && text_left - last_right < px(4.)
+        {
+            tight.push(format!(
+                "{column} starts at {text_left:?}, the title before ends at {last_right:?}"
+            ));
+        }
+        last_right = Some(head.right());
+    }
+    assert!(tight.is_empty(), "{tight:#?}");
+    let title = support::bounds_of(cx, s.win, ids::logstf_log_title(3)).unwrap();
+    assert!(title.size.width >= px(72.), "{title:?} readable");
+}
+
 #[gpui_kit::test]
 fn the_range_sits_above_the_class_table(cx: &mut TestAppContext) {
     let env = support::env();
