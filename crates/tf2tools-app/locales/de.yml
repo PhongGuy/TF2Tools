@@ -3204,6 +3204,9 @@ activity_log:
   clear_filters: "Filter zurücksetzen"
   cleared: "Logs gelöscht"
   details: "Details"
+  repeat:
+    count: "×%{count}"
+    oldest: "Ältester: %{time}"
   empty:
     title: "Keine Logs gefunden"
     hint: "Hier erscheinen Aktivitäten, während du TF2Tools nutzt"

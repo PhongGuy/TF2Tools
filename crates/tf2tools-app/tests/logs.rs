@@ -506,3 +506,196 @@ fn the_select_rows_carry_ids_and_pick_the_filters(cx: &mut TestAppContext) {
     support::click_id(cx, s.win, ids::select_option(ids::LOGS_LEVEL, "Error"));
     assert_eq!(cx.update(|cx| page.read(cx).level()), Some(LogLevel::Error));
 }
+
+// Seeds rows oldest first as (level, category, action, message, details).
+fn seed(env: &support::Env, rows: &[(&str, &str, &str, &str, Option<&str>)]) {
+    drop(tf2tools_core::Database::open(&env.data).unwrap());
+    let mut conn = rusqlite::Connection::open(env.data.db_path()).unwrap();
+    let tx = conn.transaction().unwrap();
+    for (level, category, action, message, details) in rows {
+        tx.execute(
+            "INSERT INTO logs (timestamp, level, category, action, message, details)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            (support::T0, level, category, action, message, details),
+        )
+        .unwrap();
+    }
+    tx.commit().unwrap();
+}
+
+const STARTED: (&str, &str, &str, &str, Option<&str>) =
+    ("info", "system", "startup", "TF2Tools started", None);
+
+fn folds(cx: &mut TestAppContext, page: &Entity<LogsPage>) -> Vec<(String, usize)> {
+    cx.update(|cx| {
+        let page = page.read(cx);
+        page.folds()
+            .iter()
+            .map(|f| (page.entries()[f.start].message().to_owned(), f.count))
+            .collect()
+    })
+}
+
+#[gpui_kit::test]
+fn repeated_rows_fold_into_one_with_a_count(cx: &mut TestAppContext) {
+    let env = support::env();
+    seed(
+        &env,
+        &[
+            STARTED,
+            ("info", "hud", "install", "Installed HUD: budhud", None),
+            STARTED,
+            STARTED,
+            STARTED,
+        ],
+    );
+    let s = support::shell_window(cx, &env, missing());
+    let page = open_logs(cx, &s);
+    assert_eq!(
+        folds(cx, &page),
+        [
+            ("TF2Tools started".to_owned(), 3),
+            ("Installed HUD: budhud".to_owned(), 1),
+            ("TF2Tools started".to_owned(), 1),
+        ]
+    );
+    // The fold shows under its newest row's id; the rows folded into it draw nothing.
+    let ids_shown: Vec<i64> =
+        cx.update(|cx| page.read(cx).entries().iter().map(|e| e.id()).collect());
+    assert_eq!(
+        support::label_of(cx, s.win, ids::log_count(ids_shown[0])).as_deref(),
+        Some("×3")
+    );
+    assert!(support::present(cx, s.win, ids::log_row(ids_shown[0])));
+    assert!(!support::present(cx, s.win, ids::log_row(ids_shown[1])));
+    assert!(!support::present(cx, s.win, ids::log_row(ids_shown[2])));
+    // A row that stands alone carries no count.
+    assert!(!support::present(cx, s.win, ids::log_count(ids_shown[3])));
+    assert!(!support::present(cx, s.win, ids::log_count(ids_shown[4])));
+    assert_eq!(cx.update(|cx| page.read(cx).list_state().item_count()), 3);
+    // Hovering the count tells when the oldest of the folded rows was written.
+    cx.update_window(s.win, |_, w, cx| w.hover(ids::log_count(ids_shown[0]), cx))
+        .unwrap();
+    support::settle(cx, s.win);
+    cx.executor()
+        .advance_clock(std::time::Duration::from_millis(800));
+    support::settle(cx, s.win);
+    let tip = support::label_of(cx, s.win, ids::LOGS_COUNT_TIP).expect("the count's tooltip");
+    assert!(tip.starts_with("Oldest: "), "{tip}");
+}
+
+#[gpui_kit::test]
+fn rows_that_differ_in_any_field_never_fold(cx: &mut TestAppContext) {
+    let env = support::env();
+    seed(
+        &env,
+        &[
+            ("info", "hud", "install", "same", None),
+            ("warning", "hud", "install", "same", None),
+            ("warning", "sound", "install", "same", None),
+            ("warning", "sound", "remove", "same", None),
+            ("warning", "sound", "remove", "other", None),
+            ("warning", "sound", "remove", "other", Some("why")),
+            ("warning", "sound", "remove", "other", Some("why not")),
+        ],
+    );
+    let s = support::shell_window(cx, &env, missing());
+    let page = open_logs(cx, &s);
+    assert_eq!(folds(cx, &page).len(), 7);
+    assert!(folds(cx, &page).iter().all(|(_, count)| *count == 1));
+}
+
+#[gpui_kit::test]
+fn a_filter_folds_the_rows_it_shows(cx: &mut TestAppContext) {
+    let env = support::env();
+    seed(
+        &env,
+        &[
+            STARTED,
+            ("info", "hud", "install", "Installed HUD: budhud", None),
+            STARTED,
+        ],
+    );
+    let s = support::shell_window(cx, &env, missing());
+    let page = open_logs(cx, &s);
+    assert_eq!(folds(cx, &page).len(), 3);
+    // With the HUD row filtered out, the two starts follow each other.
+    filter(cx, &page, Some("system"), None);
+    assert_eq!(folds(cx, &page), [("TF2Tools started".to_owned(), 2)]);
+}
+
+#[gpui_kit::test]
+fn a_fold_keeps_growing_into_the_next_page(cx: &mut TestAppContext) {
+    let env = support::env();
+    // Newest first: one HUD row, 104 starts, then five rows of their own. The first page
+    // ends inside the run of starts.
+    let mut rows = vec![("info", "hud", "install", "old", Some("a"))];
+    rows.extend([
+        ("info", "hud", "install", "old", Some("b")),
+        ("info", "hud", "install", "old", Some("c")),
+        ("info", "hud", "install", "old", Some("d")),
+        ("info", "hud", "install", "old", Some("e")),
+    ]);
+    rows.extend(std::iter::repeat_n(STARTED, 104));
+    rows.push(("info", "hud", "install", "newest", None));
+    seed(&env, &rows);
+    let s = support::shell_window(cx, &env, missing());
+    let page = open_logs(cx, &s);
+    assert_eq!(
+        folds(cx, &page),
+        [
+            ("newest".to_owned(), 1),
+            ("TF2Tools started".to_owned(), 99)
+        ]
+    );
+    let fold_id = cx.update(|cx| page.read(cx).entries()[1].id());
+    assert_eq!(
+        support::label_of(cx, s.win, ids::log_count(fold_id)).as_deref(),
+        Some("×99")
+    );
+    let state = cx.update(|cx| page.read(cx).list_state().clone());
+    // Two cards and the More item.
+    assert_eq!(state.item_count(), 3);
+    let top = state.logical_scroll_top();
+    support::click_id(cx, s.win, ids::LOGS_MORE);
+    support::wait_real(cx, "the next page", |cx| {
+        cx.update(|cx| page.read(cx).entries().len() == 110)
+    });
+    support::settle(cx, s.win);
+    let after = folds(cx, &page);
+    assert_eq!(after.len(), 7);
+    assert_eq!(after[1], ("TF2Tools started".to_owned(), 104));
+    assert!(
+        after[2..]
+            .iter()
+            .all(|(m, count)| m == "old" && *count == 1)
+    );
+    // The same card, under the same id, now counts the whole run; the list did not move.
+    assert_eq!(
+        support::label_of(cx, s.win, ids::log_count(fold_id)).as_deref(),
+        Some("×104")
+    );
+    assert_eq!(state.item_count(), 7);
+    let now = state.logical_scroll_top();
+    assert_eq!(
+        (now.item_ix, now.offset_in_item),
+        (top.item_ix, top.offset_in_item)
+    );
+    assert!(!support::present(cx, s.win, ids::LOGS_MORE));
+}
+
+#[gpui_kit::test]
+fn clear_all_empties_a_folded_log(cx: &mut TestAppContext) {
+    let env = support::env();
+    seed(&env, &[STARTED, STARTED, STARTED]);
+    let s = support::shell_window(cx, &env, missing());
+    let page = open_logs(cx, &s);
+    assert_eq!(folds(cx, &page), [("TF2Tools started".to_owned(), 3)]);
+    support::click_id(cx, s.win, ids::LOGS_CLEAR);
+    support::click_id(cx, s.win, ids::CONFIRM_OK);
+    support::wait_real(cx, "the log to empty", |cx| {
+        cx.update(|cx| page.read(cx).is_loaded() && page.read(cx).entries().is_empty())
+    });
+    assert!(folds(cx, &page).is_empty());
+    assert!(support::log_rows(&s.services).is_empty());
+}

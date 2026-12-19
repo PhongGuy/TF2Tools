@@ -3206,6 +3206,9 @@ activity_log:
   clear_filters: "Effacer les filtres"
   cleared: "Journal effacé"
   details: "Détails"
+  repeat:
+    count: "×%{count}"
+    oldest: "Le plus ancien\u00A0: %{time}"
   empty:
     title: "Aucune entrée trouvée"
     hint: "L'activité apparaîtra ici à mesure que vous utilisez TF2Tools"

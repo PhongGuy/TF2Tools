@@ -3204,6 +3204,9 @@ activity_log:
   clear_filters: "Quitar filtros"
   cleared: "Registros borrados"
   details: "Detalles"
+  repeat:
+    count: "×%{count}"
+    oldest: "El más antiguo: %{time}"
   empty:
     title: "No se encontraron entradas"
     hint: "La actividad aparecerá aquí a medida que uses TF2Tools"

@@ -776,6 +776,8 @@ mod tests {
         "sounds.button.kill",
         "store_grid.tag",
         "store_grid.facet_chip",
+        // A count sign, the same in every language.
+        "activity_log.repeat.count",
     ];
 
     #[test]
@@ -910,6 +912,8 @@ mod tests {
         "sounds.button.hit",
         "sounds.button.kill",
         "store_grid.facet_chip",
+        // A count sign, the same in every language.
+        "activity_log.repeat.count",
     ];
 
     #[test]
@@ -1097,6 +1101,8 @@ mod tests {
         "maps.gb.show.installed",
         "huds.button.installed",
         "sounds.badge.installed",
+        // A count sign, the same in every language.
+        "activity_log.repeat.count",
     ];
 
     // A map TF2 had already cannot be removed here, so it must not read like a downloaded one.
@@ -1260,6 +1266,8 @@ mod tests {
         "sound_store.category.killsounds",
         "sounds.button.hit",
         "sounds.button.kill",
+        // A count sign, the same in every language.
+        "activity_log.repeat.count",
     ];
 
     #[test]
@@ -1317,6 +1325,8 @@ mod tests {
         "nav.demos_tf",
         "nav.logs_tf",
         "settings.logs_tf.title",
+        // A count sign, the same in every language.
+        "activity_log.repeat.count",
     ];
 
     #[test]

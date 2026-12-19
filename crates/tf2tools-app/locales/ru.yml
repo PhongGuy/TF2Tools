@@ -3179,6 +3179,9 @@ activity_log:
   clear_filters: "Сбросить фильтры"
   cleared: "Журнал очищен"
   details: "Подробности"
+  repeat:
+    count: "×%{count}"
+    oldest: "Самая ранняя: %{time}"
   empty:
     title: "Записей нет"
     hint: "Здесь появятся действия, которые вы выполняете в TF2Tools"
