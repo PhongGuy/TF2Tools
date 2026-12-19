@@ -1,7 +1,8 @@
 use std::collections::BTreeSet;
 
 use tf2tools_app::pages::hud_store::curated::{
-    CuratedFilter, CuratedHud, Facet, Os, count_label, facets, social_url,
+    CURATED_SORTS, CuratedFilter, CuratedHud, CuratedSort, Facet, Os, count_label, facets,
+    social_url, sort_label, sort_shown,
 };
 
 const RAYSHUD: &str = r#"{"name":"rayshud","author":"raysfire","contributors":["CriticalFlaw"],
@@ -259,4 +260,63 @@ fn facet_values_that_differ_only_in_case_are_one_chip_and_one_filter() {
     filter.toggle(Facet::Tag, "Comp");
     assert!(!filter.is_selected(Facet::Tag, "comp"));
     assert_eq!(shown(&filter, &huds), ["a", "b", "c"]);
+}
+
+// alphaHUD (2020), BravoHUD (2024), charlie (no date), Delta (a date that is no date), echo
+// (2022) and a second "echo" under the id "echo2" (2022), in the store's binary name order.
+fn dated() -> Vec<CuratedHud> {
+    let hud =
+        |id: &str, name: &str, json: &str| CuratedHud::parse(id, name, "a", None, vec![], json);
+    vec![
+        hud("bravo", "BravoHUD", r#"{"releaseDate":"2024-05-05"}"#),
+        hud("delta", "Delta", r#"{"releaseDate":"soon"}"#),
+        hud("alpha", "alphaHUD", r#"{"releaseDate":"2020-01-01"}"#),
+        hud("charlie", "charlie", "{}"),
+        hud("echo2", "echo", r#"{"releaseDate":"2022-02-02"}"#),
+        hud("echo", "echo", r#"{"releaseDate":"2022-02-02"}"#),
+    ]
+}
+
+fn sorted(huds: &[CuratedHud], sort: CuratedSort) -> Vec<String> {
+    let mut shown: Vec<usize> = (0..huds.len()).collect();
+    sort_shown(huds, &mut shown, sort);
+    shown.into_iter().map(|i| huds[i].hud_id.clone()).collect()
+}
+
+#[test]
+fn name_sort_ignores_case_and_breaks_ties_by_id() {
+    assert_eq!(
+        sorted(&dated(), CuratedSort::Name),
+        ["alpha", "bravo", "charlie", "delta", "echo", "echo2"]
+    );
+}
+
+#[test]
+fn newest_puts_missing_and_malformed_dates_last() {
+    assert_eq!(
+        sorted(&dated(), CuratedSort::Newest),
+        ["bravo", "echo", "echo2", "alpha", "charlie", "delta"]
+    );
+}
+
+#[test]
+fn sorting_keeps_only_the_shown_huds() {
+    let huds = dated();
+    let mut shown = vec![3, 0];
+    sort_shown(&huds, &mut shown, CuratedSort::Newest);
+    assert_eq!(shown, [0, 3]);
+}
+
+#[test]
+fn the_sort_menu_lists_each_sort_once() {
+    let keys: Vec<_> = CURATED_SORTS.iter().map(|(key, _)| *key).collect();
+    assert_eq!(keys, ["Name", "Newest"]);
+    assert_eq!(
+        CURATED_SORTS[0].1,
+        CuratedSort::Name,
+        "the default is first"
+    );
+    assert_eq!(CURATED_SORTS[1].1, CuratedSort::Newest);
+    assert_eq!(sort_label(CuratedSort::Name), "Name");
+    assert_eq!(sort_label(CuratedSort::Newest), "Newest");
 }

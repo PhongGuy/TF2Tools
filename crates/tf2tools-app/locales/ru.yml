@@ -374,6 +374,9 @@ hud_store:
   curated:
     source: "Подборка HUD из hud-db."
     unloaded: "Не удалось загрузить магазин"
+    sort:
+      name: "Название"
+      newest: "Новые"
   gamebanana:
     source: "HUD с GameBanana."
   filter:

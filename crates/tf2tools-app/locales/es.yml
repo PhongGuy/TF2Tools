@@ -399,6 +399,9 @@ hud_store:
   curated:
     source: "HUDs seleccionados de hud-db."
     unloaded: "No se pudo cargar la tienda"
+    sort:
+      name: "Nombre"
+      newest: "Recientes"
   gamebanana:
     source: "HUDs de GameBanana."
   filter:
