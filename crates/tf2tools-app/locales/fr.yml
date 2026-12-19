@@ -403,7 +403,7 @@ hud_store:
     unloaded: "Impossible de charger le magasin"
     sort:
       name: "Nom"
-      newest: "Plus récents"
+      newest: "Récents"
   gamebanana:
     source: "HUD de GameBanana."
   filter:

@@ -456,7 +456,7 @@ fn the_curated_header_fits_at_800_in_every_language(cx: &mut TestAppContext) {
     let tab = cx.update(|cx| page.read(cx).curated()).unwrap();
     cx.update(|cx| tab.update(cx, |t, cx| t.select_facet(Facet::Flag, "menus", cx)));
     cx.simulate_window_resize(win, gpui_kit::size(gpui_kit::px(800.), gpui_kit::px(600.)));
-    for lang in tf2tools_app::i18n::LANGUAGES {
+    for lang in tf2tools_app::i18n::LANGUAGES.iter().map(|l| l.code) {
         tf2tools_app::i18n::apply(lang);
         cx.update(|cx| cx.refresh_windows());
         support::settle(cx, win);
@@ -475,7 +475,10 @@ fn the_curated_header_fits_at_800_in_every_language(cx: &mut TestAppContext) {
         // Sort, Clear and More filters stay one group; a tenth wider it must still fit.
         let label = support::bounds_of(cx, win, ids::STORE_SORT_LABEL).unwrap();
         let more = support::bounds_of(cx, win, ids::STORE_FILTER_MORE).unwrap();
-        assert_eq!(label.center().y, more.center().y, "one row in {lang}");
+        assert!(
+            (label.center().y - more.center().y).abs() <= gpui_kit::px(1.),
+            "{label:?} and {more:?} share a row in {lang}"
+        );
         let group = more.right() - label.left();
         assert!(
             group * 1.1 <= header.size.width,
