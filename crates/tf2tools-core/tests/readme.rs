@@ -628,7 +628,7 @@ fn the_stores_section_explains_favorites() {
     let (stores, _) = stores.split_once("\n### ").expect("a section after it");
     assert!(
         stores.contains(
-            "filter the hand-picked HUDs. Star anything you like in any store and switch on **Favorites**"
+            "filter the hand-picked HUDs or sort them by name or by newest. Star anything you like in any store and switch on **Favorites**"
         ),
         "stores section: {stores}"
     );
