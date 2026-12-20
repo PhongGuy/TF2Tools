@@ -264,6 +264,7 @@ mod sounds_drop;
 mod sounds_layout;
 mod startup;
 mod store_detail;
+mod store_detail_install;
 mod store_download;
 mod store_error;
 mod store_favorites;

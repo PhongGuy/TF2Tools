@@ -4,6 +4,7 @@
 
 use std::rc::Rc;
 
+use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::tag::Tag;
 use gpui_kit::component::{
@@ -19,12 +20,15 @@ use tf2tools_core::{
     Availability, Favorite, PackShare, StoreFile, StoreItem, StoreItemId, StoreKind,
 };
 
+use crate::library_events::{LibraryChanged, LibraryEvents};
+use crate::pages::huds::{HudPlace, hud_place, install_hud};
+
 use crate::favorites::{Favorites, favorite_star};
 use crate::i18n::{Phrase, tr};
 use crate::ids;
 use crate::local_messages::describe_store_status;
 use crate::pages::common::badge_of;
-use crate::services::{Services, run_blocking};
+use crate::services::{OpError, Services, Tf2Global, run_blocking};
 use crate::shell::toast::{ToastKind, toast};
 use crate::store_download::{
     DownloadEvent, DownloadTarget, StoreDownloads, busy_tip, download_bar, format_bytes,
@@ -219,6 +223,13 @@ pub struct StoreDetail {
     /// Set for a sound or crosshair pack the library holds only part of.
     share: Option<PackShare>,
     share_task: Option<Task<()>>,
+    /// A HUD item's copy in the library and whether it is the HUD in TF2; `None` when the
+    /// library holds no copy, and for every other kind.
+    hud: Option<HudPlace>,
+    hud_checked: bool,
+    hud_task: Option<Task<()>>,
+    // Set while this dialog's own install runs, so the button cannot start a second one.
+    installing: bool,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -228,6 +239,11 @@ pub fn has_screenshots(kind: StoreKind) -> bool {
         kind,
         StoreKind::CuratedHuds | StoreKind::GameBananaHuds | StoreKind::Crosshairs
     )
+}
+
+// Whether `kind`'s items are HUDs, which the dialog can put into TF2.
+fn is_hud(kind: StoreKind) -> bool {
+    matches!(kind, StoreKind::CuratedHuds | StoreKind::GameBananaHuds)
 }
 
 // Whether `kind`'s files open as packs, so the library may hold only part of an item.
@@ -258,10 +274,20 @@ impl StoreDetail {
                         this.load_share(true, cx);
                     } else {
                         this.item.in_library = true;
+                        this.load_hud(cx);
                         cx.notify();
                     }
                 }
             }));
+        }
+        // A HUD's place is read again whenever the library, what is in TF2 or the TF2 folder changes.
+        if is_hud(item.kind) {
+            let events = LibraryEvents::global(cx);
+            subscriptions
+                .push(cx.subscribe(&events, |this, _, _: &LibraryChanged, cx| this.load_hud(cx)));
+            if let Some(tf2) = cx.try_global::<Tf2Global>().map(|g| g.0.clone()) {
+                subscriptions.push(cx.observe(&tf2, |this, _, cx| this.load_hud(cx)));
+            }
         }
         if let Some(favorites) = Favorites::global(cx) {
             subscriptions.push(cx.observe(&favorites, |_, _, cx| cx.notify()));
@@ -313,9 +339,14 @@ impl StoreDetail {
             check_task: None,
             share: None,
             share_task: None,
+            hud: None,
+            hud_checked: false,
+            hud_task: None,
+            installing: false,
             _subscriptions: subscriptions,
         };
         detail.load_files(cx);
+        detail.load_hud(cx);
         if has_pack(detail.item.kind) {
             detail.load_share(false, cx);
         }
@@ -342,6 +373,96 @@ impl StoreDetail {
     /// The part of a sound or crosshair pack the library holds, when it holds some but not all.
     pub fn share(&self) -> Option<PackShare> {
         self.share
+    }
+
+    /// Whether the library lookup behind "Install to TF2" has landed; true at once for a kind
+    /// that has none.
+    pub fn hud_checked(&self) -> bool {
+        self.hud_checked
+    }
+
+    // Reads the HUD's library copy and whether it is in TF2, off the UI thread. A newer read
+    // drops the one before it.
+    fn load_hud(&mut self, cx: &mut Context<Self>) {
+        if !is_hud(self.item.kind) {
+            self.hud_checked = true;
+            return;
+        }
+        let read = self.read_hud(cx);
+        self.hud_task = Some(cx.spawn(async move |this, cx| {
+            let place = read.await;
+            let _ = this.update(cx, |d, cx| d.hud_read(place, cx));
+        }));
+    }
+
+    fn read_hud(&self, cx: &App) -> Task<Result<Option<HudPlace>, OpError>> {
+        let id = self.item.id.clone();
+        let tf2 = cx.try_global::<Tf2Global>();
+        let tf2 = tf2.and_then(|g| g.0.read(cx).install().cloned());
+        run_blocking(cx, move |s| hud_place(s, &id, tf2.as_ref()))
+    }
+
+    // A failed read keeps the last answer.
+    fn hud_read(&mut self, place: Result<Option<HudPlace>, OpError>, cx: &mut Context<Self>) {
+        match place {
+            Ok(place) => self.hud = place,
+            Err(err) => tracing::warn!("could not read a store HUD's library copy: {err}"),
+        }
+        self.hud_checked = true;
+        cx.notify();
+    }
+
+    // Installs the library copy as the HUDs page does. The install belongs to no dialog, so
+    // closing this one leaves it running. Whatever its end, the place is read again before
+    // the button comes back, so a finished install never shows it for a moment.
+    fn install(&mut self, cx: &mut Context<Self>) {
+        let Some(place) = self.hud.as_ref().filter(|_| !self.installing) else {
+            return;
+        };
+        self.installing = true;
+        cx.notify();
+        let installing = install_hud(place.id.clone(), place.name.clone(), self.win, cx);
+        cx.spawn(async move |this, cx| {
+            installing.await;
+            let Ok(read) = this.update(cx, |d, cx| d.read_hud(cx)) else {
+                return;
+            };
+            let place = read.await;
+            let _ = this.update(cx, |d, cx| {
+                d.installing = false;
+                d.hud_read(place, cx);
+            });
+        })
+        .detach();
+    }
+
+    // "Install to TF2" for a library HUD, or the disabled "In TF2" mark once it is the HUD in
+    // TF2. The button waits for its own install and for a download of the item.
+    fn tf2_action(&self, downloading: bool, cx: &mut Context<Self>) -> Option<Button> {
+        let place = self.hud.as_ref()?;
+        if place.active {
+            let label = tr!("huds.button.installed");
+            return Some(
+                Button::new(ids::STORE_DETAIL_IN_TF2)
+                    .outline()
+                    .small()
+                    .icon(IconName::CircleCheck)
+                    .label(label.clone())
+                    .accessibility_label(label)
+                    .disabled(true),
+            );
+        }
+        let label = tr!("store_detail.button.install_to_tf2");
+        Some(
+            Button::new(ids::STORE_DETAIL_INSTALL)
+                .primary()
+                .small()
+                .label(label.clone())
+                .accessibility_label(label)
+                .loading(self.installing)
+                .disabled(self.installing || downloading)
+                .on_click(cx.listener(|this, _, _, cx| this.install(cx))),
+        )
     }
 
     // Reads the item's pack share; `owned` marks the item in the library once it lands, as a
@@ -745,17 +866,21 @@ impl Render for StoreDetail {
                     show_in_library(page, win, cx);
                 })
         });
-        // The mark sits right after the name, then the badge and the button, 8 px apart as
-        // v5's row.
+        let tf2_action = owned.then(|| self.tf2_action(mine, cx)).flatten();
+        // The mark sits right after the name, then the badge and the buttons, 8 px apart as
+        // v5's row; the buttons drop to a line of their own where the name block is narrow.
         let badge = match (mark, badge, show) {
             (None, badge, None) => badge.map(IntoElement::into_any_element),
             (mark, badge, show) => Some(
                 h_flex()
+                    .max_w_full()
+                    .flex_wrap()
                     .items_center()
                     .gap_2()
                     .children(mark)
                     .children(badge)
                     .children(show)
+                    .children(tf2_action)
                     .into_any_element(),
             ),
         };

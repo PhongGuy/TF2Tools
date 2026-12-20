@@ -396,6 +396,80 @@ fn the_hud_store_reads_in_russian(cx: &mut TestAppContext) {
     );
 }
 
+// German has the longest labels: the badge, Show in library and Install to TF2 stay inside the
+// dialog and clear of each other, beside a short name and under a long one.
+#[gpui_kit::test]
+fn the_hud_detail_actions_fit_in_german(cx: &mut TestAppContext) {
+    let _guard = LocaleGuard::switch("de");
+    let (env, server) = (support::env(), support::StoreServer::start());
+    let (win, _) = support::store_window(
+        cx,
+        &env,
+        &server,
+        |env| support::seed_gb_huds(env, &[(7, "FlawHUD")]),
+        |_, _| support::Blank,
+    );
+    let services = cx.update(|cx| cx.global::<tf2tools_app::services::Services>().clone());
+    let path = env.tmp.path().join("flawhud.zip");
+    std::fs::write(&path, support::hud_zip_bytes("flawhud")).unwrap();
+    let provenance = tf2tools_core::Provenance::GameBanana {
+        gb_id: GbId::new(7),
+        author: "vex".into(),
+    };
+    services.library.import_hud(&path, provenance).unwrap();
+    for name in [
+        "FlawHUD",
+        "Paysus' Engineer First Person Animation Overhaul",
+    ] {
+        let item = DetailItem {
+            kind: StoreKind::GameBananaHuds,
+            id: gb(7),
+            name: name.into(),
+            in_library: true,
+        };
+        cx.update_window(win, |_, w, cx| {
+            open_detail(item, gamebanana_body(None), w, cx)
+        })
+        .unwrap();
+        support::wait_real(cx, "the install button", |cx| {
+            support::present(cx, win, ids::STORE_DETAIL_INSTALL)
+        });
+        assert_eq!(
+            support::label_of(cx, win, ids::STORE_DETAIL_INSTALL).as_deref(),
+            Some("In TF2 installieren")
+        );
+        let dialog = support::dialog_box(cx, win);
+        let right = dialog.origin.x + dialog.size.width;
+        let boxes = [
+            ids::STORE_DETAIL_BADGE,
+            ids::STORE_DETAIL_SHOW,
+            ids::STORE_DETAIL_INSTALL,
+        ]
+        .map(|id| support::bounds_of(cx, win, id).unwrap());
+        for (i, b) in boxes.iter().enumerate() {
+            // The app's font runs about a tenth wider than the test font.
+            let end = b.origin.x + b.size.width * 1.1;
+            assert!(
+                b.origin.x >= dialog.origin.x && end <= right,
+                "{name}: {b:?} in {dialog:?}"
+            );
+            for other in &boxes[i + 1..] {
+                let same_line = other.origin.y < b.origin.y + b.size.height
+                    && b.origin.y < other.origin.y + other.size.height;
+                assert!(
+                    !same_line || other.origin.x >= b.origin.x + b.size.width,
+                    "{name}: {other:?} overlaps {b:?}"
+                );
+            }
+        }
+        cx.update_window(win, |_, w, cx| {
+            gpui_kit::component::WindowExt::close_dialog(w, cx)
+        })
+        .unwrap();
+        support::settle(cx, win);
+    }
+}
+
 // The curated tab is kept with the HUD Store, so its search box retitles after a switch.
 #[gpui_kit::test]
 fn the_curated_search_follows_a_language_switch(cx: &mut TestAppContext) {

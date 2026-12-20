@@ -752,37 +752,22 @@ impl HudsPage {
         }
     }
 
-    fn install(&mut self, hud: &HudEntry, window: &mut Window, cx: &mut Context<Self>) {
-        let tf2 = match require_tf2(cx) {
-            Ok(tf2) => tf2,
-            Err(err) => return toast_error(window, cx, &err),
-        };
-        let (id, name) = (hud.id().clone(), hud.name().to_owned());
-        let busy = Busy::Install(hud.folder_name().to_owned());
-        // The job fills `installed` with the tf/custom folder, which can differ from the
-        // library folder. Only a success asks (and claims that folder ahead of the reload it
-        // causes); a failed install leaves it to the page-load check.
-        let installed = Arc::new(Mutex::new(None::<String>));
-        let (tf2_for_fonts, installed_for_fonts) = (tf2.clone(), Arc::clone(&installed));
-        let ask: AfterRun = Box::new(move |window, cx| {
-            let folder = installed_for_fonts.lock().ok().and_then(|mut f| f.take());
-            if let Some(folder) = folder {
-                ask_about_fonts(window.window_handle(), tf2_for_fonts, folder, cx)
-            }
-        });
-        self.run_guarded(
-            busy,
-            (HudAction::Install, None, install_failed(), tf2.clone()),
-            move |s, plan| {
-                let done = install_job(s, &id, &tf2, &plan)?;
-                if let Ok(mut slot) = installed.lock() {
-                    *slot = Some(done.folder().to_owned());
+    // Installs through `install_hud`, which needs no page, so the install survives leaving it.
+    fn install(&mut self, hud: &HudEntry, _: &mut Window, cx: &mut Context<Self>) {
+        self.busy = Some(Busy::Install(hud.folder_name().to_owned()));
+        cx.notify();
+        let installing = install_hud(hud.id().clone(), hud.name().to_owned(), self.win, cx);
+        cx.spawn(async move |page, cx| {
+            let ok = installing.await;
+            let _ = page.update(cx, |page, cx| {
+                page.busy = None;
+                cx.notify();
+                if !ok {
+                    page.reload(cx)
                 }
-                Ok(install_toast(&name, &done, &plan))
-            },
-            cx,
-            Some(ask),
-        );
+            });
+        })
+        .detach();
     }
 
     // Clears every HUD from tf/custom, or just folder `only` in a conflict; the toast names the
@@ -2591,6 +2576,98 @@ async fn announce(
         }
     });
     ok
+}
+
+/// Puts library HUD `id`, called `name`, into TF2 with every check the HUDs page makes: the
+/// TF2 folder, the question about HUDs the library cannot put back, the install and its toast
+/// on `win`, the library-changed signal and the font check. True once the HUD is installed;
+/// false after an error toast or a cancelled question.
+pub(crate) fn install_hud(
+    id: HudId,
+    name: String,
+    win: AnyWindowHandle,
+    cx: &mut App,
+) -> Task<bool> {
+    cx.spawn(async move |cx| {
+        let tf2 = match cx.update(|cx| require_tf2(cx)) {
+            Ok(tf2) => tf2,
+            Err(err) => {
+                let _ =
+                    cx.update(|cx| win.update(cx, |_, window, cx| toast_error(window, cx, &err)));
+                return false;
+            }
+        };
+        let asked = check_external(
+            HudAction::Install,
+            None,
+            tf2.clone(),
+            win,
+            install_failed(),
+            cx,
+        );
+        let Some(plan) = asked.await else {
+            return false;
+        };
+        // The job fills `installed` with the tf/custom folder, which can differ from the
+        // library folder. Only a success asks about fonts (and claims that folder ahead of the
+        // reload it causes); a failed install leaves it to the page-load check.
+        let installed = Arc::new(Mutex::new(None::<String>));
+        let (tf2_for_fonts, installed_for_fonts) = (tf2.clone(), Arc::clone(&installed));
+        let ask: AfterRun = Box::new(move |window, cx| {
+            let folder = installed_for_fonts.lock().ok().and_then(|mut f| f.take());
+            if let Some(folder) = folder {
+                ask_about_fonts(window.window_handle(), tf2_for_fonts, folder, cx)
+            }
+        });
+        let running = cx.update(|cx| {
+            run_blocking(cx, move |s| {
+                let done = install_job(s, &id, &tf2, &plan)?;
+                if let Ok(mut slot) = installed.lock() {
+                    *slot = Some(done.folder().to_owned());
+                }
+                Ok(install_toast(&name, &done, &plan))
+            })
+        });
+        announce(running, win, Some(ask), cx).await
+    })
+}
+
+/// A store HUD's copy in the library: the HUD to install, and whether it is the HUD in TF2.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct HudPlace {
+    pub id: HudId,
+    pub name: String,
+    pub active: bool,
+}
+
+/// Finds the library HUD downloaded as store item `item` and whether it is the one HUD in
+/// `tf2`. Of several copies it takes the one in TF2, then the one changed last.
+pub(crate) fn hud_place(
+    s: &Services,
+    item: &StoreItemId,
+    tf2: Option<&Tf2Install>,
+) -> Result<Option<HudPlace>, OpError> {
+    let failed = |e: LibraryError| describe_library(&e).into_op(tr!("messages.action.load_huds"));
+    let huds = s.library.list_huds().map_err(failed)?;
+    let status = tf2.map(|t| s.library.hud_status(t)).transpose();
+    let active = match status.map_err(failed)? {
+        Some(HudStatus::Managed { id, .. }) => Some(id),
+        _ => None,
+    };
+    let from_item = |hud: &HudEntry| match (hud.provenance(), item) {
+        (Provenance::GameBanana { gb_id, .. }, StoreItemId::GameBanana(id)) => gb_id == id,
+        (Provenance::Curated { hud_id }, StoreItemId::Curated(id)) => hud_id == id,
+        _ => false,
+    };
+    let is_active = |hud: &HudEntry| active.as_ref() == Some(hud.id());
+    let found = (huds.iter())
+        .filter(|hud| from_item(hud))
+        .max_by_key(|hud| (is_active(hud), hud.updated_at().to_owned()));
+    Ok(found.map(|hud| HudPlace {
+        id: hud.id().clone(),
+        name: hud.name().to_owned(),
+        active: is_active(hud),
+    }))
 }
 
 /// The toast for a finished install of the HUD called `name`: a warning when the player's

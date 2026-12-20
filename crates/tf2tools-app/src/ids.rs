@@ -799,6 +799,11 @@ pub const STORE_DETAIL_SCROLLBAR: &str = "store-detail-scrollbar";
 pub const STORE_DETAIL_BADGE: &str = "store-detail-badge";
 /// The detail dialog's "Show in library" button beside the badge; present only when owned.
 pub const STORE_DETAIL_SHOW: &str = "store-detail-show";
+/// The detail dialog's "Install to TF2" button after "Show in library"; present for a HUD the
+/// library holds that is not the HUD in TF2.
+pub const STORE_DETAIL_INSTALL: &str = "store-detail-install";
+/// The detail dialog's disabled "In TF2" mark in the button's place, for the HUD in TF2.
+pub const STORE_DETAIL_IN_TF2: &str = "store-detail-in-tf2";
 /// The detail dialog's verified check after a curated HUD's name; present only when verified.
 pub const STORE_DETAIL_VERIFIED: &str = "store-detail-verified";
 /// The verified check's tooltip content.
