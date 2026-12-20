@@ -376,6 +376,9 @@ hud_store:
   curated:
     source: "Curated HUDs from hud-db."
     unloaded: "Could not load store"
+    sort:
+      name: "Name"
+      newest: "Newest"
   gamebanana:
     source: "HUDs from GameBanana."
   filter:

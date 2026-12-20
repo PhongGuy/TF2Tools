@@ -398,6 +398,9 @@ hud_store:
   curated:
     source: "来自 hud-db 的精选 HUD。"
     unloaded: "无法加载商店"
+    sort:
+      name: "名称"
+      newest: "最新"
   gamebanana:
     source: "来自 GameBanana 的 HUD。"
   filter:

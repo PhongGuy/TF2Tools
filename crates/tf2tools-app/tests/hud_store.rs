@@ -474,12 +474,15 @@ fn the_curated_search_is_left_and_the_count_right_like_v5(cx: &mut TestAppContex
         (support::mid_y(search) - support::mid_y(count)).abs() <= gpui_kit::px(1.),
         "{search:?} {count:?}"
     );
-    // v5's gap-6 column puts the filter row 24 px below the search row.
-    let os = support::bounds_of(cx, win, ids::STORE_FILTER_OS_GROUP).unwrap();
+    // v5's gap-6 column puts the filter row 24 px below the search row. The row is as tall
+    // as its 36 px Sort select, so the 32 px OS group sits centred in it.
+    let filters = support::bounds_of(cx, win, ids::STORE_HEADER_FILTERS).unwrap();
     assert!(
-        (os.top() - search.bottom() - gpui_kit::px(24.)).abs() <= gpui_kit::px(1.),
-        "{search:?} {os:?}"
+        (filters.top() - search.bottom() - gpui_kit::px(24.)).abs() <= gpui_kit::px(1.),
+        "{search:?} {filters:?}"
     );
+    let os = support::bounds_of(cx, win, ids::STORE_FILTER_OS_GROUP).unwrap();
+    assert_eq!(support::mid_y(os), support::mid_y(filters), "{os:?}");
 }
 
 // "OS:", then Windows, Mac and Linux joined as one outline group of v5's 32 px toggles; the
@@ -540,14 +543,14 @@ fn the_os_filter_is_a_labelled_joined_toggle_group_like_v5(cx: &mut TestAppConte
         (more.right() - count.right()).abs() <= one,
         "{more:?} {count:?}"
     );
-    // The facet chips open 12 px (the column's gap_3) below the OS row.
+    // The facet chips open 12 px (the column's gap_3) below the filter row.
     support::click_id(cx, win, ids::STORE_FILTER_MORE);
-    let os = support::bounds_of(cx, win, ids::STORE_FILTER_OS_GROUP).unwrap();
+    let row = support::bounds_of(cx, win, ids::STORE_HEADER_FILTERS).unwrap();
     let chip = support::bounds_of(cx, win, ids::store_filter(Facet::Flag.key(), "menus")).unwrap();
     assert_eq!(
-        chip.top() - os.bottom(),
+        chip.top() - row.bottom(),
         gpui_kit::px(12.),
-        "{os:?} {chip:?}"
+        "{row:?} {chip:?}"
     );
 }
 
@@ -872,18 +875,18 @@ fn more_filters_reads_less_filters_while_the_rows_are_open(cx: &mut TestAppConte
 }
 
 #[gpui_kit::test]
-// v5's curated tab starts its grid 24 px under the OS filter row.
+// v5's curated tab starts its grid 24 px under the filter row.
 fn the_curated_grid_starts_24_px_under_the_filters_like_v5(cx: &mut TestAppContext) {
     let env = support::env();
     let server = support::StoreServer::start();
     let (win, _page, _tab) = open(cx, &env, &server);
     support::click_id(cx, win, ids::STORE_FILTER_CLEAR);
-    let os = support::bounds_of(cx, win, ids::STORE_FILTER_OS_GROUP).unwrap();
+    let row = support::bounds_of(cx, win, ids::STORE_HEADER_FILTERS).unwrap();
     let card = support::bounds_of(cx, win, ids::store_card(CURATED, &cid("rayshud"))).unwrap();
     assert_eq!(
-        card.top() - os.bottom(),
+        card.top() - row.bottom(),
         gpui_kit::px(24.),
-        "{card:?} under {os:?}"
+        "{card:?} under {row:?}"
     );
 }
 

@@ -172,6 +172,7 @@ mod hud_store_all;
 mod hud_store_badge;
 mod hud_store_chips;
 mod hud_store_gamebanana;
+mod hud_store_sort;
 mod hud_store_sources;
 mod hud_visit_page;
 mod huds;

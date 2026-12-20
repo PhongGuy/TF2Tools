@@ -12,6 +12,9 @@ use tf2tools_app::pages::addon_store::model::AddonState;
 use tf2tools_app::pages::addon_store::{InfoLink, info_links, info_text};
 use tf2tools_app::pages::crosshair_store::CrosshairStorePage;
 use tf2tools_app::pages::hud_store::bodies::{curated_body, gamebanana_body};
+use tf2tools_app::pages::hud_store::curated::{
+    CuratedSort, Facet, sort_label as curated_sort_label,
+};
 use tf2tools_app::pages::hud_store::{HudStorePage, HudStoreSource};
 use tf2tools_app::pages::sound_store::model::{Category, category_label};
 use tf2tools_app::services::Tf2State;
@@ -483,6 +486,102 @@ fn the_curated_search_follows_a_language_switch(cx: &mut TestAppContext) {
         shown_text(cx, win, ids::STORE_SEARCH).as_deref(),
         Some("Поиск HUD...")
     );
+}
+
+// The curated Sort select is kept with the tab, so its rows retitle after a switch and the
+// chosen sort stays.
+#[gpui_kit::test]
+fn the_curated_sort_follows_a_language_switch(cx: &mut TestAppContext) {
+    let _guard = LocaleGuard::hold();
+    let (env, server) = (support::env(), support::StoreServer::start());
+    let (win, page) = hud_store(cx, &env, &server);
+    let tab = cx.update(|cx| page.read(cx).curated()).unwrap();
+    assert_eq!(
+        shown_text(cx, win, ids::STORE_SORT).as_deref(),
+        Some("Name")
+    );
+    support::click_id(cx, win, ids::STORE_SORT);
+    support::click_id(cx, win, ids::select_option(ids::STORE_SORT, "Newest"));
+    assert_eq!(
+        shown_text(cx, win, ids::STORE_SORT).as_deref(),
+        Some("Newest")
+    );
+    tf2tools_app::i18n::apply("ru");
+    cx.update(|cx| cx.refresh_windows());
+    assert_eq!(
+        shown_text(cx, win, ids::STORE_SORT).as_deref(),
+        Some("Новые")
+    );
+    assert_eq!(
+        support::label_of(cx, win, ids::STORE_SORT_LABEL).as_deref(),
+        Some("Сортировка:")
+    );
+    assert_eq!(cx.update(|cx| tab.read(cx).sort()), CuratedSort::Newest);
+}
+
+// At 800 px the curated header keeps every control inside it in each language, a facet chip
+// and Clear included, and each sort row fits its select. The test font runs about a tenth
+// narrower than the app's, so the rows must leave that much room.
+#[gpui_kit::test]
+fn the_curated_header_fits_at_800_in_every_language(cx: &mut TestAppContext) {
+    let _guard = LocaleGuard::hold();
+    let (env, server) = (support::env(), support::StoreServer::start());
+    let (win, page) = hud_store(cx, &env, &server);
+    let tab = cx.update(|cx| page.read(cx).curated()).unwrap();
+    cx.update(|cx| tab.update(cx, |t, cx| t.select_facet(Facet::Flag, "menus", cx)));
+    cx.simulate_window_resize(win, gpui_kit::size(gpui_kit::px(800.), gpui_kit::px(600.)));
+    for lang in tf2tools_app::i18n::LANGUAGES.iter().map(|l| l.code) {
+        tf2tools_app::i18n::apply(lang);
+        cx.update(|cx| cx.refresh_windows());
+        support::settle(cx, win);
+        let header = support::bounds_of(cx, win, ids::STORE_HEADER).unwrap();
+        let controls: [gpui_kit::ElementId; 9] = [
+            ids::STORE_SEARCH.into(),
+            ids::store_favorites_filter(StoreKind::CuratedHuds),
+            ids::store_facet_chip(Facet::Flag.key(), "menus"),
+            ids::STORE_FILTER_OS_LABEL.into(),
+            ids::STORE_FILTER_PRERELEASE.into(),
+            ids::STORE_SORT_LABEL.into(),
+            ids::STORE_SORT.into(),
+            ids::STORE_FILTER_CLEAR.into(),
+            ids::STORE_FILTER_MORE.into(),
+        ];
+        // Sort, Clear and More filters stay one group; a tenth wider it must still fit.
+        let label = support::bounds_of(cx, win, ids::STORE_SORT_LABEL).unwrap();
+        let more = support::bounds_of(cx, win, ids::STORE_FILTER_MORE).unwrap();
+        assert!(
+            (label.center().y - more.center().y).abs() <= gpui_kit::px(1.),
+            "{label:?} and {more:?} share a row in {lang}"
+        );
+        let group = more.right() - label.left();
+        assert!(
+            group * 1.1 <= header.size.width,
+            "the {group:?} sort group in a {:?} header in {lang}",
+            header.size.width
+        );
+        for id in controls {
+            let b = support::bounds_of(cx, win, id.clone())
+                .unwrap_or_else(|| panic!("{id:?} is not drawn in {lang}"));
+            assert!(
+                b.left() >= header.left() && b.right() <= header.right(),
+                "{id:?} {b:?} leaves {header:?} in {lang}"
+            );
+        }
+        let rows: Vec<String> = [CuratedSort::Name, CuratedSort::Newest]
+            .map(|s| curated_sort_label(s).to_string())
+            .to_vec();
+        let select = support::bounds_of(cx, win, ids::STORE_SORT)
+            .unwrap()
+            .size
+            .width;
+        for row in &rows {
+            let w = text_width(cx, win, row, 0.875, gpui_kit::FontWeight::NORMAL);
+            assert!(
+                w * 1.1 + SELECT_CHROME <= select,
+                "{row:?} is {w:?} in a {select:?} select in {lang}"
+            );
+        }
+    }
 }
 
 // The Crosshair Store's search box speaks each language, not English.
