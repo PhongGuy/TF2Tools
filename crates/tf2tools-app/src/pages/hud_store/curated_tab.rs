@@ -11,7 +11,8 @@ use gpui_kit::component::button::{
 };
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::input::{InputEvent, InputState};
-use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, h_flex, v_flex};
+use gpui_kit::component::select::{SelectEvent, SelectState};
+use gpui_kit::component::{ActiveTheme as _, Icon, IndexPath, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, Entity, FontWeight, InteractiveElement as _,
@@ -22,7 +23,10 @@ use gpui_kit::{
 use tf2tools_core::{Favorite, Provenance, StoreItemId, StoreKind};
 
 use super::bodies::{OnFacet, curated_body};
-use super::curated::{CuratedFilter, CuratedHud, Facet, Os, count_label, facets};
+use super::curated::{
+    CURATED_SORTS, CuratedFilter, CuratedHud, CuratedSort, Facet, Os, count_label, facets,
+    sort_label, sort_shown,
+};
 use crate::favorites::{Favorites, favorite_star, favorites_toggle, missing_section};
 use crate::gb_card::OpenCard;
 use crate::i18n::{self, Phrase, tr};
@@ -36,12 +40,14 @@ use crate::remote_images::{ImageKey, RemoteImage, RemoteImages};
 use crate::services::{OpError, run_blocking};
 use crate::store_detail::{DetailItem, OnTag, open_detail};
 use crate::store_download::{DownloadEvent, StoreDownloads, download_button};
+use crate::store_grid::sort_control;
 use crate::store_messages::read_failed;
 use crate::sync::{SyncEvent, sync_hub};
 use crate::widgets::Named as _;
 use crate::widgets::card_grid::{
     CardGrid, SHELL_CHROME_WIDTH, columns_for_store, fill_unless_grid,
 };
+use crate::widgets::label_option::LabelOption;
 use crate::widgets::search::search_input;
 use crate::widgets::store_error::store_error_line;
 use crate::widgets::store_header::StoreHeader;
@@ -59,6 +65,14 @@ const CARD_FLAGS: usize = 4;
 const FLAG_ROWS: usize = 2;
 /// The "More filters" chip rows, in v5's order.
 const FACET_ROWS: [Facet; 4] = [Facet::Flag, Facet::Tag, Facet::Gamemode, Facet::Resolution];
+
+// The sort Select's rows, titled in the current language; each keeps its value as its id.
+fn sort_rows() -> Vec<LabelOption> {
+    LabelOption::keyed(
+        ids::STORE_SORT,
+        CURATED_SORTS.map(|(key, sort)| (key, sort_label(sort))),
+    )
+}
 
 // A "More filters" row's title, in the player's language.
 fn facet_title(facet: Facet) -> SharedString {
@@ -79,6 +93,7 @@ pub struct CuratedTab {
     facet_values: Vec<Vec<String>>,
     filter: CuratedFilter,
     favorites_only: bool,
+    sort: CuratedSort,
     /// Starred HUDs the store dropped, matching the search, while the Favorites filter is on.
     missing: Vec<Favorite>,
     missing_load: Option<Task<()>>,
@@ -92,7 +107,8 @@ pub struct CuratedTab {
     sync_reload_pending: bool,
     more: bool,
     search: Entity<InputState>,
-    /// The language the search placeholder was titled in.
+    sort_select: Entity<SelectState<Vec<LabelOption>>>,
+    /// The language the search placeholder and the sort rows were titled in.
     language: &'static str,
     grid: CardGrid,
     /// The grid's last drawn range, as indices into `shown`.
@@ -124,12 +140,27 @@ impl CuratedTab {
                 .placeholder(tr!("store_grid.search.huds"))
                 .clean_on_escape()
         });
-        let mut subscriptions = vec![cx.subscribe(&search, |tab, input, event, cx| {
-            if matches!(event, InputEvent::Change) {
-                let text = input.read(cx).value().to_string();
-                tab.set_search(text, cx);
-            }
-        })];
+        let sort_select =
+            cx.new(|cx| SelectState::new(sort_rows(), Some(IndexPath::default()), window, cx));
+        let mut subscriptions = vec![
+            cx.subscribe(&search, |tab, input, event, cx| {
+                if matches!(event, InputEvent::Change) {
+                    let text = input.read(cx).value().to_string();
+                    tab.set_search(text, cx);
+                }
+            }),
+            cx.subscribe(
+                &sort_select,
+                |tab, _, event: &SelectEvent<Vec<LabelOption>>, cx| {
+                    let SelectEvent::Confirm(Some(value)) = event else {
+                        return;
+                    };
+                    if let Some((_, sort)) = CURATED_SORTS.iter().find(|(key, _)| key == value) {
+                        tab.set_sort(*sort, cx);
+                    }
+                },
+            ),
+        ];
         // Cards redraw on download progress, and a finished curated download rereads which
         // HUDs the library holds, so its card flips to "Re-download".
         if let Some(downloads) = StoreDownloads::global(cx) {
@@ -186,6 +217,7 @@ impl CuratedTab {
             facet_values: Vec::new(),
             filter,
             favorites_only: false,
+            sort: CuratedSort::Name,
             missing: Vec::new(),
             missing_load: None,
             shown: Rc::from(Vec::new()),
@@ -195,6 +227,7 @@ impl CuratedTab {
             sync_reload_pending: false,
             more: false,
             search,
+            sort_select,
             language: i18n::current(),
             grid,
             visible: 0..0,
@@ -261,6 +294,20 @@ impl CuratedTab {
         if on != self.favorites_only {
             self.favorites_only = on;
             self.refilter(cx);
+        }
+    }
+
+    /// The order the HUDs show in.
+    pub fn sort(&self) -> CuratedSort {
+        self.sort
+    }
+
+    /// Reorders the HUDs from the first card; the same sort again is a no-op.
+    pub fn set_sort(&mut self, sort: CuratedSort, cx: &mut Context<Self>) {
+        if sort != self.sort {
+            self.sort = sort;
+            self.refilter(cx);
+            self.grid.reset_scroll();
         }
     }
 
@@ -364,7 +411,7 @@ impl CuratedTab {
         }));
     }
 
-    // Applies the filter. The re-armed grid hook asks for the new cards' thumbnails on the
+    // Applies the filter, then the sort. The re-armed grid hook asks for the new cards' thumbnails on the
     // next frame; an empty list draws no grid, so it asks directly to drop the old ones.
     fn refilter(&mut self, cx: &mut Context<Self>) {
         let mut shown = self.filter.apply(&self.huds);
@@ -376,6 +423,7 @@ impl CuratedTab {
                 favorites.is_some_and(|f| f.contains(KIND, &id))
             });
         }
+        sort_shown(&self.huds, &mut shown, self.sort);
         self.shown = shown.into();
         self.grid.rearm();
         if self.shown.is_empty() {
@@ -446,7 +494,7 @@ impl CuratedTab {
     }
 
     // The shared store header: source line, search with Favorites and one chip per selected
-    // facet value, then OS toggles and prereleases left of Clear and More filters.
+    // facet value, then OS toggles and prereleases left of Sort, Clear and More filters.
     fn toolbar(&self, window: &mut Window, cx: &mut Context<Self>) -> StoreHeader {
         let muted = cx.theme().muted_foreground;
         let favorites = favorites_toggle(ids::store_favorites_filter(KIND), self.favorites_only)
@@ -542,7 +590,8 @@ impl CuratedTab {
                     count,
                 ))
                 .filter(os)
-                .filter(prerelease);
+                .filter(prerelease)
+                .sort(sort_control(&self.sort_select, cx));
         for chip in self.facet_chips(window, cx) {
             header = header.chip(chip);
         }
@@ -626,7 +675,8 @@ impl CuratedTab {
         v_flex().gap_2().children(rows)
     }
 
-    // The tab is kept while the page lives, so a language switch retitles its search box.
+    // The tab is kept while the page lives, so a language switch retitles its search box and
+    // its sort rows; the Select keeps its chosen sort.
     fn follow_language(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.language == i18n::current() {
             return;
@@ -636,6 +686,8 @@ impl CuratedTab {
         self.search.update(cx, |input, cx| {
             input.set_placeholder(placeholder, window, cx)
         });
+        self.sort_select
+            .update(cx, |select, cx| select.set_items(sort_rows(), window, cx));
     }
 
     fn error_line(&self, cx: &mut Context<Self>) -> Option<impl IntoElement> {

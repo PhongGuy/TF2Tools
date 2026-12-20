@@ -174,6 +174,31 @@ fn sort_rows() -> Vec<LabelOption> {
     LabelOption::keyed(ids::STORE_SORT, SORTS.map(|(v, s)| (v, sort_label(s))))
 }
 
+/// A store header's Sort control over `select`: "Sort:" (`STORE_SORT_LABEL`) 8 px before the
+/// 144 px select (`STORE_SORT`).
+pub fn sort_control(select: &Entity<SelectState<Vec<LabelOption>>>, cx: &App) -> AnyElement {
+    // The kit's medium trigger is 32 px; `h_9` refines it to v5's 36.
+    h_flex()
+        .gap_2()
+        .items_center()
+        .child(labelled(
+            div()
+                .text_sm()
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(cx.theme().muted_foreground),
+            ids::STORE_SORT_LABEL,
+            tr!("maps.sort.title"),
+        ))
+        .child(
+            div()
+                .id(ids::STORE_SORT)
+                .test_support()
+                .w(px(144.))
+                .child(Select::new(select).h_9()),
+        )
+        .into_any_element()
+}
+
 // Each store's texts are whole sentences per kind, so a language can inflect the noun; the
 // Add-on Store and any later kind read the generic "items" wording.
 fn search_placeholder(kind: StoreKind) -> SharedString {
@@ -1072,28 +1097,8 @@ impl StoreGrid {
         Some(chip.into_any_element())
     }
 
-    /// "Sort:" (`STORE_SORT_LABEL`) 8 px before the 144 px select (`STORE_SORT`).
     fn sort_control(&self, cx: &App) -> AnyElement {
-        // The kit's medium trigger is 32 px; `h_9` refines it to v5's 36.
-        h_flex()
-            .gap_2()
-            .items_center()
-            .child(labelled(
-                div()
-                    .text_sm()
-                    .font_weight(FontWeight::MEDIUM)
-                    .text_color(cx.theme().muted_foreground),
-                ids::STORE_SORT_LABEL,
-                tr!("maps.sort.title"),
-            ))
-            .child(
-                div()
-                    .id(ids::STORE_SORT)
-                    .test_support()
-                    .w(px(144.))
-                    .child(Select::new(&self.sort_select).h_9()),
-            )
-            .into_any_element()
+        sort_control(&self.sort_select, cx)
     }
 
     /// The grid's controls in the shared store header: search, Favorites, the tag chip and the

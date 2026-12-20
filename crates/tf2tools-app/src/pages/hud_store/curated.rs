@@ -3,11 +3,15 @@
 //! `CuratedHud` reads a hud-db record out of a store row; `CuratedFilter` narrows a list
 //! of them in memory with v5's rules (`store-state.svelte.ts`).
 
+use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet};
 
+use chrono::NaiveDate;
+use gpui_kit::SharedString;
 use serde_json::Value;
 use tf2tools_core::{StoreItem, StoreItemId, StoreKind};
 
+use crate::i18n::tr;
 use crate::links::web_page;
 
 /// An operating system a curated HUD declares support for.
@@ -340,6 +344,43 @@ impl CuratedFilter {
             os: BTreeSet::new(),
             ..Self::new(Os::Windows)
         };
+    }
+}
+
+/// How the Curated tab orders its HUDs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CuratedSort {
+    Name,
+    Newest,
+}
+
+/// The sort menu: the Select value, then the sort. The first is the default.
+pub const CURATED_SORTS: [(&str, CuratedSort); 2] =
+    [("Name", CuratedSort::Name), ("Newest", CuratedSort::Newest)];
+
+/// The sort menu's label for `sort`, in the player's language.
+pub fn sort_label(sort: CuratedSort) -> SharedString {
+    match sort {
+        CuratedSort::Name => tr!("hud_store.curated.sort.name"),
+        CuratedSort::Newest => tr!("hud_store.curated.sort.newest"),
+    }
+}
+
+/// Orders `shown`, indices into `huds`, by `sort`. Name ignores case; Newest is hud-db's
+/// release date, newest first, a HUD with no readable date last. Ties go by name, then id.
+pub fn sort_shown(huds: &[CuratedHud], shown: &mut [usize], sort: CuratedSort) {
+    let by_name = |hud: &CuratedHud| (hud.name.to_lowercase(), hud.hud_id.clone());
+    match sort {
+        CuratedSort::Name => shown.sort_by_cached_key(|&ix| by_name(&huds[ix])),
+        // No date orders below every date, so reversed it lands after the oldest HUD.
+        CuratedSort::Newest => shown.sort_by_cached_key(|&ix| {
+            let hud = &huds[ix];
+            let released = hud
+                .release_date
+                .as_deref()
+                .and_then(|date| NaiveDate::parse_from_str(date, "%Y-%m-%d").ok());
+            (Reverse(released), by_name(hud))
+        }),
     }
 }
 
