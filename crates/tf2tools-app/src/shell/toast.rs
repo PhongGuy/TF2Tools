@@ -1,11 +1,11 @@
 //! v5's sonner toasts, drawn above every dialog.
 //!
-//! The kit's own notification layer is an ordinary child of the window root, and dialogs paint
-//! deferred, so they would cover it. Toasts therefore live in their own deferred root plugin.
+//! Toasts live in their own deferred root plugin, painted at the kit's top priority so no dialog
+//! layer covers them.
 
 use std::rc::Rc;
 
-use gpui_kit::base::{POPUP_PRIORITY, Root, RootPlugin};
+use gpui_kit::base::{Root, RootPlugin, TOP_PRIORITY};
 use gpui_kit::component::button::Button;
 use gpui_kit::component::notification::{Notification, NotificationList, NotificationType};
 use gpui_kit::component::{ActiveTheme as _, Theme, v_flex};
@@ -24,8 +24,9 @@ pub const ABOVE_PLAYER: Pixels = px(120.);
 /// The toasts' usual bottom margin, 16 px from the window corner.
 const CORNER: Pixels = px(16.);
 
-// Above the kit's dialogs, which paint at 10 plus their depth, and under an open menu or tooltip.
-const TOAST_PRIORITY: usize = POPUP_PRIORITY - 1;
+// Above every dialog layer and the menus inside it, where the kit paints its own toasts; only
+// tooltips paint higher.
+const TOAST_PRIORITY: usize = TOP_PRIORITY;
 
 /// The window's toast stack, one per window, painted above every dialog and its dimming.
 pub struct ToastLayer {

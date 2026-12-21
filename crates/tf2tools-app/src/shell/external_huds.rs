@@ -259,6 +259,10 @@ pub fn keep_dialog(
     // Deferred so a menu restoring focus after its click handler cannot pull focus out.
     window.defer(cx, move |window, cx| {
         let frame = DialogFrame::new(DIALOG_WIDTH);
+        // Enter presses the focused button, so the dialog opens on Keep, the choice that loses
+        // nothing; the kit leaves a focus the app set itself in place.
+        let keep_focus = cx.focus_handle();
+        let keep_handle = keep_focus.clone();
         window.open_dialog(cx, move |dialog, window, cx| {
             // The builder runs every frame, so each handler clones what it captures.
             let answer = |reply: ExternalAnswer| {
@@ -328,6 +332,7 @@ pub fn keep_dialog(
                                     )
                                     .child(
                                         button(ids.keep, ExternalAnswer::Keep)
+                                            .track_focus(&keep_handle)
                                             .primary()
                                             .label(tr!("external_huds.dialog.keep")),
                                     ),
@@ -335,6 +340,7 @@ pub fn keep_dialog(
                     ),
                 )
         });
+        keep_focus.focus(window, cx);
     });
     rx
 }
