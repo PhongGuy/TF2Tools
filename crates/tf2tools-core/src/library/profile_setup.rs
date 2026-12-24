@@ -43,6 +43,9 @@ fn adopt_err(e: ImportError) -> ProfileError {
         // Adoption only reads and copies files, so the import-only failures cannot occur.
         other @ (ImportError::Archive(_)
         | ImportError::NotAHud { .. }
+        | ImportError::NoHudInFolder { .. }
+        | ImportError::FolderTooLarge { .. }
+        | ImportError::NotCopyable { .. }
         | ImportError::UnsupportedFile { .. }
         | ImportError::Wav(_)
         | ImportError::NotAVpk { .. }

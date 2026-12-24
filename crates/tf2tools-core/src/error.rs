@@ -351,6 +351,25 @@ pub enum ImportError {
         /// The rejected input.
         path: PathBuf,
     },
+    /// The folder holds no `info.vdf`, so there is no HUD in it.
+    #[error("no HUD in the folder {path}: no info.vdf inside")]
+    NoHudInFolder {
+        /// The rejected folder.
+        path: PathBuf,
+    },
+    /// The folder holds more than one HUD can: more entries or bytes than an unpack allows,
+    /// or the library itself.
+    #[error("the folder {path} is too large for a HUD")]
+    FolderTooLarge {
+        /// The rejected folder.
+        path: PathBuf,
+    },
+    /// The HUD folder holds something a copy would silently lose, such as a link.
+    #[error("cannot copy {path}")]
+    NotCopyable {
+        /// The entry that cannot be copied.
+        path: PathBuf,
+    },
     /// The input is not a file type this kind of item accepts.
     #[error("{path} is not a supported file type")]
     UnsupportedFile {
