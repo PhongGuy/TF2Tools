@@ -1112,15 +1112,19 @@ impl GbMapsTab {
                 );
             }
         }
-        // The hint names what narrowed the grid; with nothing narrowing it, the catalogue is empty.
-        let hint = if self.favorites_only {
-            tr!("store_grid.hint.filters")
+        // The hint names what narrowed the grid; with nothing narrowing it, the list was never
+        // loaded, and the title says so as the stores do.
+        let (title, hint) = if self.favorites_only {
+            (tr!("maps.gb.empty"), tr!("store_grid.hint.filters"))
         } else if !self.search.trim().is_empty() {
-            tr!("maps.gb.hint.search")
+            (tr!("maps.gb.empty"), tr!("maps.gb.hint.search"))
         } else if self.gamemode.is_some() {
-            tr!("maps.gb.hint.gamemode")
+            (tr!("maps.gb.empty"), tr!("maps.gb.hint.gamemode"))
         } else {
-            tr!("maps.gb.hint.sync")
+            (
+                tr!("widgets.store_error.not_loaded"),
+                tr!("maps.gb.hint.sync"),
+            )
         };
         // An empty catalogue with an idle sync (auto-sync off) offers the sync itself.
         let sync = (all && unfiltered && maps_sync(cx).is_some()).then(|| {
@@ -1133,7 +1137,7 @@ impl GbMapsTab {
         Some(empty_state_with_action(
             ids::MAPS_GB_EMPTY,
             IconName::Store,
-            tr!("maps.gb.empty"),
+            title,
             Some(ids::STORE_EMPTY_HINT),
             hint,
             sync,

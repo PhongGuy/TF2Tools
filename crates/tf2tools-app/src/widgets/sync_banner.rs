@@ -1,10 +1,12 @@
-//! v5's muted sync banner for a GameBanana store or the maps or add-on catalogue: "Syncing
-//! {noun} from GameBanana...", the "{fetched} of {total} checked" count and a bar, shown only
+//! v5's muted sync banner for a GameBanana store or the maps or add-on catalogue: "Updating the
+//! {noun} list from GameBanana...", the "{fetched} of {total} checked" count and a bar, shown only
 //! while that sync runs.
 
 use gpui_kit::component::progress::Progress;
 use gpui_kit::component::{ActiveTheme as _, h_flex, v_flex};
-use gpui_kit::{AnyElement, App, IntoElement, ParentElement as _, SharedString, Styled as _, div};
+use gpui_kit::{
+    AnyElement, App, IntoElement, ParentElement as _, Pixels, SharedString, Styled as _, div, px,
+};
 use tf2tools_core::StoreKind;
 
 use super::labelled;
@@ -16,8 +18,8 @@ use crate::ids;
 use crate::maps_sync::maps_sync;
 use crate::sync::{SyncTick, sync_hub};
 
-/// "Syncing {noun} from GameBanana..." plus " Not all items loaded yet." when the store has rows.
-/// Sounds, crosshairs and HUDs are named; any other kind syncs "items".
+/// "Updating the {noun} list from GameBanana..." plus " Not all items loaded yet." when the store has rows.
+/// Sounds, crosshairs and HUDs are named; any other kind is "the store list".
 pub fn banner_text(kind: StoreKind, has_rows: bool) -> String {
     let syncing = match kind {
         StoreKind::Sounds => tr!("widgets.sync_banner.sounds"),
@@ -105,6 +107,9 @@ pub fn addons_sync_banner(has_rows: bool, cx: &App) -> Option<AnyElement> {
     Some(banner_view(addons_tick_text(tick, has_rows), tick, cx))
 }
 
+// Below this the banner's words would wrap into a tall column beside the count.
+const TEXT_MIN_WIDTH: Pixels = px(200.);
+
 /// The banner itself: `text`, the tick's count once it has one, and its bar.
 pub fn banner_view(text: String, tick: SyncTick, cx: &App) -> AnyElement {
     let theme = cx.theme();
@@ -117,11 +122,18 @@ pub fn banner_view(text: String, tick: SyncTick, cx: &App) -> AnyElement {
         .bg(theme.muted.opacity(0.3))
         .child(
             h_flex()
+                .flex_wrap()
                 .justify_between()
-                .gap_4()
+                .gap_x_4()
+                .gap_y_1()
                 .text_sm()
-                // The text takes the row's slack and wraps; the count keeps its width.
-                .child(labelled(div().flex_1().min_w_0(), ids::SYNC_BANNER, text))
+                // The text takes the row's slack and wraps; the count keeps its width, and moves
+                // under the text in a page too narrow for both.
+                .child(labelled(
+                    div().flex_1().min_w(TEXT_MIN_WIDTH),
+                    ids::SYNC_BANNER,
+                    text,
+                ))
                 .children(banner_count(tick).map(|count| {
                     labelled(
                         div().flex_none().text_color(theme.muted_foreground),

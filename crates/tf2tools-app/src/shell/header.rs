@@ -32,7 +32,7 @@ use crate::services::{Tf2State, tf2_state};
 use crate::sync::{SyncRow, row_progress};
 use crate::widgets::Named as _;
 use crate::widgets::sync_ring::{RingColors, SyncRing};
-use crate::widgets::tip::{tip, tip_box};
+use crate::widgets::tip::tip;
 
 /// Steam's link that starts TF2 (app 440).
 pub const PLAY_TF2_URL: &str = "steam://run/440";
@@ -445,13 +445,12 @@ struct Ring {
 // `test_support` last, since the observed wrapper takes no more listeners.
 fn ring(ring: Ring, cx: &App) -> Stateful<Div> {
     let (colors, muted) = (RingColors::of(cx.theme()), cx.theme().muted_foreground);
-    let tip = ring.label.clone();
     div()
         .id(ring.id)
-        .aria_label(ring.label)
+        .aria_label(ring.label.clone())
         .flex_none()
         .size(px(24.))
-        .tooltip(move |window, cx| tip_box(tip.clone()).build(window, cx))
+        .tooltip(tip(ids::SYNC_RING_TIP, ring.label.clone()))
         .child(
             SyncRing::new(ids::keyed("sync-ring-arc", ring.slug), colors)
                 .value(ring.value)

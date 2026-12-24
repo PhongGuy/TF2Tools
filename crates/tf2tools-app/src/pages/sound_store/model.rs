@@ -63,7 +63,7 @@ pub fn category_label(category: Option<&str>) -> Option<SharedString> {
     }
 }
 
-/// "Syncing sounds from GameBanana..." plus " Not all items loaded yet." when the store has rows.
+/// "Updating the sound list from GameBanana..." plus " Not all items loaded yet." when the store has rows.
 pub fn banner_text(has_rows: bool) -> String {
     sync_banner::banner_text(StoreKind::Sounds, has_rows)
 }

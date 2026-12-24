@@ -324,13 +324,13 @@ addon_store:
   info: "These add-ons work best with a mastercomfig preset installed. Download add-ons to your library, then install them from the Add-ons page."
   heading: "Mastercomfig performance and quality-of-life add-ons"
   no_tf2: "Set the TF2 folder in Settings to install add-ons."
-  syncing: "Syncing add-ons..."
+  syncing: "Updating the add-on list..."
   unloaded: "Could not load add-ons"
   empty: "No add-ons found"
   empty_tag: "No add-ons with this tag"
   button:
     refresh: "Refresh"
-    syncing: "Syncing..."
+    syncing: "Updating list..."
     installing: "Installing..."
     update: "Update"
     load_more: "Load more"
@@ -527,8 +527,8 @@ logs_tf:
   down: "logs.tf isn't responding right now. Try again later."
   busy: "logs.tf is busy. Try again in a few minutes."
   ring:
-    progress: "Syncing logs.tf: %{done} / %{total}"
-    listing: "Syncing logs.tf..."
+    progress: "Updating the log list from logs.tf: %{done} / %{total}"
+    listing: "Updating the log list from logs.tf..."
   sync:
     offline_saved: "You're offline. Showing saved logs."
     unreachable: "Couldn't reach logs.tf. Check your connection and try again."
@@ -745,9 +745,9 @@ maps:
     hint:
       search: "Try another search."
       gamemode: "Try another gamemode."
-      sync: "Maps appear here after a sync with GameBanana."
+      sync: "Maps appear here once the list is loaded."
     button:
-      sync: "Sync"
+      sync: "Load now"
 
 store_grid:
   favorites:
@@ -782,10 +782,10 @@ store_grid:
     crosshairs: "Search crosshairs..."
     items: "Search items..."
   syncing:
-    huds: "Syncing HUDs..."
-    sounds: "Syncing sounds..."
-    crosshairs: "Syncing crosshairs..."
-    items: "Syncing items..."
+    huds: "Updating the HUD list..."
+    sounds: "Updating the sound list..."
+    crosshairs: "Updating the crosshair list..."
+    items: "Updating the store list..."
   unloaded:
     huds: "Could not load HUDs"
     sounds: "Could not load sounds"
@@ -1442,13 +1442,13 @@ widgets:
     library: "My Crosshairs (%{count})"
     no_match: "No crosshairs match your search"
   sync_banner:
-    sounds: "Syncing sounds from GameBanana..."
-    crosshairs: "Syncing crosshairs from GameBanana..."
-    huds: "Syncing HUDs from GameBanana..."
-    items: "Syncing items from GameBanana..."
-    maps: "Syncing maps from GameBanana..."
-    addons: "Syncing add-ons from GameBanana..."
-    addons_part: "Syncing add-ons from GameBanana: %{section}, section %{step} of %{steps}..."
+    sounds: "Updating the sound list from GameBanana..."
+    crosshairs: "Updating the crosshair list from GameBanana..."
+    huds: "Updating the HUD list from GameBanana..."
+    items: "Updating the store list from GameBanana..."
+    maps: "Updating the map list from GameBanana..."
+    addons: "Updating the add-on list from GameBanana..."
+    addons_part: "Updating the add-on list from GameBanana: %{section}, section %{step} of %{steps}..."
     partial: "Not all items loaded yet."
     count: "%{done} of %{total} checked"
   store_error:
@@ -3036,18 +3036,18 @@ messages:
     not_downloaded: "TF2Tools only removes maps it downloaded, and this one came from somewhere else."
     remove_io: "Couldn't delete the map. Close TF2 if it is running, then try again."
   sync:
-    stopped: "The sync stopped before it finished. Try again."
+    stopped: "The update stopped before the list was complete. Try again."
     disk: "Couldn't save the store data. Make sure your disk has free space and TF2Tools can write to its folder, then try again."
     database: "TF2Tools couldn't update its store data. Restart TF2Tools and try again."
-    unknown: "Something went wrong while syncing. Try again later."
+    unknown: "Something went wrong while updating the list. Try again later."
     throttled: "GameBanana is busy, try again in a minute."
     failed_title:
-      curated_huds: "Failed to sync Curated HUDs"
-      gamebanana_huds: "Failed to sync GameBanana HUDs"
-      sounds: "Failed to sync Sounds"
-      crosshairs: "Failed to sync Crosshairs"
-      addons: "Failed to sync Add-ons"
-      store: "Failed to sync Store"
+      curated_huds: "Couldn't update the curated HUD list"
+      gamebanana_huds: "Couldn't update the GameBanana HUD list"
+      sounds: "Couldn't update the sound list"
+      crosshairs: "Couldn't update the crosshair list"
+      addons: "Couldn't update the add-on list"
+      store: "Couldn't update the store list"
   action:
     load_settings: "Couldn't load settings"
     save_tf2_path: "Couldn't save the TF2 path"
@@ -3181,21 +3181,21 @@ header:
     connected_tip: "TF2 found at %{path}. TF2Tools installs into its tf/custom folder."
     missing_tip: "TF2Tools can't find TF2. Set its folder in Settings."
   sync:
-    curated: "Syncing Curated HUDs..."
+    curated: "Updating the curated HUD list..."
     progress:
-      sounds: "Syncing Sounds: %{done} of %{total} checked"
-      crosshairs: "Syncing Crosshairs: %{done} of %{total} checked"
-      gamebanana_huds: "Syncing GameBanana HUDs: %{done} of %{total} checked"
-      addons: "Syncing mastercomfig add-ons: %{done} of %{total} checked"
-      gamebanana_addons: "Syncing GameBanana add-ons: %{done} of %{total} checked"
-      gamebanana_maps: "Syncing GameBanana maps: %{done} of %{total} checked"
+      sounds: "Updating the sound list: %{done} of %{total} checked"
+      crosshairs: "Updating the crosshair list: %{done} of %{total} checked"
+      gamebanana_huds: "Updating the GameBanana HUD list: %{done} of %{total} checked"
+      addons: "Updating the mastercomfig add-on list: %{done} of %{total} checked"
+      gamebanana_addons: "Updating the GameBanana add-on list: %{done} of %{total} checked"
+      gamebanana_maps: "Updating the GameBanana map list: %{done} of %{total} checked"
     starting:
-      sounds: "Syncing Sounds..."
-      crosshairs: "Syncing Crosshairs..."
-      gamebanana_huds: "Syncing GameBanana HUDs..."
-      addons: "Syncing mastercomfig add-ons..."
-      gamebanana_addons: "Syncing GameBanana add-ons..."
-      gamebanana_maps: "Syncing GameBanana maps..."
+      sounds: "Updating the sound list..."
+      crosshairs: "Updating the crosshair list..."
+      gamebanana_huds: "Updating the GameBanana HUD list..."
+      addons: "Updating the mastercomfig add-on list..."
+      gamebanana_addons: "Updating the GameBanana add-on list..."
+      gamebanana_maps: "Updating the GameBanana map list..."
 
 activity_log:
   clear_all: "Clear All"
@@ -3245,7 +3245,7 @@ activity_log:
     repair: "Repair"
     save_current: "Save current setup"
     startup: "Startup"
-    sync: "Sync"
+    sync: "List update"
     take_over: "Take over"
     uninstall: "Remove from TF2"
     update: "Update"
@@ -3256,11 +3256,11 @@ activity_log:
     started: "TF2Tools started"
     freed: "Freed %{size} of leftover files"
     synced:
-      huds: { one: "Synced %{count} HUDs from GameBanana", other: "Synced %{count} HUDs from GameBanana" }
-      sounds: { one: "Synced %{count} sounds from GameBanana", other: "Synced %{count} sounds from GameBanana" }
-      crosshairs: { one: "Synced %{count} crosshairs from GameBanana", other: "Synced %{count} crosshairs from GameBanana" }
-      addons: { one: "Synced %{count} add-ons from mastercomfig", other: "Synced %{count} add-ons from mastercomfig" }
-      curated: { one: "Synced %{count} curated HUDs", other: "Synced %{count} curated HUDs" }
+      huds: { one: "Updated the HUD list from GameBanana: %{count} HUD", other: "Updated the HUD list from GameBanana: %{count} HUDs" }
+      sounds: { one: "Updated the sound list from GameBanana: %{count} sound", other: "Updated the sound list from GameBanana: %{count} sounds" }
+      crosshairs: { one: "Updated the crosshair list from GameBanana: %{count} crosshair", other: "Updated the crosshair list from GameBanana: %{count} crosshairs" }
+      addons: { one: "Updated the add-on list from mastercomfig: %{count} add-on", other: "Updated the add-on list from mastercomfig: %{count} add-ons" }
+      curated: { one: "Updated the curated HUD list: %{count} HUD", other: "Updated the curated HUD list: %{count} HUDs" }
     downloaded:
       gb_hud: "Downloaded HUD from GameBanana: %{name}"
       sound: "Downloaded sound from store: %{name}"

@@ -10,7 +10,7 @@
 #     items only, an entry of a store, cache or library (HUD, sound, add-on) = "Eintrag"/"Einträge".
 #   crosshair = "Fadenkreuz"; install = "installieren"; uninstall = "deinstallieren";
 #     download = "herunterladen", a download = "Download"; update = "aktualisieren", an update = "Update".
-#   sync = "synchronisieren", a sync = "Synchronisierung"; Resync = "Synchronisieren"; Refresh = "Neu laden";
+#   a store's list = "Liste", also "aktualisieren", never "synchronisieren"; Refresh = "Neu laden";
 #     reset = "zurücksetzen"; save = "speichern"; search = "suchen"; browse = "Durchsuchen".
 #   folder = "Ordner"; file = "Datei"; path = "Pfad"; delete = "löschen"; remove = "entfernen";
 #     enable/disable = "aktivieren"/"deaktivieren"; preset = "Voreinstellung"; preview = "Vorschau".
@@ -347,13 +347,13 @@ addon_store:
   info: "Diese Add-ons funktionieren am besten mit einer installierten mastercomfig-Voreinstellung. Lade Add-ons in deine Bibliothek herunter und installiere sie dann auf der Add-ons-Seite."
   heading: "mastercomfig-Add-ons für Leistung und Komfort"
   no_tf2: "Lege den TF2-Ordner in den Einstellungen fest, um Add-ons zu installieren."
-  syncing: "Add-ons werden synchronisiert..."
+  syncing: "Add-on-Liste wird aktualisiert..."
   unloaded: "Add-ons konnten nicht geladen werden"
   empty: "Keine Add-ons gefunden"
   empty_tag: "Keine Add-ons mit diesem Tag"
   button:
     refresh: "Neu laden"
-    syncing: "Wird synchronisiert..."
+    syncing: "Liste wird aktualisiert..."
     installing: "Wird installiert..."
     update: "Aktualisieren"
     load_more: "Mehr laden"
@@ -550,8 +550,8 @@ logs_tf:
   down: "logs.tf antwortet gerade nicht. Versuch es später erneut."
   busy: "logs.tf ist ausgelastet. Versuch es in ein paar Minuten erneut."
   ring:
-    progress: "logs.tf wird synchronisiert: %{done} / %{total}"
-    listing: "logs.tf wird synchronisiert..."
+    progress: "Log-Liste von logs.tf wird aktualisiert: %{done} / %{total}"
+    listing: "Log-Liste von logs.tf wird aktualisiert..."
   sync:
     offline_saved: "Du bist offline. Gespeicherte Logs werden angezeigt."
     unreachable: "logs.tf war nicht erreichbar. Prüfe deine Verbindung und versuch es erneut."
@@ -768,9 +768,9 @@ maps:
     hint:
       search: "Probiere eine andere Suche."
       gamemode: "Probiere einen anderen Spielmodus."
-      sync: "Karten erscheinen hier nach einer Synchronisierung mit GameBanana."
+      sync: "Karten erscheinen hier, sobald die Liste geladen ist."
     button:
-      sync: "Synchronisieren"
+      sync: "Jetzt laden"
 
 store_grid:
   favorites:
@@ -805,10 +805,10 @@ store_grid:
     crosshairs: "Fadenkreuze suchen..."
     items: "Einträge suchen..."
   syncing:
-    huds: "HUDs werden synchronisiert..."
-    sounds: "Sounds werden synchronisiert..."
-    crosshairs: "Fadenkreuze werden synchronisiert..."
-    items: "Einträge werden synchronisiert..."
+    huds: "HUD-Liste wird aktualisiert..."
+    sounds: "Sound-Liste wird aktualisiert..."
+    crosshairs: "Fadenkreuzliste wird aktualisiert..."
+    items: "Shop-Liste wird aktualisiert..."
   unloaded:
     huds: "HUDs konnten nicht geladen werden"
     sounds: "Sounds konnten nicht geladen werden"
@@ -1465,13 +1465,13 @@ widgets:
     library: "Meine Fadenkreuze (%{count})"
     no_match: "Keine Fadenkreuze passen zu deiner Suche"
   sync_banner:
-    sounds: "Sounds werden von GameBanana synchronisiert..."
-    crosshairs: "Fadenkreuze werden von GameBanana synchronisiert..."
-    huds: "HUDs werden von GameBanana synchronisiert..."
-    items: "Einträge werden von GameBanana synchronisiert..."
-    maps: "Karten werden von GameBanana synchronisiert..."
-    addons: "Add-ons werden von GameBanana synchronisiert..."
-    addons_part: "Add-ons werden von GameBanana synchronisiert: %{section}, Bereich %{step} von %{steps}..."
+    sounds: "Sound-Liste von GameBanana wird aktualisiert..."
+    crosshairs: "Fadenkreuzliste von GameBanana wird aktualisiert..."
+    huds: "HUD-Liste von GameBanana wird aktualisiert..."
+    items: "Shop-Liste von GameBanana wird aktualisiert..."
+    maps: "Kartenliste von GameBanana wird aktualisiert..."
+    addons: "Add-on-Liste von GameBanana wird aktualisiert..."
+    addons_part: "Add-on-Liste von GameBanana wird aktualisiert: %{section}, Bereich %{step} von %{steps}..."
     partial: "Noch nicht alle Einträge geladen."
     count: "%{done} von %{total} geprüft"
   store_error:
@@ -3059,18 +3059,18 @@ messages:
     not_downloaded: "TF2Tools entfernt nur Karten, die es heruntergeladen hat, und diese stammt von woanders."
     remove_io: "Die Karte konnte nicht gelöscht werden. Schließ TF2, falls es läuft, dann versuch es erneut."
   sync:
-    stopped: "Die Synchronisierung wurde vor dem Ende abgebrochen. Versuch es erneut."
+    stopped: "Die Aktualisierung wurde abgebrochen, bevor die Liste vollständig war. Versuch es erneut."
     disk: "Die Shop-Daten konnten nicht gespeichert werden. Stell sicher, dass genug Speicherplatz frei ist und TF2Tools in seinen Ordner schreiben darf, dann versuch es erneut."
     database: "TF2Tools konnte seine Shop-Daten nicht aktualisieren. Starte TF2Tools neu und versuch es erneut."
-    unknown: "Beim Synchronisieren ist etwas schiefgelaufen. Versuch es später erneut."
+    unknown: "Beim Aktualisieren der Liste ist etwas schiefgelaufen. Versuch es später erneut."
     throttled: "GameBanana ist ausgelastet, versuch es in einer Minute erneut."
     failed_title:
-      curated_huds: "Synchronisierung der kuratierten HUDs fehlgeschlagen"
-      gamebanana_huds: "Synchronisierung der GameBanana-HUDs fehlgeschlagen"
-      sounds: "Synchronisierung der Sounds fehlgeschlagen"
-      crosshairs: "Synchronisierung der Fadenkreuze fehlgeschlagen"
-      addons: "Synchronisierung der Add-ons fehlgeschlagen"
-      store: "Synchronisierung des Shops fehlgeschlagen"
+      curated_huds: "Liste der kuratierten HUDs konnte nicht aktualisiert werden"
+      gamebanana_huds: "HUD-Liste von GameBanana konnte nicht aktualisiert werden"
+      sounds: "Sound-Liste konnte nicht aktualisiert werden"
+      crosshairs: "Fadenkreuzliste konnte nicht aktualisiert werden"
+      addons: "Add-on-Liste konnte nicht aktualisiert werden"
+      store: "Shop-Liste konnte nicht aktualisiert werden"
   action:
     load_settings: "Einstellungen konnten nicht geladen werden"
     save_tf2_path: "Der TF2-Pfad konnte nicht gespeichert werden"
@@ -3204,21 +3204,21 @@ header:
     connected_tip: "TF2 gefunden unter %{path}. TF2Tools installiert in den Ordner tf/custom."
     missing_tip: "TF2Tools findet TF2 nicht. Lege den Ordner in den Einstellungen fest."
   sync:
-    curated: "Kuratierte HUDs werden synchronisiert..."
+    curated: "Liste der kuratierten HUDs wird aktualisiert..."
     progress:
-      sounds: "Sounds werden synchronisiert: %{done} von %{total} geprüft"
-      crosshairs: "Fadenkreuze werden synchronisiert: %{done} von %{total} geprüft"
-      gamebanana_huds: "GameBanana-HUDs werden synchronisiert: %{done} von %{total} geprüft"
-      addons: "mastercomfig-Add-ons werden synchronisiert: %{done} von %{total} geprüft"
-      gamebanana_addons: "GameBanana-Add-ons werden synchronisiert: %{done} von %{total} geprüft"
-      gamebanana_maps: "GameBanana-Karten werden synchronisiert: %{done} von %{total} geprüft"
+      sounds: "Sound-Liste wird aktualisiert: %{done} von %{total} geprüft"
+      crosshairs: "Fadenkreuzliste wird aktualisiert: %{done} von %{total} geprüft"
+      gamebanana_huds: "HUD-Liste von GameBanana wird aktualisiert: %{done} von %{total} geprüft"
+      addons: "Add-on-Liste von mastercomfig wird aktualisiert: %{done} von %{total} geprüft"
+      gamebanana_addons: "Add-on-Liste von GameBanana wird aktualisiert: %{done} von %{total} geprüft"
+      gamebanana_maps: "Kartenliste von GameBanana wird aktualisiert: %{done} von %{total} geprüft"
     starting:
-      sounds: "Sounds werden synchronisiert..."
-      crosshairs: "Fadenkreuze werden synchronisiert..."
-      gamebanana_huds: "GameBanana-HUDs werden synchronisiert..."
-      addons: "mastercomfig-Add-ons werden synchronisiert..."
-      gamebanana_addons: "GameBanana-Add-ons werden synchronisiert..."
-      gamebanana_maps: "GameBanana-Karten werden synchronisiert..."
+      sounds: "Sound-Liste wird aktualisiert..."
+      crosshairs: "Fadenkreuzliste wird aktualisiert..."
+      gamebanana_huds: "HUD-Liste von GameBanana wird aktualisiert..."
+      addons: "Add-on-Liste von mastercomfig wird aktualisiert..."
+      gamebanana_addons: "Add-on-Liste von GameBanana wird aktualisiert..."
+      gamebanana_maps: "Kartenliste von GameBanana wird aktualisiert..."
 
 activity_log:
   clear_all: "Alle löschen"
@@ -3268,7 +3268,7 @@ activity_log:
     repair: "Reparieren"
     save_current: "Aktuelles Setup speichern"
     startup: "Start"
-    sync: "Synchronisieren"
+    sync: "Listenaktualisierung"
     take_over: "Übernehmen"
     uninstall: "Aus TF2 entfernen"
     update: "Aktualisieren"
@@ -3279,11 +3279,11 @@ activity_log:
     started: "TF2Tools gestartet"
     freed: "%{size} an übrig gebliebenen Dateien freigegeben"
     synced:
-      huds: { one: "%{count} HUD von GameBanana synchronisiert", other: "%{count} HUDs von GameBanana synchronisiert" }
-      sounds: { one: "%{count} Sound von GameBanana synchronisiert", other: "%{count} Sounds von GameBanana synchronisiert" }
-      crosshairs: { one: "%{count} Fadenkreuz von GameBanana synchronisiert", other: "%{count} Fadenkreuze von GameBanana synchronisiert" }
-      addons: { one: "%{count} Add-on von mastercomfig synchronisiert", other: "%{count} Add-ons von mastercomfig synchronisiert" }
-      curated: { one: "%{count} kuratiertes HUD synchronisiert", other: "%{count} kuratierte HUDs synchronisiert" }
+      huds: { one: "HUD-Liste von GameBanana aktualisiert: %{count} HUD", other: "HUD-Liste von GameBanana aktualisiert: %{count} HUDs" }
+      sounds: { one: "Sound-Liste von GameBanana aktualisiert: %{count} Sound", other: "Sound-Liste von GameBanana aktualisiert: %{count} Sounds" }
+      crosshairs: { one: "Fadenkreuzliste von GameBanana aktualisiert: %{count} Fadenkreuz", other: "Fadenkreuzliste von GameBanana aktualisiert: %{count} Fadenkreuze" }
+      addons: { one: "Add-on-Liste von mastercomfig aktualisiert: %{count} Add-on", other: "Add-on-Liste von mastercomfig aktualisiert: %{count} Add-ons" }
+      curated: { one: "Liste der kuratierten HUDs aktualisiert: %{count} HUD", other: "Liste der kuratierten HUDs aktualisiert: %{count} HUDs" }
     downloaded:
       gb_hud: "HUD von GameBanana heruntergeladen: %{name}"
       sound: "Sound aus dem Shop heruntergeladen: %{name}"

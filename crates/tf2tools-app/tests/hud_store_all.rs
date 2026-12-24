@@ -267,7 +267,7 @@ fn a_gamebanana_list_never_loaded_offers_to_load_it_beside_the_curated_huds(
     assert_eq!(run.kind, GB);
     assert_eq!(
         support::label_of(cx, win, ids::store_section_empty(STORE, "gamebanana")).as_deref(),
-        Some("Syncing HUDs...")
+        Some("Updating the HUD list...")
     );
     assert!(!support::present(
         cx,

@@ -156,7 +156,7 @@ pub fn progress_text(done: usize, total: usize, left: Duration) -> String {
 }
 
 /// The header ring's tooltip, worded like the store rings: counts once logs download, and a
-/// plain "Syncing logs.tf..." while the list is still read.
+/// plain "Updating the log list from logs.tf..." while the list is still read.
 pub fn ring_label(progress: Option<SyncProgress>) -> String {
     match progress {
         Some(SyncProgress::Downloading { done, total, .. }) => tr!(

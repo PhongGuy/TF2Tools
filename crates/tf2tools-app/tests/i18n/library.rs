@@ -1335,11 +1335,11 @@ fn the_maps_page_reads_in_russian(cx: &mut TestAppContext) {
     let _tab = support::maps::open_gamebanana(cx, &s, &page);
     assert_eq!(
         support::label_of(cx, s.win, ids::MAPS_GB_EMPTY).as_deref(),
-        Some("Карты не найдены")
+        Some("Этот список ещё не загружен.")
     );
     assert_eq!(
         support::label_of(cx, s.win, ids::STORE_EMPTY_HINT).as_deref(),
-        Some("Карты появятся здесь после синхронизации с GameBanana.")
+        Some("Карты появятся здесь, когда список загрузится.")
     );
 }
 
@@ -1490,7 +1490,7 @@ fn map_texts_read_in_russian() {
     assert_eq!(last_played_label(None), "Никогда");
     assert_eq!(
         maps_banner_text(true),
-        "Синхронизация карт с GameBanana... Загружены ещё не все элементы."
+        "Обновление списка карт с GameBanana... Загружены ещё не все элементы."
     );
     // The count stands alone at the banner's right, so it starts with a capital.
     let tick = tf2tools_app::sync::SyncTick {

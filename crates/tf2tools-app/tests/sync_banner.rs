@@ -5,14 +5,14 @@ use tf2tools_core::StoreKind;
 fn each_gamebanana_store_names_itself_as_v5_does() {
     assert_eq!(
         banner_text(StoreKind::Sounds, false),
-        "Syncing sounds from GameBanana..."
+        "Updating the sound list from GameBanana..."
     );
     assert_eq!(
         banner_text(StoreKind::Crosshairs, false),
-        "Syncing crosshairs from GameBanana..."
+        "Updating the crosshair list from GameBanana..."
     );
     assert_eq!(
         banner_text(StoreKind::GameBananaHuds, true),
-        "Syncing HUDs from GameBanana... Not all items loaded yet."
+        "Updating the HUD list from GameBanana... Not all items loaded yet."
     );
 }

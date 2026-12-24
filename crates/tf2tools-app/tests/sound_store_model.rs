@@ -30,10 +30,13 @@ fn only_hitsounds_and_killsounds_have_a_category_badge() {
 
 #[test]
 fn the_banner_reads_as_v5_s() {
-    assert_eq!(banner_text(false), "Syncing sounds from GameBanana...");
+    assert_eq!(
+        banner_text(false),
+        "Updating the sound list from GameBanana..."
+    );
     assert_eq!(
         banner_text(true),
-        "Syncing sounds from GameBanana... Not all items loaded yet."
+        "Updating the sound list from GameBanana... Not all items loaded yet."
     );
     let tick = SyncTick {
         fetched: 1215,

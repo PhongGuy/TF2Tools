@@ -48,7 +48,7 @@ fn the_gamebanana_source_shows_the_synced_maps_without_the_network(cx: &mut Test
 }
 
 #[gpui_kit::test]
-fn an_empty_catalogue_says_no_maps_found(cx: &mut TestAppContext) {
+fn an_empty_catalogue_says_the_list_is_not_loaded(cx: &mut TestAppContext) {
     let (env, server) = (support::env(), support::StoreServer::start());
     let s = maps_shell(cx, &env, &server);
     let page = open_maps(cx, &s);
@@ -56,11 +56,11 @@ fn an_empty_catalogue_says_no_maps_found(cx: &mut TestAppContext) {
     assert!(shown(cx, &tab).is_empty());
     assert_eq!(
         support::label_of(cx, s.win, ids::MAPS_GB_EMPTY).as_deref(),
-        Some("No maps found")
+        Some("This list hasn't been loaded yet.")
     );
     assert_eq!(
         support::label_of(cx, s.win, ids::STORE_EMPTY_HINT).as_deref(),
-        Some("Maps appear here after a sync with GameBanana.")
+        Some("Maps appear here once the list is loaded.")
     );
     assert!(!support::present(cx, s.win, ids::MAPS_GB_LOADING));
 }

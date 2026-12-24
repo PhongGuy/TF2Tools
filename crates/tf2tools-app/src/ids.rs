@@ -30,8 +30,10 @@ pub const TF2_BADGE_TIP: &str = "tf2-badge-tip";
 pub const NAV_TIP: &str = "nav-tip";
 /// The header's "Play TF2" button, shown while TF2 is found; disabled while TF2 runs.
 pub const PLAY_TF2: &str = "play-tf2";
-/// One per running kind except Addons, labelled "Syncing {store}: {fetched} / {total}" or "Syncing Curated HUDs...".
+/// One per running kind except Addons, labelled "Updating the {store} list: {fetched} of {total} checked" or "Updating the curated HUD list...".
 pub const SYNC_RING: &str = "sync-ring";
+/// The tooltip of the header ring under the pointer, reading as the ring's label.
+pub const SYNC_RING_TIP: &str = "sync-ring-tip";
 pub const TOAST: &str = "toast";
 /// The update banner under the header, while an update is offered, downloading, ready or installed.
 pub const UPDATE_BANNER: &str = "update-banner";
@@ -845,7 +847,7 @@ pub const STORE_FILTER_OS_GROUP: &str = "store-filter-os-group";
 pub const STORE_EMPTY: &str = "store-empty";
 /// The ghost "Clear tag" button on a store grid's no-match card while a tag filters it.
 pub const STORE_EMPTY_CLEAR: &str = "store-empty-clear";
-/// Labelled "Syncing HUDs..." while the curated store is empty and its sync runs.
+/// Labelled "Updating the HUD list..." while the curated store is empty and its sync runs.
 pub const STORE_SYNCING: &str = "store-syncing";
 /// Labelled "Could not load store" when the curated store is empty and no sync runs, and
 /// "Could not load {noun}" on a GameBanana store grid whose first sync failed.
@@ -862,7 +864,7 @@ pub const STORE_PREVIEW: &str = "store-preview";
 pub const STORE_PREVIEW_SPINNER: &str = "store-preview-spinner";
 /// The text `STORE_PREVIEW` shows, labelled with it: Play Preview, Cancel or Stop Preview.
 pub const STORE_PREVIEW_LABEL: &str = "store-preview-label";
-/// A store's sync button, labelled "Refresh", or "Syncing..." while that store syncs.
+/// A store's sync button, labelled "Refresh", or "Updating list..." while that store syncs.
 pub const STORE_REFRESH: &str = "store-refresh";
 /// The Add-on Store header badge, labelled with the store's release tag.
 pub const ADDON_STORE_TAG: &str = "addon-store-tag";
@@ -3221,7 +3223,7 @@ pub const MAPS_GB_EMPTY: &str = "maps-gb-empty";
 pub const MAPS_GB_ERROR: &str = "maps-gb-error";
 /// Retries a failed GameBanana maps read or sync.
 pub const MAPS_GB_RETRY: &str = "maps-gb-retry";
-/// Starts the maps sync from the empty GameBanana maps tab, labelled "Sync".
+/// Starts the maps sync from the empty GameBanana maps tab, labelled "Load now".
 pub const MAPS_GB_SYNC: &str = "maps-gb-sync";
 
 /// The logs.tf page's "Stats from logs.tf" credit, which opens logs.tf.

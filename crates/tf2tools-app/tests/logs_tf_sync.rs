@@ -273,7 +273,7 @@ fn the_header_ring_follows_a_logs_tf_sync_and_opens_the_page(cx: &mut TestAppCon
     support::click_id(cx, s.win, ids::nav(Page::LogsTf));
     support::wait_real(cx, "the ring", |cx| {
         support::label_of(cx, s.win, ids::logstf_sync_ring()).as_deref()
-            == Some("Syncing logs.tf: 0 / 2")
+            == Some("Updating the log list from logs.tf: 0 / 2")
     });
     support::click_id(cx, s.win, ids::nav(Page::Huds));
     assert!(
@@ -307,7 +307,7 @@ fn the_ring_spins_while_the_list_is_read(cx: &mut TestAppContext) {
     support::wait_real(cx, "the held listing", |_| gate.arrived() >= 1);
     assert_eq!(
         support::label_of(cx, s.win, ids::logstf_sync_ring()).as_deref(),
-        Some("Syncing logs.tf...")
+        Some("Updating the log list from logs.tf...")
     );
     gate.open();
     idle(cx, &sync);

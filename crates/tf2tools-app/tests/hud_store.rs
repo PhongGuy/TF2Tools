@@ -270,7 +270,7 @@ fn a_finished_curated_sync_fills_an_empty_store(cx: &mut TestAppContext) {
     support::settle(cx, win);
     assert_eq!(
         support::label_of(cx, win, ids::STORE_SYNCING).as_deref(),
-        Some("Syncing HUDs...")
+        Some("Updating the HUD list...")
     );
     assert!(!support::present(cx, win, ids::STORE_UNLOADED));
     for ix in 0..8 {

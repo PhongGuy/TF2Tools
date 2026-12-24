@@ -103,9 +103,12 @@ fn a_failure_stays_through_a_retry_until_a_run_succeeds(cx: &mut TestAppContext)
 
 #[test]
 fn the_banner_names_maps() {
-    assert_eq!(maps_banner_text(false), "Syncing maps from GameBanana...");
+    assert_eq!(
+        maps_banner_text(false),
+        "Updating the map list from GameBanana..."
+    );
     assert_eq!(
         maps_banner_text(true),
-        "Syncing maps from GameBanana... Not all items loaded yet."
+        "Updating the map list from GameBanana... Not all items loaded yet."
     );
 }

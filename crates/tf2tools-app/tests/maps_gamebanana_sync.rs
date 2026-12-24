@@ -42,7 +42,7 @@ fn the_banner_shows_only_while_the_maps_sync_runs(cx: &mut TestAppContext) {
     support::settle(cx, s.win);
     assert_eq!(
         support::label_of(cx, s.win, ids::SYNC_BANNER).as_deref(),
-        Some("Syncing maps from GameBanana... Not all items loaded yet.")
+        Some("Updating the map list from GameBanana... Not all items loaded yet.")
     );
     assert_eq!(
         support::label_of(cx, s.win, ids::SYNC_BANNER_COUNT).as_deref(),
@@ -66,7 +66,7 @@ fn with_no_rows_a_running_sync_shows_the_banner_alone(cx: &mut TestAppContext) {
     open_gamebanana(cx, &s, &page);
     assert_eq!(
         support::label_of(cx, s.win, ids::SYNC_BANNER).as_deref(),
-        Some("Syncing maps from GameBanana...")
+        Some("Updating the map list from GameBanana...")
     );
     assert!(!support::present(cx, s.win, ids::MAPS_GB_EMPTY));
     assert!(!support::present(cx, s.win, ids::MAPS_GB_ERROR));
@@ -234,7 +234,7 @@ fn an_empty_catalogue_with_an_idle_sync_offers_sync(cx: &mut TestAppContext) {
     assert!(support::present(cx, s.win, ids::MAPS_GB_EMPTY));
     assert_eq!(
         support::label_of(cx, s.win, ids::MAPS_GB_SYNC).as_deref(),
-        Some("Sync")
+        Some("Load now")
     );
     support::click_id(cx, s.win, ids::MAPS_GB_SYNC);
     cx.run_until_parked();

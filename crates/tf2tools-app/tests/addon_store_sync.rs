@@ -43,7 +43,7 @@ fn an_unsynced_section_offers_a_sync_and_shows_the_banner_while_it_runs(cx: &mut
     support::settle(cx, w.win);
     assert_eq!(
         support::label_of(cx, w.win, ids::SYNC_BANNER).as_deref(),
-        Some("Syncing add-ons from GameBanana...")
+        Some("Updating the add-on list from GameBanana...")
     );
     assert!(!support::present(cx, w.win, ids::ADDON_EMPTY));
     support::assert_banner_over_search(cx, w.win, ids::ADDON_SEARCH);

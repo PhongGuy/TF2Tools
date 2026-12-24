@@ -7,7 +7,7 @@
 #   settings = "设置"; library = "库"; store = "商店"; item = "物品"; preset = "预设"; profile = "配置文件";
 #     Activity Log = "活动日志"; crosshair = "准星"; hitsound = "命中音效"; killsound = "击杀音效";
 #     add-on = "插件".
-#   install = "安装"; uninstall = "卸载"; download = "下载"; update = "更新"; sync = "同步";
+#   install = "安装"; uninstall = "卸载"; download = "下载"; update = "更新"; a store's list = "列表", also "更新", never "同步";
 #     Refresh = "刷新"; reset = "重置"; save = "保存"; search = "搜索"; browse = "浏览"; apply = "应用".
 #   folder = "文件夹"; file = "文件"; path = "路径"; delete = "删除"; remove = "移除";
 #     enable/disable = "启用"/"禁用"; preview = "预览"; match = "比赛"; player = "玩家"; map = "地图";
@@ -346,13 +346,13 @@ addon_store:
   info: "这些插件搭配已安装的 mastercomfig 预设效果最佳。先将插件下载到库中，再在插件页面安装。"
   heading: "mastercomfig 性能与易用性插件"
   no_tf2: "请在设置中指定 TF2 文件夹以安装插件。"
-  syncing: "正在同步插件…"
+  syncing: "正在更新插件列表…"
   unloaded: "无法加载插件"
   empty: "未找到插件"
   empty_tag: "没有带此标签的插件"
   button:
     refresh: "刷新"
-    syncing: "正在同步…"
+    syncing: "正在更新列表…"
     installing: "正在安装…"
     update: "更新"
     load_more: "加载更多"
@@ -549,8 +549,8 @@ logs_tf:
   down: "logs.tf 目前没有响应。请稍后重试。"
   busy: "logs.tf 正忙。请过几分钟再试。"
   ring:
-    progress: "正在同步 logs.tf：%{done} / %{total}"
-    listing: "正在同步 logs.tf…"
+    progress: "正在从 logs.tf 更新日志列表：%{done} / %{total}"
+    listing: "正在从 logs.tf 更新日志列表…"
   sync:
     offline_saved: "当前处于离线状态，显示已保存的日志。"
     unreachable: "无法连接 logs.tf。请检查网络连接，然后重试。"
@@ -767,9 +767,9 @@ maps:
     hint:
       search: "试试其他搜索词。"
       gamemode: "试试其他游戏模式。"
-      sync: "与 GameBanana 同步后，地图会显示在这里。"
+      sync: "列表加载后，地图会显示在这里。"
     button:
-      sync: "同步"
+      sync: "立即加载"
 
 store_grid:
   favorites:
@@ -804,10 +804,10 @@ store_grid:
     crosshairs: "搜索准星…"
     items: "搜索物品…"
   syncing:
-    huds: "正在同步 HUD…"
-    sounds: "正在同步音效…"
-    crosshairs: "正在同步准星…"
-    items: "正在同步物品…"
+    huds: "正在更新 HUD 列表…"
+    sounds: "正在更新音效列表…"
+    crosshairs: "正在更新准星列表…"
+    items: "正在更新商店列表…"
   unloaded:
     huds: "无法加载 HUD"
     sounds: "无法加载音效"
@@ -1464,13 +1464,13 @@ widgets:
     library: "我的准星（%{count}）"
     no_match: "没有符合搜索的准星"
   sync_banner:
-    sounds: "正在从 GameBanana 同步音效…"
-    crosshairs: "正在从 GameBanana 同步准星…"
-    huds: "正在从 GameBanana 同步 HUD…"
-    items: "正在从 GameBanana 同步物品…"
-    maps: "正在从 GameBanana 同步地图…"
-    addons: "正在从 GameBanana 同步插件…"
-    addons_part: "正在从 GameBanana 同步插件：%{section}，第 %{step}/%{steps} 个分区…"
+    sounds: "正在从 GameBanana 更新音效列表…"
+    crosshairs: "正在从 GameBanana 更新准星列表…"
+    huds: "正在从 GameBanana 更新 HUD 列表…"
+    items: "正在从 GameBanana 更新商店列表…"
+    maps: "正在从 GameBanana 更新地图列表…"
+    addons: "正在从 GameBanana 更新插件列表…"
+    addons_part: "正在从 GameBanana 更新插件列表：%{section}，第 %{step}/%{steps} 个分区…"
     partial: "尚未加载全部物品。"
     count: "已检查 %{done} / %{total}"
   store_error:
@@ -3058,18 +3058,18 @@ messages:
     not_downloaded: "TF2Tools 只移除由它下载的地图，而此地图来自其他来源。"
     remove_io: "无法删除地图。如果 TF2 正在运行，请关闭后重试。"
   sync:
-    stopped: "同步未完成就中断了。请重试。"
+    stopped: "更新在列表完整之前中断了。请重试。"
     disk: "无法保存商店数据。请确保磁盘有可用空间且 TF2Tools 可以写入其文件夹，然后重试。"
     database: "TF2Tools 无法更新其商店数据。请重启 TF2Tools，然后重试。"
-    unknown: "同步时出现问题。请稍后重试。"
+    unknown: "更新列表时出现问题。请稍后重试。"
     throttled: "GameBanana 繁忙，请一分钟后重试。"
     failed_title:
-      curated_huds: "同步精选 HUD 失败"
-      gamebanana_huds: "同步 GameBanana HUD 失败"
-      sounds: "同步音效失败"
-      crosshairs: "同步准星失败"
-      addons: "同步插件失败"
-      store: "同步商店失败"
+      curated_huds: "无法更新精选 HUD 列表"
+      gamebanana_huds: "无法更新 GameBanana HUD 列表"
+      sounds: "无法更新音效列表"
+      crosshairs: "无法更新准星列表"
+      addons: "无法更新插件列表"
+      store: "无法更新商店列表"
   action:
     load_settings: "无法加载设置"
     save_tf2_path: "无法保存 TF2 路径"
@@ -3203,21 +3203,21 @@ header:
     connected_tip: "已在 %{path} 找到 TF2。TF2Tools 会安装到其 tf/custom 文件夹。"
     missing_tip: "TF2Tools 找不到 TF2。请在设置中指定其文件夹。"
   sync:
-    curated: "正在同步精选 HUD…"
+    curated: "正在更新精选 HUD 列表…"
     progress:
-      sounds: "正在同步音效：已检查 %{done} / %{total}"
-      crosshairs: "正在同步准星：已检查 %{done} / %{total}"
-      gamebanana_huds: "正在同步 GameBanana HUD：已检查 %{done} / %{total}"
-      addons: "正在同步 mastercomfig 插件：已检查 %{done} / %{total}"
-      gamebanana_addons: "正在同步 GameBanana 插件：已检查 %{done} / %{total}"
-      gamebanana_maps: "正在同步 GameBanana 地图：已检查 %{done} / %{total}"
+      sounds: "正在更新音效列表：已检查 %{done} / %{total}"
+      crosshairs: "正在更新准星列表：已检查 %{done} / %{total}"
+      gamebanana_huds: "正在更新 GameBanana HUD 列表：已检查 %{done} / %{total}"
+      addons: "正在更新 mastercomfig 插件列表：已检查 %{done} / %{total}"
+      gamebanana_addons: "正在更新 GameBanana 插件列表：已检查 %{done} / %{total}"
+      gamebanana_maps: "正在更新 GameBanana 地图列表：已检查 %{done} / %{total}"
     starting:
-      sounds: "正在同步音效…"
-      crosshairs: "正在同步准星…"
-      gamebanana_huds: "正在同步 GameBanana HUD…"
-      addons: "正在同步 mastercomfig 插件…"
-      gamebanana_addons: "正在同步 GameBanana 插件…"
-      gamebanana_maps: "正在同步 GameBanana 地图…"
+      sounds: "正在更新音效列表…"
+      crosshairs: "正在更新准星列表…"
+      gamebanana_huds: "正在更新 GameBanana HUD 列表…"
+      addons: "正在更新 mastercomfig 插件列表…"
+      gamebanana_addons: "正在更新 GameBanana 插件列表…"
+      gamebanana_maps: "正在更新 GameBanana 地图列表…"
 
 activity_log:
   clear_all: "全部清除"
@@ -3267,7 +3267,7 @@ activity_log:
     repair: "修复"
     save_current: "保存当前设置"
     startup: "启动"
-    sync: "同步"
+    sync: "列表更新"
     take_over: "接管"
     uninstall: "从 TF2 移除"
     update: "更新"
@@ -3278,11 +3278,11 @@ activity_log:
     started: "TF2Tools 已启动"
     freed: "已清理残留文件，释放 %{size}"
     synced:
-      huds: { other: "已从 GameBanana 同步 %{count} 个 HUD" }
-      sounds: { other: "已从 GameBanana 同步 %{count} 个音效" }
-      crosshairs: { other: "已从 GameBanana 同步 %{count} 个准星" }
-      addons: { other: "已从 mastercomfig 同步 %{count} 个插件" }
-      curated: { other: "已同步 %{count} 个精选 HUD" }
+      huds: { other: "已从 GameBanana 更新 HUD 列表：%{count} 个 HUD" }
+      sounds: { other: "已从 GameBanana 更新音效列表：%{count} 个音效" }
+      crosshairs: { other: "已从 GameBanana 更新准星列表：%{count} 个准星" }
+      addons: { other: "已从 mastercomfig 更新插件列表：%{count} 个插件" }
+      curated: { other: "已更新精选 HUD 列表：%{count} 个 HUD" }
     downloaded:
       gb_hud: "已从 GameBanana 下载 HUD：%{name}"
       sound: "已从商店下载音效：%{name}"

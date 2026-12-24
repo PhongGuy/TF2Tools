@@ -323,7 +323,7 @@ fn the_banner_shows_while_crosshairs_sync(cx: &mut TestAppContext) {
     support::next_repaint(cx);
     assert_eq!(
         support::label_of(cx, win, ids::SYNC_BANNER).as_deref(),
-        Some("Syncing crosshairs from GameBanana... Not all items loaded yet.")
+        Some("Updating the crosshair list from GameBanana... Not all items loaded yet.")
     );
     assert_eq!(
         support::label_of(cx, win, ids::SYNC_BANNER_COUNT).as_deref(),

@@ -9,7 +9,7 @@
 #   library = "biblioteca"; store = "loja"; curated = "selecionados"; reset = "redefinir".
 #   install = "instalar", installed = "instalado"; uninstall = "desinstalar".
 #   download = "baixar" ("Baixando..."); update = "atualizar", an update = "atualização".
-#   sync = "sincronizar", a sync = "sincronização"; Resync = "Sincronizar"; Refresh = "Recarregar".
+#   a store's list = "lista", also "atualizar", never "sincronizar"; Refresh = "Recarregar".
 #   settings = "configurações"; folder = "pasta"; path = "caminho"; browse = "Procurar".
 #   preset = "predefinição"; preview = "prévia"; profile = "perfil"; match = "partida".
 #   remove = "remover"; delete = "excluir"; enable/disable = "ativar"/"desativar"; search = "buscar".
@@ -348,13 +348,13 @@ addon_store:
   info: "Estes add-ons funcionam melhor com uma predefinição do mastercomfig instalada. Baixe os add-ons para a sua biblioteca e depois instale-os na página Add-ons."
   heading: "Add-ons do mastercomfig de desempenho e conveniência"
   no_tf2: "Defina a pasta do TF2 nas Configurações para instalar add-ons."
-  syncing: "Sincronizando add-ons..."
+  syncing: "Atualizando a lista de add-ons..."
   unloaded: "Não foi possível carregar os add-ons"
   empty: "Nenhum add-on encontrado"
   empty_tag: "Nenhum add-on com esta tag"
   button:
     refresh: "Recarregar"
-    syncing: "Sincronizando..."
+    syncing: "Atualizando lista..."
     installing: "Instalando..."
     update: "Atualizar"
     load_more: "Carregar mais"
@@ -551,8 +551,8 @@ logs_tf:
   down: "O logs.tf não está respondendo agora. Tente de novo mais tarde."
   busy: "O logs.tf está ocupado. Tente de novo em alguns minutos."
   ring:
-    progress: "Sincronizando logs.tf: %{done} / %{total}"
-    listing: "Sincronizando logs.tf..."
+    progress: "Atualizando a lista de logs do logs.tf: %{done} / %{total}"
+    listing: "Atualizando a lista de logs do logs.tf..."
   sync:
     offline_saved: "Você está offline. Mostrando os logs salvos."
     unreachable: "Não foi possível acessar o logs.tf. Verifique sua conexão e tente de novo."
@@ -769,9 +769,9 @@ maps:
     hint:
       search: "Tente outra busca."
       gamemode: "Tente outro modo de jogo."
-      sync: "Os mapas aparecem aqui depois de sincronizar com o GameBanana."
+      sync: "Os mapas aparecem aqui quando a lista é carregada."
     button:
-      sync: "Sincronizar"
+      sync: "Carregar agora"
 
 store_grid:
   favorites:
@@ -806,10 +806,10 @@ store_grid:
     crosshairs: "Buscar miras..."
     items: "Buscar itens..."
   syncing:
-    huds: "Sincronizando HUDs..."
-    sounds: "Sincronizando sons..."
-    crosshairs: "Sincronizando miras..."
-    items: "Sincronizando itens..."
+    huds: "Atualizando a lista de HUDs..."
+    sounds: "Atualizando a lista de sons..."
+    crosshairs: "Atualizando a lista de miras..."
+    items: "Atualizando a lista da loja..."
   unloaded:
     huds: "Não foi possível carregar os HUDs"
     sounds: "Não foi possível carregar os sons"
@@ -1466,13 +1466,13 @@ widgets:
     library: "Minhas miras (%{count})"
     no_match: "Nenhuma mira corresponde à sua busca"
   sync_banner:
-    sounds: "Sincronizando sons do GameBanana..."
-    crosshairs: "Sincronizando miras do GameBanana..."
-    huds: "Sincronizando HUDs do GameBanana..."
-    items: "Sincronizando itens do GameBanana..."
-    maps: "Sincronizando mapas do GameBanana..."
-    addons: "Sincronizando add-ons do GameBanana..."
-    addons_part: "Sincronizando add-ons do GameBanana: %{section}, seção %{step} de %{steps}..."
+    sounds: "Atualizando a lista de sons do GameBanana..."
+    crosshairs: "Atualizando a lista de miras do GameBanana..."
+    huds: "Atualizando a lista de HUDs do GameBanana..."
+    items: "Atualizando a lista da loja do GameBanana..."
+    maps: "Atualizando a lista de mapas do GameBanana..."
+    addons: "Atualizando a lista de add-ons do GameBanana..."
+    addons_part: "Atualizando a lista de add-ons do GameBanana: %{section}, seção %{step} de %{steps}..."
     partial: "Nem todos os itens foram carregados ainda."
     count: "%{done} de %{total} verificados"
   store_error:
@@ -3060,18 +3060,18 @@ messages:
     not_downloaded: "O TF2Tools só remove mapas que ele baixou, e este veio de outro lugar."
     remove_io: "Não foi possível excluir o mapa. Feche o TF2 se estiver aberto e tente de novo."
   sync:
-    stopped: "A sincronização parou antes de terminar. Tente de novo."
+    stopped: "A atualização parou antes de completar a lista. Tente de novo."
     disk: "Não foi possível salvar os dados da loja. Verifique se há espaço livre no disco e se o TF2Tools pode gravar na pasta dele, e tente de novo."
     database: "O TF2Tools não conseguiu atualizar os dados da loja. Reinicie o TF2Tools e tente de novo."
-    unknown: "Algo deu errado durante a sincronização. Tente de novo mais tarde."
+    unknown: "Algo deu errado ao atualizar a lista. Tente de novo mais tarde."
     throttled: "O GameBanana está ocupado, tente de novo daqui a um minuto."
     failed_title:
-      curated_huds: "Não foi possível sincronizar os HUDs selecionados"
-      gamebanana_huds: "Não foi possível sincronizar os HUDs do GameBanana"
-      sounds: "Não foi possível sincronizar os sons"
-      crosshairs: "Não foi possível sincronizar as miras"
-      addons: "Não foi possível sincronizar os add-ons"
-      store: "Não foi possível sincronizar a loja"
+      curated_huds: "Não foi possível atualizar a lista de HUDs selecionados"
+      gamebanana_huds: "Não foi possível atualizar a lista de HUDs do GameBanana"
+      sounds: "Não foi possível atualizar a lista de sons"
+      crosshairs: "Não foi possível atualizar a lista de miras"
+      addons: "Não foi possível atualizar a lista de add-ons"
+      store: "Não foi possível atualizar a lista da loja"
   action:
     load_settings: "Não foi possível carregar as configurações"
     save_tf2_path: "Não foi possível salvar o caminho do TF2"
@@ -3205,21 +3205,21 @@ header:
     connected_tip: "TF2 encontrado em %{path}. O TF2Tools instala na pasta tf/custom."
     missing_tip: "O TF2Tools não encontra o TF2. Defina a pasta dele nas Configurações."
   sync:
-    curated: "Sincronizando HUDs selecionados..."
+    curated: "Atualizando a lista de HUDs selecionados..."
     progress:
-      sounds: "Sincronizando sons: %{done} de %{total} verificados"
-      crosshairs: "Sincronizando miras: %{done} de %{total} verificados"
-      gamebanana_huds: "Sincronizando HUDs do GameBanana: %{done} de %{total} verificados"
-      addons: "Sincronizando add-ons do mastercomfig: %{done} de %{total} verificados"
-      gamebanana_addons: "Sincronizando add-ons do GameBanana: %{done} de %{total} verificados"
-      gamebanana_maps: "Sincronizando mapas do GameBanana: %{done} de %{total} verificados"
+      sounds: "Atualizando a lista de sons: %{done} de %{total} verificados"
+      crosshairs: "Atualizando a lista de miras: %{done} de %{total} verificadas"
+      gamebanana_huds: "Atualizando a lista de HUDs do GameBanana: %{done} de %{total} verificados"
+      addons: "Atualizando a lista de add-ons do mastercomfig: %{done} de %{total} verificados"
+      gamebanana_addons: "Atualizando a lista de add-ons do GameBanana: %{done} de %{total} verificados"
+      gamebanana_maps: "Atualizando a lista de mapas do GameBanana: %{done} de %{total} verificados"
     starting:
-      sounds: "Sincronizando sons..."
-      crosshairs: "Sincronizando miras..."
-      gamebanana_huds: "Sincronizando HUDs do GameBanana..."
-      addons: "Sincronizando add-ons do mastercomfig..."
-      gamebanana_addons: "Sincronizando add-ons do GameBanana..."
-      gamebanana_maps: "Sincronizando mapas do GameBanana..."
+      sounds: "Atualizando a lista de sons..."
+      crosshairs: "Atualizando a lista de miras..."
+      gamebanana_huds: "Atualizando a lista de HUDs do GameBanana..."
+      addons: "Atualizando a lista de add-ons do mastercomfig..."
+      gamebanana_addons: "Atualizando a lista de add-ons do GameBanana..."
+      gamebanana_maps: "Atualizando a lista de mapas do GameBanana..."
 
 activity_log:
   clear_all: "Limpar tudo"
@@ -3269,7 +3269,7 @@ activity_log:
     repair: "Reparar"
     save_current: "Salvar configuração atual"
     startup: "Inicialização"
-    sync: "Sincronizar"
+    sync: "Atualização de lista"
     take_over: "Assumir o controle"
     uninstall: "Remover do TF2"
     update: "Atualizar"
@@ -3280,11 +3280,11 @@ activity_log:
     started: "TF2Tools iniciado"
     freed: "%{size} de arquivos residuais liberados"
     synced:
-      huds: { one: "%{count} HUD sincronizado do GameBanana", other: "%{count} HUDs sincronizados do GameBanana" }
-      sounds: { one: "%{count} som sincronizado do GameBanana", other: "%{count} sons sincronizados do GameBanana" }
-      crosshairs: { one: "%{count} mira sincronizada do GameBanana", other: "%{count} miras sincronizadas do GameBanana" }
-      addons: { one: "%{count} add-on sincronizado do mastercomfig", other: "%{count} add-ons sincronizados do mastercomfig" }
-      curated: { one: "%{count} HUD selecionado sincronizado", other: "%{count} HUDs selecionados sincronizados" }
+      huds: { one: "Lista de HUDs do GameBanana atualizada: %{count} HUD", other: "Lista de HUDs do GameBanana atualizada: %{count} HUDs" }
+      sounds: { one: "Lista de sons do GameBanana atualizada: %{count} som", other: "Lista de sons do GameBanana atualizada: %{count} sons" }
+      crosshairs: { one: "Lista de miras do GameBanana atualizada: %{count} mira", other: "Lista de miras do GameBanana atualizada: %{count} miras" }
+      addons: { one: "Lista de add-ons do mastercomfig atualizada: %{count} add-on", other: "Lista de add-ons do mastercomfig atualizada: %{count} add-ons" }
+      curated: { one: "Lista de HUDs selecionados atualizada: %{count} HUD", other: "Lista de HUDs selecionados atualizada: %{count} HUDs" }
     downloaded:
       gb_hud: "HUD baixado do GameBanana: %{name}"
       sound: "Som baixado da loja: %{name}"

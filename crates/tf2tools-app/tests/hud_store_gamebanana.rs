@@ -1075,7 +1075,7 @@ fn the_banner_shows_while_gamebanana_huds_sync(cx: &mut TestAppContext) {
     support::next_repaint(cx);
     assert_eq!(
         support::label_of(cx, win, ids::SYNC_BANNER).as_deref(),
-        Some("Syncing HUDs from GameBanana... Not all items loaded yet.")
+        Some("Updating the HUD list from GameBanana... Not all items loaded yet.")
     );
     assert_eq!(
         support::label_of(cx, win, ids::SYNC_BANNER_COUNT).as_deref(),

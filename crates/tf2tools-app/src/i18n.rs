@@ -310,6 +310,31 @@ mod tests {
             .collect()
     }
 
+    // The app calls refreshing a store list an update, so no text says "sync"; vertical sync is
+    // the game's own setting.
+    #[test]
+    fn no_text_says_sync() {
+        let words = [
+            ("en", "sync"),
+            ("de", "synchron"),
+            ("es", "sincron"),
+            ("fr", "synchron"),
+            ("pt-BR", "sincron"),
+            ("ru", "синхрон"),
+            ("zh-CN", "同步"),
+        ];
+        let mut said = Vec::new();
+        for (code, word) in words {
+            for (key, text) in messages(code) {
+                let game_setting = key.split('.').any(|part| part == "vsync");
+                if !game_setting && text.to_lowercase().contains(word) {
+                    said.push(format!("{code} {key}: {text}"));
+                }
+            }
+        }
+        assert!(said.is_empty(), "{}", said.join("\n"));
+    }
+
     // "a.b.few" -> ("a.b", "few") when the last segment is a plural form.
     fn plural_part(key: &str) -> Option<(&str, &str)> {
         key.rsplit_once('.')

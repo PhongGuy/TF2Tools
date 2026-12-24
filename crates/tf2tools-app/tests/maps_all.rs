@@ -246,7 +246,7 @@ fn a_gamebanana_list_never_loaded_offers_to_load_it_beside_the_serveme_rows(
     assert!(!run.force);
     assert_eq!(
         empty(cx, s.win, "gamebanana").as_deref(),
-        Some("Maps appear here after a sync with GameBanana.")
+        Some("Maps appear here once the list is loaded.")
     );
     assert!(!support::present(
         cx,
@@ -299,7 +299,7 @@ fn a_running_sync_shows_the_maps_banner_over_all(cx: &mut TestAppContext) {
     support::next_repaint(cx);
     assert_eq!(
         support::label_of(cx, s.win, ids::SYNC_BANNER).as_deref(),
-        Some("Syncing maps from GameBanana... Not all items loaded yet.")
+        Some("Updating the map list from GameBanana... Not all items loaded yet.")
     );
     support::assert_banner_over_search(cx, s.win, ids::STORE_SEARCH);
     run.finish(Ok(SyncSummary::default()));

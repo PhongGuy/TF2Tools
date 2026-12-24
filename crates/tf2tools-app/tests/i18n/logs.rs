@@ -289,35 +289,39 @@ fn sync_rows_are_written_in_russian_with_their_plural_forms() {
             Some(info(
                 "sound_store",
                 "sync",
-                "Синхронизирован 1 звук с GameBanana"
+                "Список звуков обновлён с GameBanana: 1 звук"
             )),
             Some(info(
                 "sound_store",
                 "sync",
-                "Синхронизировано 2 звука с GameBanana"
+                "Список звуков обновлён с GameBanana: 2 звука"
             )),
             Some(info(
                 "sound_store",
                 "sync",
-                "Синхронизировано 5 звуков с GameBanana"
+                "Список звуков обновлён с GameBanana: 5 звуков"
             )),
             Some(info(
                 "sound_store",
                 "sync",
-                "Синхронизирован 21 звук с GameBanana"
+                "Список звуков обновлён с GameBanana: 21 звук"
             )),
         ]
     );
     assert_eq!(
         synced(StoreKind::CuratedHuds, 41),
-        Some(info("store", "sync", "Синхронизирован 41 HUD из подборки"))
+        Some(info(
+            "store",
+            "sync",
+            "Список HUD из подборки обновлён: 41 HUD"
+        ))
     );
     assert_eq!(
         synced(StoreKind::Addons, 14),
         Some(info(
             "addon_store",
             "sync",
-            "Синхронизировано 14 дополнений из mastercomfig"
+            "Список дополнений обновлён с mastercomfig: 14 дополнений"
         ))
     );
 }
@@ -441,7 +445,7 @@ fn the_logs_tf_texts_read_in_russian() {
         download_reason(&LogsFetchError::Gone),
         "На logs.tf больше нет этого лога."
     );
-    assert_eq!(ring_label(None), "Синхронизация logs.tf...");
+    assert_eq!(ring_label(None), "Обновление списка логов с logs.tf...");
     assert_eq!(streaks_label(13), "Серии убийств (13)");
     assert_eq!(counting_text(3), "Подсчёт старых логов, осталось: 3");
     assert_eq!(

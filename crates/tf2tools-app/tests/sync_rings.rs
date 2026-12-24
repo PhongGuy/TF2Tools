@@ -59,7 +59,7 @@ fn a_running_kind_shows_its_ring_with_fetched_over_total(cx: &mut TestAppContext
     support::next_repaint(cx);
     assert_eq!(
         support::label_of(cx, s.win, ids::sync_ring(StoreKind::Sounds)).as_deref(),
-        Some("Syncing Sounds: 120 of 1,000 checked")
+        Some("Updating the sound list: 120 of 1,000 checked")
     );
     start(cx, &hub, StoreKind::Addons);
     let addons = runs.try_recv().unwrap();
@@ -67,7 +67,7 @@ fn a_running_kind_shows_its_ring_with_fetched_over_total(cx: &mut TestAppContext
     support::next_repaint(cx);
     assert_eq!(
         support::label_of(cx, s.win, ids::sync_ring(StoreKind::Addons)).as_deref(),
-        Some("Syncing mastercomfig add-ons: 2 of 9 checked")
+        Some("Updating the mastercomfig add-on list: 2 of 9 checked")
     );
 }
 
@@ -79,7 +79,7 @@ fn a_started_sync_spins_without_a_count_until_its_first_page(cx: &mut TestAppCon
     start(cx, &hub, StoreKind::Sounds);
     support::next_repaint(cx);
     let label = support::label_of(cx, s.win, ids::sync_ring(StoreKind::Sounds));
-    assert_eq!(label.as_deref(), Some("Syncing Sounds..."));
+    assert_eq!(label.as_deref(), Some("Updating the sound list..."));
     assert!(!label.unwrap().chars().any(|c| c.is_ascii_digit()));
 }
 
@@ -100,8 +100,11 @@ fn maps_and_gamebanana_addon_syncs_show_rings(cx: &mut TestAppContext) {
     map_run.report(3, 40);
     addon_run.report(3, 40);
     for (row, want) in [
-        (GB_MAPS, "Syncing GameBanana maps: 3 of 40 checked"),
-        (GB_ADDONS, "Syncing GameBanana add-ons: 3 of 40 checked"),
+        (GB_MAPS, "Updating the GameBanana map list: 3 of 40 checked"),
+        (
+            GB_ADDONS,
+            "Updating the GameBanana add-on list: 3 of 40 checked",
+        ),
     ] {
         support::wait_hub(cx, want, |cx| {
             support::label_of(cx, s.win, row_ring(row)).as_deref() == Some(want)
@@ -147,7 +150,7 @@ fn curated_huds_spin_without_a_total(cx: &mut TestAppContext) {
     start(cx, &hub, StoreKind::CuratedHuds);
     assert_eq!(
         support::label_of(cx, s.win, ids::sync_ring(StoreKind::CuratedHuds)).as_deref(),
-        Some("Syncing Curated HUDs...")
+        Some("Updating the curated HUD list...")
     );
 }
 
@@ -257,7 +260,7 @@ fn a_failed_sync_toasts_and_hides_its_ring(cx: &mut TestAppContext) {
     let toast = support::label_of(cx, s.win, ids::TOAST).unwrap_or_default();
     assert_eq!(
         toast,
-        "Failed to sync Sounds. Couldn't reach GameBanana. Check your internet connection and try again."
+        "Couldn't update the sound list. Couldn't reach GameBanana. Check your internet connection and try again."
     );
     assert!(
         !toast.contains("http") && !toast.contains("refused"),

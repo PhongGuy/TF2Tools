@@ -90,10 +90,10 @@ fn a_failure_stays_through_a_retry_until_a_run_succeeds(cx: &mut TestAppContext)
 fn the_banner_names_add_ons() {
     assert_eq!(
         addons_banner_text(false),
-        "Syncing add-ons from GameBanana..."
+        "Updating the add-on list from GameBanana..."
     );
     assert_eq!(
         addons_banner_text(true),
-        "Syncing add-ons from GameBanana... Not all items loaded yet."
+        "Updating the add-on list from GameBanana... Not all items loaded yet."
     );
 }

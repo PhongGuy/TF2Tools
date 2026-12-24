@@ -322,13 +322,13 @@ addon_store:
   info: "Эти дополнения лучше всего работают с установленным пресетом mastercomfig. Скачайте дополнения в библиотеку, затем установите их на странице «Дополнения»."
   heading: "Дополнения mastercomfig для производительности и удобства"
   no_tf2: "Укажите папку TF2 в настройках, чтобы устанавливать дополнения."
-  syncing: "Синхронизация дополнений..."
+  syncing: "Обновление списка дополнений..."
   unloaded: "Не удалось загрузить дополнения"
   empty: "Дополнения не найдены"
   empty_tag: "Нет дополнений с этим тегом"
   button:
     refresh: "Обновить"
-    syncing: "Синхронизация..."
+    syncing: "Обновление списка..."
     installing: "Установка..."
     update: "Обновить"
     load_more: "Загрузить ещё"
@@ -525,8 +525,8 @@ logs_tf:
   down: "logs.tf сейчас не отвечает. Попробуйте позже."
   busy: "logs.tf перегружен. Попробуйте через несколько минут."
   ring:
-    progress: "Синхронизация logs.tf: %{done} / %{total}"
-    listing: "Синхронизация logs.tf..."
+    progress: "Обновление списка логов с logs.tf: %{done} / %{total}"
+    listing: "Обновление списка логов с logs.tf..."
   sync:
     offline_saved: "Нет подключения. Показаны сохранённые логи."
     unreachable: "Не удалось связаться с logs.tf. Проверьте подключение и попробуйте снова."
@@ -743,9 +743,9 @@ maps:
     hint:
       search: "Попробуйте другой запрос."
       gamemode: "Попробуйте другой режим."
-      sync: "Карты появятся здесь после синхронизации с GameBanana."
+      sync: "Карты появятся здесь, когда список загрузится."
     button:
-      sync: "Синхронизировать"
+      sync: "Загрузить сейчас"
 
 store_grid:
   favorites:
@@ -780,10 +780,10 @@ store_grid:
     crosshairs: "Поиск прицелов..."
     items: "Поиск..."
   syncing:
-    huds: "Синхронизация HUD..."
-    sounds: "Синхронизация звуков..."
-    crosshairs: "Синхронизация прицелов..."
-    items: "Синхронизация..."
+    huds: "Обновление списка HUD..."
+    sounds: "Обновление списка звуков..."
+    crosshairs: "Обновление списка прицелов..."
+    items: "Обновление списка магазина..."
   unloaded:
     huds: "Не удалось загрузить HUD"
     sounds: "Не удалось загрузить звуки"
@@ -1440,13 +1440,13 @@ widgets:
     library: "Мои прицелы (%{count})"
     no_match: "Нет прицелов по вашему запросу"
   sync_banner:
-    sounds: "Синхронизация звуков с GameBanana..."
-    crosshairs: "Синхронизация прицелов с GameBanana..."
-    huds: "Синхронизация HUD с GameBanana..."
-    items: "Синхронизация элементов с GameBanana..."
-    maps: "Синхронизация карт с GameBanana..."
-    addons: "Синхронизация дополнений с GameBanana..."
-    addons_part: "Синхронизация дополнений с GameBanana: %{section}, раздел %{step} из %{steps}..."
+    sounds: "Обновление списка звуков с GameBanana..."
+    crosshairs: "Обновление списка прицелов с GameBanana..."
+    huds: "Обновление списка HUD с GameBanana..."
+    items: "Обновление списка магазина с GameBanana..."
+    maps: "Обновление списка карт с GameBanana..."
+    addons: "Обновление списка дополнений с GameBanana..."
+    addons_part: "Обновление списка дополнений с GameBanana: %{section}, раздел %{step} из %{steps}..."
     partial: "Загружены ещё не все элементы."
     count: "Проверено %{done} из %{total}"
   store_error:
@@ -3034,18 +3034,18 @@ messages:
     not_downloaded: "TF2Tools удаляет только карты, скачанные через TF2Tools, а эта появилась из другого места."
     remove_io: "Не удалось удалить карту. Закройте TF2, если игра запущена, и попробуйте снова."
   sync:
-    stopped: "Синхронизация оборвалась на полпути. Попробуйте снова."
+    stopped: "Обновление прервалось, список загружен не полностью. Попробуйте снова."
     disk: "Не удалось сохранить данные магазина. Убедитесь, что на диске есть свободное место и у TF2Tools есть доступ на запись в свою папку, затем попробуйте снова."
     database: "TF2Tools не удалось обновить данные магазина. Перезапустите TF2Tools и попробуйте снова."
-    unknown: "Что-то пошло не так при синхронизации. Попробуйте позже."
+    unknown: "Что-то пошло не так при обновлении списка. Попробуйте позже."
     throttled: "Сайт GameBanana перегружен, попробуйте через минуту."
     failed_title:
-      curated_huds: "Не удалось синхронизировать подборку HUD"
-      gamebanana_huds: "Не удалось синхронизировать магазин HUD с GameBanana"
-      sounds: "Не удалось синхронизировать магазин звуков"
-      crosshairs: "Не удалось синхронизировать магазин прицелов"
-      addons: "Не удалось синхронизировать магазин дополнений"
-      store: "Не удалось синхронизировать магазин"
+      curated_huds: "Не удалось обновить список HUD из подборки"
+      gamebanana_huds: "Не удалось обновить список HUD с GameBanana"
+      sounds: "Не удалось обновить список звуков"
+      crosshairs: "Не удалось обновить список прицелов"
+      addons: "Не удалось обновить список дополнений"
+      store: "Не удалось обновить список магазина"
   action:
     load_settings: "Не удалось загрузить настройки"
     save_tf2_path: "Не удалось сохранить путь к TF2"
@@ -3179,21 +3179,21 @@ header:
     connected_tip: "TF2 найден в %{path}. TF2Tools устанавливает в его папку tf/custom."
     missing_tip: "TF2Tools не находит TF2. Укажите его папку в настройках."
   sync:
-    curated: "Синхронизация HUD из подборки..."
+    curated: "Обновление списка HUD из подборки..."
     progress:
-      sounds: "Синхронизация звуков: проверено %{done} из %{total}"
-      crosshairs: "Синхронизация прицелов: проверено %{done} из %{total}"
-      gamebanana_huds: "Синхронизация HUD с GameBanana: проверено %{done} из %{total}"
-      addons: "Синхронизация дополнений mastercomfig: проверено %{done} из %{total}"
-      gamebanana_addons: "Синхронизация дополнений с GameBanana: проверено %{done} из %{total}"
-      gamebanana_maps: "Синхронизация карт с GameBanana: проверено %{done} из %{total}"
+      sounds: "Обновление списка звуков: проверено %{done} из %{total}"
+      crosshairs: "Обновление списка прицелов: проверено %{done} из %{total}"
+      gamebanana_huds: "Обновление списка HUD с GameBanana: проверено %{done} из %{total}"
+      addons: "Обновление списка дополнений mastercomfig: проверено %{done} из %{total}"
+      gamebanana_addons: "Обновление списка дополнений с GameBanana: проверено %{done} из %{total}"
+      gamebanana_maps: "Обновление списка карт с GameBanana: проверено %{done} из %{total}"
     starting:
-      sounds: "Синхронизация звуков..."
-      crosshairs: "Синхронизация прицелов..."
-      gamebanana_huds: "Синхронизация HUD с GameBanana..."
-      addons: "Синхронизация дополнений mastercomfig..."
-      gamebanana_addons: "Синхронизация дополнений с GameBanana..."
-      gamebanana_maps: "Синхронизация карт с GameBanana..."
+      sounds: "Обновление списка звуков..."
+      crosshairs: "Обновление списка прицелов..."
+      gamebanana_huds: "Обновление списка HUD с GameBanana..."
+      addons: "Обновление списка дополнений mastercomfig..."
+      gamebanana_addons: "Обновление списка дополнений с GameBanana..."
+      gamebanana_maps: "Обновление списка карт с GameBanana..."
 
 activity_log:
   clear_all: "Очистить"
@@ -3243,7 +3243,7 @@ activity_log:
     repair: "Исправление"
     save_current: "Сохранение текущей настройки"
     startup: "Запуск"
-    sync: "Синхронизация"
+    sync: "Обновление списка"
     take_over: "Взять под управление"
     uninstall: "Удаление из TF2"
     update: "Обновление"
@@ -3254,11 +3254,11 @@ activity_log:
     started: "TF2Tools запущен"
     freed: "Освобождено %{size}: удалены оставшиеся файлы"
     synced:
-      huds: { one: "Синхронизирован %{count} HUD с GameBanana", few: "Синхронизировано %{count} HUD с GameBanana", many: "Синхронизировано %{count} HUD с GameBanana" }
-      sounds: { one: "Синхронизирован %{count} звук с GameBanana", few: "Синхронизировано %{count} звука с GameBanana", many: "Синхронизировано %{count} звуков с GameBanana" }
-      crosshairs: { one: "Синхронизирован %{count} прицел с GameBanana", few: "Синхронизировано %{count} прицела с GameBanana", many: "Синхронизировано %{count} прицелов с GameBanana" }
-      addons: { one: "Синхронизировано %{count} дополнение из mastercomfig", few: "Синхронизировано %{count} дополнения из mastercomfig", many: "Синхронизировано %{count} дополнений из mastercomfig" }
-      curated: { one: "Синхронизирован %{count} HUD из подборки", few: "Синхронизировано %{count} HUD из подборки", many: "Синхронизировано %{count} HUD из подборки" }
+      huds: { one: "Список HUD обновлён с GameBanana: %{count} HUD", few: "Список HUD обновлён с GameBanana: %{count} HUD", many: "Список HUD обновлён с GameBanana: %{count} HUD" }
+      sounds: { one: "Список звуков обновлён с GameBanana: %{count} звук", few: "Список звуков обновлён с GameBanana: %{count} звука", many: "Список звуков обновлён с GameBanana: %{count} звуков" }
+      crosshairs: { one: "Список прицелов обновлён с GameBanana: %{count} прицел", few: "Список прицелов обновлён с GameBanana: %{count} прицела", many: "Список прицелов обновлён с GameBanana: %{count} прицелов" }
+      addons: { one: "Список дополнений обновлён с mastercomfig: %{count} дополнение", few: "Список дополнений обновлён с mastercomfig: %{count} дополнения", many: "Список дополнений обновлён с mastercomfig: %{count} дополнений" }
+      curated: { one: "Список HUD из подборки обновлён: %{count} HUD", few: "Список HUD из подборки обновлён: %{count} HUD", many: "Список HUD из подборки обновлён: %{count} HUD" }
     downloaded:
       gb_hud: "HUD скачан с GameBanana: %{name}"
       sound: "Звук скачан из магазина: %{name}"
