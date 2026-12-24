@@ -8058,7 +8058,7 @@ dependencies = [
 
 [[package]]
 name = "tf2tools-app"
-version = "6.5.0"
+version = "6.6.0"
 dependencies = [
  "anyhow",
  "async-channel",
@@ -8092,7 +8092,7 @@ dependencies = [
 
 [[package]]
 name = "tf2tools-core"
-version = "6.5.0"
+version = "6.6.0"
 dependencies = [
  "base64 0.23.1",
  "bzip2",
