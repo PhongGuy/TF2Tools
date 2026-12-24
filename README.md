@@ -26,9 +26,9 @@ Add your own sounds with **Add Sound** or by dragging the files onto the page, o
 
 ### A crosshair for every weapon
 
-Go class by class and give each weapon its own crosshair: one of TF2's own, an image of your own (add it with **Import**, or drag it onto the page), or one from the Crosshair Store. Small 32x32 crosshairs are scaled up so they show as one crosshair in the game.
+Go class by class and give each weapon its own crosshair: one of TF2's own, an image of your own (add it with **Import**, or drag it onto the page), or one from the Crosshair Store. **Remove from TF2** takes them out of the game and **Put back in TF2** brings them back, with your choices kept. Small 32x32 crosshairs are scaled up so they show as one crosshair in the game.
 
-![The Crosshairs page: a crosshair picked in the list and previewed over a map, above Scout's weapons](.github/readme/crosshairs.webp)
+![The Crosshairs page: a crosshair picked in the list and previewed beside it, above the board with every class's weapons](.github/readme/crosshairs.webp)
 
 ### mastercomfig add-ons
 
@@ -66,9 +66,13 @@ The HUD Maker shows your HUD the way the game draws it: in a fight, on the score
 
 The Maps page lists the community maps from serveme.tf. Search them by name, sort them by name, by most played or by recently played, and download a map straight into your game. Remove a map you downloaded when you no longer need it.
 
-Switch the page to GameBanana to browse the TF2 maps there. TF2Tools keeps GameBanana's map list on your computer and refreshes it in the background. Search the maps, sort them and pick a gamemode such as King of the Hill, Payload or Mann vs. Machine. Open a map to see its pictures, ratings and files, with a link to its GameBanana page, and install it with one click. A map pack lets you tick which of its maps to install. Show only your installed maps to see which ones have an update, then update or remove them from the same page. Star a map and switch on **Favorites** to see only your starred maps. In preview, the Demos.tf page lists the newest demos from demos.tf, each with its date, teams, format, map and length, and loads more as you scroll. Filter them by how far back to look, a tracked player, a format and a map. Click **Download demo** to save a demo's `.dem` file wherever you choose, then **Show file** to find it in your folders. A private demo has no file to download and says **Private**. Watch the demos you download in TF2 itself.
+Switch the page to GameBanana to browse the TF2 maps there. TF2Tools keeps GameBanana's map list on your computer and refreshes it in the background. Search the maps, sort them and pick a gamemode such as King of the Hill, Payload or Mann vs. Machine. Open a map to see its pictures, ratings and files, with a link to its GameBanana page, and install it with one click. A map pack lets you tick which of its maps to install. Show only your installed maps to see which ones have an update, then update or remove them from the same page. Star a map and switch on **Favorites** to see only your starred maps.
 
 ![The Maps page on its GameBanana tab: community maps as cards, with search, sort and a gamemode filter](.github/readme/maps.webp)
+
+### Demos.tf
+
+In preview, the Demos.tf page lists the newest demos from demos.tf, each with its date, teams, format, map and length, and loads more as you scroll. Filter them by how far back to look, a tracked player, a format and a map. Click **Download demo** to save a demo's `.dem` file wherever you choose, then **Show file** to find it in your folders. A private demo has no file to download and says **Private**. Watch the demos you download in TF2 itself.
 
 ### logs.tf stats
 
@@ -78,7 +82,7 @@ The logs.tf page shows your competitive stats from logs.tf. Paste your Steam pro
 
 ### Profiles
 
-Save your whole setup as a profile, for example one for competitive and one for casual, and switch it all at once. A profile holds your HUD, hitsound and killsound, crosshairs, mastercomfig graphics and add-ons. For each of them, choose **Set** to put your pick on, **None** to go back to TF2's own, or **Leave as is** to keep whatever you have when you switch.
+Save your whole setup as a profile, for example one for competitive and one for casual, and switch it all at once. A profile holds your HUD, hitsound and killsound, crosshairs, mastercomfig graphics and add-ons. For each of them, choose **Set** to put your pick on, **TF2's own** to take yours out and use the game's, or **Leave as is** to keep whatever you have when you switch.
 
 **New profile** starts from what you have installed now, and nothing is saved until you press **Save**. Before a profile goes on, TF2Tools shows what will change. If something the profile needs is gone from your library, it says so there, and for a HUD, sound or crosshair from a store it links to the store page so you can get it again.
 
@@ -90,7 +94,7 @@ You can also add a HUD or a sound to a profile from its card with **Add to profi
 
 Point TF2Tools at your game if it didn't find it, set the preview volume and refresh the stores. The Activity Log (**Logs** in the sidebar) lists what TF2Tools did, and TF2Tools checks for new versions of itself (see [Updates](#updates)). Choose the language TF2Tools speaks under **Language**: English, or Russian, Brazilian Portuguese, Spanish, German, French and Simplified Chinese in preview. Chinese text uses your system's Chinese font. Until you choose, TF2Tools starts in your system's language when it speaks it, and in English otherwise. Want TF2Tools in your language? See [Translations](CONTRIBUTING.md#translations). **Storage** shows how much room TF2Tools takes, kind by kind: your HUDs, sounds, crosshairs and add-ons, the logs.tf cache, the store data, the store images and temporary files, such as an update waiting to install. HUDs, crosshairs and GameBanana add-ons are kept compressed, in a fraction of the space, while your game still gets plain files.
 
-![The Settings page: the preview volume, how often the store lists update, and when each was last updated](.github/readme/settings.webp)
+![The Settings page: the preview volume, and how much space TF2Tools uses on your computer](.github/readme/settings.webp)
 
 ## Download and install
 
@@ -142,7 +146,7 @@ No accounts, no ads, no tracking. TF2Tools goes online for the stores (GameBanan
 
 ## License
 
-MIT, see [LICENSE](LICENSE). The bundled Inter font is under the SIL Open Font License, in `licenses/Inter-OFL.txt`. The icons come from Lucide and are under the ISC License, in `licenses/Lucide-ISC.txt`. The app carries these notices, and the ones below, inside itself and shows them under Settings, Licences.
+MIT, see [LICENSE](LICENSE). The bundled Inter font is under the SIL Open Font License, in `licenses/Inter-OFL.txt`. The icons come from Lucide and are under the ISC License, in `licenses/Lucide-ISC.txt`. The app carries these notices, and the ones below, inside itself and shows them under **Settings**, **Licenses**.
 
 ### Where the content comes from
 
