@@ -962,9 +962,9 @@ crosshairs_page:
     while_running: "Saved. TF2 is running, so it takes effect next time TF2 starts"
     skipped: "In TF2. %{skipped}"
     waiting: "Saved. It goes into TF2 once TF2 is found"
-    removed: "Removed from TF2. The button or your next change puts them back"
+    removed: "Removed from TF2"
     failed: "Couldn't save to TF2"
-    not_yet: "Not in TF2 yet. The button or your next change puts them in"
+    not_yet: "Not in TF2 yet"
     partly: "Some weapons aren't in TF2 yet. Your next change puts them in"
     own: "TF2 is using its own crosshairs"
   skip:

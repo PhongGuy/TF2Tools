@@ -985,9 +985,9 @@ crosshairs_page:
     while_running: "Gespeichert. TF2 läuft, daher wirkt es ab dem nächsten Start von TF2"
     skipped: "In TF2. %{skipped}"
     waiting: "Wird in TF2 übernommen, sobald TF2 gefunden wird"
-    removed: "Aus TF2 entfernt. Der Knopf oder deine nächste Änderung bringt sie zurück"
+    removed: "Aus TF2 entfernt"
     failed: "Speichern in TF2 fehlgeschlagen"
-    not_yet: "Noch nicht in TF2. Der Knopf oder deine nächste Änderung bringt sie hinein"
+    not_yet: "Noch nicht in TF2"
     partly: "Einige Waffen sind noch nicht in TF2. Deine nächste Änderung bringt sie hinein"
     own: "TF2 nutzt seine eigenen Fadenkreuze"
   skip:

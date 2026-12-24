@@ -16,7 +16,7 @@ use tf2tools_app::services::Tf2State;
 use tf2tools_app::shell::route::Page;
 use tf2tools_core::{CrosshairRef, Tf2Install, TfClass, WeaponSlot};
 
-const REMOVED: &str = "Removed from TF2. The button or your next change puts them back";
+const REMOVED: &str = "Removed from TF2";
 
 fn found(env: &support::Env) -> Tf2State {
     Tf2State::Found(Tf2Install::from_path(&env.game).unwrap())
@@ -409,10 +409,7 @@ fn saved_choices_not_in_tf2_say_so_on_the_line_and_the_board(cx: &mut TestAppCon
         support::label_of(cx, s.win, ids::CROSSHAIRS_BOARD_LEGEND).as_deref(),
         Some("Not in TF2 yet. TF2 keeps what it had on these weapons until they're put in")
     );
-    assert_eq!(
-        line(cx, &s).as_deref(),
-        Some("Not in TF2 yet. The button or your next change puts them in")
-    );
+    assert_eq!(line(cx, &s).as_deref(), Some("Not in TF2 yet"));
     assert!(support::present(
         cx,
         s.win,

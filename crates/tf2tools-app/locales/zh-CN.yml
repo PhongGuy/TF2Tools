@@ -984,9 +984,9 @@ crosshairs_page:
     while_running: "已保存。TF2 正在运行，下次启动 TF2 时生效"
     skipped: "已在 TF2 中。%{skipped}"
     waiting: "已保存。找到 TF2 后即会写入"
-    removed: "已从 TF2 移除。点击按钮或下次更改时会重新写入"
+    removed: "已从 TF2 移除"
     failed: "无法保存到 TF2"
-    not_yet: "尚未写入 TF2。点击按钮或下次更改时会写入"
+    not_yet: "尚未写入 TF2"
     partly: "部分武器尚未写入 TF2。下次更改时会写入"
     own: "TF2 正在使用自带的准星"
   skip:

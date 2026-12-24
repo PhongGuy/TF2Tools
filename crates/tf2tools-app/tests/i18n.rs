@@ -13,6 +13,9 @@ mod support;
 #[path = "i18n/apply.rs"]
 mod apply;
 
+#[path = "i18n/crosshairs.rs"]
+mod crosshairs;
+
 #[path = "i18n/de.rs"]
 mod de;
 

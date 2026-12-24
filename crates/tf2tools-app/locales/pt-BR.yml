@@ -986,9 +986,9 @@ crosshairs_page:
     while_running: "Salvo. O TF2 está aberto, então vale a partir da próxima vez que o TF2 abrir"
     skipped: "No TF2. %{skipped}"
     waiting: "Salvo. Entra no TF2 assim que a pasta do TF2 for encontrada"
-    removed: "Removidas do TF2. O botão ou sua próxima alteração as coloca de volta"
+    removed: "Removidas do TF2"
     failed: "Não foi possível salvar no TF2"
-    not_yet: "Ainda não estão no TF2. O botão ou sua próxima alteração as coloca lá"
+    not_yet: "Ainda não estão no TF2"
     partly: "Algumas armas ainda não estão no TF2. Sua próxima alteração as coloca lá"
     own: "O TF2 está usando as próprias miras"
   skip:

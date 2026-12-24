@@ -987,9 +987,9 @@ crosshairs_page:
     while_running: "Enregistré. TF2 est lancé, la modification s'appliquera au prochain démarrage de TF2"
     skipped: "Dans TF2. %{skipped}"
     waiting: "Enregistré. Les viseurs iront dans TF2 dès que TF2 sera trouvé"
-    removed: "Retirés de TF2. Le bouton ou votre prochaine modification les y remettra"
+    removed: "Retirés de TF2"
     failed: "Impossible d'enregistrer dans TF2"
-    not_yet: "Pas encore dans TF2. Le bouton ou votre prochaine modification les y mettra"
+    not_yet: "Pas encore dans TF2"
     partly: "Certaines armes ne sont pas encore dans TF2. Votre prochaine modification les y mettra"
     own: "TF2 utilise ses propres viseurs"
   skip:

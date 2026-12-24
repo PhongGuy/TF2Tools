@@ -62,6 +62,9 @@ use crate::widgets::weapon_assigner::{
     AssignRequested, AssignTarget, AssignedCell, AssignerState, ClassChanged, WeaponAssigner,
 };
 
+// The narrowest the status line gets beside its buttons; with less room they wrap under it.
+const STATUS_TEXT_MIN: Pixels = px(280.);
+
 const PREVIEW_SIZE: Pixels = px(160.);
 /// The preview's plain backdrop, listed first in its background picker.
 const PLAIN: &str = "Dark";
@@ -1088,13 +1091,13 @@ impl CrosshairsPage {
                 .disabled((self.busy.is_some() || saving || !in_tf2) && !removing)
                 .on_click(cx.listener(|page, _, window, cx| page.uninstall(window, cx)))
         };
-        h_flex()
-            .id(ids::CROSSHAIRS_STATUS)
-            .test_support()
+        let line = h_flex()
+            .flex_1()
+            .min_w(STATUS_TEXT_MIN)
             .gap_2()
-            .min_h(px(32.))
             .child(
                 Icon::new(icon)
+                    .flex_none()
                     .with_size(Size::Size(px(14.)))
                     .text_color(muted),
             )
@@ -1102,7 +1105,12 @@ impl CrosshairsPage {
                 div().flex_1().min_w_0().text_sm().text_color(muted),
                 ids::CROSSHAIRS_WAITING,
                 line,
-            ))
+            ));
+        let buttons = h_flex()
+            .flex_wrap()
+            .max_w_full()
+            .ml_auto()
+            .gap_2()
             .child(
                 Button::new(ids::CROSSHAIRS_BOARD_RESET_ALL)
                     .ghost()
@@ -1113,7 +1121,17 @@ impl CrosshairsPage {
                     .disabled((self.busy.is_some() || self.assignments.is_empty()) && !resetting)
                     .on_click(cx.listener(|page, _, window, cx| page.reset_all(window, cx))),
             )
-            .child(needs_tf2(in_game_button, has_tf2))
+            .child(needs_tf2(in_game_button, has_tf2));
+        // The page is a scrolling column that shrinks its rows, so this one holds its height.
+        h_flex()
+            .id(ids::CROSSHAIRS_STATUS)
+            .test_support()
+            .flex_none()
+            .flex_wrap()
+            .gap_2()
+            .min_h(px(32.))
+            .child(line)
+            .child(buttons)
             .into_any_element()
     }
 
