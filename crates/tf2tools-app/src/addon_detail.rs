@@ -595,14 +595,13 @@ impl Render for AddonDetail {
             .chain(control.map(IntoElement::into_any_element))
             .chain(remove)
             .chain([link.into_any_element()]);
-        let author = div()
-            .text_sm()
-            .text_color(muted)
-            .child(tr!(
-                "addon_store.card.by",
-                author = crate::i18n::format::credit(&author)
-            ))
-            .into_any_element();
+        let author = crate::i18n::format::credit(&author).map(|author| {
+            div()
+                .text_sm()
+                .text_color(muted)
+                .child(tr!("addon_store.card.by", author = author))
+                .into_any_element()
+        });
         gallery_keys(v_flex(), &self.focus, &self.carousel)
             .id(ids::ADDON_DETAIL)
             .test_support()
@@ -613,7 +612,7 @@ impl Render for AddonDetail {
                 ids::ADDON_DETAIL_NAME,
                 name.into(),
                 outdated.map(IntoElement::into_any_element),
-                Some(author),
+                author,
                 actions,
                 window,
                 cx,

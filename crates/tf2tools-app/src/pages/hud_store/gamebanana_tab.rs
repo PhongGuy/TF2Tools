@@ -7,12 +7,12 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::{ActiveTheme as _, v_flex};
 use gpui_kit::{
     App, AppContext as _, Context, Entity, IntoElement, ParentElement as _, Render, ScrollHandle,
-    Styled as _, Subscription, Window, div, px,
+    Styled as _, Subscription, Window, div,
 };
 use tf2tools_core::{StoreCard, StoreItemId, StoreKind};
 
 use super::bodies::gamebanana_body;
-use crate::gb_card::{OpenCard, gamebanana_card};
+use crate::gb_card::{CARD_TEXT_HEIGHT, OpenCard, gamebanana_card};
 use crate::i18n::tr;
 use crate::ids;
 use crate::library_mark::LibraryMark;
@@ -42,7 +42,7 @@ impl GameBananaTab {
         let on_tag = tag_handler(cx.entity().downgrade(), |tab: &Self| &tab.grid);
         let (render, quick) = hud_card_renderer(downloaded.clone(), on_tag, cx);
         let config = StoreGridConfig::new(KIND)
-            .image_card(px(317.))
+            .image_card(CARD_TEXT_HEIGHT)
             .external_toolbar();
         let grid = cx.new(|cx| StoreGrid::new(config, render, window, cx));
         // The banner follows the hub's progress for this store and the grid's rows for its

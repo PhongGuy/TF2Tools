@@ -136,14 +136,14 @@ impl HudMakerPage {
                 });
             // Colours sit two to a line, so the sixteen item colours keep the panel short
             // enough to leave the lower HUD clickable; a name too long for half the panel
-            // widens its colour onto a line of its own.
+            // widens its colour onto a line of its own, and the padding keeps it off the next.
             let mut swatches = h_flex().flex_wrap().gap_y_2();
             for spec in specs {
                 let Some(row) = self.option_row(spec, !shared, cx) else {
                     continue;
                 };
                 if matches!(spec.kind(), OptionKind::Colour { .. }) {
-                    let half = div().flex_none().min_w(relative(0.5)).max_w_full();
+                    let half = div().flex_none().min_w(relative(0.5)).max_w_full().pr_2();
                     swatches = swatches.child(half.child(row));
                 } else {
                     rows = rows.child(row);
@@ -657,7 +657,7 @@ impl HudMakerPage {
             .aria_label(maker_label(spec.label()))
             .test_support()
             .flex_none()
-            .w_10()
+            .w_7()
             .h_6()
             .rounded(theme.radius)
             .border_1()

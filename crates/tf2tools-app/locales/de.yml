@@ -385,14 +385,10 @@ addon_store:
     gamefiles: "Spieldateien suchen..."
     items: "Add-ons suchen..."
   all:
-    sections_synced: "%{synced} von %{total} Bereichen synchronisiert"
-    not_synced: "Noch nicht synchronisiert"
     search: "Add-ons suchen..."
 
 hud_store:
   added: "Hinzugefügt am %{date}"
-  all:
-    not_synced: "Noch nicht synchronisiert"
   source:
     all: "Alle"
     curated: "Kuratiert"
@@ -499,7 +495,6 @@ sound_store:
     all: "Alle"
     hitsounds: "Hitsounds"
     killsounds: "Killsounds"
-    sound: "Sound"
   preview:
     play: "Vorschau abspielen"
     stop: "Vorschau stoppen"
@@ -723,8 +718,6 @@ maps:
   search: "Karten suchen..."
   no_tf2: "Lege den TF2-Ordner in den Einstellungen fest, um Karten herunterzuladen."
   serveme_info: "Community-Karten, gehostet von serveme.tf. Downloads landen im Kartenordner von TF2."
-  all:
-    not_synced: "Noch nicht synchronisiert"
   source:
     all: "Alle"
   sort:
@@ -1478,6 +1471,8 @@ widgets:
     count: "%{done} von %{total} geprüft"
   store_error:
     retry: "Erneut versuchen"
+    load: "Jetzt laden"
+    not_loaded: "Diese Liste wurde noch nicht geladen."
 
 hud_maker:
   animations:
@@ -1887,6 +1882,12 @@ hud_maker:
     meter: "Anzeige: %{name}"
     button: "%{class}, %{health} Gesundheit"
     tip: "Der Spielmoment, den die Vorschau zeigt"
+    group:
+      class: "Klasse"
+      levels: "Gesundheit und Munition"
+      weapon: "Waffe"
+      now: "Passiert gerade"
+      settings: "Karte und Einstellungen"
     switch:
       meter: "Waffe mit Anzeige"
       aiming: "Zielen auf einen Spieler"

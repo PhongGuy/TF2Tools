@@ -99,7 +99,10 @@ pub fn byline(hud: &CuratedHud) -> String {
     separated(&names)
 }
 
-// v5's verified mark: a size-5 CheckCircle in the primary colour, named and explained on hover.
+/// The verified mark's icon, a badge of its own: the round check means "In TF2" or "In Library".
+pub const VERIFIED_ICON: IconName = IconName::BadgeCheck;
+
+// The verified mark: a size-5 icon in the primary colour, named and explained on hover.
 fn verified_check(cx: &App) -> AnyElement {
     let label = tr!("hud_store.detail.verified");
     div()
@@ -110,7 +113,7 @@ fn verified_check(cx: &App) -> AnyElement {
         .flex_none()
         .tooltip(tip(ids::STORE_DETAIL_VERIFIED_TIP, label))
         .child(
-            Icon::new(IconName::CircleCheck)
+            Icon::new(VERIFIED_ICON)
                 .with_size(Size::Size(px(20.)))
                 .text_color(cx.theme().primary),
         )

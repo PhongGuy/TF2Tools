@@ -13,7 +13,6 @@ use gpui_kit::{
     AnyElement, App, AppContext as _, Context, Entity, EventEmitter, Hsla, InteractiveElement as _,
     IntoElement, ParentElement as _, Pixels, Render, ScrollHandle, SharedString,
     StatefulInteractiveElement as _, Styled as _, Subscription, TestSupportExt as _, Window, div,
-    px,
 };
 use tf2tools_core::{StoreItemId, StoreKind};
 
@@ -22,6 +21,7 @@ use super::curated::Facet;
 use super::curated_tab::{CuratedTab, card_height};
 use super::gamebanana_tab::hud_card_renderer;
 use crate::favorites::favorites_toggle;
+use crate::gb_card::CARD_TEXT_HEIGHT;
 use crate::i18n::tr;
 use crate::ids;
 use crate::pages::common::empty_state_with_action;
@@ -39,8 +39,6 @@ use crate::widgets::store_header::StoreHeader;
 const STORE: Page = Page::HudStore;
 /// The section keys, in section order.
 const KEYS: [&str; 2] = ["curated", "gamebanana"];
-/// The text under a GameBanana HUD card's 16:9 thumbnail, as the GameBanana tab draws it.
-const GB_TEXT_HEIGHT: Pixels = px(317.);
 
 /// What the sections were last built from, so a source's notify rebuilds only on a real change.
 #[derive(Default)]
@@ -69,8 +67,10 @@ pub enum AllViewEvent {
 enum Retry {
     /// Re-runs the GameBanana grid's failed query.
     Query,
-    /// Starts a GameBanana HUD sync, for a store that has never synced.
+    /// Starts a GameBanana HUD sync again after one failed.
     Sync,
+    /// Starts the first GameBanana HUD sync, for a store never loaded.
+    Load,
 }
 
 /// A section's empty line: its text and colour, and the Retry beside it if any.
@@ -109,7 +109,7 @@ impl EventEmitter<AllViewEvent> for AllView {}
 
 impl AllView {
     /// Needs `Services`. Builds `CuratedTab::for_all` and an undrawn `StoreGrid`
-    /// (GameBananaHuds, `image_card(px(317.))`, Most Liked) and starts both loading.
+    /// (GameBananaHuds, `image_card(CARD_TEXT_HEIGHT)`, Most Liked) and starts both loading.
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let search = cx.new(|cx| {
             InputState::new(window, cx)
@@ -131,7 +131,7 @@ impl AllView {
             });
         });
         let (render, quick) = hud_card_renderer(downloaded.clone(), on_tag, cx);
-        let config = StoreGridConfig::new(StoreKind::GameBananaHuds).image_card(GB_TEXT_HEIGHT);
+        let config = StoreGridConfig::new(StoreKind::GameBananaHuds).image_card(CARD_TEXT_HEIGHT);
         let gamebanana = cx.new(|cx| StoreGrid::new(config, render, window, cx));
 
         let mut subscriptions = vec![
@@ -331,7 +331,7 @@ impl AllView {
     }
 
     // The GameBanana section's empty line: loading, a failed query with Retry, an empty store
-    // that is syncing or offers a sync, then a search that matches nothing.
+    // that is loading, failed to load or was never loaded, then a search that matches nothing.
     fn gamebanana_empty(&self, muted: Hsla, cx: &App) -> EmptyLine {
         let gb = self.gamebanana.read(cx);
         let line = |text, retry| EmptyLine {
@@ -350,13 +350,18 @@ impl AllView {
             };
         }
         if gb.total() == Some(0) {
-            let syncing =
-                sync_hub(cx).is_some_and(|hub| hub.read(cx).is_running(StoreKind::GameBananaHuds));
-            return if syncing {
-                line(tr!("store_grid.syncing.huds"), None)
-            } else {
-                line(tr!("hud_store.all.not_synced"), Some(Retry::Sync))
-            };
+            let hub = sync_hub(cx).map(|hub| hub.read(cx));
+            if hub.is_some_and(|hub| hub.is_running(StoreKind::GameBananaHuds)) {
+                return line(tr!("store_grid.syncing.huds"), None);
+            }
+            if let Some(error) = hub.and_then(|hub| hub.failure(StoreKind::GameBananaHuds)) {
+                return EmptyLine {
+                    text: error,
+                    color: cx.theme().danger,
+                    retry: Some(Retry::Sync),
+                };
+            }
+            return line(tr!("widgets.store_error.not_loaded"), Some(Retry::Load));
         }
         line(tr!("store_grid.no_match.search.huds"), None)
     }
@@ -422,7 +427,7 @@ impl AllView {
         let gamebanana = SectionSpec::new(
             KEYS[1],
             "GameBanana",
-            SectionLayout::cards(|width| width * (9. / 16.) + GB_TEXT_HEIGHT),
+            SectionLayout::cards(|width| width * (9. / 16.) + CARD_TEXT_HEIGHT),
             gb.cards().len(),
         )
         .total(gb.shown())
@@ -521,10 +526,13 @@ impl Render for AllView {
                         Button::new(ids::store_section_retry(STORE, key))
                             .small()
                             .outline()
-                            .label(tr!("widgets.store_error.retry"))
+                            .label(match retry {
+                                Retry::Load => tr!("widgets.store_error.load"),
+                                Retry::Query | Retry::Sync => tr!("widgets.store_error.retry"),
+                            })
                             .on_click(move |_, _, cx| match retry {
                                 Retry::Query => gamebanana.update(cx, |grid, cx| grid.retry(cx)),
-                                Retry::Sync => {
+                                Retry::Sync | Retry::Load => {
                                     if let Some(hub) = sync_hub(cx) {
                                         hub.update(cx, |hub, cx| {
                                             hub.start(StoreKind::GameBananaHuds, true, cx);

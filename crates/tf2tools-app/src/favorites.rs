@@ -361,20 +361,18 @@ fn missing_card(kind: StoreKind, favorite: &Favorite, cx: &App) -> AnyElement {
                             ids::store_missing_name(kind, id),
                             favorite.name().to_owned(),
                         ))
-                        // An empty snapshot author would read as a bare "by ".
-                        .children((!favorite.author().is_empty()).then(|| {
-                            labelled(
-                                div()
-                                    .truncate()
-                                    .text_sm()
-                                    .text_color(theme.muted_foreground),
-                                ids::store_missing_author(kind, id),
-                                tr!(
-                                    "addon_store.card.by",
-                                    author = crate::i18n::format::credit(favorite.author())
-                                ),
-                            )
-                        })),
+                        .children(
+                            crate::i18n::format::credit(favorite.author()).map(|author| {
+                                labelled(
+                                    div()
+                                        .truncate()
+                                        .text_sm()
+                                        .text_color(theme.muted_foreground),
+                                    ids::store_missing_author(kind, id),
+                                    tr!("addon_store.card.by", author = author),
+                                )
+                            }),
+                        ),
                 )
                 .child(favorite_star(
                     ids::store_favorite(kind, id),

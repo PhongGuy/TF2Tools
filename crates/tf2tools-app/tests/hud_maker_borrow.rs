@@ -4,7 +4,7 @@ use crate::support;
 
 use std::collections::BTreeSet;
 
-use gpui_kit::{AppContext as _, Entity, TestAppContext};
+use gpui_kit::{AppContext as _, Entity, TestAppContext, px};
 use support::maker_page::scroll_panel_to;
 use support::scroll::{
     assert_bar_on_right_edge, assert_clear_of_bar, assert_track_scrolls_virtual,
@@ -538,4 +538,31 @@ fn a_long_parts_list_shows_a_bar_clear_of_its_rows(cx: &mut TestAppContext) {
     assert_clear_of_bar(cx, s.win, list, ids::HUD_MAKER_PANEL_BODY_SCROLLBAR);
     assert_clear_of_bar(cx, s.win, root.clone(), bar);
     assert_track_scrolls_virtual(cx, s.win, list, root);
+}
+
+#[gpui_kit::test]
+fn the_huds_to_borrow_from_and_their_parts_are_full_width_rows(cx: &mut TestAppContext) {
+    let (_env, s, page, id) = opened_with_source_hud(cx, mia(), &[]);
+    open_borrow(cx, &s, &page);
+    let section = support::bounds_of(cx, s.win, ids::HUD_MAKER_BORROW).unwrap();
+    let hud = ids::hud_maker_borrow_hud(&id);
+    let row = support::bounds_of(cx, s.win, hud.clone()).unwrap();
+    assert!(
+        row.size.width >= section.size.width - px(1.),
+        "{row:?} does not span {section:?}"
+    );
+    let name = support::bounds_of(cx, s.win, ids::HUD_MAKER_BORROW_ROW_NAME).unwrap();
+    assert!(name.left() <= row.left() + px(12.), "{name:?} in {row:?}");
+    assert!(support::label_of(cx, s.win, hud.clone()).is_some_and(|l| !l.is_empty()));
+    support::click_id(cx, s.win, hud);
+    let root = ids::hud_maker_borrow_part(&PartKey::new(ROOT));
+    support::wait_real(cx, "the parts list", |cx| {
+        support::present(cx, s.win, root.clone())
+    });
+    let list = support::bounds_of(cx, s.win, ids::HUD_MAKER_BORROW_PARTS).unwrap();
+    let part = support::bounds_of(cx, s.win, root).unwrap();
+    assert!(
+        part.right() >= list.right() - px(17.),
+        "{part:?} stops short of the bar in {list:?}"
+    );
 }

@@ -362,14 +362,10 @@ addon_store:
     gamefiles: "Search Game files..."
     items: "Search add-ons..."
   all:
-    sections_synced: "%{synced} of %{total} sections synced"
-    not_synced: "Not synced yet"
     search: "Search add-ons..."
 
 hud_store:
   added: "Added %{date}"
-  all:
-    not_synced: "Not synced yet"
   source:
     all: "All"
     curated: "Curated"
@@ -476,7 +472,6 @@ sound_store:
     all: "All"
     hitsounds: "Hitsounds"
     killsounds: "Killsounds"
-    sound: "Sound"
   preview:
     play: "Play Preview"
     stop: "Stop Preview"
@@ -700,8 +695,6 @@ maps:
   search: "Search maps..."
   no_tf2: "Set the TF2 folder in Settings to download maps."
   serveme_info: "Community maps hosted by serveme.tf. Downloads go into TF2's maps folder."
-  all:
-    not_synced: "Not synced yet"
   source:
     all: "All"
   sort:
@@ -1455,6 +1448,8 @@ widgets:
     count: "%{done} of %{total} checked"
   store_error:
     retry: "Retry"
+    load: "Load now"
+    not_loaded: "This list hasn't been loaded yet."
 
 hud_maker:
   animations:
@@ -1864,6 +1859,12 @@ hud_maker:
     meter: "Meter: %{name}"
     button: "%{class}, %{health} health"
     tip: "The moment in game the preview shows"
+    group:
+      class: "Class"
+      levels: "Health and ammo"
+      weapon: "Weapon"
+      now: "Happening now"
+      settings: "Map and settings"
     switch:
       meter: "Weapon with a meter"
       aiming: "Aiming at a player"

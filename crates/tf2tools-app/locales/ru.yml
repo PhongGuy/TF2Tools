@@ -360,14 +360,10 @@ addon_store:
     gamefiles: "Поиск файлов игры..."
     items: "Поиск дополнений..."
   all:
-    sections_synced: "Синхронизировано разделов: %{synced} из %{total}"
-    not_synced: "Ещё не синхронизировано"
     search: "Поиск дополнений..."
 
 hud_store:
   added: "Добавлено %{date}"
-  all:
-    not_synced: "Ещё не синхронизировано"
   source:
     all: "Все"
     curated: "Подборка"
@@ -474,7 +470,6 @@ sound_store:
     all: "Все"
     hitsounds: "Хитсаунды"
     killsounds: "Килсаунды"
-    sound: "Звук"
   preview:
     play: "Воспроизвести"
     stop: "Остановить"
@@ -698,8 +693,6 @@ maps:
   search: "Поиск карт..."
   no_tf2: "Укажите папку TF2 в настройках, чтобы скачивать карты."
   serveme_info: "Карты сообщества с serveme.tf. Скачанные карты попадают в папку maps в TF2."
-  all:
-    not_synced: "Ещё не синхронизировано"
   source:
     all: "Все"
   sort:
@@ -1453,6 +1446,8 @@ widgets:
     count: "Проверено %{done} из %{total}"
   store_error:
     retry: "Повторить"
+    load: "Загрузить сейчас"
+    not_loaded: "Этот список ещё не загружен."
 
 hud_maker:
   animations:
@@ -1862,6 +1857,12 @@ hud_maker:
     meter: "Шкала: %{name}"
     button: "%{class}, здоровье %{health}"
     tip: "Игровой момент, который показывает превью"
+    group:
+      class: "Класс"
+      levels: "Здоровье и патроны"
+      weapon: "Оружие"
+      now: "Что происходит"
+      settings: "Карта и настройки"
     switch:
       meter: "Оружие со шкалой"
       aiming: "Прицел на игроке"

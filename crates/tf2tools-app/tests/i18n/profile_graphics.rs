@@ -5,6 +5,7 @@ use gpui_kit::component::select::SelectEvent;
 use gpui_kit::{TestAppContext, px, size};
 use tf2tools_app::ids::{self, IdScope};
 use tf2tools_app::pages::graphics::model::ValueOption;
+use tf2tools_app::widgets::menu_rows::MenuRows;
 use tf2tools_core::{Choices, ModuleChoice, Preset, ProfileDraft, SlotMode};
 
 use crate::LocaleGuard;
@@ -78,7 +79,9 @@ fn the_first_german_change_keeps_the_editor_rows_still_at_1300_px(cx: &mut TestA
         .expect("the fpscap Select");
     cx.update(|cx| {
         select.update(cx, |_, cx| {
-            cx.emit(SelectEvent::<Vec<ValueOption>>::Confirm(Some(value("120"))))
+            cx.emit(SelectEvent::<MenuRows<ValueOption>>::Confirm(Some(value(
+                "120",
+            ))))
         })
     });
     support::wait_real(cx, "the first change", |cx| {

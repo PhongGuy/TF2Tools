@@ -47,6 +47,7 @@ use crate::store_messages::read_failed;
 use crate::widgets::card_grid::{CardGrid, SHELL_CHROME_WIDTH, columns_for_store};
 use crate::widgets::label_option::LabelOption;
 use crate::widgets::labelled;
+use crate::widgets::menu_rows::MenuRows;
 use crate::widgets::search::search_input;
 use crate::widgets::store_error::{error_line, store_error_line};
 use crate::widgets::store_header::StoreHeader;
@@ -117,7 +118,7 @@ impl FeedItem for GbAddonCard {
     }
 }
 
-type Categories = Entity<SelectState<Vec<CategoryOption>>>;
+type Categories = Entity<SelectState<MenuRows<CategoryOption>>>;
 
 /// The synced GameBanana add-ons of one section, or of every section with `None`. Pages are
 /// read off the UI thread; the grid asks for the next one near its end.
@@ -142,8 +143,8 @@ pub struct CatalogueTab {
     /// All's tag handler; `None` narrows this tab to the clicked tag.
     on_tag: Option<OnTag>,
     search_input: Entity<InputState>,
-    section_select: Entity<SelectState<Vec<LabelOption>>>,
-    sort_select: Entity<SelectState<Vec<LabelOption>>>,
+    section_select: Entity<SelectState<MenuRows<LabelOption>>>,
+    sort_select: Entity<SelectState<MenuRows<LabelOption>>>,
     category_select: Categories,
     weapon_select: Categories,
     debounce: Option<Task<()>>,
@@ -224,19 +225,26 @@ impl CatalogueTab {
         };
         let section_select = cx.new(|cx| {
             SelectState::new(
-                section_rows(),
+                MenuRows::from(section_rows()),
                 row.map(|row| IndexPath::default().row(row)),
                 window,
                 cx,
             )
         });
-        let sort_select =
-            cx.new(|cx| SelectState::new(sort_rows(), Some(IndexPath::default()), window, cx));
+        let sort_select = cx.new(|cx| {
+            SelectState::new(
+                MenuRows::from(sort_rows()),
+                Some(IndexPath::default()),
+                window,
+                cx,
+            )
+        });
         let rows = category_rows(&[]);
-        let category_select =
-            cx.new(|cx| SelectState::new(rows, Some(IndexPath::default()), window, cx));
+        let category_select = cx.new(|cx| {
+            SelectState::new(MenuRows::from(rows), Some(IndexPath::default()), window, cx)
+        });
         let rows = weapon_rows(&[]);
-        let weapon_select = cx.new(|cx| SelectState::new(rows, None, window, cx));
+        let weapon_select = cx.new(|cx| SelectState::new(MenuRows::from(rows), None, window, cx));
         subscriptions.extend([
             cx.subscribe(&search_input, |tab, input, event: &InputEvent, cx| {
                 if matches!(event, InputEvent::Change) {
@@ -247,7 +255,7 @@ impl CatalogueTab {
             cx.subscribe_in(
                 &section_select,
                 window,
-                |tab, _, event: &SelectEvent<Vec<LabelOption>>, window, cx| {
+                |tab, _, event: &SelectEvent<MenuRows<LabelOption>>, window, cx| {
                     if let SelectEvent::Confirm(Some(value)) = event {
                         tab.set_section(AddonSection::by_key(value), window, cx);
                     }
@@ -255,7 +263,7 @@ impl CatalogueTab {
             ),
             cx.subscribe(
                 &sort_select,
-                |tab, _, event: &SelectEvent<Vec<LabelOption>>, cx| {
+                |tab, _, event: &SelectEvent<MenuRows<LabelOption>>, cx| {
                     if let SelectEvent::Confirm(Some(value)) = event
                         && let Some((_, sort)) = SORTS.iter().find(|(v, _)| v == value)
                     {
@@ -266,7 +274,7 @@ impl CatalogueTab {
             cx.subscribe_in(
                 &category_select,
                 window,
-                |tab, _, event: &SelectEvent<Vec<CategoryOption>>, window, cx| {
+                |tab, _, event: &SelectEvent<MenuRows<CategoryOption>>, window, cx| {
                     if let SelectEvent::Confirm(Some(id)) = event {
                         tab.choose_category(*id, window, cx);
                     }
@@ -274,7 +282,7 @@ impl CatalogueTab {
             ),
             cx.subscribe(
                 &weapon_select,
-                |tab, _, event: &SelectEvent<Vec<CategoryOption>>, cx| {
+                |tab, _, event: &SelectEvent<MenuRows<CategoryOption>>, cx| {
                     if let SelectEvent::Confirm(Some(id)) = event
                         && *id != tab.weapon
                     {
@@ -393,11 +401,11 @@ impl CatalogueTab {
             }
         });
         self.category_select.update(cx, |select, cx| {
-            select.set_items(category_rows(&[]), window, cx);
+            select.set_items(MenuRows::from(category_rows(&[])), window, cx);
             select.set_selected_index(Some(IndexPath::default()), window, cx);
         });
         self.weapon_select.update(cx, |select, cx| {
-            select.set_items(weapon_rows(&[]), window, cx);
+            select.set_items(MenuRows::from(weapon_rows(&[])), window, cx);
             select.set_selected_index(None, window, cx);
         });
         let placeholder = placeholder(section);
@@ -685,13 +693,14 @@ impl CatalogueTab {
     ) {
         if self.section.is_some_and(|s| s.root_category() == parent) {
             let rows = category_rows(&children);
-            self.category_select
-                .update(cx, |select, cx| select.set_items(rows, window, cx));
+            self.category_select.update(cx, |select, cx| {
+                select.set_items(MenuRows::from(rows), window, cx)
+            });
             self.categories = children;
         } else if self.category == Some(parent) {
             let rows = weapon_rows(&children);
             self.weapon_select.update(cx, |select, cx| {
-                select.set_items(rows, window, cx);
+                select.set_items(MenuRows::from(rows), window, cx);
                 select.set_selected_index(None, window, cx);
             });
             self.weapons = children;
@@ -1002,16 +1011,19 @@ impl CatalogueTab {
             input.set_placeholder(placeholder, window, cx)
         });
         self.section_select.update(cx, |select, cx| {
-            select.set_items(section_rows(), window, cx)
+            select.set_items(MenuRows::from(section_rows()), window, cx)
         });
-        self.sort_select
-            .update(cx, |select, cx| select.set_items(sort_rows(), window, cx));
+        self.sort_select.update(cx, |select, cx| {
+            select.set_items(MenuRows::from(sort_rows()), window, cx)
+        });
         let rows = category_rows(&self.categories);
-        self.category_select
-            .update(cx, |select, cx| select.set_items(rows, window, cx));
+        self.category_select.update(cx, |select, cx| {
+            select.set_items(MenuRows::from(rows), window, cx)
+        });
         let rows = weapon_rows(&self.weapons);
-        self.weapon_select
-            .update(cx, |select, cx| select.set_items(rows, window, cx));
+        self.weapon_select.update(cx, |select, cx| {
+            select.set_items(MenuRows::from(rows), window, cx)
+        });
     }
 
     // While a tag filters the tab, "Tag: <name>" after Favorites, capped at 240 px; a click

@@ -18,6 +18,7 @@ use support::graphics::{found, idle, open as open_page, pick, value, wait_for_li
 use tf2tools_app::ids::{self, IdScope};
 use tf2tools_app::pages::graphics::model::ValueOption;
 use tf2tools_app::pages::graphics::{ChoicesEdit, GraphicsChoicesEditor};
+use tf2tools_app::widgets::menu_rows::MenuRows;
 use tf2tools_core::{Choices, Preset};
 
 const SCOPE: IdScope = IdScope::PROFILE_GRAPHICS;
@@ -127,7 +128,9 @@ fn a_select_pick_proposes_the_choice(cx: &mut TestAppContext) {
         .expect("fpscap is a Select row");
     cx.update(|cx| {
         select.update(cx, |_, cx| {
-            cx.emit(SelectEvent::<Vec<ValueOption>>::Confirm(Some(value("60"))))
+            cx.emit(SelectEvent::<MenuRows<ValueOption>>::Confirm(Some(value(
+                "60",
+            ))))
         })
     });
     let proposed = ChoicesEdit::Modules {

@@ -386,14 +386,10 @@ addon_store:
     gamefiles: "Buscar arquivos do jogo..."
     items: "Buscar add-ons..."
   all:
-    sections_synced: "%{synced} de %{total} seções sincronizadas"
-    not_synced: "Ainda não sincronizado"
     search: "Buscar add-ons..."
 
 hud_store:
   added: "Adicionado em %{date}"
-  all:
-    not_synced: "Ainda não sincronizado"
   source:
     all: "Tudo"
     curated: "Selecionados"
@@ -500,7 +496,6 @@ sound_store:
     all: "Todos"
     hitsounds: "Hitsounds"
     killsounds: "Killsounds"
-    sound: "Som"
   preview:
     play: "Tocar prévia"
     stop: "Parar prévia"
@@ -724,8 +719,6 @@ maps:
   search: "Buscar mapas..."
   no_tf2: "Defina a pasta do TF2 nas Configurações para baixar mapas."
   serveme_info: "Mapas da comunidade hospedados pelo serveme.tf. Os downloads vão para a pasta de mapas do TF2."
-  all:
-    not_synced: "Ainda não sincronizado"
   source:
     all: "Tudo"
   sort:
@@ -1479,6 +1472,8 @@ widgets:
     count: "%{done} de %{total} verificados"
   store_error:
     retry: "Tentar de novo"
+    load: "Carregar agora"
+    not_loaded: "Esta lista ainda não foi carregada."
 
 hud_maker:
   animations:
@@ -1888,6 +1883,12 @@ hud_maker:
     meter: "Medidor: %{name}"
     button: "%{class}, %{health} de vida"
     tip: "O momento do jogo que a prévia mostra"
+    group:
+      class: "Classe"
+      levels: "Vida e munição"
+      weapon: "Arma"
+      now: "Acontecendo agora"
+      settings: "Mapa e configurações"
     switch:
       meter: "Arma com medidor"
       aiming: "Mirando em um jogador"

@@ -6,7 +6,7 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, InteractiveElement as _, IntoElement, ObjectFit, ParentElement as _,
+    AnyElement, App, InteractiveElement as _, IntoElement, ObjectFit, ParentElement as _, Pixels,
     StatefulInteractiveElement as _, Styled as _, StyledImage as _, TestSupportExt as _, Window,
     div, img, px,
 };
@@ -26,18 +26,9 @@ use crate::widgets::{card_title, labelled};
 /// v5 shows at most this many tags on a GameBanana card.
 const CARD_TAGS: usize = 3;
 
-/// The tag rows each store's fixed card height holds: three for GameBanana HUDs, one for
-/// Crosshairs.
-fn tag_rows(kind: StoreKind) -> usize {
-    match kind {
-        StoreKind::Crosshairs => 1,
-        StoreKind::CuratedHuds
-        | StoreKind::GameBananaHuds
-        | StoreKind::Sounds
-        | StoreKind::Addons
-        | _ => 3,
-    }
-}
+/// The text under a card's 16:9 thumbnail, for a grid's fixed row height: a two-line name, one
+/// row of tags, the stats and the button.
+pub(crate) const CARD_TEXT_HEIGHT: Pixels = px(268.5);
 
 /// The title GameBanana gives a resolution tag, as in "Resolution: 1920x1080".
 const RESOLUTION_TITLE: &str = "resolution: ";
@@ -80,9 +71,9 @@ pub fn resolutions_line(resolutions: &[&str]) -> String {
 pub type OpenCard = Rc<dyn Fn(&mut Window, &mut App)>;
 
 /// A GameBanana store card as v5's HUD and crosshair stores draw it: the 16:9 thumbnail (else a
-/// muted area with `placeholder`), the name with a check when `mark` is whole, "by {author}", up
-/// to three tags, likes and views, and `download_button` reading `mark`'s label. A GameBanana
-/// HUD's resolution tags are no chips: they share one muted line that takes the last tag row.
+/// muted area with `placeholder`), the name with a check when `mark` is whole, "by {author}", one
+/// row of tags, likes and views, and `download_button` reading `mark`'s label. A GameBanana
+/// HUD's resolution tags are no chips: without other tags they share one muted line there.
 /// A click on the card calls `open` and the button calls `download`, spinning while `working`;
 /// each tag is a button handing its text to `on_tag`.
 #[expect(
@@ -112,8 +103,12 @@ pub fn gamebanana_card(
             tag_button(id, t.to_owned(), Rc::clone(&on_tag), window, cx)
         })
         .collect();
-    // The resolutions line takes the last tag row, so the card keeps its height.
-    let chip_rows = tag_rows(kind).saturating_sub(usize::from(!resolutions.is_empty()));
+    // The card has one line for tags: real ones first, resolutions only in their absence.
+    let resolutions = if tags.is_empty() {
+        resolutions
+    } else {
+        Vec::new()
+    };
     let has_chips = !tags.is_empty();
     let star = favorite_star(
         ids::store_favorite(kind, &card.id),
@@ -216,17 +211,17 @@ pub fn gamebanana_card(
                                         .text_color(theme.primary)
                                 })),
                         )
-                        .child(
-                            div()
-                                .truncate()
-                                .text_sm()
-                                .line_height(px(20.))
-                                .text_color(theme.muted_foreground)
-                                .child(tr!(
-                                    "addon_store.card.by",
-                                    author = crate::i18n::format::credit(&card.author)
-                                )),
-                        ),
+                        .children(crate::i18n::format::credit(&card.author).map(|author| {
+                            labelled(
+                                div()
+                                    .truncate()
+                                    .text_sm()
+                                    .line_height(px(20.))
+                                    .text_color(theme.muted_foreground),
+                                ids::store_card_author(kind, &card.id),
+                                tr!("addon_store.card.by", author = author),
+                            )
+                        })),
                 )
                 // v5's CardContent: the wrapped tags (left out when there are none), then mt-2
                 // the text-xs stats.
@@ -236,16 +231,17 @@ pub fn gamebanana_card(
                         .min_w_0()
                         .pb_2()
                         .when(has_chips, |content| {
-                            content.child(
-                                badge_rows(ids::store_card_tags(kind, &card.id), chip_rows, px(4.))
-                                    .children(tags),
-                            )
+                            content.child(badge_rows(
+                                ids::store_card_tags(kind, &card.id),
+                                1,
+                                px(4.),
+                                tags,
+                            ))
                         })
                         .when(!resolutions.is_empty(), |content| {
                             content.child(labelled(
                                 div()
                                     .flex_none()
-                                    .when(has_chips, |line| line.mt_1())
                                     .truncate()
                                     .text_xs()
                                     .line_height(px(16.))

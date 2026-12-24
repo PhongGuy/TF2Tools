@@ -545,3 +545,19 @@ fn the_detail_preview_button_keeps_its_width_from_loading_to_playing(cx: &mut Te
         "the idle button is as wide too"
     );
 }
+
+#[gpui_kit::test]
+fn a_preview_by_nobody_known_has_no_author_line(cx: &mut TestAppContext) {
+    let env = support::env();
+    let server = support::StoreServer::start();
+    let url = server.mount_preview(1, vec![4, 5, 6]);
+    let w = support::sound_store_window(cx, &env, &server, |env| {
+        support::seed_sounds(env, &[(1, "Ding", "hitsound", Some(url.as_str()))]);
+        support::addons::sql(env, "UPDATE store_sounds SET author = 'Unknown'");
+    });
+    support::click_id(cx, w.win, ids::store_play(S, &gb(1)));
+    support::wait_real(cx, "the preview", |_| w.audio.plays().len() == 1);
+    support::settle(cx, w.win);
+    assert!(support::present(cx, w.win, ids::SOUND_PLAYER_NAME));
+    assert!(!support::present(cx, w.win, ids::SOUND_PLAYER_SUBTITLE));
+}

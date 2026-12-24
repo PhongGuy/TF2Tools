@@ -385,14 +385,10 @@ addon_store:
     gamefiles: "Buscar archivos del juego..."
     items: "Buscar add-ons..."
   all:
-    sections_synced: "%{synced} de %{total} secciones sincronizadas"
-    not_synced: "Aún no sincronizado"
     search: "Buscar add-ons..."
 
 hud_store:
   added: "Añadido el %{date}"
-  all:
-    not_synced: "Aún no sincronizado"
   source:
     all: "Todo"
     curated: "Seleccionados"
@@ -499,7 +495,6 @@ sound_store:
     all: "Todas"
     hitsounds: "Hitsounds"
     killsounds: "Killsounds"
-    sound: "Sonido"
   preview:
     play: "Reproducir vista previa"
     stop: "Detener vista previa"
@@ -723,8 +718,6 @@ maps:
   search: "Buscar mapas..."
   no_tf2: "Elige la carpeta de TF2 en Ajustes para descargar mapas."
   serveme_info: "Mapas de la comunidad alojados en serveme.tf. Las descargas van a la carpeta de mapas de TF2."
-  all:
-    not_synced: "Aún no sincronizado"
   source:
     all: "Todo"
   sort:
@@ -1478,6 +1471,8 @@ widgets:
     count: "%{done} de %{total} revisados"
   store_error:
     retry: "Reintentar"
+    load: "Cargar ahora"
+    not_loaded: "Esta lista aún no se ha cargado."
 
 hud_maker:
   animations:
@@ -1887,6 +1882,12 @@ hud_maker:
     meter: "Medidor: %{name}"
     button: "%{class}, %{health} de salud"
     tip: "El momento de la partida que muestra la vista previa"
+    group:
+      class: "Clase"
+      levels: "Salud y munición"
+      weapon: "Arma"
+      now: "Ahora mismo"
+      settings: "Mapa y ajustes"
     switch:
       meter: "Arma con medidor"
       aiming: "Apuntando a un jugador"

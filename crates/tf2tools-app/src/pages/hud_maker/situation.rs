@@ -7,9 +7,9 @@ use gpui_kit::component::popover::Popover;
 use gpui_kit::component::slider::{Slider, SliderEvent, SliderState};
 use gpui_kit::component::{ActiveTheme as _, Selectable as _, Sizable as _, h_flex, v_flex};
 use gpui_kit::{
-    Anchor, AnyElement, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement,
-    ParentElement as _, ScrollHandle, SharedString, StatefulInteractiveElement as _, Styled as _,
-    Subscription, TestSupportExt as _, Window, div, px, rems,
+    Anchor, AnyElement, AppContext as _, Context, Entity, FontWeight, InteractiveElement as _,
+    IntoElement, ParentElement as _, ScrollHandle, SharedString, StatefulInteractiveElement as _,
+    Styled as _, Subscription, TestSupportExt as _, Window, div, px, rems,
 };
 use tf2tools_core::{GameSituation, MeterKind, SituationSwitch, TfClass, WeaponKind};
 
@@ -39,16 +39,15 @@ impl SituationSlider {
     }
 }
 
-const SWITCHES: [SituationSwitch; 8] = [
-    SituationSwitch::Meter,
+// The yes/no facts by the menu's group: what is going on, and what the map and settings bring.
+const NOW: [SituationSwitch; 5] = [
     SituationSwitch::Aiming,
+    SituationSwitch::JustHit,
     SituationSwitch::Effect,
     SituationSwitch::Powerup,
     SituationSwitch::Typing,
-    SituationSwitch::Portrait,
-    SituationSwitch::JustHit,
-    SituationSwitch::Koth,
 ];
+const SETTINGS: [SituationSwitch; 2] = [SituationSwitch::Koth, SituationSwitch::Portrait];
 
 const WEAPONS: [WeaponKind; 2] = [WeaponKind::Clip, WeaponKind::NoClip];
 
@@ -79,18 +78,23 @@ const THUMB_REACH: gpui_kit::Pixels = px(11.);
 // The meter list's height cap, so 21 weapons never run the menu off a small window.
 const METERS_HEIGHT: f32 = 300.;
 
-// The menu's width, and its width with the meter list open, wider so the longest meter name
-// clears the list's bar; an xsmall button's padding around its label.
-const MENU_WIDTH: f32 = 304.;
-const METERS_MENU_WIDTH: f32 = 320.;
+// The menu's width, its last 16 px left to the scrollbar; the column of slider names, wide
+// enough for the longest; an xsmall button's padding around its label.
+const MENU_WIDTH: f32 = 320.;
+const SLIDER_LABEL: f32 = 132.;
+// The window height left to the bars above the menu and its own edge below, so it scrolls only
+// in a window too short for it, and the least it shrinks to.
+const MENU_CLEAR: f32 = 124.;
+const MENU_LEAST: f32 = 200.;
 const XS_PAD: f32 = 8.;
 
-/// The menu's open flags (the menu and its meter list) and its three sliders, which commit
-/// when let go.
+/// The menu's open flags (the menu and its meter list), their scroll positions and its three
+/// sliders, which commit when let go.
 pub(super) struct SituationMenu {
     open: bool,
     meters_open: bool,
     meters_scroll: ScrollHandle,
+    body_scroll: ScrollHandle,
     sliders: [Entity<SliderState>; 3],
     _subscriptions: Vec<Subscription>,
 }
@@ -122,6 +126,7 @@ impl SituationMenu {
             open: false,
             meters_open: false,
             meters_scroll: ScrollHandle::new(),
+            body_scroll: ScrollHandle::new(),
             sliders: sliders.map(|(_, state)| state),
             _subscriptions: subscriptions,
         }
@@ -130,6 +135,20 @@ impl SituationMenu {
     fn slider(&self, which: SituationSlider) -> &Entity<SliderState> {
         &self.sliders[which as usize]
     }
+}
+
+// A group of the menu: its short heading over its choices, level with their text.
+fn group(slug: &str, name: SharedString, choices: impl IntoElement) -> impl IntoElement {
+    let heading = div().px_1().text_xs().font_weight(FontWeight::SEMIBOLD);
+    v_flex()
+        .flex_none()
+        .gap_1()
+        .child(labelled(
+            heading,
+            ids::hud_maker_situation_group(slug),
+            name,
+        ))
+        .child(choices)
 }
 
 // Health runs from 1 to the class's overheal; the class decides the top, so it is rebuilt.
@@ -161,6 +180,11 @@ impl HudMakerPage {
     /// The slider for `which` in the situation menu.
     pub fn situation_slider(&self, which: SituationSlider) -> Entity<SliderState> {
         self.situation_menu.slider(which).clone()
+    }
+
+    /// The situation menu's scroll handle.
+    pub fn situation_scroll(&self) -> ScrollHandle {
+        self.situation_menu.body_scroll.clone()
     }
 
     /// Shows the HUD in situation `s`, commits typed values first and stops playback; the
@@ -265,7 +289,7 @@ impl HudMakerPage {
                 cx,
             )
         });
-        let switches = SWITCHES.map(|sw| {
+        let mut switch = |sw: SituationSwitch| {
             let on = s.is_on(sw);
             let next = s.clone().with_switch(sw, !on);
             pick(
@@ -276,7 +300,10 @@ impl HudMakerPage {
                 false,
                 cx,
             )
-        });
+        };
+        let meter_switch = switch(SituationSwitch::Meter);
+        let now = NOW.map(&mut switch);
+        let settings = SETTINGS.map(&mut switch);
         // The minimal HUD is a model setting, not a moment, so it flips the editor's flag.
         let minmode = self.minmode();
         let minmode = Button::new(ids::HUD_MAKER_MINMODE)
@@ -294,29 +321,32 @@ impl HudMakerPage {
         );
         let muted = cx.theme().muted_foreground;
         let slider = |which: SituationSlider, label: SharedString, value: SharedString| {
-            v_flex()
+            h_flex()
                 .gap_1()
-                .child(div().text_xs().text_color(muted).child(label))
                 .child(
-                    h_flex()
-                        .gap_2()
-                        .items_center()
-                        // The handle at either end reaches past the track, so the track is
-                        // inset by that much and the value sits clear of it.
-                        .child(
-                            div().flex_1().px(THUMB_REACH).child(
-                                div()
-                                    .id(ids::hud_maker_situation_slider(which.slug()))
-                                    .test_support()
-                                    .child(Slider::new(self.situation_menu.slider(which))),
-                            ),
-                        )
-                        .child(labelled(
-                            div().w_10().text_xs().text_color(muted),
-                            ids::hud_maker_situation_value(which.slug()),
-                            value,
-                        )),
+                    div()
+                        .flex_none()
+                        .w(px(SLIDER_LABEL))
+                        .px_1()
+                        .text_xs()
+                        .text_color(muted)
+                        .child(label),
                 )
+                // The handle at either end reaches past the track, so the track is inset by
+                // that much and the value sits clear of it.
+                .child(
+                    div().flex_1().px(THUMB_REACH).child(
+                        div()
+                            .id(ids::hud_maker_situation_slider(which.slug()))
+                            .test_support()
+                            .child(Slider::new(self.situation_menu.slider(which))),
+                    ),
+                )
+                .child(labelled(
+                    div().w_10().text_xs().text_color(muted),
+                    ids::hud_maker_situation_value(which.slug()),
+                    value,
+                ))
         };
         let reset = Button::new(ids::HUD_MAKER_SITUATION_RESET)
             .ghost()
@@ -332,12 +362,10 @@ impl HudMakerPage {
         // otherwise it shows a meter icon named with them.
         let meter = self.editor()?.meter();
         let words = tr!("hud_maker.situation.meter", name = meter_name(meter));
-        let menu = match self.situation_menu.meters_open {
-            true => METERS_MENU_WIDTH,
-            false => MENU_WIDTH,
-        };
         let meter_row = Button::new(ids::HUD_MAKER_SITUATION_METER).ghost().xsmall();
-        let meter_row = match label_width_at(&words, rems(0.75), window, cx) <= px(menu - XS_PAD) {
+        let meter_row = match label_width_at(&words, rems(0.75), window, cx)
+            <= (px(MENU_WIDTH - XS_PAD) - BAR_WIDTH)
+        {
             true => meter_row.label(words),
             false => meter_row.icon(IconName::BatteryMedium).named(words),
         };
@@ -378,16 +406,14 @@ impl HudMakerPage {
         // The open meter list takes the menu's whole body, so its 21 rows have room.
         if let Some(meters) = meters {
             let body = v_flex()
-                .w(px(METERS_MENU_WIDTH))
+                .w(px(MENU_WIDTH))
                 .gap_2()
                 .child(meter_row)
                 .child(meters);
             return Some(self.situation_popover(trigger, body, cx));
         }
-        let body = v_flex()
-            .w(px(MENU_WIDTH))
-            .gap_2()
-            .child(h_flex().flex_wrap().gap_1().children(classes))
+        let sliders = v_flex()
+            .gap_1()
             .child(slider(
                 SituationSlider::Health,
                 tr!("hud_maker.situation.health"),
@@ -402,17 +428,49 @@ impl HudMakerPage {
                 SituationSlider::Charge,
                 tr!("hud_maker.situation.charge"),
                 format::percent(u64::from(s.charge())),
+            ));
+        let scroll = &self.situation_menu.body_scroll;
+        let tall = (window.viewport_size().height - px(MENU_CLEAR)).max(px(MENU_LEAST));
+        let choices = || h_flex().flex_wrap().gap_1();
+        let body = v_flex()
+            .id(ids::HUD_MAKER_SITUATION_BODY)
+            .test_support()
+            .max_h(tall)
+            .track_scroll(scroll)
+            .overflow_y_scroll()
+            .pr(BAR_WIDTH)
+            .gap_2()
+            .child(group(
+                "class",
+                tr!("hud_maker.situation.group.class"),
+                choices().children(classes),
             ))
-            .child(h_flex().flex_wrap().gap_1().children(weapons))
-            .child(
-                h_flex()
-                    .flex_wrap()
-                    .gap_1()
-                    .children(switches)
-                    .child(minmode),
-            )
-            .child(meter_row)
-            .child(reset);
+            .child(group(
+                "levels",
+                tr!("hud_maker.situation.group.levels"),
+                sliders,
+            ))
+            .child(group(
+                "weapon",
+                tr!("hud_maker.situation.group.weapon"),
+                choices()
+                    .children(weapons)
+                    .child(meter_switch)
+                    .child(meter_row),
+            ))
+            .child(group(
+                "now",
+                tr!("hud_maker.situation.group.now"),
+                choices().children(now),
+            ))
+            .child(group(
+                "settings",
+                tr!("hud_maker.situation.group.settings"),
+                choices().children(settings).child(minmode),
+            ))
+            .child(div().flex_none().child(reset));
+        let bar = ids::HUD_MAKER_SITUATION_BODY_SCROLLBAR;
+        let body = scroll_area(bar, scroll, body).w(px(MENU_WIDTH));
         Some(self.situation_popover(trigger, body, cx))
     }
 

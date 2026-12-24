@@ -2085,14 +2085,11 @@ fn hud_card(
             ids::hud_copy_of(folder),
             tr!("huds.card.copy_of", base = base),
         )),
-        None => (!hud.author().is_empty()).then(|| {
+        None => crate::i18n::format::credit(hud.author()).map(|author| {
             labelled(
                 byline,
                 ids::hud_author(folder),
-                tr!(
-                    "huds.card.by",
-                    author = crate::i18n::format::credit(hud.author())
-                ),
+                tr!("huds.card.by", author = author),
             )
         }),
     };
