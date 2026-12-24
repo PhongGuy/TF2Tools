@@ -34,7 +34,7 @@ use super::common::{SM_ICON_PX, YELLOW_500, needs_tf2, no_tf2_notice};
 use crate::activity;
 use crate::assets::BACKGROUNDS;
 use crate::audio::player::PLAYER_CLEARANCE;
-use crate::crosshair_sync::CrosshairSync;
+use crate::crosshair_sync::{CrosshairSync, SyncStatus};
 use crate::i18n::names::{class_name, slot_name};
 use crate::i18n::{plural, tr};
 use crate::ids::{self, IdScope};
@@ -220,6 +220,8 @@ pub struct CrosshairsPage {
     file_drop: FileDrop,
     /// Set while an assign that replaces more than one choice runs; its success offers Undo.
     undo: Option<Undoable>,
+    /// Put back in TF2 asked for the apply in flight, so its end toasts.
+    putting_back: bool,
     _tf2: Subscription,
     _library: Subscription,
     _previews: Subscription,
@@ -314,6 +316,10 @@ impl CrosshairsPage {
                 page.sync_seen = finished;
                 page.reload(cx);
             }
+            if page.putting_back && !sync.read(cx).is_saving() {
+                page.putting_back = false;
+                page.announce_put_back(cx);
+            }
             cx.notify();
         });
         let sync_seen = sync.read(cx).finished();
@@ -345,6 +351,7 @@ impl CrosshairsPage {
             scroll: ScrollHandle::new(),
             file_drop: FileDrop::default(),
             undo: None,
+            putting_back: false,
             _tf2: tf2,
             _library: library,
             _previews: observe_previews,
@@ -704,6 +711,53 @@ impl CrosshairsPage {
         );
     }
 
+    // Installs the board as it stands, through the apply queue every change uses.
+    fn put_back(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Err(err) = require_tf2(cx) {
+            return toast_error(window, cx, &err);
+        }
+        self.putting_back = true;
+        self.sync.update(cx, |sync, cx| sync.request(cx));
+        cx.notify();
+    }
+
+    // Toasts how Put back in TF2 ended; the queue has already toasted a failure.
+    fn announce_put_back(&self, cx: &mut Context<Self>) {
+        let (kind, detail) = match self.sync.read(cx).status() {
+            SyncStatus::InGame => (ToastKind::Success, SharedString::default()),
+            SyncStatus::InGameWhileRunning => (
+                ToastKind::Success,
+                tr!("crosshairs_page.sync.while_running"),
+            ),
+            SyncStatus::Skipped(skipped) => (ToastKind::Warning, skipped.clone().into()),
+            SyncStatus::Idle
+            | SyncStatus::Saving
+            | SyncStatus::WaitingForTf2
+            | SyncStatus::Removed
+            | SyncStatus::Failed => return,
+        };
+        let title = tr!("crosshairs_page.toast.put_back");
+        let _ = self
+            .win
+            .update(cx, |_, window, cx| toast(window, cx, kind, title, detail));
+    }
+
+    // Whether Put back in TF2 takes Remove's place: the board has choices, none of them is in
+    // the game, and no save is already on its way.
+    fn offers_put_back(&self, status: &SyncStatus, in_tf2: bool) -> bool {
+        let out = match status {
+            SyncStatus::Removed | SyncStatus::Failed => true,
+            // A removal from an earlier session reads as choices that wait.
+            SyncStatus::Idle => self.loadout.waiting_count() > 0,
+            SyncStatus::Saving
+            | SyncStatus::InGame
+            | SyncStatus::InGameWhileRunning
+            | SyncStatus::Skipped(_)
+            | SyncStatus::WaitingForTf2 => false,
+        };
+        self.putting_back || (out && !in_tf2 && !self.assignments.is_empty())
+    }
+
     // Asks first, naming what the crosshair is used by; only a confirmed answer deletes. Game
     // files go before the row, so a failed write keeps the crosshair and the delete can be
     // retried. Without a TF2 install there are no reachable files to change.
@@ -1006,6 +1060,34 @@ impl CrosshairsPage {
         let icon = status.icon(self.loadout.waiting_count());
         let removing = self.busy == Some(Busy::Uninstall);
         let resetting = self.busy == Some(Busy::Reset(BoardTarget::Everything));
+        let putting_back = self.putting_back;
+        let in_game_button = if self.offers_put_back(&status, in_tf2) {
+            Button::new(ids::CROSSHAIRS_PUT_BACK)
+                .outline()
+                .small()
+                .icon(IconName::Plug)
+                .label(if putting_back {
+                    tr!("crosshairs_page.button.putting_back")
+                } else {
+                    tr!("crosshairs_page.button.put_back")
+                })
+                .loading(putting_back)
+                .disabled((self.busy.is_some() || saving) && !putting_back)
+                .on_click(cx.listener(|page, _, window, cx| page.put_back(window, cx)))
+        } else {
+            Button::new(ids::CROSSHAIRS_UNINSTALL)
+                .ghost()
+                .small()
+                .icon(IconName::Unplug)
+                .label(if removing {
+                    tr!("crosshairs_page.button.removing")
+                } else {
+                    tr!("crosshairs_page.button.remove")
+                })
+                .loading(removing)
+                .disabled((self.busy.is_some() || saving || !in_tf2) && !removing)
+                .on_click(cx.listener(|page, _, window, cx| page.uninstall(window, cx)))
+        };
         h_flex()
             .id(ids::CROSSHAIRS_STATUS)
             .test_support()
@@ -1031,21 +1113,7 @@ impl CrosshairsPage {
                     .disabled((self.busy.is_some() || self.assignments.is_empty()) && !resetting)
                     .on_click(cx.listener(|page, _, window, cx| page.reset_all(window, cx))),
             )
-            .child(needs_tf2(
-                Button::new(ids::CROSSHAIRS_UNINSTALL)
-                    .ghost()
-                    .small()
-                    .icon(IconName::Unplug)
-                    .label(if removing {
-                        tr!("crosshairs_page.button.removing")
-                    } else {
-                        tr!("crosshairs_page.button.remove")
-                    })
-                    .loading(removing)
-                    .disabled((self.busy.is_some() || saving || !in_tf2) && !removing)
-                    .on_click(cx.listener(|page, _, window, cx| page.uninstall(window, cx))),
-                has_tf2,
-            ))
+            .child(needs_tf2(in_game_button, has_tf2))
             .into_any_element()
     }
 

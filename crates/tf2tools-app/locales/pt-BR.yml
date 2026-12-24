@@ -986,9 +986,9 @@ crosshairs_page:
     while_running: "Salvo. O TF2 está aberto, então vale a partir da próxima vez que o TF2 abrir"
     skipped: "No TF2. %{skipped}"
     waiting: "Salvo. Entra no TF2 assim que a pasta do TF2 for encontrada"
-    removed: "Removidas do TF2. Sua próxima alteração as coloca de volta"
+    removed: "Removidas do TF2. O botão ou sua próxima alteração as coloca de volta"
     failed: "Não foi possível salvar no TF2"
-    not_yet: "Ainda não estão no TF2. Sua próxima alteração as coloca lá"
+    not_yet: "Ainda não estão no TF2. O botão ou sua próxima alteração as coloca lá"
     partly: "Algumas armas ainda não estão no TF2. Sua próxima alteração as coloca lá"
     own: "O TF2 está usando as próprias miras"
   skip:
@@ -1001,6 +1001,8 @@ crosshairs_page:
   button:
     remove: "Remover do TF2"
     removing: "Removendo..."
+    put_back: "Colocar de volta no TF2"
+    putting_back: "Colocando..."
     import: "Importar"
     importing: "Importando..."
     edit: "Editar"
@@ -1034,7 +1036,7 @@ crosshairs_page:
     default: "Padrão"
     mixed: "Misto"
     not_in_tf2: "Não está no TF2"
-    legend_not_in_tf2: "Ainda não está no TF2. O TF2 mantém o que tinha nessas armas até sua próxima alteração"
+    legend_not_in_tf2: "Ainda não está no TF2. O TF2 mantém o que tinha nessas armas até que sejam colocadas"
   details:
     title:
       primary: "%{class}: arma primária"
@@ -1052,6 +1054,7 @@ crosshairs_page:
     file_exists: "Já existe um arquivo chamado %{name}. Escolha outro nome."
     exported: "PNG exportado"
     uninstalled: "Miras removidas do TF2"
+    put_back: "Miras colocadas de volta no TF2"
     deleted: "%{name} foi excluída"
     pick_first: "Escolha uma mira primeiro"
     everything: "%{name} agora está em todas as armas"

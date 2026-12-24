@@ -985,9 +985,9 @@ crosshairs_page:
     while_running: "Guardado. TF2 está abierto, así que se aplica la próxima vez que se inicie"
     skipped: "En TF2. %{skipped}"
     waiting: "Guardado. Se aplica a TF2 cuando se encuentre"
-    removed: "Quitadas de TF2. Tu próximo cambio las vuelve a poner"
+    removed: "Quitadas de TF2. El botón o tu próximo cambio las vuelve a poner"
     failed: "No se pudo guardar en TF2"
-    not_yet: "Aún no están en TF2. Tu próximo cambio las pone"
+    not_yet: "Aún no están en TF2. El botón o tu próximo cambio las pone"
     partly: "Algunas armas aún no están en TF2. Tu próximo cambio las pone"
     own: "TF2 usa sus propias miras"
   skip:
@@ -1000,6 +1000,8 @@ crosshairs_page:
   button:
     remove: "Quitar de TF2"
     removing: "Quitando..."
+    put_back: "Volver a poner en TF2"
+    putting_back: "Poniendo..."
     import: "Importar"
     importing: "Importando..."
     edit: "Editar"
@@ -1033,7 +1035,7 @@ crosshairs_page:
     default: "Predeterminada"
     mixed: "Mixtas"
     not_in_tf2: "No está en TF2"
-    legend_not_in_tf2: "Aún no está en TF2. TF2 mantiene lo que tenía en estas armas hasta tu próximo cambio"
+    legend_not_in_tf2: "Aún no está en TF2. TF2 mantiene lo que tenía en estas armas hasta que se pongan"
   details:
     title:
       primary: "%{class}: arma principal"
@@ -1051,6 +1053,7 @@ crosshairs_page:
     file_exists: "Ya hay un archivo llamado %{name}. Elige otro nombre."
     exported: "PNG exportado"
     uninstalled: "Miras quitadas de TF2"
+    put_back: "Miras puestas de nuevo en TF2"
     deleted: "Se eliminó %{name}"
     pick_first: "Elige una mira primero"
     everything: "%{name} está ahora en todas las armas"

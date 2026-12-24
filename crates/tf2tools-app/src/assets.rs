@@ -115,7 +115,7 @@ mod extra {
     use gpui_kit::assets::icon_assets;
     icon_assets!(pub ExtraIcons, [
         Paintbrush, Volume2, Crosshair, Layers, Puzzle, Store, ScrollText, PanelLeft, Monitor,
-        PackageOpen, Unplug, Download, Trash, Square, VolumeX, Target, Upload, Pencil, Save, WifiOff, X,
+        PackageOpen, Unplug, Plug, Download, Trash, Square, VolumeX, Target, Upload, Pencil, Save, WifiOff, X,
         Library, MessageCircle, LocateFixed, Eraser, PaintBucket, FlipHorizontal2, FlipVertical2,
         Undo2, Redo2, FilePlus, Grid3x3, SquareDashed, ZoomIn, ZoomOut, Slash, Circle, SquareSquare,
         Shapes, ImageUp, ImageDown, LayoutDashboard, PanelRight, AppWindow, ChevronUp, ChevronDown,

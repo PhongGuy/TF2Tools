@@ -222,6 +222,8 @@ pub const CROSSHAIRS_NO_TF2_SETTINGS: &str = "crosshairs-no-tf2-settings";
 pub const CROSSHAIRS_INSTALL: &str = "crosshairs-install";
 /// The "Uninstall" button, "Removing..." while busy.
 pub const CROSSHAIRS_UNINSTALL: &str = "crosshairs-uninstall";
+/// The "Put back in TF2" button, in place of `CROSSHAIRS_UNINSTALL` while the board is not in TF2.
+pub const CROSSHAIRS_PUT_BACK: &str = "crosshairs-put-back";
 /// The rival weapon scripts box, labelled "Conflicts Detected"; present only with conflicts.
 pub const CROSSHAIRS_CONFLICTS: &str = "crosshairs-conflicts";
 /// The "All {Class}" bulk button, assigning the selection to every weapon of the class.
