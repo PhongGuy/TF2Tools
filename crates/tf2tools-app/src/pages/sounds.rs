@@ -30,6 +30,7 @@ use tf2tools_core::{
 
 use super::common::{
     SM_ICON_PX, YELLOW_500, badge_of, card_frame, library_empty_state, needs_tf2, no_tf2_notice,
+    trash_icon,
 };
 use crate::activity;
 use crate::audio::player::{
@@ -986,7 +987,7 @@ fn sound_card(
                             Button::new(ids::sound_delete(folder))
                                 .ghost()
                                 .px(SM_ICON_PX)
-                                .icon(Icon::new(IconName::Trash).text_color(cx.theme().danger))
+                                .icon(trash_icon(busy.is_some() && !deleting, cx))
                                 .named(tr!("sounds.button.delete"))
                                 .loading(deleting)
                                 .disabled(busy.is_some() && !deleting)

@@ -32,7 +32,7 @@ use crate::i18n::tr;
 use crate::ids::{self, IdScope};
 use crate::keymap::{PROFILE_EDITOR_CONTEXT, ProfileEditorCancel};
 use crate::local_messages::describe_profile;
-use crate::pages::common::{badge_of, card_frame};
+use crate::pages::common::{badge_of, card_frame, trash_icon};
 use crate::pages::graphics::pictures::ChoicesOwner;
 use crate::pages::graphics::view::SectionView;
 use crate::pages::graphics::{ChoicesEdit, GraphicsChoicesEditor, WIDE_ROWS_MIN_WIDTH, pill};
@@ -1169,9 +1169,8 @@ impl Render for EditorCrumb {
             Button::new(ids::PROFILE_EDITOR_DELETE)
                 .ghost()
                 .flex_none()
-                .text_color(cx.theme().danger)
                 .when(compact, |b| b.small())
-                .icon(IconName::Trash)
+                .icon(trash_icon(busy, cx))
                 .accessibility_label(label.clone())
                 .tooltip(label)
                 .disabled(busy)
