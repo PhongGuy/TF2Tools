@@ -403,16 +403,16 @@ mod tests {
     }
 
     #[test]
-    fn a_card_takes_the_first_100px_rendition_as_its_thumbnail() {
+    fn a_card_takes_the_530px_rendition_as_its_thumbnail() {
         let body = serde_json::json!({"_aMetadata": {"_bIsComplete": true}, "_aRecords": [{
             "_idRow": 7, "_sName": "Toon", "_aSubmitter": {"_sName": "vex"}, "_nLikeCount": 4,
             "_sProfileUrl": "https://gamebanana.com/mods/7", "_tsDateAdded": 10,
             "_aSubCategory": {"_sName": "Muzzle Flashes", "_sProfileUrl": "https://gamebanana.com/mods/cats/1093"},
-            "_aPreviewMedia": {"_aImages": [{"_sBaseUrl": "https://img", "_sFile": "a.jpg", "_sFile100": "100-a.jpg"}]}
+            "_aPreviewMedia": {"_aImages": [{"_sBaseUrl": "https://img", "_sFile": "a.jpg", "_sFile530": "530-a.jpg", "_sFile100": "100-a.jpg"}]}
         }]});
         let page = records(body.to_string().as_bytes());
         let card = &page[0].card;
-        assert_eq!(card.thumbnail_url.as_deref(), Some("https://img/100-a.jpg"));
+        assert_eq!(card.thumbnail_url.as_deref(), Some("https://img/530-a.jpg"));
         assert_eq!(
             (card.author.as_str(), card.like_count, card.date_added),
             ("vex", 4, 10)

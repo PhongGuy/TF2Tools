@@ -360,14 +360,10 @@ addon_store:
     gamefiles: "Поиск файлов игры..."
     items: "Поиск дополнений..."
   all:
-    sections_synced: "Синхронизировано разделов: %{synced} из %{total}"
-    not_synced: "Ещё не синхронизировано"
     search: "Поиск дополнений..."
 
 hud_store:
   added: "Добавлено %{date}"
-  all:
-    not_synced: "Ещё не синхронизировано"
   source:
     all: "Все"
     curated: "Подборка"
@@ -474,7 +470,6 @@ sound_store:
     all: "Все"
     hitsounds: "Хитсаунды"
     killsounds: "Килсаунды"
-    sound: "Звук"
   preview:
     play: "Воспроизвести"
     stop: "Остановить"
@@ -698,8 +693,6 @@ maps:
   search: "Поиск карт..."
   no_tf2: "Укажите папку TF2 в настройках, чтобы скачивать карты."
   serveme_info: "Карты сообщества с serveme.tf. Скачанные карты попадают в папку maps в TF2."
-  all:
-    not_synced: "Ещё не синхронизировано"
   source:
     all: "Все"
   sort:
@@ -960,9 +953,9 @@ crosshairs_page:
     while_running: "Сохранено. TF2 запущена, изменения вступят в силу при её следующем запуске"
     skipped: "В TF2. %{skipped}"
     waiting: "Сохранено. Попадёт в TF2, как только TF2 будет найдена"
-    removed: "Убрано из TF2. Следующее изменение вернёт прицелы"
+    removed: "Убрано из TF2"
     failed: "Не удалось сохранить в TF2"
-    not_yet: "Ещё не в TF2. Следующее изменение добавит прицелы"
+    not_yet: "Ещё не в TF2"
     partly: "Некоторых видов оружия ещё нет в TF2. Следующее изменение добавит их"
     own: "TF2 использует свои прицелы"
   skip:
@@ -975,6 +968,8 @@ crosshairs_page:
   button:
     remove: "Убрать из TF2"
     removing: "Удаление..."
+    put_back: "Вернуть в TF2"
+    putting_back: "Возвращаем..."
     import: "Импорт"
     importing: "Импорт..."
     edit: "Изменить"
@@ -1008,7 +1003,7 @@ crosshairs_page:
     default: "Игровой"
     mixed: "Разные"
     not_in_tf2: "Не в TF2"
-    legend_not_in_tf2: "Ещё не в TF2. До следующего изменения TF2 оставляет на этом оружии то, что было"
+    legend_not_in_tf2: "Ещё не в TF2. Пока прицелы не добавлены, TF2 оставляет на этом оружии то, что было"
   details:
     title:
       primary: "%{class}: основное"
@@ -1026,10 +1021,15 @@ crosshairs_page:
     file_exists: "Файл %{name} уже существует. Выберите другое имя."
     exported: "PNG экспортирован"
     uninstalled: "Прицелы убраны из TF2"
+    put_back: "Прицелы возвращены в TF2"
     deleted: "%{name} удалён"
     pick_first: "Сначала выберите прицел"
     everything: "%{name} теперь на всём оружии"
     class: "%{name} теперь на всём оружии класса %{class}"
+    cell:
+      primary: "%{name} теперь на всём основном оружии класса %{class}"
+      secondary: "%{name} теперь на всём дополнительном оружии класса %{class}"
+      melee: "%{name} теперь на всём оружии ближнего боя класса %{class}"
     slot:
       primary: "%{name} теперь на основном оружии всех классов"
       secondary: "%{name} теперь на дополнительном оружии всех классов"
@@ -1446,6 +1446,8 @@ widgets:
     count: "Проверено %{done} из %{total}"
   store_error:
     retry: "Повторить"
+    load: "Загрузить сейчас"
+    not_loaded: "Этот список ещё не загружен."
 
 hud_maker:
   animations:
@@ -1855,6 +1857,12 @@ hud_maker:
     meter: "Шкала: %{name}"
     button: "%{class}, здоровье %{health}"
     tip: "Игровой момент, который показывает превью"
+    group:
+      class: "Класс"
+      levels: "Здоровье и патроны"
+      weapon: "Оружие"
+      now: "Что происходит"
+      settings: "Карта и настройки"
     switch:
       meter: "Оружие со шкалой"
       aiming: "Прицел на игроке"

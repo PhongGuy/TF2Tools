@@ -386,14 +386,10 @@ addon_store:
     gamefiles: "Buscar arquivos do jogo..."
     items: "Buscar add-ons..."
   all:
-    sections_synced: "%{synced} de %{total} seções sincronizadas"
-    not_synced: "Ainda não sincronizado"
     search: "Buscar add-ons..."
 
 hud_store:
   added: "Adicionado em %{date}"
-  all:
-    not_synced: "Ainda não sincronizado"
   source:
     all: "Tudo"
     curated: "Selecionados"
@@ -500,7 +496,6 @@ sound_store:
     all: "Todos"
     hitsounds: "Hitsounds"
     killsounds: "Killsounds"
-    sound: "Som"
   preview:
     play: "Tocar prévia"
     stop: "Parar prévia"
@@ -724,8 +719,6 @@ maps:
   search: "Buscar mapas..."
   no_tf2: "Defina a pasta do TF2 nas Configurações para baixar mapas."
   serveme_info: "Mapas da comunidade hospedados pelo serveme.tf. Os downloads vão para a pasta de mapas do TF2."
-  all:
-    not_synced: "Ainda não sincronizado"
   source:
     all: "Tudo"
   sort:
@@ -986,9 +979,9 @@ crosshairs_page:
     while_running: "Salvo. O TF2 está aberto, então vale a partir da próxima vez que o TF2 abrir"
     skipped: "No TF2. %{skipped}"
     waiting: "Salvo. Entra no TF2 assim que a pasta do TF2 for encontrada"
-    removed: "Removidas do TF2. Sua próxima alteração as coloca de volta"
+    removed: "Removidas do TF2"
     failed: "Não foi possível salvar no TF2"
-    not_yet: "Ainda não estão no TF2. Sua próxima alteração as coloca lá"
+    not_yet: "Ainda não estão no TF2"
     partly: "Algumas armas ainda não estão no TF2. Sua próxima alteração as coloca lá"
     own: "O TF2 está usando as próprias miras"
   skip:
@@ -1001,6 +994,8 @@ crosshairs_page:
   button:
     remove: "Remover do TF2"
     removing: "Removendo..."
+    put_back: "Colocar de volta no TF2"
+    putting_back: "Colocando..."
     import: "Importar"
     importing: "Importando..."
     edit: "Editar"
@@ -1034,7 +1029,7 @@ crosshairs_page:
     default: "Padrão"
     mixed: "Misto"
     not_in_tf2: "Não está no TF2"
-    legend_not_in_tf2: "Ainda não está no TF2. O TF2 mantém o que tinha nessas armas até sua próxima alteração"
+    legend_not_in_tf2: "Ainda não está no TF2. O TF2 mantém o que tinha nessas armas até que sejam colocadas"
   details:
     title:
       primary: "%{class}: arma primária"
@@ -1052,10 +1047,15 @@ crosshairs_page:
     file_exists: "Já existe um arquivo chamado %{name}. Escolha outro nome."
     exported: "PNG exportado"
     uninstalled: "Miras removidas do TF2"
+    put_back: "Miras colocadas de volta no TF2"
     deleted: "%{name} foi excluída"
     pick_first: "Escolha uma mira primeiro"
     everything: "%{name} agora está em todas as armas"
     class: "%{name} agora está em todas as armas de %{class}"
+    cell:
+      primary: "%{name} agora está em todas as armas primárias de %{class}"
+      secondary: "%{name} agora está em todas as armas secundárias de %{class}"
+      melee: "%{name} agora está em todas as armas corpo a corpo de %{class}"
     slot:
       primary: "%{name} agora está nas armas primárias de todas as classes"
       secondary: "%{name} agora está nas armas secundárias de todas as classes"
@@ -1472,6 +1472,8 @@ widgets:
     count: "%{done} de %{total} verificados"
   store_error:
     retry: "Tentar de novo"
+    load: "Carregar agora"
+    not_loaded: "Esta lista ainda não foi carregada."
 
 hud_maker:
   animations:
@@ -1881,6 +1883,12 @@ hud_maker:
     meter: "Medidor: %{name}"
     button: "%{class}, %{health} de vida"
     tip: "O momento do jogo que a prévia mostra"
+    group:
+      class: "Classe"
+      levels: "Vida e munição"
+      weapon: "Arma"
+      now: "Acontecendo agora"
+      settings: "Mapa e configurações"
     switch:
       meter: "Arma com medidor"
       aiming: "Mirando em um jogador"

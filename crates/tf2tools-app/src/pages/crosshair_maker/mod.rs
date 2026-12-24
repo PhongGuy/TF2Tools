@@ -12,7 +12,7 @@ use std::rc::Rc;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::color_picker::{ColorPicker, ColorPickerEvent, ColorPickerState};
-use gpui_kit::component::input::{Input, InputState};
+use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::select::{Select, SelectState};
 use gpui_kit::component::slider::{Slider, SliderState};
 use gpui_kit::component::{
@@ -20,7 +20,7 @@ use gpui_kit::component::{
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, AnyWindowHandle, AppContext as _, Context, CursorStyle, DispatchPhase,
+    AnyElement, AnyWindowHandle, App, AppContext as _, Context, CursorStyle, DispatchPhase, Div,
     DragMoveEvent, Entity, ExternalPaths, FocusHandle, FontWeight, Hsla, InteractiveElement as _,
     IntoElement, MouseButton, MouseDownEvent, MouseExitEvent, MouseMoveEvent, MouseUpEvent,
     ObjectFit, ParentElement as _, Pixels, Point, Render, ScrollEvent, ScrollHandle, SharedString,
@@ -55,6 +55,7 @@ use crate::shell::toast::{ToastKind, toast, toast_error};
 use crate::widgets::crosshair_picker::IN_GAME_SIZE;
 use crate::widgets::file_drop::FileDrop;
 use crate::widgets::label_option::LabelOption;
+use crate::widgets::menu_rows::MenuRows;
 use crate::widgets::scroll::scroll_area;
 use crate::widgets::tip::tip_box;
 use model::{
@@ -142,7 +143,7 @@ pub struct CrosshairMakerPage {
     outline_colour: Entity<ColorPickerState>,
     /// The colour "Add outline" paints with.
     outline_rgb: [u8; 3],
-    background: Entity<SelectState<Vec<LabelOption>>>,
+    background: Entity<SelectState<MenuRows<LabelOption>>>,
     name: Entity<InputState>,
     /// The trimmed name core last refused as taken, and the line shown under the field.
     name_error: Option<(String, String)>,
@@ -228,10 +229,19 @@ impl CrosshairMakerPage {
             }
             cx.notify();
         }));
+        let name = cx.new(|cx| {
+            InputState::new(window, cx).placeholder(tr!("crosshair_maker.name_placeholder"))
+        });
+        // Enter in the name presses Save, and like Save waits for a name and any save or open.
+        subscriptions.push(cx.subscribe(&name, |page, _, event: &InputEvent, cx| {
+            if matches!(event, InputEvent::PressEnter { .. }) && page.can_save(cx) {
+                page.save(false, cx);
+            }
+        }));
         // Read at render, so a background change needs no subscription.
         let background = cx.new(|cx| {
             let rows = LabelOption::all(ids::CROSSHAIR_MAKER_BACKGROUND, BACKGROUNDS);
-            SelectState::new(rows, Some(IndexPath::default()), window, cx)
+            SelectState::new(MenuRows::from(rows), Some(IndexPath::default()), window, cx)
         });
         let focus = cx.focus_handle();
         focus.focus(window, cx);
@@ -268,9 +278,7 @@ impl CrosshairMakerPage {
             outline_colour,
             outline_rgb: [0, 0, 0],
             background,
-            name: cx.new(|cx| {
-                InputState::new(window, cx).placeholder(tr!("crosshair_maker.name_placeholder"))
-            }),
+            name,
             name_error: None,
             saving: false,
             saving_as_new: false,
@@ -689,8 +697,13 @@ impl CrosshairMakerPage {
         cx.notify();
     }
 
-    fn trimmed_name(&self, cx: &Context<Self>) -> String {
+    fn trimmed_name(&self, cx: &App) -> String {
         self.name.read(cx).value().trim().to_owned()
+    }
+
+    // Save needs a name and no save or open in flight.
+    fn can_save(&self, cx: &App) -> bool {
+        !self.busy() && !self.trimmed_name(cx).is_empty()
     }
 
     // Saves the drawing as it is now, over the open crosshair or, with `as_new`, always as a
@@ -789,7 +802,7 @@ impl CrosshairMakerPage {
             });
         // Only the clicked button spins and is announced as "Saving..."; both wait while either
         // runs. The visible labels stay put, so the row never widens past a narrow panel.
-        let busy = self.busy();
+        let can_save = self.can_save(cx);
         let saving_new = self.saving && self.saving_as_new;
         let saving_over = self.saving && !self.saving_as_new;
         v_flex()
@@ -816,7 +829,7 @@ impl CrosshairMakerPage {
                                 b.accessibility_label(tr!("crosshair_maker.saving"))
                             })
                             .loading(saving_over)
-                            .disabled(name.is_empty() || busy)
+                            .disabled(!can_save)
                             .on_click(cx.listener(|page, _, _, cx| page.save(false, cx))),
                     )
                     // A drawing not yet in the library has nothing to copy, so only Save shows.
@@ -830,7 +843,7 @@ impl CrosshairMakerPage {
                                     b.accessibility_label(tr!("crosshair_maker.saving"))
                                 })
                                 .loading(saving_new)
-                                .disabled(name.is_empty() || busy)
+                                .disabled(!can_save)
                                 .on_click(cx.listener(|page, _, _, cx| page.save(true, cx))),
                         )
                     }),
@@ -841,7 +854,7 @@ impl CrosshairMakerPage {
     fn panel(&self, width: Pixels, cx: &mut Context<Self>) -> impl IntoElement {
         let save = self.save_row(cx);
         let theme = cx.theme();
-        let (border, muted_fg) = (theme.border, theme.muted_foreground);
+        let (border, muted_fg) = (swatch_border(cx), theme.muted_foreground);
         let colour = self.editor.colour();
         let hint = colour_hint(colour);
         let opacity = tr!(
@@ -909,10 +922,11 @@ impl CrosshairMakerPage {
                             .aria_label(tr!("crosshair_maker.paint_colour"))
                             .test_support()
                             .gap_2()
-                            .child(
-                                ColorPicker::new(&self.colour)
-                                    .accessibility_label(tr!("crosshair_maker.paint_colour")),
-                            )
+                            .child(colour_square(
+                                &self.colour,
+                                tr!("crosshair_maker.paint_colour"),
+                                cx,
+                            ))
                             .child(div().text_sm().child(tr!("crosshair_maker.any_colour"))),
                     )
                     .child(
@@ -945,10 +959,11 @@ impl CrosshairMakerPage {
                             .aria_label(tr!("crosshair_maker.outline_colour"))
                             .test_support()
                             .gap_2()
-                            .child(
-                                ColorPicker::new(&self.outline_colour)
-                                    .accessibility_label(tr!("crosshair_maker.outline_colour")),
-                            )
+                            .child(colour_square(
+                                &self.outline_colour,
+                                tr!("crosshair_maker.outline_colour"),
+                                cx,
+                            ))
                             .child(div().text_sm().child(tr!("crosshair_maker.outline_colour"))),
                     )
                     .child(
@@ -982,10 +997,11 @@ impl CrosshairMakerPage {
                             .aria_label(tr!("crosshair_maker.preview_colour"))
                             .test_support()
                             .gap_2()
-                            .child(
-                                ColorPicker::new(&self.preview_colour)
-                                    .accessibility_label(tr!("crosshair_maker.preview_colour")),
-                            )
+                            .child(colour_square(
+                                &self.preview_colour,
+                                tr!("crosshair_maker.preview_colour"),
+                                cx,
+                            ))
                             .child(div().text_sm().child(tr!("crosshair_maker.in_game_colour"))),
                     ),
             );
@@ -1645,6 +1661,22 @@ impl CrosshairMakerPage {
             )
             .into_any_element()
     }
+}
+
+/// A colour square's border: light enough that a black square stands out on the dark page.
+fn swatch_border(cx: &App) -> Hsla {
+    cx.theme().muted_foreground.opacity(0.7)
+}
+
+/// A colour picker's square in `swatch_border`; the kit's own border is a darker shade of the
+/// colour, which leaves black without one.
+fn colour_square(state: &Entity<ColorPickerState>, label: SharedString, cx: &App) -> Div {
+    div()
+        .flex_none()
+        .border_1()
+        .border_color(swatch_border(cx))
+        .rounded(cx.theme().radius)
+        .child(ColorPicker::new(state).accessibility_label(label))
 }
 
 // The background half of a save: core's write, the activity row, and for a re-save whether

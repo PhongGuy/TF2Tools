@@ -45,6 +45,7 @@ use crate::store_download::format_bytes;
 use crate::store_messages::{busy_text, busy_title};
 use crate::tokio_bridge;
 use crate::widgets::label_option::LabelOption;
+use crate::widgets::menu_rows::MenuRows;
 use crate::widgets::scroll::scroll_area;
 use crate::widgets::search::search_input;
 use crate::widgets::sectioned_grid::{Scroll, SectionLayout, SectionSpec, SectionedGrid};
@@ -84,7 +85,7 @@ struct Running {
     total: Option<u64>,
 }
 
-type Labels = Entity<SelectState<Vec<LabelOption>>>;
+type Labels = Entity<SelectState<MenuRows<LabelOption>>>;
 
 /// Where the Maps page lists maps from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -194,8 +195,14 @@ impl MapsPage {
                 .placeholder(tr!("maps.search"))
                 .clean_on_escape()
         });
-        let sort_select =
-            cx.new(|cx| SelectState::new(sort_rows(), Some(IndexPath::default()), window, cx));
+        let sort_select = cx.new(|cx| {
+            SelectState::new(
+                MenuRows::from(sort_rows()),
+                Some(IndexPath::default()),
+                window,
+                cx,
+            )
+        });
         let subscriptions = vec![
             // A TF2 folder found or moved changes which maps the game already has.
             cx.observe(&tf2_state(cx), |page, _, cx| page.reload(cx)),
@@ -206,7 +213,7 @@ impl MapsPage {
             }),
             cx.subscribe(
                 &sort_select,
-                |page, _, event: &SelectEvent<Vec<LabelOption>>, cx| {
+                |page, _, event: &SelectEvent<MenuRows<LabelOption>>, cx| {
                     if let SelectEvent::Confirm(Some(value)) = event
                         && let Some((_, sort)) = SORTS.iter().find(|(v, _)| v == value)
                     {
@@ -324,8 +331,9 @@ impl MapsPage {
         self.search.update(cx, |input, cx| {
             input.set_placeholder(tr!("maps.search"), window, cx)
         });
-        self.sort_select
-            .update(cx, |select, cx| select.set_items(sort_rows(), window, cx));
+        self.sort_select.update(cx, |select, cx| {
+            select.set_items(MenuRows::from(sort_rows()), window, cx)
+        });
         if let Some(all) = &self.all {
             all.search_input().update(cx, |input, cx| {
                 input.set_placeholder(tr!("maps.search"), window, cx)

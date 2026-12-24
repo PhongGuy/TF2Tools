@@ -105,19 +105,15 @@ pub fn month_day_year(d: NaiveDate) -> SharedString {
 }
 
 /// An author line without the stores' placeholder name: "Unknown, Hypnotize" reads
-/// "Hypnotize", joined as the language lists names. A line naming nobody else is returned
-/// as it is.
-pub fn credit(author: &str) -> String {
+/// "Hypnotize", joined as the language lists names. `None` when it names nobody else, so the
+/// caller draws no line at all.
+pub fn credit(author: &str) -> Option<String> {
     let named: Vec<&str> = author
         .split(',')
         .map(str::trim)
         .filter(|name| !name.is_empty() && !name.eq_ignore_ascii_case("unknown"))
         .collect();
-    if named.is_empty() {
-        author.to_owned()
-    } else {
-        super::separated(&named)
-    }
+    (!named.is_empty()).then(|| super::separated(&named))
 }
 
 /// Time played, in compact units: "45m", "1h 30m".
@@ -378,16 +374,19 @@ mod tests {
     }
 
     #[test]
-    fn a_credit_drops_the_placeholder_beside_a_real_name() {
-        assert_eq!(credit("Unknown, Hypnotize"), "Hypnotize");
+    fn a_credit_names_people_and_never_the_placeholder() {
+        assert_eq!(credit("Unknown, Hypnotize").as_deref(), Some("Hypnotize"));
         assert_eq!(
-            credit("Hypnotize, unknown,  Wiethoofd"),
-            "Hypnotize, Wiethoofd"
+            credit("Hypnotize, unknown,  Wiethoofd").as_deref(),
+            Some("Hypnotize, Wiethoofd")
         );
-        assert_eq!(credit("Unknown"), "Unknown");
-        assert_eq!(credit("Unknown Soldier"), "Unknown Soldier");
-        assert_eq!(credit("raysfire"), "raysfire");
-        assert_eq!(credit(""), "");
+        assert_eq!(credit("Unknown"), None);
+        assert_eq!(
+            credit("Unknown Soldier").as_deref(),
+            Some("Unknown Soldier")
+        );
+        assert_eq!(credit("raysfire").as_deref(), Some("raysfire"));
+        assert_eq!(credit(""), None);
     }
 
     #[test]

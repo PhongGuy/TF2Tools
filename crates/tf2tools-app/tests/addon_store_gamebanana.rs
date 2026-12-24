@@ -1112,7 +1112,7 @@ fn the_category_select_is_labelled_like_the_sort(cx: &mut TestAppContext) {
     );
 }
 
-// A tag cut short on its card shows whole in a tooltip on hover.
+// A tag too long for its card is left out there and shows in the detail, whole in a tooltip.
 #[gpui_kit::test]
 fn a_long_tag_shows_whole_in_its_tooltip(cx: &mut TestAppContext) {
     use gpui_kit::test::TestWindowExt as _;
@@ -1123,7 +1123,14 @@ fn a_long_tag_shows_whole_in_its_tooltip(cx: &mut TestAppContext) {
         set_tags(env, 1, &[long]);
     });
     open_section(cx, &w, "guis");
-    let tag = ids::store_card_tag(StoreKind::Addons, &StoreItemId::GameBanana(GbId::new(1)), 0);
+    let id = GbId::new(1);
+    let on_card = ids::store_card_tag(StoreKind::Addons, &StoreItemId::GameBanana(id), 0);
+    assert!(!support::present(cx, w.win, on_card));
+    support::click_id(cx, w.win, ids::addon_gb_card("guis", id));
+    let tag = ids::store_detail_tag("tags", 0);
+    support::wait_real(cx, "the detail tag", |cx| {
+        support::present(cx, w.win, tag.clone())
+    });
     cx.update_window(w.win, |_, window, cx| window.hover(tag, cx))
         .unwrap();
     support::settle(cx, w.win);

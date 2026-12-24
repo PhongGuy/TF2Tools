@@ -55,15 +55,15 @@ fn failed(failure: StoreFailure) -> OpError {
     OpError::core(failed_title(), failure.message)
 }
 
-/// Toggles `player` on this sound's preview, showing `name` and "by {author}"; detaches the play.
+/// Toggles `player` on this sound's preview, showing `name` and, when it names anyone, "by
+/// {author}"; detaches the play.
 pub fn play_preview(player: &Entity<Player>, id: GbId, name: &str, author: &str, cx: &mut App) {
     let now = NowPlaying {
         key: preview_key(id),
         name: name.to_owned().into(),
-        subtitle: tr!(
-            "addon_store.card.by",
-            author = crate::i18n::format::credit(author)
-        ),
+        subtitle: crate::i18n::format::credit(author)
+            .map(|author| tr!("addon_store.card.by", author = author))
+            .unwrap_or_default(),
     };
     player.update(cx, |player, cx| {
         player

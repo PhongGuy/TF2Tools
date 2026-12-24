@@ -17,6 +17,7 @@ use tf2tools_app::pages::profiles::draft_editor::SoundOption;
 use tf2tools_app::pages::profiles::editor_model::{Mode, SlotKind};
 use tf2tools_app::services::OpError;
 use tf2tools_app::widgets::loadout_board::BoardEvent;
+use tf2tools_app::widgets::menu_rows::MenuRows;
 use tf2tools_core::{
     Choices, CrosshairRef, DraftCrosshair, DraftItem, ModuleChoice, Preset, ProfileCrosshairRef,
     ProfileDraft, SlotMode, SoundKind, TfClass, WeaponSlot,
@@ -242,24 +243,18 @@ fn the_sound_selects_pick_a_sound_or_tf2_default(cx: &mut TestAppContext) {
         "TF2's own has nothing to play"
     );
     let kill = cx.update(|cx| e.read(cx).sound_select(SoundKind::Killsound).clone());
-    let bell = SoundOption {
-        id: Some(seeded.bell.id().clone()),
-        label: "Bell".into(),
-    };
+    let bell = SoundOption::new(Some(seeded.bell.id().clone()), "Bell");
     cx.update(|cx| {
         kill.update(cx, |_, cx| {
-            cx.emit(SelectEvent::<Vec<SoundOption>>::Confirm(Some(bell)))
+            cx.emit(SelectEvent::<MenuRows<SoundOption>>::Confirm(Some(bell)))
         })
     });
     support::settle(cx, s.win);
     let hit = cx.update(|cx| e.read(cx).sound_select(SoundKind::Hitsound).clone());
-    let default = SoundOption {
-        id: None,
-        label: "TF2's own".into(),
-    };
+    let default = SoundOption::new(None, "TF2's own");
     cx.update(|cx| {
         hit.update(cx, |_, cx| {
-            cx.emit(SelectEvent::<Vec<SoundOption>>::Confirm(Some(default)))
+            cx.emit(SelectEvent::<MenuRows<SoundOption>>::Confirm(Some(default)))
         })
     });
     support::settle(cx, s.win);
@@ -424,13 +419,10 @@ fn a_refused_save_drops_the_deleted_picks_so_the_next_save_works(cx: &mut TestAp
     });
     support::click_id(cx, s.win, ids::profile_pick_hud(&budhud));
     let kill = cx.update(|cx| e.read(cx).sound_select(SoundKind::Killsound).clone());
-    let bell = SoundOption {
-        id: Some(seeded.bell.id().clone()),
-        label: "Bell".into(),
-    };
+    let bell = SoundOption::new(Some(seeded.bell.id().clone()), "Bell");
     cx.update(|cx| {
         kill.update(cx, |_, cx| {
-            cx.emit(SelectEvent::<Vec<SoundOption>>::Confirm(Some(bell)))
+            cx.emit(SelectEvent::<MenuRows<SoundOption>>::Confirm(Some(bell)))
         })
     });
     s.services.library.delete_hud(seeded.budhud.id()).unwrap();
@@ -1252,10 +1244,7 @@ fn an_edit_while_saving_is_refused_and_the_save_holds_the_draft(cx: &mut TestApp
     support::settle(cx, s.win);
     let gfx = tf2tools_app::ids::IdScope::PROFILE_GRAPHICS;
     let xh = tf2tools_app::ids::IdScope::PROFILE_CROSSHAIRS;
-    let bell = SoundOption {
-        id: Some(seeded.bell.id().clone()),
-        label: "Bell".into(),
-    };
+    let bell = SoundOption::new(Some(seeded.bell.id().clone()), "Bell");
     let kill = cx.update(|cx| e.read(cx).sound_select(SoundKind::Killsound).clone());
     // Save starts, the busy editor draws, then every kind of slot edit is tried before the
     // save's answer can land.
@@ -1280,7 +1269,7 @@ fn an_edit_while_saving_is_refused_and_the_save_holds_the_draft(cx: &mut TestApp
                 cx,
             );
             kill.update(cx, |_, cx| {
-                cx.emit(SelectEvent::<Vec<SoundOption>>::Confirm(Some(bell)))
+                cx.emit(SelectEvent::<MenuRows<SoundOption>>::Confirm(Some(bell)))
             });
             e.update(cx, |e, cx| {
                 assert!(!e.set_mode(SlotKind::Graphics, Mode::None, cx));

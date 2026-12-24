@@ -10,6 +10,7 @@ pub mod file_drop;
 pub mod label_option;
 pub(crate) mod lazy_rows;
 pub mod loadout_board;
+pub mod menu_rows;
 pub mod profile_menu;
 pub mod scroll;
 pub mod search;
@@ -20,6 +21,7 @@ pub mod sync_banner;
 pub mod sync_ring;
 pub mod tip;
 pub mod weapon_assigner;
+pub(crate) mod whole_badges;
 pub mod width_watch;
 
 use gpui_kit::component::ActiveTheme as _;

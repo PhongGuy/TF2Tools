@@ -4,7 +4,9 @@ mod list;
 mod save;
 pub mod text;
 
+use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
 
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::select::{SelectEvent, SelectState};
@@ -30,6 +32,7 @@ use crate::store_grid::SEARCH_DEBOUNCE;
 use crate::store_grid::feed::{Feed, FeedItem};
 use crate::tokio_bridge;
 use crate::widgets::label_option::LabelOption;
+use crate::widgets::menu_rows::MenuRows;
 
 use text::{format_label, list_error_phrase};
 
@@ -107,13 +110,16 @@ pub struct DemosTfPage {
     feed: Feed<DemoRow>,
     // Item 0 is the toolbar, then one item per row, then the footer.
     list: ListState,
+    // Which row columns fit, set from the list's width as each frame lays out, just before the
+    // list builds its rows.
+    fit: Rc<Cell<list::Fit>>,
     query: DemoListQuery,
     // The cursor a failed or skip-limited page stopped at, so the next ask starts there.
     resume: Option<DemoCursor>,
     // True once a fetch hit the skip limit; the footer then waits for Keep looking.
     stalled: bool,
     range_slider: Entity<SliderState>,
-    format_select: Entity<SelectState<Vec<LabelOption>>>,
+    format_select: Entity<SelectState<MenuRows<LabelOption>>>,
     map_input: Entity<InputState>,
     // The map typed last, waiting out the debounce; a newer keystroke replaces it.
     map_debounce: Option<Task<()>>,
@@ -152,11 +158,17 @@ impl DemosTfPage {
                 }
             },
         );
-        let format_select =
-            cx.new(|cx| SelectState::new(format_rows(), Some(IndexPath::default()), window, cx));
+        let format_select = cx.new(|cx| {
+            SelectState::new(
+                MenuRows::from(format_rows()),
+                Some(IndexPath::default()),
+                window,
+                cx,
+            )
+        });
         let picked = cx.subscribe(
             &format_select,
-            |page, _, event: &SelectEvent<Vec<LabelOption>>, cx| {
+            |page, _, event: &SelectEvent<MenuRows<LabelOption>>, cx| {
                 if let SelectEvent::Confirm(Some(value)) = event
                     && let Some((_, format)) = FORMATS.iter().find(|(v, _)| v == value)
                     && *format != page.format()
@@ -176,6 +188,7 @@ impl DemosTfPage {
         let mut page = Self {
             feed: Feed::new(),
             list: ListState::new(2, ListAlignment::Top, px(200.)),
+            fit: Rc::new(Cell::new(list::Fit::ALL)),
             query: DemoListQuery::new(DemosRange::default(), 0),
             resume: None,
             stalled: false,
@@ -514,8 +527,9 @@ impl DemosTfPage {
             return;
         }
         self.language = i18n::current();
-        self.format_select
-            .update(cx, |select, cx| select.set_items(format_rows(), window, cx));
+        self.format_select.update(cx, |select, cx| {
+            select.set_items(MenuRows::from(format_rows()), window, cx)
+        });
         self.map_input.update(cx, |input, cx| {
             input.set_placeholder(tr!("demos_tf.map"), window, cx)
         });

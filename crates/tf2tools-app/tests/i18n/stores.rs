@@ -660,9 +660,15 @@ fn sound_store_labels_read_in_russian() {
         .map(|c| c.label().to_string())
         .collect();
     assert_eq!(pills, ["Все", "Хитсаунды", "Килсаунды"]);
-    assert_eq!(category_label(Some("hitsound")), "Хитсаунд");
-    assert_eq!(category_label(Some("killsound")), "Килсаунд");
-    assert_eq!(category_label(None), "Звук");
+    assert_eq!(
+        category_label(Some("hitsound")).as_deref(),
+        Some("Хитсаунд")
+    );
+    assert_eq!(
+        category_label(Some("killsound")).as_deref(),
+        Some("Килсаунд")
+    );
+    assert_eq!(category_label(None), None);
 }
 
 fn addon_store_reads_in(cx: &mut TestAppContext, lang: &str) {
@@ -1393,4 +1399,59 @@ fn the_favorites_toggle_reads_in_russian(cx: &mut TestAppContext) {
         support::label_of(cx, win, ids::store_favorites_filter(StoreKind::Sounds)).as_deref(),
         Some("Избранное")
     );
+}
+
+// A list never loaded says so and offers to load it, the sentence and button whole inside the
+// narrowest window.
+fn a_store_never_loaded_offers_to_load_in(cx: &mut TestAppContext, lang: &str, button: &str) {
+    let _guard = LocaleGuard::switch(lang);
+    let small = gpui_kit::size(gpui_kit::px(800.), gpui_kit::px(600.));
+    let check = |cx: &mut TestAppContext, win, page| {
+        let empty = ids::store_section_empty(page, "gamebanana");
+        let load = ids::store_section_retry(page, "gamebanana");
+        let text = support::label_of(cx, win, empty.clone()).expect("the line");
+        assert_ne!(text, "This list hasn't been loaded yet.", "not translated");
+        assert_eq!(
+            support::label_of(cx, win, load.clone()).as_deref(),
+            Some(button),
+            "the button in {lang}"
+        );
+        let line = support::bounds_of(cx, win, empty).unwrap();
+        let load = support::bounds_of(cx, win, load).unwrap();
+        assert!(line.right() <= load.left(), "{line:?} under {load:?}");
+        assert!(load.right() <= gpui_kit::px(800.), "{load:?} runs out");
+    };
+    {
+        let (env, server) = (support::env(), support::StoreServer::start());
+        let w = addons::window(cx, &env, &server, |_| {});
+        cx.simulate_window_resize(w.win, small);
+        let all = ids::store_source_chip(Page::AddonStore, "all");
+        support::click_id(cx, w.win, all);
+        support::wait_real(cx, "the add-ons line", |cx| {
+            support::present(
+                cx,
+                w.win,
+                ids::store_section_retry(Page::AddonStore, "gamebanana"),
+            )
+        });
+        support::settle(cx, w.win);
+        check(cx, w.win, Page::AddonStore);
+    }
+    let (env, server) = (support::env(), support::StoreServer::start());
+    let s = support::maps::maps_shell(cx, &env, &server);
+    let page = support::maps::open_maps(cx, &s);
+    support::maps::open_all(cx, &s, &page);
+    cx.simulate_window_resize(s.win, small);
+    support::settle(cx, s.win);
+    check(cx, s.win, Page::Maps);
+}
+
+#[gpui_kit::test]
+fn a_store_never_loaded_offers_to_load_in_german(cx: &mut TestAppContext) {
+    a_store_never_loaded_offers_to_load_in(cx, "de", "Jetzt laden");
+}
+
+#[gpui_kit::test]
+fn a_store_never_loaded_offers_to_load_in_french(cx: &mut TestAppContext) {
+    a_store_never_loaded_offers_to_load_in(cx, "fr", "Charger maintenant");
 }

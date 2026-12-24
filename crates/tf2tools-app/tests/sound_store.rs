@@ -480,14 +480,14 @@ fn the_sound_card_caps_its_badges_at_two_rows(cx: &mut TestAppContext) {
     let button = support::bounds_of(cx, w.win, ids::store_download(S, &id)).unwrap();
     assert_eq!(rows.size.height, gpui_kit::px(48.), "{rows:?}");
     for ix in 0..3 {
-        let tag = support::bounds_of(cx, w.win, ids::store_card_tag(S, &id, ix)).unwrap();
-        assert!(
-            tag.bottom() <= rows.bottom() || tag.top() >= rows.bottom(),
-            "{tag:?} half shown in {rows:?}"
-        );
+        if let Some(tag) = support::bounds_of(cx, w.win, ids::store_card_tag(S, &id, ix)) {
+            assert!(support::inside(tag, rows), "{tag:?} cut in {rows:?}");
+        }
     }
-    let last = support::bounds_of(cx, w.win, ids::store_card_tag(S, &id, 2)).unwrap();
-    assert!(last.top() >= rows.bottom(), "{last:?} shows in {rows:?}");
+    assert!(
+        !support::present(cx, w.win, ids::store_card_tag(S, &id, 2)),
+        "a tag past the cap is not drawn"
+    );
     assert_eq!(
         likes.top() - rows.bottom(),
         gpui_kit::px(8.),

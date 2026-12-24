@@ -34,12 +34,12 @@ use super::common::{SM_ICON_PX, YELLOW_500, needs_tf2, no_tf2_notice};
 use crate::activity;
 use crate::assets::BACKGROUNDS;
 use crate::audio::player::PLAYER_CLEARANCE;
-use crate::crosshair_sync::CrosshairSync;
+use crate::crosshair_sync::{CrosshairSync, SyncStatus};
 use crate::i18n::names::{class_name, slot_name};
 use crate::i18n::{plural, tr};
 use crate::ids::{self, IdScope};
 use crate::library_events::{LibraryChanged, LibraryEvents};
-use crate::loadout::{BoardTarget, Loadout, SLOTS};
+use crate::loadout::{BoardTarget, CellState, Loadout, SLOTS};
 use crate::local_messages::{
     describe_crosshair_import, describe_library, describe_png_write, describe_tf2_install,
 };
@@ -56,11 +56,15 @@ use crate::widgets::file_drop::FileDrop;
 use crate::widgets::label_option::LabelOption;
 use crate::widgets::labelled;
 use crate::widgets::loadout_board::{BOARD_COLUMNS, BoardBusy, BoardEvent, LoadoutBoard, OnBoard};
+use crate::widgets::menu_rows::MenuRows;
 use crate::widgets::profile_menu::{OnNew, Section, profile_menu};
 use crate::widgets::scroll::scroll_area;
 use crate::widgets::weapon_assigner::{
     AssignRequested, AssignTarget, AssignedCell, AssignerState, ClassChanged, WeaponAssigner,
 };
+
+// The narrowest the status line gets beside its buttons; with less room they wrap under it.
+const STATUS_TEXT_MIN: Pixels = px(280.);
 
 const PREVIEW_SIZE: Pixels = px(160.);
 /// The preview's plain backdrop, listed first in its background picker.
@@ -76,11 +80,37 @@ fn export_failed() -> SharedString {
     tr!("messages.action.export_png")
 }
 
-/// The success toast for giving `name` to every weapon a header covers, or None for a
-/// single cell, which offers no Undo.
-fn assigned_title(target: BoardTarget, name: String) -> Option<SharedString> {
-    Some(match target {
-        BoardTarget::Cell(..) => return None,
+/// The success toast for giving `name` to every weapon `target` covers.
+fn assigned_title(target: BoardTarget, name: String) -> SharedString {
+    match target {
+        BoardTarget::Cell(class, slot) => {
+            let class = class_name(class);
+            match slot {
+                WeaponSlot::Primary => {
+                    tr!(
+                        "crosshairs_page.toast.cell.primary",
+                        name = name,
+                        class = class
+                    )
+                }
+                WeaponSlot::Secondary => {
+                    tr!(
+                        "crosshairs_page.toast.cell.secondary",
+                        name = name,
+                        class = class
+                    )
+                }
+                WeaponSlot::Melee => {
+                    tr!(
+                        "crosshairs_page.toast.cell.melee",
+                        name = name,
+                        class = class
+                    )
+                }
+                // The board has no other slot, so the class alone is close enough.
+                _ => tr!("crosshairs_page.toast.class", name = name, class = class),
+            }
+        }
         BoardTarget::Class(class) => {
             tr!(
                 "crosshairs_page.toast.class",
@@ -105,8 +135,12 @@ fn assigned_title(target: BoardTarget, name: String) -> Option<SharedString> {
             )
         }
         BoardTarget::Everything => tr!("crosshairs_page.toast.everything", name = name),
-    })
+    }
 }
+
+/// What an assign's Undo needs: the target it changed, the board before it and the title of
+/// its success toast.
+type Undoable = (BoardTarget, Vec<Assignment>, SharedString);
 
 /// The action in flight: its button spins and the other mutating controls disable.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -184,13 +218,14 @@ pub struct CrosshairsPage {
     /// The picker's search box and list scroll, held so their accessors need no `cx`.
     search: Entity<InputState>,
     picker_scroll: ScrollHandle,
-    background: Entity<SelectState<Vec<LabelOption>>>,
+    background: Entity<SelectState<MenuRows<LabelOption>>>,
     scroll: ScrollHandle,
     /// Whether files from the desktop are dragged over the page, to show the drop target.
     file_drop: FileDrop,
-    /// The board before the header assign in flight and the title of its success toast,
-    /// which offers to put that board back.
-    undo: Option<(Vec<Assignment>, SharedString)>,
+    /// Set while an assign that replaces more than one choice runs; its success offers Undo.
+    undo: Option<Undoable>,
+    /// Put back in TF2 asked for the apply in flight, so its end toasts.
+    putting_back: bool,
     _tf2: Subscription,
     _library: Subscription,
     _previews: Subscription,
@@ -275,8 +310,14 @@ impl CrosshairsPage {
                 .chain(BACKGROUNDS)
                 .map(|value| (value, background_label(value))),
         );
-        let background =
-            cx.new(|cx| SelectState::new(backgrounds, Some(IndexPath::default()), window, cx));
+        let background = cx.new(|cx| {
+            SelectState::new(
+                MenuRows::from(backgrounds),
+                Some(IndexPath::default()),
+                window,
+                cx,
+            )
+        });
         // Each finished apply changes what is in the game, so the page reloads its scan.
         let sync = CrosshairSync::get_or_install(window.window_handle(), cx);
         let observe_sync = cx.observe(&sync, |page: &mut Self, sync, cx| {
@@ -284,6 +325,10 @@ impl CrosshairsPage {
             if finished != page.sync_seen {
                 page.sync_seen = finished;
                 page.reload(cx);
+            }
+            if page.putting_back && !sync.read(cx).is_saving() {
+                page.putting_back = false;
+                page.announce_put_back(cx);
             }
             cx.notify();
         });
@@ -316,6 +361,7 @@ impl CrosshairsPage {
             scroll: ScrollHandle::new(),
             file_drop: FileDrop::default(),
             undo: None,
+            putting_back: false,
             _tf2: tf2,
             _library: library,
             _previews: observe_previews,
@@ -423,7 +469,7 @@ impl CrosshairsPage {
     }
 
     /// The composite preview's background picker, over `BACKGROUNDS`, starting on "2fort".
-    pub fn background_select(&self) -> &Entity<SelectState<Vec<LabelOption>>> {
+    pub fn background_select(&self) -> &Entity<SelectState<MenuRows<LabelOption>>> {
         &self.background
     }
 
@@ -675,6 +721,53 @@ impl CrosshairsPage {
         );
     }
 
+    // Installs the board as it stands, through the apply queue every change uses.
+    fn put_back(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Err(err) = require_tf2(cx) {
+            return toast_error(window, cx, &err);
+        }
+        self.putting_back = true;
+        self.sync.update(cx, |sync, cx| sync.request(cx));
+        cx.notify();
+    }
+
+    // Toasts how Put back in TF2 ended; the queue has already toasted a failure.
+    fn announce_put_back(&self, cx: &mut Context<Self>) {
+        let (kind, detail) = match self.sync.read(cx).status() {
+            SyncStatus::InGame => (ToastKind::Success, SharedString::default()),
+            SyncStatus::InGameWhileRunning => (
+                ToastKind::Success,
+                tr!("crosshairs_page.sync.while_running"),
+            ),
+            SyncStatus::Skipped(skipped) => (ToastKind::Warning, skipped.clone().into()),
+            SyncStatus::Idle
+            | SyncStatus::Saving
+            | SyncStatus::WaitingForTf2
+            | SyncStatus::Removed
+            | SyncStatus::Failed => return,
+        };
+        let title = tr!("crosshairs_page.toast.put_back");
+        let _ = self
+            .win
+            .update(cx, |_, window, cx| toast(window, cx, kind, title, detail));
+    }
+
+    // Whether Put back in TF2 takes Remove's place: the board has choices, none of them is in
+    // the game, and no save is already on its way.
+    fn offers_put_back(&self, status: &SyncStatus, in_tf2: bool) -> bool {
+        let out = match status {
+            SyncStatus::Removed | SyncStatus::Failed => true,
+            // A removal from an earlier session reads as choices that wait.
+            SyncStatus::Idle => self.loadout.waiting_count() > 0,
+            SyncStatus::Saving
+            | SyncStatus::InGame
+            | SyncStatus::InGameWhileRunning
+            | SyncStatus::Skipped(_)
+            | SyncStatus::WaitingForTf2 => false,
+        };
+        self.putting_back || (out && !in_tf2 && !self.assignments.is_empty())
+    }
+
     // Asks first, naming what the crosshair is used by; only a confirmed answer deletes. Game
     // files go before the row, so a failed write keeps the crosshair and the delete can be
     // retried. Without a TF2 install there are no reachable files to change.
@@ -760,12 +853,16 @@ impl CrosshairsPage {
             return toast(window, cx, ToastKind::Error, none, SharedString::default());
         };
         let scripts = target.scripts();
-        // A header rewrites a whole line or the board, so it snapshots for an Undo; a
-        // single cell is a small enough change to redo by hand.
-        let name = self.assigned_name(&crosshair, cx);
-        if let Some(title) = assigned_title(target, name) {
-            self.undo = Some((self.assignments.clone(), title));
-        }
+        // A header or a Mixed cell replaces several choices at once, so it snapshots for an
+        // Undo; a cell with one crosshair or none is easy to redo by hand.
+        let undoable = match target {
+            BoardTarget::Cell(class, slot) => self.loadout.cell(class, slot) == CellState::Mixed,
+            BoardTarget::Class(_) | BoardTarget::Slot(_) | BoardTarget::Everything => true,
+        };
+        self.undo = undoable.then(|| {
+            let title = assigned_title(target, self.assigned_name(&crosshair, cx));
+            (target, self.assignments.clone(), title)
+        });
         self.run(
             Busy::Board(target),
             move |s| {
@@ -796,15 +893,15 @@ impl CrosshairsPage {
         );
     }
 
-    // Toasts `title` with an Undo that puts `before` back.
-    fn offer_undo(&self, (before, title): (Vec<Assignment>, SharedString), cx: &mut Context<Self>) {
+    // Toasts `title` with an Undo that takes `target` back to how `before` had it.
+    fn offer_undo(&self, (target, before, title): Undoable, cx: &mut Context<Self>) {
         let page = cx.entity().downgrade();
         let action = ToastAction {
             id: ids::CROSSHAIRS_UNDO,
             label: tr!("crosshairs_page.button.undo"),
             on_click: Rc::new(move |_, cx| {
                 let before = before.clone();
-                let _ = page.update(cx, |page, cx| page.restore(before, cx));
+                let _ = page.update(cx, |page, cx| page.restore(target, before, cx));
             }),
         };
         let _ = self.win.update(cx, |_, window, cx| {
@@ -819,27 +916,32 @@ impl CrosshairsPage {
         });
     }
 
-    // Puts the board back to `before`: weapons it left empty are cleared and the rest get
-    // their old crosshair again, one batch per crosshair. While busy it does nothing.
-    fn restore(&mut self, before: Vec<Assignment>, cx: &mut Context<Self>) {
+    // Puts the weapons `target` covers back to `before`: the ones it left empty are cleared and
+    // the rest get their old crosshair again, one batch per crosshair. Other weapons keep any
+    // later change. While busy it does nothing.
+    fn restore(&mut self, target: BoardTarget, before: Vec<Assignment>, cx: &mut Context<Self>) {
         if self.busy.is_some() {
             return;
         }
         self.run(
-            Busy::Board(BoardTarget::Everything),
+            Busy::Board(target),
             move |s| {
+                let covered = target.scripts();
                 let failed =
                     |e| describe_library(&e).into_op(tr!("messages.action.assign_crosshairs"));
                 let mut groups: Vec<(&CrosshairRef, Vec<&str>)> = Vec::new();
-                for a in &before {
+                for a in before
+                    .iter()
+                    .filter(|a| covered.contains(&a.weapon_script()))
+                {
                     match groups.iter_mut().find(|(c, _)| *c == a.crosshair()) {
                         Some((_, scripts)) => scripts.push(a.weapon_script()),
                         None => groups.push((a.crosshair(), vec![a.weapon_script()])),
                     }
                 }
-                let empty: Vec<&str> = BoardTarget::Everything
-                    .scripts()
-                    .into_iter()
+                let empty: Vec<&str> = covered
+                    .iter()
+                    .copied()
                     .filter(|script| !before.iter().any(|a| a.weapon_script() == *script))
                     .collect();
                 s.library.unassign_many(&empty).map_err(failed)?;
@@ -968,13 +1070,41 @@ impl CrosshairsPage {
         let icon = status.icon(self.loadout.waiting_count());
         let removing = self.busy == Some(Busy::Uninstall);
         let resetting = self.busy == Some(Busy::Reset(BoardTarget::Everything));
-        h_flex()
-            .id(ids::CROSSHAIRS_STATUS)
-            .test_support()
+        let putting_back = self.putting_back;
+        let in_game_button = if self.offers_put_back(&status, in_tf2) {
+            Button::new(ids::CROSSHAIRS_PUT_BACK)
+                .outline()
+                .small()
+                .icon(IconName::Plug)
+                .label(if putting_back {
+                    tr!("crosshairs_page.button.putting_back")
+                } else {
+                    tr!("crosshairs_page.button.put_back")
+                })
+                .loading(putting_back)
+                .disabled((self.busy.is_some() || saving) && !putting_back)
+                .on_click(cx.listener(|page, _, window, cx| page.put_back(window, cx)))
+        } else {
+            Button::new(ids::CROSSHAIRS_UNINSTALL)
+                .ghost()
+                .small()
+                .icon(IconName::Unplug)
+                .label(if removing {
+                    tr!("crosshairs_page.button.removing")
+                } else {
+                    tr!("crosshairs_page.button.remove")
+                })
+                .loading(removing)
+                .disabled((self.busy.is_some() || saving || !in_tf2) && !removing)
+                .on_click(cx.listener(|page, _, window, cx| page.uninstall(window, cx)))
+        };
+        let line = h_flex()
+            .flex_1()
+            .min_w(STATUS_TEXT_MIN)
             .gap_2()
-            .min_h(px(32.))
             .child(
                 Icon::new(icon)
+                    .flex_none()
                     .with_size(Size::Size(px(14.)))
                     .text_color(muted),
             )
@@ -982,7 +1112,12 @@ impl CrosshairsPage {
                 div().flex_1().min_w_0().text_sm().text_color(muted),
                 ids::CROSSHAIRS_WAITING,
                 line,
-            ))
+            ));
+        let buttons = h_flex()
+            .flex_wrap()
+            .max_w_full()
+            .ml_auto()
+            .gap_2()
             .child(
                 Button::new(ids::CROSSHAIRS_BOARD_RESET_ALL)
                     .ghost()
@@ -993,21 +1128,17 @@ impl CrosshairsPage {
                     .disabled((self.busy.is_some() || self.assignments.is_empty()) && !resetting)
                     .on_click(cx.listener(|page, _, window, cx| page.reset_all(window, cx))),
             )
-            .child(needs_tf2(
-                Button::new(ids::CROSSHAIRS_UNINSTALL)
-                    .ghost()
-                    .small()
-                    .icon(IconName::Unplug)
-                    .label(if removing {
-                        tr!("crosshairs_page.button.removing")
-                    } else {
-                        tr!("crosshairs_page.button.remove")
-                    })
-                    .loading(removing)
-                    .disabled((self.busy.is_some() || saving || !in_tf2) && !removing)
-                    .on_click(cx.listener(|page, _, window, cx| page.uninstall(window, cx))),
-                has_tf2,
-            ))
+            .child(needs_tf2(in_game_button, has_tf2));
+        // The page is a scrolling column that shrinks its rows, so this one holds its height.
+        h_flex()
+            .id(ids::CROSSHAIRS_STATUS)
+            .test_support()
+            .flex_none()
+            .flex_wrap()
+            .gap_2()
+            .min_h(px(32.))
+            .child(line)
+            .child(buttons)
             .into_any_element()
     }
 

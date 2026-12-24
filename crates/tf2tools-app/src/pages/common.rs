@@ -21,6 +21,7 @@ use crate::shell::route::{NavigateTo, Page};
 use crate::store_detail::OnTag;
 use crate::widgets::labelled;
 use crate::widgets::tip::tip;
+use crate::widgets::whole_badges::WholeBadges;
 
 /// v5's size-sm button with an icon (h-8 px-2.5): kit Medium height with this padding.
 pub(super) const SM_ICON_PX: Pixels = px(10.);
@@ -65,8 +66,8 @@ pub(crate) fn badge_of(
     status(id, text.clone()).child(pill(tag, border, text, false))
 }
 
-/// `badge_of` for a store card's tag row: capped at the row's width, an overlong tag ends in an
-/// ellipsis instead of running out. Status badges elsewhere keep their full text.
+/// `badge_of` for a tag row: capped at the row's width, an overlong tag ends in an ellipsis
+/// instead of running out. A card's `badge_rows` leave such a tag out before it comes to that.
 pub(crate) fn tag_badge(
     id: impl Into<ElementId>,
     tag: Tag,
@@ -96,23 +97,19 @@ fn status(
 /// `badge_of`'s pill height: text-xs at 1.25 leading, py-0.5 and the 1 px border.
 pub(crate) const BADGE_HEIGHT: Pixels = px(21.);
 
-/// v5's `flex flex-wrap` badge row, `gap` apart both ways, capped at `rows` rows: a badge that
-/// would start a row past the cap is clipped away whole. Test-supported under `id`.
+/// A card's badge rows, `gap` apart both ways and at most `rows` of them: each badge shows whole
+/// or not at all (see `WholeBadges`). Test-supported under `id`.
 pub(crate) fn badge_rows(
     id: impl Into<ElementId>,
     rows: usize,
     gap: Pixels,
-) -> impl IntoElement + ParentElement + Styled {
-    // Rows sit BADGE_HEIGHT + gap apart, so one past the cap starts below max_h and shows nothing.
+    badges: Vec<AnyElement>,
+) -> impl IntoElement + Styled {
     div()
         .id(id)
         .test_support()
-        .flex()
-        .flex_wrap()
-        .gap(gap)
         .min_w_0()
-        .max_h(BADGE_HEIGHT * rows as f32 + gap * rows.saturating_sub(1) as f32)
-        .overflow_hidden()
+        .child(WholeBadges::new(badges, rows, gap))
 }
 
 /// v5's FilterBadge: `badge_of`'s 21 px pill, filled primary with a transparent border while

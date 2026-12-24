@@ -494,3 +494,45 @@ fn tag_pages_cost_no_more_than_search_pages_on_20000_sounds() {
         );
     }
 }
+
+// Lists stored by earlier versions kept a 100 px card picture beside the gallery, whose first
+// picture is the wider copy of the same screenshot; the row itself stays as it was synced.
+#[test]
+fn a_stored_100px_card_picture_gives_way_to_the_gallerys_first() {
+    const IMG: &str = "https://images.gamebanana.com/img/ss/mods";
+    let row = |table: &str, id: u32, thumb: &str, images: &str| {
+        format!(
+            "INSERT INTO {table} (gb_id, name, author, thumbnail_url, images_json, fetched_at)
+             VALUES ({id}, 'n', 'a', '{IMG}/{thumb}', '{images}', 'x');"
+        )
+    };
+    let wide = format!(r#"["{IMG}/530-90_w.jpg","{IMG}/later.jpg"]"#);
+    let (_tmp, client) = env_with(
+        &[
+            row("store_crosshairs", 50, "100-90_w.jpg", &wide),
+            row("store_huds_gb", 60, "100-90_w.jpg", &wide),
+            row("store_huds_gb", 61, "100-90_none.jpg", "[]"),
+            row("store_huds_gb", 62, "100-90_bad.jpg", "not json"),
+            row("store_huds_gb", 63, "220-90_new.jpg", &wide),
+        ]
+        .concat(),
+    );
+    for (kind, id, file) in [
+        (StoreKind::Crosshairs, 50, "530-90_w.jpg"),
+        (StoreKind::GameBananaHuds, 60, "530-90_w.jpg"),
+        (StoreKind::GameBananaHuds, 61, "100-90_none.jpg"),
+        (StoreKind::GameBananaHuds, 62, "100-90_bad.jpg"),
+        (StoreKind::GameBananaHuds, 63, "220-90_new.jpg"),
+    ] {
+        let want = format!("{IMG}/{file}");
+        let id = StoreItemId::GameBanana(GbId::new(id));
+        let cards = client
+            .store_cards(kind, &StoreQuery::new(StoreSort::Newest, 60))
+            .unwrap();
+        let card = cards.iter().find(|c| c.id == id).unwrap();
+        assert_eq!(card.thumbnail_url.as_deref(), Some(want.as_str()), "{id:?}");
+        let items = client.store_items(kind).unwrap();
+        let item = items.iter().find(|i| i.id() == &id).unwrap();
+        assert_eq!(item.thumbnail_url(), Some(want.as_str()), "{id:?}");
+    }
+}

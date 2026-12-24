@@ -362,15 +362,17 @@ impl Render for Player {
                         ids::SOUND_PLAYER_NAME,
                         now.name,
                     ))
-                    .child(labelled(
-                        div()
-                            .text_xs()
-                            .line_height(px(16.))
-                            .text_color(muted)
-                            .truncate(),
-                        ids::SOUND_PLAYER_SUBTITLE,
-                        now.subtitle,
-                    )),
+                    .children((!now.subtitle.is_empty()).then(|| {
+                        labelled(
+                            div()
+                                .text_xs()
+                                .line_height(px(16.))
+                                .text_color(muted)
+                                .truncate(),
+                            ids::SOUND_PLAYER_SUBTITLE,
+                            now.subtitle,
+                        )
+                    })),
             )
         });
         // The player floats over the page and swallows its own clicks, so a press on it never

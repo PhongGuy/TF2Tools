@@ -184,6 +184,43 @@ fn download_fits_an_800_px_window(cx: &mut TestAppContext) {
     );
 }
 
+// Where demo 7 sits in the frame already drawn: whether Date, then Format and Map, have
+// columns of their own beside the title, and whether Download is inside the list. It draws no
+// further frame, since a resize gives the app only the one.
+fn columns_and_download(cx: &mut TestAppContext, s: &Saving) -> (bool, bool, bool) {
+    use gpui_kit::AppContext as _;
+    use gpui_kit::test::TestWindowExt as _;
+    cx.update_window(s.d.s.win, |_, w, _| {
+        let at = |id: gpui_kit::ElementId| w.try_find(id).expect("drawn").bounds();
+        let title = at(ids::demos_tf_row_title(7));
+        let list = at(ids::DEMOS_TF_LIST.into());
+        (
+            at(ids::demos_tf_row_date(7)).right() <= title.left(),
+            at(ids::demos_tf_row_map(7)).left() >= title.right(),
+            inside(at(ids::demos_tf_download(7)), list),
+        )
+    })
+    .unwrap()
+}
+
+#[gpui_kit::test]
+fn the_rows_refit_in_the_frame_the_window_resizes(cx: &mut TestAppContext) {
+    let s = served(cx, &[demo(7)], Vec::new());
+    let win = s.d.s.win;
+    cx.simulate_window_resize(win, size(px(1280.), px(800.)));
+    support::settle(cx, win);
+    assert_eq!(columns_and_download(cx, &s), (true, true, true));
+
+    cx.simulate_window_resize(win, size(px(800.), px(600.)));
+    cx.run_until_parked();
+    let shrunk = columns_and_download(cx, &s);
+    cx.simulate_window_resize(win, size(px(1280.), px(800.)));
+    cx.run_until_parked();
+    let grown = columns_and_download(cx, &s);
+    assert_eq!(shrunk, (true, false, true), "the shrunk window");
+    assert_eq!(grown, (true, true, true), "the window grown back");
+}
+
 #[gpui_kit::test]
 fn a_downloaded_demo_offers_show_file(cx: &mut TestAppContext) {
     let target = tempfile::tempdir().unwrap();
