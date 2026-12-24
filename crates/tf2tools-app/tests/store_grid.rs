@@ -753,7 +753,7 @@ fn a_sync_shows_loading_for_a_category_with_no_rows_yet(cx: &mut TestAppContext)
     assert!(!support::present(cx, win, ids::STORE_EMPTY));
     assert_eq!(
         support::label_of(cx, win, ids::STORE_SYNCING).as_deref(),
-        Some("Syncing sounds...")
+        Some("Updating the sound list...")
     );
     assert_eq!(
         support::label_of(cx, win, ids::STORE_COUNT).as_deref(),

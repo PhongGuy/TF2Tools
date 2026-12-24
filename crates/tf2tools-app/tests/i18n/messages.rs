@@ -340,7 +340,7 @@ fn sync_and_update_failure_titles_read_in_russian() {
     i18n::apply("en");
     assert_eq!(
         sync::sync_failed_title(StoreKind::Sounds),
-        "Failed to sync Sounds"
+        "Couldn't update the sound list"
     );
 }
 

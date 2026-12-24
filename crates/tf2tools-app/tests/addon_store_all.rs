@@ -184,7 +184,7 @@ fn the_sync_banner_names_the_section_its_count_belongs_to(cx: &mut TestAppContex
     support::settle(cx, win);
     assert_eq!(
         support::label_of(cx, win, ids::SYNC_BANNER).as_deref(),
-        Some("Syncing add-ons from GameBanana: Textures, section 1 of 5...")
+        Some("Updating the add-on list from GameBanana: Textures, section 1 of 5...")
     );
     assert_eq!(
         support::label_of(cx, win, ids::SYNC_BANNER_COUNT).as_deref(),
@@ -226,7 +226,7 @@ fn retry_shows_the_sync_running_then_why_it_failed(cx: &mut TestAppContext) {
     let run = runs.try_recv().expect("Retry starts the add-ons sync");
     assert_eq!(
         support::label_of(cx, win, empty.clone()).as_deref(),
-        Some("Syncing add-ons...")
+        Some("Updating the add-on list...")
     );
     assert!(
         !support::present(cx, win, retry.clone()),

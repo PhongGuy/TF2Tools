@@ -229,13 +229,13 @@ fn progress_reads_in_two_phases_with_an_estimate() {
 
 #[test]
 fn the_ring_label_matches_the_store_rings() {
-    assert_eq!(ring_label(None), "Syncing logs.tf...");
+    assert_eq!(ring_label(None), "Updating the log list from logs.tf...");
     assert_eq!(
         ring_label(Some(SyncProgress::Finding {
             listed: 0,
             total: 9
         })),
-        "Syncing logs.tf..."
+        "Updating the log list from logs.tf..."
     );
     assert_eq!(
         ring_label(Some(SyncProgress::Downloading {
@@ -243,7 +243,7 @@ fn the_ring_label_matches_the_store_rings() {
             total: 1000,
             left: Duration::ZERO
         })),
-        "Syncing logs.tf: 120 / 1,000"
+        "Updating the log list from logs.tf: 120 / 1,000"
     );
 }
 

@@ -12,7 +12,7 @@ const GB_UNREADABLE: &str = "GameBanana sent something TF2Tools couldn't read. T
 const GH_UNREADABLE: &str = "GitHub sent something TF2Tools couldn't read. Try again later.";
 const DISK: &str = "Couldn't save the store data. Make sure your disk has free space and TF2Tools can write to its folder, then try again.";
 const LIBRARY: &str = "TF2Tools couldn't update its store data. Restart TF2Tools and try again.";
-const STOPPED: &str = "The sync stopped before it finished. Try again.";
+const STOPPED: &str = "The update stopped before the list was complete. Try again.";
 
 const GB_URL: &str = "https://gamebanana.com/apiv11/Util/Search/Results?_sModelName=Sound";
 const GH_URL: &str = "https://api.github.com/repos/mastercomfig/mastercomfig/releases/latest";

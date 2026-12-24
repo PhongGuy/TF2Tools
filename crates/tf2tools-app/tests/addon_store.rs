@@ -480,7 +480,7 @@ fn refresh_forces_an_addon_sync_and_reloads_when_it_ends(cx: &mut TestAppContext
     support::next_repaint(cx);
     assert_eq!(
         support::label_of(cx, w.win, ids::STORE_REFRESH).as_deref(),
-        Some("Syncing...")
+        Some("Updating list...")
     );
     let before = cx.update(|cx| w.page.read(cx).reloads(cx));
     support::seed_addons(&env, &server.uri(), &[(PYRO, "No Pyroland", "9.100.1")]);
@@ -571,7 +571,7 @@ fn a_sync_into_an_empty_store_shows_six_skeleton_cards(cx: &mut TestAppContext) 
     support::next_repaint(cx);
     assert_eq!(
         support::label_of(cx, w.win, ids::STORE_SYNCING).as_deref(),
-        Some("Syncing add-ons...")
+        Some("Updating the add-on list...")
     );
     for ix in 0..6 {
         assert!(support::present(cx, w.win, ids::skeleton_card(ix)), "{ix}");

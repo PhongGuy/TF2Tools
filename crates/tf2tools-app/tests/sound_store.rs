@@ -150,7 +150,7 @@ fn the_banner_shows_while_sounds_sync(cx: &mut TestAppContext) {
     support::next_repaint(cx);
     assert_eq!(
         support::label_of(cx, w.win, ids::SYNC_BANNER).as_deref(),
-        Some("Syncing sounds from GameBanana... Not all items loaded yet.")
+        Some("Updating the sound list from GameBanana... Not all items loaded yet.")
     );
     assert_eq!(
         support::label_of(cx, w.win, ids::SYNC_BANNER_COUNT).as_deref(),
@@ -513,7 +513,7 @@ fn the_banner_suffix_appears_when_rows_land_without_a_hub_tick(cx: &mut TestAppC
     support::next_repaint(cx);
     assert_eq!(
         support::label_of(cx, w.win, ids::SYNC_BANNER).as_deref(),
-        Some("Syncing sounds from GameBanana...")
+        Some("Updating the sound list from GameBanana...")
     );
     // Rows land through the grid's own re-query; the hub reports nothing new.
     seed(&env);
@@ -524,7 +524,7 @@ fn the_banner_suffix_appears_when_rows_land_without_a_hub_tick(cx: &mut TestAppC
     });
     assert_eq!(
         support::label_of(cx, w.win, ids::SYNC_BANNER).as_deref(),
-        Some("Syncing sounds from GameBanana... Not all items loaded yet.")
+        Some("Updating the sound list from GameBanana... Not all items loaded yet.")
     );
     run.finish(Ok(SyncSummary::default()));
     support::wait_hub(cx, "the banner to go", |cx| {

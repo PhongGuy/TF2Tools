@@ -67,6 +67,9 @@ mod settings;
 #[path = "i18n/shell.rs"]
 mod shell;
 
+#[path = "i18n/store_lists.rs"]
+mod store_lists;
+
 #[path = "i18n/store_pack.rs"]
 mod store_pack;
 
