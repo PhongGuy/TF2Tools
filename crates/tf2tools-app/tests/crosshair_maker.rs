@@ -5,8 +5,8 @@ use std::path::PathBuf;
 use gpui_kit::component::color_picker::ColorPickerEvent;
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{
-    App, AppContext as _, Bounds, ElementId, Entity, InputEvent, Modifiers, MouseButton,
-    MouseDownEvent, MouseExitEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point, ScrollDelta,
+    App, AppContext as _, Bounds, ElementId, Entity, Hsla, InputEvent, Modifiers, MouseButton,
+    MouseDownEvent, MouseExitEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point, Rgba, ScrollDelta,
     ScrollEvent, TestAppContext, TouchPhase, Window, point, px,
 };
 use tf2tools_app::crosshair_sync::CrosshairSync;
@@ -2732,4 +2732,113 @@ fn the_background_rows_carry_ids_and_pick_the_background(cx: &mut TestAppContext
         support::label_of(cx, s.win, ids::CROSSHAIR_MAKER_BACKGROUND).as_deref(),
         Some("badlands")
     );
+}
+
+// Gives the name field the keyboard, then presses Enter in it.
+fn enter_in_name(w: &mut Window, page: &Entity<CrosshairMakerPage>, cx: &mut App) {
+    let input = page.read(cx).name_input().clone();
+    input.update(cx, |st, cx| st.focus(w, cx));
+    w.render_frame(cx);
+    w.press("enter", cx);
+}
+
+#[gpui_kit::test]
+fn enter_in_the_name_field_saves(cx: &mut TestAppContext) {
+    let env = support::env();
+    let s = shell(cx, &env);
+    let page = open_maker(cx, &s);
+    paint_cell(cx, &s, &page, 1, 1);
+    set_name(cx, &s, &page, "Dot");
+    cx.update_window(s.win, |_, w, cx| enter_in_name(w, &page, cx))
+        .unwrap();
+    support::wait_real(cx, "the save", |_| {
+        s.services.library.list_crosshairs().unwrap().len() == 1
+    });
+}
+
+#[gpui_kit::test]
+fn enter_with_a_blank_name_saves_nothing(cx: &mut TestAppContext) {
+    let env = support::env();
+    let s = shell(cx, &env);
+    let page = open_maker(cx, &s);
+    set_name(cx, &s, &page, "   ");
+    let saving = cx
+        .update_window(s.win, |_, w, cx| {
+            enter_in_name(w, &page, cx);
+            page.read(cx).is_saving()
+        })
+        .unwrap();
+    assert!(!saving);
+}
+
+#[gpui_kit::test]
+fn enter_while_a_drawing_opens_saves_nothing(cx: &mut TestAppContext) {
+    let env = support::env();
+    let s = shell(cx, &env);
+    let (zebra, _) = seed_painted(&s, "Zebra");
+    let page = open_maker(cx, &s);
+    set_name(cx, &s, &page, "Dot");
+    let saving = cx
+        .update_window(s.win, |_, w, cx| {
+            page.update(cx, |page, cx| page.open(zebra.id().clone(), cx));
+            enter_in_name(w, &page, cx);
+            page.read(cx).is_saving()
+        })
+        .unwrap();
+    assert!(!saving);
+}
+
+// WCAG contrast of `over`, drawn on `under`, against the page background.
+fn contrast_on_page(over: Hsla, page: Hsla) -> f32 {
+    let (over, page) = (Rgba::from(over), Rgba::from(page));
+    let mix = |o: f32, p: f32| o * over.a + p * (1. - over.a);
+    let light = |r: f32, g: f32, b: f32| {
+        let lin = |c: f32| {
+            if c <= 0.04045 {
+                c / 12.92
+            } else {
+                ((c + 0.055) / 1.055).powf(2.4)
+            }
+        };
+        0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b)
+    };
+    let a = light(
+        mix(over.r, page.r),
+        mix(over.g, page.g),
+        mix(over.b, page.b),
+    );
+    let b = light(page.r, page.g, page.b);
+    (a.max(b) + 0.05) / (a.min(b) + 0.05)
+}
+
+// Black squares vanish on the dark page unless their border stands out at 3:1.
+#[gpui_kit::test]
+fn every_colour_square_has_a_border_that_shows_on_the_page(cx: &mut TestAppContext) {
+    use gpui_kit::component::ActiveTheme as _;
+    let env = support::env();
+    let s = shell(cx, &env);
+    let _page = open_maker(cx, &s);
+    support::settle(cx, s.win);
+    let mut squares: Vec<ElementId> = (0..4).map(ids::crosshair_maker_swatch).collect();
+    squares.extend([
+        ids::CROSSHAIR_MAKER_COLOR.into(),
+        ids::CROSSHAIR_MAKER_OUTLINE_COLOR.into(),
+        ids::CROSSHAIR_MAKER_PREVIEW_COLOR.into(),
+    ]);
+    for id in squares {
+        let b = support::bounds_of(cx, s.win, id.clone()).unwrap();
+        let best = cx
+            .update_window(s.win, |_, w, cx| {
+                let page = cx.theme().background;
+                let area = b.scale(w.scale_factor());
+                w.painted_quads()
+                    .iter()
+                    .filter(|q| area.contains(&q.bounds.center()) && q.border_widths.top.0 > 0.)
+                    .map(|q| contrast_on_page(q.border_color, page))
+                    .fold(0., f32::max)
+            })
+            .unwrap();
+        // A light square's own darker border passes too, so the black outline square decides.
+        assert!(best >= 3., "{id:?}: {best}");
+    }
 }
