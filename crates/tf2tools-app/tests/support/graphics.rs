@@ -7,6 +7,7 @@ use tf2tools_app::pages::graphics::GraphicsPage;
 use tf2tools_app::pages::graphics::model::ValueOption;
 use tf2tools_app::services::Tf2State;
 use tf2tools_app::shell::route::Page;
+use tf2tools_app::widgets::menu_rows::MenuRows;
 use tf2tools_core::{ModuleChoice, Tf2Install};
 
 /// The first line of every modules.cfg TF2Tools writes.
@@ -98,7 +99,7 @@ pub fn choose(
         .unwrap_or_else(|| panic!("no row for {module}"));
     cx.update(|cx| {
         select.update(cx, |_, cx| {
-            cx.emit(SelectEvent::<Vec<ValueOption>>::Confirm(choice))
+            cx.emit(SelectEvent::<MenuRows<ValueOption>>::Confirm(choice))
         })
     });
 }

@@ -32,6 +32,7 @@ use crate::store_grid::SEARCH_DEBOUNCE;
 use crate::store_grid::feed::{Feed, FeedItem};
 use crate::tokio_bridge;
 use crate::widgets::label_option::LabelOption;
+use crate::widgets::menu_rows::MenuRows;
 
 use text::{format_label, list_error_phrase};
 
@@ -118,7 +119,7 @@ pub struct DemosTfPage {
     // True once a fetch hit the skip limit; the footer then waits for Keep looking.
     stalled: bool,
     range_slider: Entity<SliderState>,
-    format_select: Entity<SelectState<Vec<LabelOption>>>,
+    format_select: Entity<SelectState<MenuRows<LabelOption>>>,
     map_input: Entity<InputState>,
     // The map typed last, waiting out the debounce; a newer keystroke replaces it.
     map_debounce: Option<Task<()>>,
@@ -157,11 +158,17 @@ impl DemosTfPage {
                 }
             },
         );
-        let format_select =
-            cx.new(|cx| SelectState::new(format_rows(), Some(IndexPath::default()), window, cx));
+        let format_select = cx.new(|cx| {
+            SelectState::new(
+                MenuRows::from(format_rows()),
+                Some(IndexPath::default()),
+                window,
+                cx,
+            )
+        });
         let picked = cx.subscribe(
             &format_select,
-            |page, _, event: &SelectEvent<Vec<LabelOption>>, cx| {
+            |page, _, event: &SelectEvent<MenuRows<LabelOption>>, cx| {
                 if let SelectEvent::Confirm(Some(value)) = event
                     && let Some((_, format)) = FORMATS.iter().find(|(v, _)| v == value)
                     && *format != page.format()
@@ -520,8 +527,9 @@ impl DemosTfPage {
             return;
         }
         self.language = i18n::current();
-        self.format_select
-            .update(cx, |select, cx| select.set_items(format_rows(), window, cx));
+        self.format_select.update(cx, |select, cx| {
+            select.set_items(MenuRows::from(format_rows()), window, cx)
+        });
         self.map_input.update(cx, |input, cx| {
             input.set_placeholder(tr!("demos_tf.map"), window, cx)
         });

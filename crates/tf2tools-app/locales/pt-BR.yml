@@ -1888,6 +1888,12 @@ hud_maker:
     meter: "Medidor: %{name}"
     button: "%{class}, %{health} de vida"
     tip: "O momento do jogo que a prévia mostra"
+    group:
+      class: "Classe"
+      levels: "Vida e munição"
+      weapon: "Arma"
+      now: "Acontecendo agora"
+      settings: "Mapa e configurações"
     switch:
       meter: "Arma com medidor"
       aiming: "Mirando em um jogador"
