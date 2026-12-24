@@ -30,9 +30,12 @@ use tf2tools_core::{
 
 use super::common::{
     SM_ICON_PX, YELLOW_500, badge_of, card_frame, library_empty_state, needs_tf2, no_tf2_notice,
+    trash_icon,
 };
 use crate::activity;
-use crate::audio::player::{NowPlaying, PLAYER_CLEARANCE, PlayState, Player, sound_player};
+use crate::audio::player::{
+    NowPlaying, PLAYER_CLEARANCE, PLAYING_TOP, PlayState, Player, sound_player,
+};
 use crate::i18n::{names, tr};
 use crate::ids;
 use crate::library_events::{LibraryChanged, LibraryEvents};
@@ -49,7 +52,7 @@ use crate::shell::external_huds::{ExternalAnswer, KeepIds, keep_dialog};
 use crate::shell::route::{NavigateTo, Page};
 use crate::shell::toast::{ToastKind, toast, toast_error};
 use crate::widgets::Named as _;
-use crate::widgets::card_grid::{CardGrid, fill_unless_grid};
+use crate::widgets::card_grid::{CardGrid, GRID_GAP, fill_unless_grid};
 use crate::widgets::file_drop::FileDrop;
 use crate::widgets::profile_menu::{OnNew, OnPick, Section, added_title, profile_menu};
 use crate::widgets::scroll::scroll_area;
@@ -984,7 +987,7 @@ fn sound_card(
                             Button::new(ids::sound_delete(folder))
                                 .ghost()
                                 .px(SM_ICON_PX)
-                                .icon(Icon::new(IconName::Trash).text_color(cx.theme().danger))
+                                .icon(trash_icon(busy.is_some() && !deleting, cx))
                                 .named(tr!("sounds.button.delete"))
                                 .loading(deleting)
                                 .disabled(busy.is_some() && !deleting)
@@ -1104,21 +1107,34 @@ impl SoundsPage {
         }
     }
 
-    // As the player appears the page grows by its room but the scroll stays put, so a page near
-    // its end would leave its last rows under the player. Scroll down by the part of the old end
-    // that room covers; the page clamps an overshoot at layout.
+    // As the player appears the page grows by its room but the scroll stays put, so a page at its
+    // end could leave its last row under the player. Only then scroll on to the new end; any other
+    // scroll would move the cards under the pointer. The page clamps the overshoot at layout.
     fn follow_the_player(&mut self, cx: &App) {
         let playing = self.player.read(cx).now_playing().is_some();
-        if playing && !self.playing {
+        if playing && !self.playing && self.player_would_hide_the_last_row(cx) {
             let mut offset = self.scroll.offset();
-            let left = self.scroll.max_offset().y + offset.y;
-            let covered = PLAYER_CLEARANCE - left;
-            if covered > px(0.) {
-                offset.y -= covered;
-                self.scroll.set_offset(offset);
-            }
+            offset.y -= PLAYER_CLEARANCE;
+            self.scroll.set_offset(offset);
         }
         self.playing = playing;
+    }
+
+    // Whether the page is at its end with the last row drawn where the player opens, by the last
+    // frame's layout. The library is the page's last child and ends a gap below its last row.
+    fn player_would_hide_the_last_row(&self, cx: &App) -> bool {
+        let query = self.search.read(cx).value().to_lowercase();
+        let has_rows = self.loaded && self.lowered.iter().any(|name| name.contains(&query));
+        let offset = self.scroll.offset().y;
+        let at_end = self.scroll.max_offset().y + offset < px(1.);
+        let library = (self.scroll.children_count().checked_sub(1))
+            .and_then(|last| self.scroll.bounds_for_item(last));
+        has_rows
+            && at_end
+            && library.is_some_and(|library| {
+                let last_row = library.bottom() - GRID_GAP + offset;
+                last_row > self.scroll.bounds().bottom() - PLAYING_TOP
+            })
     }
 
     // The "Your Library" row with the search beside Add Sound, then the grid of sounds whose
