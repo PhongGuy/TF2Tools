@@ -65,6 +65,7 @@ pub use maps::{
 pub(crate) use maps::{MapIndex, downloaded_names, lowercase_all};
 pub use mastercomfig::MastercomfigRelease;
 pub use pack::{MemberRefusal, MemberVerdict, PackListing, PackMember, PackSkip};
+pub(crate) use unpack::member_label_choices;
 
 const MB: u64 = 1024 * 1024;
 /// The page limit of a store whose limit is neither fixed nor derived (v5's cap).

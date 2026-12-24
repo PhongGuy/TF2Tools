@@ -253,7 +253,8 @@ impl Library {
         self.db
             .read(|conn| {
                 let mut stmt = conn.prepare(&format!(
-                    "SELECT {HUD_COLUMNS} FROM library_huds ORDER BY name"
+                    "SELECT {HUD_COLUMNS} FROM library_huds
+                     ORDER BY name COLLATE NOCASE, name, rowid"
                 ))?;
                 stmt.query_map([], hud_from_row)?.collect()
             })

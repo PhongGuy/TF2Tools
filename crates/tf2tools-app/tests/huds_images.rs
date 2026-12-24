@@ -130,6 +130,50 @@ fn store_hud_cards_show_their_screenshots(cx: &mut TestAppContext) {
     );
 }
 
+// The card never clips to its rounded border, so the picture's own top corners follow it.
+#[gpui_kit::test]
+fn a_cards_picture_follows_its_rounded_top_corners(cx: &mut TestAppContext) {
+    let env = support::env();
+    let s = support::shell_window(cx, &env, found(&env));
+    cx.executor().allow_parking();
+    let (fetch, _) = fetch_log();
+    cx.update(|cx| RemoteImages::install(cx, fetch));
+    store_rows(&env);
+    let curated = Provenance::Curated {
+        hud_id: "rayshud".into(),
+    };
+    seed(&s.services, &env, "rayshud", curated);
+    let _page = revisit(cx, &s);
+    let shot = support::bounds_of(cx, s.win, ids::hud_shot("rayshud")).unwrap();
+    let (radius, corners) = cx
+        .update_window(s.win, |_, w, cx| {
+            let scale = w.scale_factor();
+            let near = |a: f32, b: gpui_kit::Pixels| (a - f32::from(b) * scale).abs() <= 0.5;
+            let corners: Vec<[f32; 4]> = w
+                .painted_quads()
+                .iter()
+                .filter(|q| {
+                    near(q.bounds.origin.x.0, shot.origin.x)
+                        && near(q.bounds.origin.y.0, shot.origin.y)
+                        && near(q.bounds.size.width.0, shot.size.width)
+                        && near(q.bounds.size.height.0, shot.size.height)
+                })
+                .map(|q| {
+                    let c = &q.corner_radii;
+                    [c.top_left, c.top_right, c.bottom_left, c.bottom_right].map(|r| r.0 / scale)
+                })
+                .collect();
+            let radius = gpui_kit::component::Theme::global(cx).radius_lg;
+            (f32::from(radius) - 1., corners)
+        })
+        .unwrap();
+    // The scene paints a rounded fill in same-bounds pieces, and only the corner ones are round.
+    assert!(
+        corners.contains(&[radius, radius, 0., 0.]),
+        "the picture's corners are {corners:?}"
+    );
+}
+
 #[gpui_kit::test]
 fn a_store_hud_without_a_store_row_and_a_local_hud_fetch_nothing(cx: &mut TestAppContext) {
     let env = support::env();

@@ -206,6 +206,7 @@ mod library_addons;
 mod library_crosshair_packed;
 mod library_crosshairs;
 mod library_huds;
+mod library_order;
 mod library_packed_convert;
 mod library_packed_copy;
 mod library_packed_gb;
