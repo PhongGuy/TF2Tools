@@ -209,7 +209,7 @@ pub(super) fn hud_from_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<HudEntry> 
 }
 
 /// The numbered name a HUD takes when the one it wanted is in use.
-struct Rename {
+pub(super) struct Rename {
     name: String,
     wanted: String,
 }
@@ -285,9 +285,10 @@ impl Library {
             });
         }
 
-        let root = find_hud_root(scratch.path())?.ok_or_else(|| ImportError::NotAHud {
-            path: archive.to_path_buf(),
-        })?;
+        let root =
+            find_hud_root(scratch.path(), u64::MAX)?.ok_or_else(|| ImportError::NotAHud {
+                path: archive.to_path_buf(),
+            })?;
         // A HUD at the archive root has no folder of its own, so it takes the archive's name.
         let folder_os = if root == scratch.path() {
             archive.file_stem()
@@ -309,7 +310,7 @@ impl Library {
     /// in that folder is an update and goes back in place. Any other HUD holding the folder
     /// or the display name, or a folder already on disk, keeps it, and the newcomer takes
     /// the first free number: `<folder>-<n>` named `<name> (<n>)`.
-    fn place_hud(
+    pub(super) fn place_hud(
         &self,
         folder: &str,
         provenance: &Provenance,
@@ -381,7 +382,7 @@ impl Library {
     /// records it under `rename`'s name when given, makes its card picture, then packs it.
     /// The caller holds the copies write guard. A failure before the row leaves no folder
     /// behind; a failed pack is logged and leaves the HUD loose.
-    fn add_hud_folder(
+    pub(super) fn add_hud_folder(
         &self,
         root: &Path,
         folder_name: &str,
@@ -1118,6 +1119,9 @@ fn keep_import(e: ImportError) -> KeepHudError {
         ImportError::Io { path, source } => KeepHudError::Io { path, source },
         other @ ImportError::Archive(_)
         | other @ ImportError::NotAHud { .. }
+        | other @ ImportError::NoHudInFolder { .. }
+        | other @ ImportError::FolderTooLarge { .. }
+        | other @ ImportError::NotCopyable { .. }
         | other @ ImportError::UnsupportedFile { .. }
         | other @ ImportError::Wav(_)
         | other @ ImportError::NotAVpk { .. }
@@ -1137,9 +1141,18 @@ fn remove_installed_huds(custom: &Path) -> Result<(), IoFailure> {
 }
 
 /// The directory holding the shallowest `info.vdf` under `scratch`, ties broken by path.
-fn find_hud_root(scratch: &Path) -> Result<Option<PathBuf>, ImportError> {
+/// Fails with `FolderTooLarge` once it has met more than `max_entries` entries.
+pub(super) fn find_hud_root(
+    scratch: &Path,
+    max_entries: u64,
+) -> Result<Option<PathBuf>, ImportError> {
     let mut best: Option<(usize, PathBuf)> = None;
-    for entry in WalkDir::new(scratch).min_depth(1) {
+    for (met, entry) in (1u64..).zip(WalkDir::new(scratch).min_depth(1)) {
+        if met > max_entries {
+            return Err(ImportError::FolderTooLarge {
+                path: scratch.to_path_buf(),
+            });
+        }
         let entry = entry.map_err(|e| walk_failure(scratch, e))?;
         if !entry.file_type().is_file() || entry.file_name() != "info.vdf" {
             continue;

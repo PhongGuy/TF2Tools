@@ -73,6 +73,7 @@ mod hud_copy_update;
 mod hud_crosshair_option;
 mod hud_crosshair_part;
 mod hud_default_situation;
+mod hud_dir_import;
 mod hud_document;
 mod hud_document_edits;
 mod hud_download_update;

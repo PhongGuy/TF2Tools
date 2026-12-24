@@ -232,6 +232,24 @@ fn import_cases() -> Vec<(ImportError, &'static str)> {
             "This file doesn't contain a HUD. Pick another file.",
         ),
         (
+            ImportError::NoHudInFolder {
+                path: PathBuf::from("/tmp/x"),
+            },
+            "No HUD was found in this folder. Drop the folder with the HUD's files in it.",
+        ),
+        (
+            ImportError::FolderTooLarge {
+                path: PathBuf::from("/tmp/x"),
+            },
+            "This folder is too big for a HUD. Drop only the HUD's own folder.",
+        ),
+        (
+            ImportError::NotCopyable {
+                path: PathBuf::from("/tmp/x/link"),
+            },
+            "This HUD holds a shortcut TF2Tools can't copy. Put the real file in its place, then try again.",
+        ),
+        (
             ImportError::UnsupportedFile {
                 path: PathBuf::from("/tmp/notes.txt"),
             },
