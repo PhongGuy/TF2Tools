@@ -980,9 +980,9 @@ crosshairs_page:
     while_running: "Enregistré. TF2 est lancé, la modification s'appliquera au prochain démarrage de TF2"
     skipped: "Dans TF2. %{skipped}"
     waiting: "Enregistré. Les viseurs iront dans TF2 dès que TF2 sera trouvé"
-    removed: "Retirés de TF2. Votre prochaine modification les y remettra"
+    removed: "Retirés de TF2"
     failed: "Impossible d'enregistrer dans TF2"
-    not_yet: "Pas encore dans TF2. Votre prochaine modification les y mettra"
+    not_yet: "Pas encore dans TF2"
     partly: "Certaines armes ne sont pas encore dans TF2. Votre prochaine modification les y mettra"
     own: "TF2 utilise ses propres viseurs"
   skip:
@@ -995,6 +995,8 @@ crosshairs_page:
   button:
     remove: "Retirer de TF2"
     removing: "Retrait..."
+    put_back: "Remettre dans TF2"
+    putting_back: "Remise en place..."
     import: "Importer"
     importing: "Importation..."
     edit: "Modifier"
@@ -1028,7 +1030,7 @@ crosshairs_page:
     default: "Par défaut"
     mixed: "Mixte"
     not_in_tf2: "Pas dans TF2"
-    legend_not_in_tf2: "Pas encore dans TF2. TF2 garde ce qu'il avait sur ces armes jusqu'à votre prochaine modification"
+    legend_not_in_tf2: "Pas encore dans TF2. TF2 garde ce qu'il avait sur ces armes jusqu'à ce qu'ils y soient mis"
   details:
     title:
       primary: "%{class}\u00A0: armes principales"
@@ -1046,10 +1048,15 @@ crosshairs_page:
     file_exists: "Un fichier nommé %{name} existe déjà. Choisissez un autre nom."
     exported: "PNG exporté"
     uninstalled: "Viseurs retirés de TF2"
+    put_back: "Viseurs remis dans TF2"
     deleted: "%{name} supprimé"
     pick_first: "Choisissez d'abord un viseur"
     everything: "%{name} est maintenant sur toutes les armes"
     class: "%{name} est maintenant sur toutes les armes de %{class}"
+    cell:
+      primary: "%{name} est maintenant sur toutes les armes principales de %{class}"
+      secondary: "%{name} est maintenant sur toutes les armes secondaires de %{class}"
+      melee: "%{name} est maintenant sur toutes les armes de corps à corps de %{class}"
     slot:
       primary: "%{name} est maintenant sur les armes principales de chaque classe"
       secondary: "%{name} est maintenant sur les armes secondaires de chaque classe"

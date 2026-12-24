@@ -955,9 +955,9 @@ crosshairs_page:
     while_running: "Saved. TF2 is running, so it takes effect next time TF2 starts"
     skipped: "In TF2. %{skipped}"
     waiting: "Saved. It goes into TF2 once TF2 is found"
-    removed: "Removed from TF2. Your next change puts them back"
+    removed: "Removed from TF2"
     failed: "Couldn't save to TF2"
-    not_yet: "Not in TF2 yet. Your next change puts them in"
+    not_yet: "Not in TF2 yet"
     partly: "Some weapons aren't in TF2 yet. Your next change puts them in"
     own: "TF2 is using its own crosshairs"
   skip:
@@ -970,6 +970,8 @@ crosshairs_page:
   button:
     remove: "Remove from TF2"
     removing: "Removing..."
+    put_back: "Put back in TF2"
+    putting_back: "Putting back..."
     import: "Import"
     importing: "Importing..."
     edit: "Edit"
@@ -1003,7 +1005,7 @@ crosshairs_page:
     default: "Default"
     mixed: "Mixed"
     not_in_tf2: "Not in TF2"
-    legend_not_in_tf2: "Not in TF2 yet. TF2 keeps what it had on these weapons until your next change"
+    legend_not_in_tf2: "Not in TF2 yet. TF2 keeps what it had on these weapons until they're put in"
   details:
     title:
       primary: "%{class} primary weapons"
@@ -1021,10 +1023,15 @@ crosshairs_page:
     file_exists: "A file named %{name} is already there. Pick another name."
     exported: "PNG exported"
     uninstalled: "Crosshairs removed from TF2"
+    put_back: "Crosshairs put back in TF2"
     deleted: "%{name} deleted"
     pick_first: "Pick a crosshair first"
     everything: "%{name} is now on every weapon"
     class: "%{name} is now on all %{class} weapons"
+    cell:
+      primary: "%{name} is now on all %{class} primary weapons"
+      secondary: "%{name} is now on all %{class} secondary weapons"
+      melee: "%{name} is now on all %{class} melee weapons"
     slot:
       primary: "%{name} is now on every class's primary weapons"
       secondary: "%{name} is now on every class's secondary weapons"
