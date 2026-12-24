@@ -24,8 +24,9 @@ env:
 jobs:
   gate:
     runs-on: ubuntu-24.04
-    # About 10 minutes with a warm cache; a cold one after a dependency bump runs past 20.
-    timeout-minutes: 30
+    # About 10 minutes with a warm cache. A new Rust release empties it, and a cold run needs over 30;
+    # a cancelled job saves no cache, so the next run would be cold again.
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
