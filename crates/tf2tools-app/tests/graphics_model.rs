@@ -26,7 +26,8 @@ fn the_card_compares_the_install_with_the_recorded_release() {
             MastercomfigStatus::NotInstalled,
             Some("9.100.1"),
             "mastercomfig isn't installed",
-            "Install it to pick a graphics preset.",
+            "mastercomfig is a free set of graphics settings for TF2 that can make the game run \
+             faster or look better. Install it to pick a preset.",
             None,
         ),
         (

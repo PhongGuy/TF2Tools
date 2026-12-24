@@ -20,8 +20,8 @@ settings:
     description: "Preview volume for hitsounds and killsounds"
     volume: "Volume: %{percent}"
   cache:
-    duration: "Cache duration: %{duration}"
-    hint: "Stores will re-sync automatically when cache expires. Default: 7 days (168 hours)."
+    duration: "Time between updates: %{duration}"
+    hint: "Stores update their lists on their own once this much time has passed. Default: 7 days."
     hours: { one: "%{count} hour", other: "%{count} hours" }
     days: { one: "%{count} day", other: "%{count} days" }
     days_hours: "%{days}d %{hours}h"
@@ -61,21 +61,21 @@ settings:
     unmeasured: "The logs cache size could not be measured."
   stores:
     title: "Stores"
-    description: "Each store's cached items and last sync"
-    resync_all: "Resync all"
+    description: "How many items each store has, and when its list was last updated"
+    resync_all: "Update all"
   sync:
-    items: { one: "%{count} item cached", other: "%{count} items cached" }
-    last_synced: "Last synced: %{when}"
-    failed: "Sync failed: %{error}"
+    items: { one: "%{count} item", other: "%{count} items" }
+    last_synced: "Last updated: %{when}"
+    failed: "Update failed: %{error}"
     never: "Never"
     unknown: "Unknown"
-    resync: "Resync"
-    syncing: "Syncing..."
+    resync: "Update"
+    syncing: "Updating..."
     sounds: { title: "Sound Store", description: "GameBanana hitsounds and killsounds" }
     crosshairs: { title: "Crosshair Store", description: "GameBanana crosshair mods" }
     gamebanana_huds: { title: "GameBanana HUD Store", description: "GameBanana HUD mods" }
     curated_huds: { title: "Curated HUD Store", description: "Curated HUDs from hud-db" }
-    addons: { title: "Add-on Store", description: "Mastercomfig performance and QoL add-ons" }
+    addons: { title: "Add-on Store", description: "mastercomfig performance and quality-of-life add-ons" }
     gamebanana_addons: { title: "GameBanana Add-ons", description: "GameBanana mods for the Add-on Store" }
     gamebanana_maps: { title: "GameBanana Maps", description: "GameBanana community maps for the Maps page" }
   licences:
@@ -328,14 +328,12 @@ addon_store:
   unloaded: "Could not load add-ons"
   empty: "No add-ons found"
   empty_tag: "No add-ons with this tag"
-  not_synced: "Not synced yet"
   button:
     refresh: "Refresh"
     syncing: "Syncing..."
     installing: "Installing..."
     update: "Update"
     load_more: "Load more"
-    sync: "Sync now"
   offer:
     install: "Install"
     install_again: "Install again"
@@ -353,7 +351,7 @@ addon_store:
   hint:
     category: "Try another category."
     search: "Try another search."
-    sync: "Add-ons appear here as GameBanana syncs."
+    sync: "Add-ons appear here once the list is loaded."
   search:
     skins: "Search Skins..."
     effects: "Search Effects..."
@@ -839,7 +837,7 @@ profiles:
     crosshairs: { one: "%{count} weapon crosshair", other: "%{count} weapon crosshairs" }
     crosshairs_none: "TF2's own crosshairs"
     graphics: { one: "%{preset}, %{count} change", other: "%{preset}, %{count} changes" }
-    graphics_as_is: "%{preset} as is"
+    graphics_as_is: "%{preset}, no changes"
     graphics_none: "mastercomfig off"
     addons_only_one: "Only %{list}"
     addons_only: { one: "Only these %{count}: %{list}", other: "Only these %{count}: %{list}" }
@@ -888,7 +886,7 @@ profiles:
     save: "Save"
     delete: "Delete profile"
     name_blank: "Give this profile a name"
-    pick_hud: "Pick a HUD, or choose None"
+    pick_hud: "Pick a HUD, or choose \"%{choice}\""
     loading: "Reading what you have now…"
     note_title: "Filled in from what you have now"
     note_seeded: "Starts with %{name}"
@@ -911,7 +909,7 @@ profiles:
     addons_only: "Only these"
     addons_only_on: "Add-ons not switched on here are turned off when you apply."
     addons_only_off: "Add-ons switched on here are turned on; the rest stay as they are."
-    addons_need_graphics: "Add-ons need mastercomfig, and Graphics is set to None"
+    addons_need_graphics: "Add-ons need mastercomfig, and Graphics is set to \"%{choice}\""
     addons_empty: "No mastercomfig add-ons in your library yet."
     addons_store: "Open the Add-on Store"
   toast:
@@ -3298,7 +3296,7 @@ graphics:
     dismiss: "Dismiss"
   status:
     not_installed: "mastercomfig isn't installed"
-    install_hint: "Install it to pick a graphics preset."
+    install_hint: "mastercomfig is a free set of graphics settings for TF2 that can make the game run faster or look better. Install it to pick a preset."
     installed: "mastercomfig %{version} is installed"
     up_to_date: "mastercomfig %{version} is installed and up to date"
     saves: "Every change saves at once."

@@ -223,7 +223,7 @@ fn save_is_blocked_by_a_blank_or_taken_name_a_missing_hud_or_no_change() {
     );
     assert_eq!(
         SaveBlock::NoHud.message().as_deref(),
-        Some("Pick a HUD, or choose None")
+        Some("Pick a HUD, or choose \"TF2's own\"")
     );
     assert_eq!(SaveBlock::Unchanged.message(), None);
 }

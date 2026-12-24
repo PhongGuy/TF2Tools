@@ -18,8 +18,8 @@ settings:
     description: "Громкость превью хитсаундов и килсаундов"
     volume: "Громкость: %{percent}"
   cache:
-    duration: "Срок хранения кэша: %{duration}"
-    hint: "Магазины синхронизируются заново, когда истекает срок кэша. По умолчанию: 7 дней (168 часов)."
+    duration: "Время между обновлениями: %{duration}"
+    hint: "Магазины сами обновляют свои списки, когда проходит это время. По умолчанию: 7 дней."
     hours: { one: "%{count} час", few: "%{count} часа", many: "%{count} часов" }
     days: { one: "%{count} день", few: "%{count} дня", many: "%{count} дней" }
     days_hours: "%{days} д %{hours} ч"
@@ -59,12 +59,12 @@ settings:
     unmeasured: "Не удалось измерить размер кэша логов."
   stores:
     title: "Магазины"
-    description: "Кэш каждого магазина и его последняя синхронизация"
+    description: "Сколько элементов в каждом магазине и когда его список обновлялся в последний раз"
     resync_all: "Обновить все"
   sync:
-    items: { one: "%{count} элемент в кэше", few: "%{count} элемента в кэше", many: "%{count} элементов в кэше" }
-    last_synced: "Последняя синхронизация: %{when}"
-    failed: "Ошибка синхронизации: %{error}"
+    items: { one: "%{count} элемент", few: "%{count} элемента", many: "%{count} элементов" }
+    last_synced: "Последнее обновление: %{when}"
+    failed: "Ошибка обновления: %{error}"
     never: "Никогда"
     unknown: "Неизвестно"
     resync: "Обновить"
@@ -326,14 +326,12 @@ addon_store:
   unloaded: "Не удалось загрузить дополнения"
   empty: "Дополнения не найдены"
   empty_tag: "Нет дополнений с этим тегом"
-  not_synced: "Ещё не синхронизировано"
   button:
     refresh: "Обновить"
     syncing: "Синхронизация..."
     installing: "Установка..."
     update: "Обновить"
     load_more: "Загрузить ещё"
-    sync: "Синхронизировать сейчас"
   offer:
     install: "Установить"
     install_again: "Установить снова"
@@ -351,7 +349,7 @@ addon_store:
   hint:
     category: "Попробуйте другую категорию."
     search: "Попробуйте другой запрос."
-    sync: "Дополнения появляются здесь по мере синхронизации с GameBanana."
+    sync: "Дополнения появятся здесь, когда список загрузится."
   search:
     skins: "Поиск скинов..."
     effects: "Поиск эффектов..."
@@ -837,7 +835,7 @@ profiles:
     crosshairs: { one: "%{count} прицел для оружия", few: "%{count} прицела для оружия", many: "%{count} прицелов для оружия" }
     crosshairs_none: "Стандартные прицелы TF2"
     graphics: { one: "%{preset}, %{count} изменение", few: "%{preset}, %{count} изменения", many: "%{preset}, %{count} изменений" }
-    graphics_as_is: "%{preset} без изменений"
+    graphics_as_is: "%{preset}, без изменений"
     graphics_none: "mastercomfig выключен"
     addons_only_one: "Только %{list}"
     addons_only: { one: "Только эти %{count}: %{list}", few: "Только эти %{count}: %{list}", many: "Только эти %{count}: %{list}" }
@@ -886,7 +884,7 @@ profiles:
     save: "Сохранить"
     delete: "Удалить профиль"
     name_blank: "Дайте профилю имя"
-    pick_hud: "Выберите HUD или «Нет»"
+    pick_hud: "Выберите HUD или «%{choice}»"
     loading: "Читаем, что у вас сейчас стоит…"
     note_title: "Заполнено тем, что у вас сейчас стоит"
     note_seeded: "Начинается с %{name}"
@@ -909,7 +907,7 @@ profiles:
     addons_only: "Только эти"
     addons_only_on: "Дополнения, не включённые здесь, будут выключены при применении."
     addons_only_off: "Дополнения, включённые здесь, будут включены; остальные останутся как есть."
-    addons_need_graphics: "Дополнениям нужен mastercomfig, а для графики выбрано «Нет»"
+    addons_need_graphics: "Дополнениям нужен mastercomfig, а для графики выбрано «%{choice}»"
     addons_empty: "В вашей библиотеке пока нет дополнений mastercomfig."
     addons_store: "Открыть магазин дополнений"
   toast:
@@ -3296,7 +3294,7 @@ graphics:
     dismiss: "Скрыть"
   status:
     not_installed: "mastercomfig не установлен"
-    install_hint: "Установите его, чтобы выбрать графический пресет."
+    install_hint: "mastercomfig — бесплатный набор графических настроек для TF2: с ним игра может работать быстрее или выглядеть лучше. Установите его, чтобы выбрать пресет."
     installed: "mastercomfig %{version} установлен"
     up_to_date: "mastercomfig %{version} установлен, обновлений нет"
     saves: "Каждое изменение сохраняется сразу."

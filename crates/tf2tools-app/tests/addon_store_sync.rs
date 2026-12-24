@@ -32,7 +32,7 @@ fn an_unsynced_section_offers_a_sync_and_shows_the_banner_while_it_runs(cx: &mut
     let _tab = open_section(cx, &w, "skins");
     assert_eq!(
         support::label_of(cx, w.win, ids::ADDON_EMPTY).as_deref(),
-        Some("Not synced yet")
+        Some("This list hasn't been loaded yet.")
     );
     support::click_id(cx, w.win, ids::ADDON_SYNC);
     cx.run_until_parked();
@@ -160,7 +160,7 @@ fn a_finished_sync_replaces_not_synced_with_the_rows(cx: &mut TestAppContext) {
     let tab = open_section(cx, &w, "skins");
     assert_eq!(
         support::label_of(cx, w.win, ids::ADDON_EMPTY).as_deref(),
-        Some("Not synced yet")
+        Some("This list hasn't been loaded yet.")
     );
     start(cx, &sync);
     let run = runs.try_recv().unwrap();
@@ -195,7 +195,7 @@ fn a_failed_sync_shows_why_on_the_tab_and_retry_runs_again(cx: &mut TestAppConte
     });
     assert!(
         !support::present(cx, w.win, ids::ADDON_EMPTY),
-        "the error replaces Not synced yet"
+        "the error replaces the not loaded line"
     );
     support::click_id(cx, w.win, ids::ADDON_SYNC_RETRY);
     cx.run_until_parked();

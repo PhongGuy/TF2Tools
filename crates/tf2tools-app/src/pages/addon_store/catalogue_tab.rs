@@ -1171,14 +1171,14 @@ impl CatalogueTab {
             let button = sync.map(|_| {
                 Button::new(ids::ADDON_SYNC)
                     .outline()
-                    .label(tr!("addon_store.button.sync"))
+                    .label(tr!("widgets.store_error.load"))
                     .on_click(|_, _, cx| start_addons_sync(cx))
                     .into_any_element()
             });
             return Some(empty_state_with_action(
                 ids::ADDON_EMPTY,
                 IconName::Store,
-                tr!("addon_store.not_synced"),
+                tr!("widgets.store_error.not_loaded"),
                 Some(ids::STORE_EMPTY_HINT),
                 tr!("addon_store.hint.sync"),
                 button,

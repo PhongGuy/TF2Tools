@@ -438,12 +438,9 @@ mod tests {
     fn counted_plural_fills_the_given_count_and_the_other_variables() {
         assert_eq!(
             counted_plural("settings.sync.items", 1_400, "1,400", &[]),
-            "1,400 items cached"
+            "1,400 items"
         );
-        assert_eq!(
-            counted_plural("settings.sync.items", 1, "1", &[]),
-            "1 item cached"
-        );
+        assert_eq!(counted_plural("settings.sync.items", 1, "1", &[]), "1 item");
         assert_eq!(
             counted_plural(
                 "messages.local.copy_updated.no_longer_fit",
@@ -453,7 +450,7 @@ mod tests {
             ),
             "2 of your changes no longer fit: a and b."
         );
-        assert_eq!(super::plural("settings.sync.items", 3), "3 items cached");
+        assert_eq!(super::plural("settings.sync.items", 3), "3 items");
     }
 
     #[test]

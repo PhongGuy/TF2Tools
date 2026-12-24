@@ -128,7 +128,7 @@ fn settings_draws_every_id_and_loads_the_saved_values(cx: &mut TestAppContext) {
     );
     assert_eq!(
         support::label_of(cx, s.win, ids::SETTINGS_CACHE_LABEL).as_deref(),
-        Some("Cache duration: 1d 1h")
+        Some("Time between updates: 1d 1h")
     );
     assert_eq!(
         support::label_of(cx, s.win, ids::SETTINGS_VERSION),
@@ -165,7 +165,7 @@ fn moving_a_slider_updates_its_label(cx: &mut TestAppContext) {
     );
     assert_eq!(
         support::label_of(cx, s.win, ids::SETTINGS_CACHE_LABEL).as_deref(),
-        Some("Cache duration: 2 days")
+        Some("Time between updates: 2 days")
     );
 }
 

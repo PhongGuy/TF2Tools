@@ -42,8 +42,8 @@ settings:
     description: "命中音效和击杀音效的试听音量"
     volume: "音量：%{percent}"
   cache:
-    duration: "缓存时长：%{duration}"
-    hint: "缓存过期后，商店会自动重新同步。默认：7 天（168 小时）。"
+    duration: "更新间隔：%{duration}"
+    hint: "超过此时间后，商店会自动更新列表。默认：7 天。"
     hours: { other: "%{count} 小时" }
     days: { other: "%{count} 天" }
     days_hours: "%{days}天%{hours}小时"
@@ -83,16 +83,16 @@ settings:
     unmeasured: "无法计算日志缓存大小。"
   stores:
     title: "商店"
-    description: "各商店的缓存物品和上次同步时间"
-    resync_all: "全部重新同步"
+    description: "各商店的物品数量和列表的上次更新时间"
+    resync_all: "全部更新"
   sync:
-    items: { other: "已缓存 %{count} 个物品" }
-    last_synced: "上次同步：%{when}"
-    failed: "同步失败：%{error}"
+    items: { other: "%{count} 个物品" }
+    last_synced: "上次更新：%{when}"
+    failed: "更新失败：%{error}"
     never: "从未"
     unknown: "未知"
-    resync: "重新同步"
-    syncing: "正在同步…"
+    resync: "更新"
+    syncing: "正在更新…"
     sounds: { title: "音效商店", description: "GameBanana 命中音效和击杀音效" }
     crosshairs: { title: "准星商店", description: "GameBanana 准星模组" }
     gamebanana_huds: { title: "GameBanana HUD 商店", description: "GameBanana HUD 模组" }
@@ -350,14 +350,12 @@ addon_store:
   unloaded: "无法加载插件"
   empty: "未找到插件"
   empty_tag: "没有带此标签的插件"
-  not_synced: "尚未同步"
   button:
     refresh: "刷新"
     syncing: "正在同步…"
     installing: "正在安装…"
     update: "更新"
     load_more: "加载更多"
-    sync: "立即同步"
   offer:
     install: "安装"
     install_again: "重新安装"
@@ -375,7 +373,7 @@ addon_store:
   hint:
     category: "试试其他分类。"
     search: "试试其他搜索词。"
-    sync: "插件会在 GameBanana 同步时显示在这里。"
+    sync: "列表加载后，插件会显示在这里。"
   search:
     skins: "搜索皮肤…"
     effects: "搜索特效…"
@@ -861,7 +859,7 @@ profiles:
     crosshairs: { other: "%{count} 个武器准星" }
     crosshairs_none: "TF2 自带准星"
     graphics: { other: "%{preset}，%{count} 项改动" }
-    graphics_as_is: "%{preset}，未改动"
+    graphics_as_is: "%{preset}，没有改动"
     graphics_none: "关闭 mastercomfig"
     addons_only_one: "仅 %{list}"
     addons_only: { other: "仅这 %{count} 个：%{list}" }
@@ -910,7 +908,7 @@ profiles:
     save: "保存"
     delete: "删除配置文件"
     name_blank: "给这个配置文件起个名字"
-    pick_hud: "选择一个 HUD，或选择“无”"
+    pick_hud: "选择一个 HUD，或选择“%{choice}”"
     loading: "正在读取你当前的设置…"
     note_title: "已按你当前的设置填好"
     note_seeded: "从 %{name} 开始"
@@ -933,7 +931,7 @@ profiles:
     addons_only: "仅限这些"
     addons_only_on: "应用时，这里没有开启的插件会被关闭。"
     addons_only_off: "这里开启的插件会被开启；其余的保持原样。"
-    addons_need_graphics: "插件需要 mastercomfig，而图形设为了无"
+    addons_need_graphics: "插件需要 mastercomfig，而图形设为了“%{choice}”"
     addons_empty: "你的库里还没有 mastercomfig 插件。"
     addons_store: "打开插件商店"
   toast:
@@ -3320,7 +3318,7 @@ graphics:
     dismiss: "忽略"
   status:
     not_installed: "未安装 mastercomfig"
-    install_hint: "安装后即可选择图形预设。"
+    install_hint: "mastercomfig 是一套免费的 TF2 图形设置，可以让游戏运行更快或画面更好。安装后即可选择预设。"
     installed: "已安装 mastercomfig %{version}"
     up_to_date: "已安装 mastercomfig %{version}，已是最新版本"
     saves: "每项更改都会立即保存。"

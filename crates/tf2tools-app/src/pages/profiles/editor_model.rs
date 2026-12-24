@@ -550,10 +550,18 @@ impl SaveBlock {
         match self {
             Self::BlankName => Some(tr!("profiles.editor.name_blank")),
             Self::NameTaken(name) => Some(taken_message(name).into()),
-            Self::NoHud => Some(tr!("profiles.editor.pick_hud")),
+            Self::NoHud => Some(pick_hud_text()),
             Self::Unchanged => None,
         }
     }
+}
+
+/// Why Save waits on the HUD, naming the choice that takes any HUD out as its button does.
+pub fn pick_hud_text() -> SharedString {
+    tr!(
+        "profiles.editor.pick_hud",
+        choice = tr!("profiles.mode.none")
+    )
 }
 
 /// First of BlankName, NameTaken(`taken`), NoHud, Unchanged (Unchanged only when `saved`).

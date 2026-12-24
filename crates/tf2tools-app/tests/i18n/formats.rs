@@ -64,7 +64,7 @@ fn counted_plurals_take_the_formatted_count_and_other_variables() {
     );
     assert_eq!(text, "21 изменение больше не подходит: a и b.");
     let text = counted_plural("settings.sync.items", 1_400, "1\u{a0}400", &[]);
-    assert_eq!(text, "1\u{a0}400 элементов в кэше");
+    assert_eq!(text, "1\u{a0}400 элементов");
     assert_ru(&text);
 }
 

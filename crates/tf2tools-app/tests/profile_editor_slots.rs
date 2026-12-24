@@ -395,7 +395,7 @@ fn the_pick_a_hud_hint_sits_in_the_hud_card(cx: &mut TestAppContext) {
     assert!(!support::present(cx, s.win, ids::PROFILE_EDITOR_NAME_ERROR));
     assert_eq!(
         support::label_of(cx, s.win, ids::PROFILE_EDITOR_HUD_HINT).as_deref(),
-        Some("Pick a HUD, or choose None")
+        Some("Pick a HUD, or choose \"TF2's own\"")
     );
     let hint = support::bounds_of(cx, s.win, ids::PROFILE_EDITOR_HUD_HINT).unwrap();
     let card = support::bounds_of(cx, s.win, ids::profile_slot("hud")).unwrap();
@@ -438,7 +438,7 @@ fn a_refused_save_drops_the_deleted_picks_so_the_next_save_works(cx: &mut TestAp
     assert!(draft.kill.is_none(), "the deleted killsound left the draft");
     assert_eq!(
         support::label_of(cx, s.win, ids::PROFILE_EDITOR_HUD_HINT).as_deref(),
-        Some("Pick a HUD, or choose None")
+        Some("Pick a HUD, or choose \"TF2's own\"")
     );
     support::click_id(
         cx,
@@ -1124,7 +1124,7 @@ fn addons_set_is_disabled_while_graphics_is_none(cx: &mut TestAppContext) {
     ));
     assert_eq!(
         support::label_of(cx, s.win, ids::PROFILE_ADDONS_NEED_GRAPHICS).as_deref(),
-        Some("Add-ons need mastercomfig, and Graphics is set to None")
+        Some("Add-ons need mastercomfig, and Graphics is set to \"TF2's own\"")
     );
     support::click_id(cx, s.win, ids::profile_rail("addons"));
     support::click_id(cx, s.win, ids::profile_slot_mode("addons", "set"));
