@@ -1144,6 +1144,16 @@ pub fn profile_slot_text(slot: &str) -> ElementId {
     keyed("profile-slot-text", slot)
 }
 
+/// A library sound's row in the profile editor's open sound menu.
+pub fn profile_sound_option(id: &str) -> ElementId {
+    keyed("profile-sound-option", id)
+}
+
+/// The pack's name under a row's sound in that menu; present only for a pack sound.
+pub fn profile_sound_option_pack(id: &str) -> ElementId {
+    keyed("profile-sound-option-pack", id)
+}
+
 /// The HUD Set body's line when the library has no HUDs.
 pub const PROFILE_HUD_EMPTY: &str = "profile-hud-empty";
 /// The empty HUD body's link to the HUDs page.
@@ -1854,9 +1864,14 @@ pub fn sound_play_spinner(folder: &str) -> ElementId {
     keyed("sound-play-spinner", folder)
 }
 
-/// A library sound card's name, labelled with the whole name however it is cut.
+/// A library sound card's name, labelled whole however it is cut; a pack sound's own name.
 pub fn sound_name(folder: &str) -> ElementId {
     keyed("sound-name", folder)
+}
+
+/// The pack's name under a library sound card's name; present only for a pack sound.
+pub fn sound_pack(folder: &str) -> ElementId {
+    keyed("sound-pack", folder)
 }
 
 /// The tooltip naming a library sound in full, over its card's name.
@@ -1925,6 +1940,11 @@ pub fn sound_slot_vpk(kind: SoundKind) -> ElementId {
 /// A slot's name line, or "No <kind> installed" when empty.
 pub fn sound_slot_name(kind: SoundKind) -> ElementId {
     keyed("sound-slot-name", kind.name())
+}
+
+/// The pack's name under an installed slot's sound; present only for a pack sound.
+pub fn sound_slot_pack(kind: SoundKind) -> ElementId {
+    keyed("sound-slot-pack", kind.name())
 }
 
 /// A slot's play button; present only when installed.

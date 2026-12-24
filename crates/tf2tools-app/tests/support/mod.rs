@@ -1419,6 +1419,32 @@ pub fn zip_of(entries: &[(&str, &[u8])]) -> Vec<u8> {
     zip.finish().unwrap().into_inner()
 }
 
+/// Adds a sound as the Sound Store imports member `own` of pack `pack`, with no store row.
+pub fn seed_pack_sound(
+    services: &Services,
+    env: &Env,
+    own: &str,
+    pack: &str,
+) -> tf2tools_core::SoundEntry {
+    let path = env.tmp.path().join("pack-sound.wav");
+    std::fs::write(&path, wav_bytes()).unwrap();
+    let name = format!("{own} - {pack}");
+    let added = services
+        .library
+        .import_sound(&path, &name, tf2tools_core::Provenance::Local)
+        .unwrap();
+    rusqlite::Connection::open(env.data.db_path())
+        .unwrap()
+        .execute(
+            "UPDATE library_sounds SET source = 'store', store_gb_id = 7, store_member = ?1,
+                 store_pack_size = 9 WHERE id = ?2",
+            [&format!("{own}.wav"), added.id().as_str()],
+        )
+        .unwrap();
+    let listed = services.library.list_sounds().unwrap();
+    listed.into_iter().find(|s| s.id() == added.id()).unwrap()
+}
+
 /// 441 frames of 44.1 kHz stereo 16-bit silence, a file `import_sound` accepts.
 pub fn wav_bytes() -> Vec<u8> {
     let data_len: u32 = 441 * 4;

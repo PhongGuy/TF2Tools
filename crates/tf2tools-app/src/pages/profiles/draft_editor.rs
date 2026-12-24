@@ -20,7 +20,7 @@ use std::cell::Cell;
 use std::rc::Rc;
 use tf2tools_core::{
     AddonName, CrosshairRef, CurrentSetup, LogLevel, NewLogEntry, Profile, ProfileError, ProfileId,
-    SoundId, SoundKind,
+    SoundEntry, SoundId, SoundKind,
 };
 
 use super::draft_slots::{Library, on_sound_confirm};
@@ -36,6 +36,7 @@ use crate::pages::common::{badge_of, card_frame, trash_icon};
 use crate::pages::graphics::pictures::ChoicesOwner;
 use crate::pages::graphics::view::SectionView;
 use crate::pages::graphics::{ChoicesEdit, GraphicsChoicesEditor, WIDE_ROWS_MIN_WIDTH, pill};
+use crate::pages::sounds::pack_line;
 use crate::previews::CrosshairPreviews;
 use crate::remote_images::RemoteImages;
 use crate::services::{OpError, run_blocking, tf2_state};
@@ -81,10 +82,52 @@ pub enum EditorEvent {
 impl EventEmitter<EditorEvent> for ProfileDraftEditor {}
 
 /// A library sound, or TF2's own when `id` is None.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone)]
 pub struct SoundOption {
     pub id: Option<SoundId>,
     pub label: SharedString,
+    /// The sound's own name and its pack's, drawn on two lines in place of `label`.
+    pack: Option<(SharedString, SharedString)>,
+    /// Drawn two lines tall, since the menu gives every row the height of its first.
+    tall: bool,
+}
+
+/// A two-line row of a sound menu: a 20 px name over a 16 px pack.
+const TALL_OPTION: Pixels = px(36.);
+
+impl SoundOption {
+    pub fn new(id: Option<SoundId>, label: impl Into<SharedString>) -> Self {
+        Self {
+            id,
+            label: label.into(),
+            pack: None,
+            tall: false,
+        }
+    }
+
+    /// The option for library sound `sound`.
+    pub(super) fn library(sound: &SoundEntry) -> Self {
+        let own = || SharedString::from(sound.title().to_owned());
+        Self {
+            pack: (sound.pack_name()).map(|pack| (own(), pack.to_owned().into())),
+            ..Self::new(Some(sound.id().clone()), sound.name().to_owned())
+        }
+    }
+
+    /// Gives every row room for two lines when one of `options` has a pack.
+    pub(super) fn level(options: &mut [Self]) {
+        let tall = options.iter().any(|option| option.pack.is_some());
+        for option in options {
+            option.tall = tall;
+        }
+    }
+}
+
+// How a row is drawn does not tell two sounds apart.
+impl PartialEq for SoundOption {
+    fn eq(&self, other: &Self) -> bool {
+        (&self.id, &self.label) == (&other.id, &other.label)
+    }
 }
 
 /// What the Crosshairs board shows for one weapon of the draft.
@@ -100,6 +143,42 @@ impl SelectItem for SoundOption {
 
     fn title(&self) -> SharedString {
         self.label.clone()
+    }
+
+    // The closed select has one line, so the pack follows the name there.
+    fn display_title(&self) -> Option<AnyElement> {
+        let (own, name_of_pack) = self.pack.clone()?;
+        let pack = div().text_xs().opacity(0.6).min_w_0().truncate();
+        Some(
+            h_flex()
+                .min_w_0()
+                .gap_2()
+                .child(div().flex_shrink_0().max_w_full().truncate().child(own))
+                .child(pack.child(name_of_pack))
+                .into_any_element(),
+        )
+    }
+
+    fn render(&self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+        let id = (self.id.as_ref()).map_or(self.label.as_ref(), |id| id.as_str());
+        let (own, pack) = match &self.pack {
+            Some((own, pack)) => (own, Some(pack)),
+            None => (&self.label, None),
+        };
+        let own = div().truncate().line_height(px(20.)).child(own.clone());
+        let pack = pack.map(|p| pack_line(ids::profile_sound_option_pack(id), p, cx));
+        div()
+            .id(ids::profile_sound_option(id))
+            .aria_label(self.label.clone())
+            .test_support()
+            .w_full()
+            .min_w_0()
+            .flex()
+            .flex_col()
+            .justify_center()
+            .when(self.tall, |row| row.h(TALL_OPTION))
+            .child(own)
+            .children(pack)
     }
 
     fn value(&self) -> &Self {

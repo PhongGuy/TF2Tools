@@ -23,6 +23,7 @@ mod made_huds;
 mod mastercomfig;
 mod mastercomfig_modules;
 mod movement;
+mod pack_name;
 mod packed;
 mod sounds;
 mod space;

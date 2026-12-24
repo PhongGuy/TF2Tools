@@ -3,7 +3,8 @@
 
 use rusqlite::types::Value;
 
-use super::items::gb_id;
+use super::gamebanana::stored_thumbnail;
+use super::items::{gb_id, string_list};
 use super::tags::clean_tags_json;
 use super::{StoreClient, StoreItemId, StoreKind};
 use crate::GbId;
@@ -193,11 +194,15 @@ impl StoreClient {
                         StoreSort::MostViewed => view_count,
                         StoreSort::Newest => date_added,
                     };
+                    let images = r
+                        .get::<_, Option<String>>(13)?
+                        .map(|json| string_list(&json))
+                        .unwrap_or_default();
                     Ok(Some(StoreCard {
                         id,
                         name: r.get(1)?,
                         author: r.get(2)?,
-                        thumbnail_url: r.get(3)?,
+                        thumbnail_url: stored_thumbnail(r.get(3)?, &images),
                         tags: clean_tags_json(&r.get::<_, String>(4)?),
                         like_count,
                         view_count,
@@ -267,6 +272,11 @@ pub(super) fn cards_sql(
         }
     };
     let table = kind.table();
+    // Sound cards show an avatar, so their table has no gallery.
+    let images = match kind {
+        StoreKind::Crosshairs | StoreKind::GameBananaHuds => "s.images_json",
+        StoreKind::Sounds | StoreKind::CuratedHuds | StoreKind::Addons => "NULL",
+    };
     // Only store_sounds has the category and preview columns; Sounds and Crosshairs come as
     // packs and select their share, and the others select constants.
     let sound_columns = match kind {
@@ -329,7 +339,8 @@ pub(super) fn cards_sql(
         "SELECT s.gb_id, s.name, s.author, s.thumbnail_url, s.tags_json, s.like_count,
                 s.view_count, s.date_added,
                 EXISTS (SELECT 1 FROM {library} l WHERE l.store_gb_id = s.gb_id),
-                {sound_columns}
+                {sound_columns},
+                {images}
          FROM {table} s{scan}{clause}
          ORDER BY s.{key} DESC, s.gb_id DESC LIMIT ?"
     );

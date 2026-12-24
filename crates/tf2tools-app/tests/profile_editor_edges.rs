@@ -239,10 +239,7 @@ fn a_kept_sound_missing_from_the_library_keeps_its_select_entry(cx: &mut TestApp
     });
     let hit = cx.update(|cx| e.read(cx).sound_select(SoundKind::Hitsound).clone());
     let shown = cx.update(|cx| hit.read(cx).selected_value().cloned());
-    let ding = SoundOption {
-        id: None,
-        label: "Ding".into(),
-    };
+    let ding = SoundOption::new(None, "Ding");
     assert_eq!(
         shown,
         Some(ding.clone()),
@@ -252,10 +249,7 @@ fn a_kept_sound_missing_from_the_library_keeps_its_select_entry(cx: &mut TestApp
         support::disabled_of(cx, s.win, ids::PROFILE_SOUND_HIT_PLAY),
         "a missing sound has nothing to play"
     );
-    let bell = SoundOption {
-        id: Some(seeded.bell.id().clone()),
-        label: "Bell".into(),
-    };
+    let bell = SoundOption::new(Some(seeded.bell.id().clone()), "Bell");
     for option in [bell, ding] {
         cx.update(|cx| {
             hit.update(cx, |_, cx| {
