@@ -985,9 +985,9 @@ crosshairs_page:
     while_running: "Gespeichert. TF2 läuft, daher wirkt es ab dem nächsten Start von TF2"
     skipped: "In TF2. %{skipped}"
     waiting: "Wird in TF2 übernommen, sobald TF2 gefunden wird"
-    removed: "Aus TF2 entfernt. Deine nächste Änderung bringt sie zurück"
+    removed: "Aus TF2 entfernt"
     failed: "Speichern in TF2 fehlgeschlagen"
-    not_yet: "Noch nicht in TF2. Deine nächste Änderung bringt sie hinein"
+    not_yet: "Noch nicht in TF2"
     partly: "Einige Waffen sind noch nicht in TF2. Deine nächste Änderung bringt sie hinein"
     own: "TF2 nutzt seine eigenen Fadenkreuze"
   skip:
@@ -1000,6 +1000,8 @@ crosshairs_page:
   button:
     remove: "Aus TF2 entfernen"
     removing: "Wird entfernt..."
+    put_back: "Wieder in TF2 einsetzen"
+    putting_back: "Wird eingesetzt..."
     import: "Importieren"
     importing: "Wird importiert..."
     edit: "Bearbeiten"
@@ -1033,7 +1035,7 @@ crosshairs_page:
     default: "Standard"
     mixed: "Gemischt"
     not_in_tf2: "Nicht in TF2"
-    legend_not_in_tf2: "Noch nicht in TF2. TF2 behält auf diesen Waffen, was es hatte, bis zu deiner nächsten Änderung"
+    legend_not_in_tf2: "Noch nicht in TF2. TF2 behält auf diesen Waffen, was es hatte, bis sie eingesetzt werden"
   details:
     title:
       primary: "%{class}: Primärwaffe"
@@ -1051,10 +1053,15 @@ crosshairs_page:
     file_exists: "Eine Datei namens %{name} ist bereits vorhanden. Wähle einen anderen Namen."
     exported: "PNG exportiert"
     uninstalled: "Fadenkreuze aus TF2 entfernt"
+    put_back: "Fadenkreuze wieder in TF2 eingesetzt"
     deleted: "%{name} gelöscht"
     pick_first: "Wähle zuerst ein Fadenkreuz"
     everything: "%{name} ist jetzt auf jeder Waffe"
     class: "%{name} ist jetzt auf allen Waffen von %{class}"
+    cell:
+      primary: "%{name} ist jetzt auf allen Primärwaffen von %{class}"
+      secondary: "%{name} ist jetzt auf allen Sekundärwaffen von %{class}"
+      melee: "%{name} ist jetzt auf allen Nahkampfwaffen von %{class}"
     slot:
       primary: "%{name} ist jetzt auf den Primärwaffen jeder Klasse"
       secondary: "%{name} ist jetzt auf den Sekundärwaffen jeder Klasse"
@@ -1880,6 +1887,12 @@ hud_maker:
     meter: "Anzeige: %{name}"
     button: "%{class}, %{health} Gesundheit"
     tip: "Der Spielmoment, den die Vorschau zeigt"
+    group:
+      class: "Klasse"
+      levels: "Gesundheit und Munition"
+      weapon: "Waffe"
+      now: "Passiert gerade"
+      settings: "Karte und Einstellungen"
     switch:
       meter: "Waffe mit Anzeige"
       aiming: "Zielen auf einen Spieler"

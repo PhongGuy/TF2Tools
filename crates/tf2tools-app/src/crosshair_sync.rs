@@ -54,6 +54,8 @@ impl SyncStatus {
             SyncStatus::InGameWhileRunning => tr!("crosshairs_page.sync.while_running"),
             SyncStatus::Skipped(skipped) => tr!("crosshairs_page.sync.skipped", skipped = skipped),
             SyncStatus::WaitingForTf2 => tr!("crosshairs_page.sync.waiting"),
+            // With nothing on the board there is nothing to put back.
+            SyncStatus::Removed if !assigned => tr!("crosshairs_page.sync.own"),
             SyncStatus::Removed => tr!("crosshairs_page.sync.removed"),
             SyncStatus::Failed => tr!("crosshairs_page.sync.failed"),
             SyncStatus::Idle if waiting > 0 && in_tf2 => tr!("crosshairs_page.sync.partly"),

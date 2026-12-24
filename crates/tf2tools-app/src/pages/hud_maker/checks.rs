@@ -4,22 +4,39 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
+use gpui_kit::SharedString;
 use tf2tools_core::{
-    Backdrop, Change, GameText, HudModel, PartKey, Scene, ScreenBaseline, ScreenCheck,
+    Backdrop, Change, GameText, HudModel, Part, PartKey, Rect, Scene, ScreenBaseline, ScreenCheck,
     ScreenProblem, Vision,
 };
 
+use super::canvas::{KILLFEED, MODEL_PANEL, RANK_PANEL, SECTIONED_LIST};
 use super::editor::HudEditor;
+use super::parts::row_label;
 use crate::i18n::names::maker_label;
 use crate::i18n::tr;
+
+/// The classes whose content the game's code draws whatever their file says.
+const GAME_DRAWN: [&str; 3] = [MODEL_PANEL, RANK_PANEL, SECTIONED_LIST];
 
 type ScreensKey = (Scene, Vec<Change>);
 // Layout generation, backdrop id and view: every new layout has its own generation.
 type HardKey = (u64, u64, Vision);
-type ScreensResult = (Arc<[ScreenCheck]>, Arc<[FlagLabels]>);
+type ScreensResult = (Arc<[ScreenCheck]>, Arc<[FlagLabels]>, Arc<[Vec<GameBox>]>);
 
 /// One shape's flagged parts, once each in flag order, with the words their flag shows.
 pub type FlagLabels = Vec<(PartKey, String)>;
+
+/// One box of a part the game's code draws, which the screen check leaves out.
+#[derive(Debug, Clone)]
+pub struct GameBox {
+    pub key: PartKey,
+    /// The box's number within its part, so each has its own id.
+    pub index: usize,
+    pub label: SharedString,
+    /// In the shape's own pixels.
+    pub rect: Rect,
+}
 
 /// Every screen shape's check and the hard-to-read labels for what an editor shows, each
 /// worked out again only when what it reads has changed.
@@ -51,7 +68,8 @@ impl Checks {
         self.screens_with_labels(editor).0
     }
 
-    /// `screens` with each shape's flag labels, worked out with the check rather than per frame.
+    /// `screens` with each shape's flag labels and game-drawn boxes, worked out with the check
+    /// rather than per frame.
     pub fn screens_with_labels(&mut self, editor: &HudEditor) -> ScreensResult {
         let scene = editor.scene();
         if let Some(((s, changes), result)) = &self.screens
@@ -72,10 +90,16 @@ impl Checks {
         let labels: Arc<[FlagLabels]> = (result.iter())
             .map(|check| flag_labels(check, editor.model()))
             .collect();
+        let game: Arc<[Vec<GameBox>]> = (result.iter())
+            .map(|check| game_boxes(check, editor.model()))
+            .collect();
         self.screen_runs += 1;
         let key = (scene, editor.shown_changes().to_vec());
-        self.screens = Some((key, (Arc::clone(&result), Arc::clone(&labels))));
-        (result, labels)
+        self.screens = Some((
+            key,
+            (Arc::clone(&result), Arc::clone(&labels), Arc::clone(&game)),
+        ));
+        (result, labels, game)
     }
 
     /// `HudModel::hard_to_read` at the editor's screen; re-run only when the editor has laid out
@@ -111,6 +135,71 @@ impl Checks {
     pub fn hard_runs(&self) -> usize {
         self.hard_runs
     }
+}
+
+/// The visible parts `check` leaves out because the game's code draws them, not their file: a
+/// box per sample killfeed line, and the whole box of each other one.
+fn game_boxes(check: &ScreenCheck, model: &HudModel) -> Vec<GameBox> {
+    let layout = check.layout();
+    let sample = model.scene_rule().sample();
+    let chat = model.chat_sample(check.screen());
+    let by_code = |part: &Part| {
+        let class = part.class().unwrap_or_default();
+        GAME_DRAWN.iter().any(|c| c.eq_ignore_ascii_case(class))
+            || sample.game_filled(part.name()).is_some()
+            || chat.as_ref().is_some_and(|c| c.history() == part.key())
+    };
+    let drawn: HashSet<&PartKey> = check.drawn().iter().collect();
+    let mut boxes = killfeed_boxes(check, model);
+    boxes.extend(layout.boxes().iter().filter_map(|b| {
+        let part = model.part(b.key())?;
+        (b.hidden().is_none() && !drawn.contains(b.key()) && by_code(part)).then(|| GameBox {
+            key: b.key().clone(),
+            index: 0,
+            label: row_label(part).into(),
+            rect: Rect::new(b.x(), b.y(), b.wide(), b.tall()),
+        })
+    }));
+    boxes
+}
+
+/// The sample killfeed's lines on `check`'s shape. The part's own box spans most of the screen,
+/// so each line shows as wide as its names and icon, by a glyph's usual share of its font.
+fn killfeed_boxes(check: &ScreenCheck, model: &HudModel) -> Vec<GameBox> {
+    let screen = check.screen();
+    let key = PartKey::new(KILLFEED);
+    let (Some(notices), Some(b), Some(part)) = (
+        model.death_notices(screen),
+        check.layout().get(&key),
+        model.part(&key),
+    ) else {
+        return Vec::new();
+    };
+    let label: SharedString = row_label(part).into();
+    let font = (model.scheme().font(notices.font(), screen.tall()))
+        .map(|f| f.pixel_tall(screen.tall()) as f32);
+    (notices.lines().iter().enumerate())
+        .map(|(index, line)| {
+            let glyph = font.unwrap_or(line.tall() as f32 * 0.6) * 0.55;
+            let letters = line.killer().chars().count() + line.victim().chars().count();
+            let rest = notices
+                .margin()
+                .saturating_add(line.icon())
+                .saturating_mul(2);
+            let wide = ((letters as f32 * glyph) as i32).saturating_add(rest);
+            let wide = wide.clamp(0, b.wide().max(0));
+            let x = match notices.right_justify() {
+                true => b.x().saturating_add(b.wide() - wide),
+                false => b.x(),
+            };
+            GameBox {
+                key: key.clone(),
+                index,
+                label: label.clone(),
+                rect: Rect::new(x, b.y().saturating_add(line.y()), wide, line.tall()),
+            }
+        })
+        .collect()
 }
 
 /// Each flagged part once, in flag order, with its problems joined in plain words.

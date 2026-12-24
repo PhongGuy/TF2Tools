@@ -984,9 +984,9 @@ crosshairs_page:
     while_running: "已保存。TF2 正在运行，下次启动 TF2 时生效"
     skipped: "已在 TF2 中。%{skipped}"
     waiting: "已保存。找到 TF2 后即会写入"
-    removed: "已从 TF2 移除。下次更改时会重新写入"
+    removed: "已从 TF2 移除"
     failed: "无法保存到 TF2"
-    not_yet: "尚未写入 TF2。下次更改时会写入"
+    not_yet: "尚未写入 TF2"
     partly: "部分武器尚未写入 TF2。下次更改时会写入"
     own: "TF2 正在使用自带的准星"
   skip:
@@ -999,6 +999,8 @@ crosshairs_page:
   button:
     remove: "从 TF2 移除"
     removing: "正在移除…"
+    put_back: "放回 TF2"
+    putting_back: "正在放回…"
     import: "导入"
     importing: "正在导入…"
     edit: "编辑"
@@ -1032,7 +1034,7 @@ crosshairs_page:
     default: "默认"
     mixed: "混合"
     not_in_tf2: "不在 TF2 中"
-    legend_not_in_tf2: "尚未写入 TF2。在你下次更改前，TF2 会保留这些武器原来的准星"
+    legend_not_in_tf2: "尚未写入 TF2。在写入之前，TF2 会保留这些武器原来的准星"
   details:
     title:
       primary: "%{class} 主武器"
@@ -1050,10 +1052,15 @@ crosshairs_page:
     file_exists: "已存在名为 %{name} 的文件。请换一个名称。"
     exported: "PNG 已导出"
     uninstalled: "已从 TF2 移除准星"
+    put_back: "准星已放回 TF2"
     deleted: "已删除 %{name}"
     pick_first: "请先选择一个准星"
     everything: "%{name} 已应用到所有武器"
     class: "%{name} 已应用到%{class}的所有武器"
+    cell:
+      primary: "%{name} 已应用到%{class}的所有主武器"
+      secondary: "%{name} 已应用到%{class}的所有副武器"
+      melee: "%{name} 已应用到%{class}的所有近战武器"
     slot:
       primary: "%{name} 已应用到所有兵种的主武器"
       secondary: "%{name} 已应用到所有兵种的副武器"
@@ -1879,6 +1886,12 @@ hud_maker:
     meter: "计量条：%{name}"
     button: "%{class}，%{health} 生命值"
     tip: "预览所展示的游戏时刻"
+    group:
+      class: "兵种"
+      levels: "生命值和弹药"
+      weapon: "武器"
+      now: "当前状况"
+      settings: "地图和设置"
     switch:
       meter: "带计量条的武器"
       aiming: "瞄准一名玩家"
