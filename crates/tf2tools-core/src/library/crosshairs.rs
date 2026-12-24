@@ -356,7 +356,8 @@ impl Library {
             .read(|conn| {
                 let mut stmt = conn.prepare(
                     "SELECT id, folder_name, name, source_type, store_gb_id, created_at
-                     FROM library_crosshairs ORDER BY name",
+                     FROM library_crosshairs
+                     ORDER BY name COLLATE NOCASE, name, rowid",
                 )?;
                 stmt.query_map([], crosshair_from_row)?.collect()
             })
