@@ -39,8 +39,10 @@ const KEYS: [&str; 2] = ["serveme", "gamebanana"];
 enum Retry {
     /// Re-runs the GameBanana tab's failed query.
     Query,
-    /// Starts a maps sync, for a catalogue that is empty or whose sync failed.
+    /// Starts a maps sync again after one failed.
     Sync,
+    /// Starts the first maps sync, for a catalogue never loaded.
+    Load,
     /// Fetches serveme.tf's list again, the Refresh its empty line names.
     Refresh,
 }
@@ -413,7 +415,7 @@ impl MapsAll {
                 ..failed(message)
             };
         }
-        line(tr!("maps.all.not_synced"), Some(Retry::Sync))
+        line(tr!("widgets.store_error.not_loaded"), Some(Retry::Load))
     }
 
     /// The grid with serveme rows read from the page as the list lays out, and GameBanana
@@ -486,11 +488,12 @@ impl MapsAll {
                             .outline()
                             .label(match retry {
                                 Retry::Refresh => tr!("maps.button.refresh"),
+                                Retry::Load => tr!("widgets.store_error.load"),
                                 Retry::Query | Retry::Sync => tr!("widgets.store_error.retry"),
                             })
                             .on_click(move |_, _, cx| match retry {
                                 Retry::Query => gamebanana.update(cx, |tab, cx| tab.retry(cx)),
-                                Retry::Sync => start_maps_sync(cx),
+                                Retry::Sync | Retry::Load => start_maps_sync(cx),
                                 Retry::Refresh => {
                                     // A page already gone has no list left to refresh.
                                     let _ = page.update(cx, |page, cx| page.refresh(true, cx));

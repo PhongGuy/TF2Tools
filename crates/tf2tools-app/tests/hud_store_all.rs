@@ -240,14 +240,20 @@ fn card_chips_in_all_ask_for_their_own_source(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn an_unsynced_gamebanana_section_offers_a_sync_beside_the_curated_huds(cx: &mut TestAppContext) {
+fn a_gamebanana_list_never_loaded_offers_to_load_it_beside_the_curated_huds(
+    cx: &mut TestAppContext,
+) {
     let env = support::env();
     let server = support::StoreServer::start();
     let (win, _all) = open(cx, &env, &server, &[]);
     let (_hub, runs) = support::fake_hub(cx);
     assert_eq!(
         support::label_of(cx, win, ids::store_section_empty(STORE, "gamebanana")).as_deref(),
-        Some("Not synced yet")
+        Some("This list hasn't been loaded yet.")
+    );
+    assert_eq!(
+        support::label_of(cx, win, ids::store_section_retry(STORE, "gamebanana")).as_deref(),
+        Some("Load now")
     );
     assert!(support::present(
         cx,
@@ -268,6 +274,31 @@ fn an_unsynced_gamebanana_section_offers_a_sync_beside_the_curated_huds(cx: &mut
         win,
         ids::store_section_retry(STORE, "gamebanana")
     ));
+}
+
+#[gpui_kit::test]
+fn a_failed_gamebanana_load_says_why_and_offers_retry(cx: &mut TestAppContext) {
+    let env = support::env();
+    let server = support::StoreServer::start();
+    let (win, _all) = open(cx, &env, &server, &[]);
+    let (_hub, runs) = support::fake_hub(cx);
+    support::settle(cx, win);
+    support::click_id(cx, win, ids::store_section_retry(STORE, "gamebanana"));
+    let run = runs.recv_timeout(Duration::from_secs(5)).expect("the load");
+    run.finish(Err(support::offline_failure()));
+    let message = support::offline_failure().message.text().to_string();
+    support::wait_hub(cx, "the failure line", |cx| {
+        support::label_of(cx, win, ids::store_section_empty(STORE, "gamebanana"))
+            == Some(message.clone())
+    });
+    let retry = ids::store_section_retry(STORE, "gamebanana");
+    assert_eq!(
+        support::label_of(cx, win, retry.clone()).as_deref(),
+        Some("Retry")
+    );
+    support::click_id(cx, win, retry);
+    let again = runs.recv_timeout(Duration::from_secs(5)).expect("another");
+    assert_eq!(again.kind, GB);
 }
 
 #[gpui_kit::test]

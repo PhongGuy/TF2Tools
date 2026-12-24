@@ -108,7 +108,7 @@ fn all_shows_mastercomfig_then_gamebanana_with_counts(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn the_gamebanana_header_counts_synced_sections_until_all_five_are(cx: &mut TestAppContext) {
+fn the_gamebanana_header_stays_the_name_while_sections_are_missing(cx: &mut TestAppContext) {
     let (env, server) = (support::env(), support::StoreServer::start());
     let (win, _view) = open(cx, &env, &server, |env| {
         seed_gb_addons(env, &[(1, "textures", None, 1)]);
@@ -116,7 +116,7 @@ fn the_gamebanana_header_counts_synced_sections_until_all_five_are(cx: &mut Test
     });
     assert_eq!(
         support::label_of(cx, win, ids::store_section(STORE, "gamebanana")).as_deref(),
-        Some("GameBanana · 3 of 5 sections synced")
+        Some("GameBanana")
     );
 }
 
@@ -144,21 +144,27 @@ fn one_search_narrows_both_sections(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn an_unsynced_catalogue_offers_a_sync_beside_the_mastercomfig_add_ons(cx: &mut TestAppContext) {
+fn a_catalogue_never_loaded_offers_to_load_it_beside_the_mastercomfig_add_ons(
+    cx: &mut TestAppContext,
+) {
     let (env, server) = (support::env(), support::StoreServer::start());
     let (sync, runs) = fake_addons_sync(cx);
     let (win, _view) = open(cx, &env, &server, |_| {});
     assert_eq!(count(cx, win, "mastercomfig").as_deref(), Some("2"));
     assert_eq!(
         support::label_of(cx, win, ids::store_section_empty(STORE, "gamebanana")).as_deref(),
-        Some("Not synced yet")
+        Some("This list hasn't been loaded yet.")
+    );
+    assert_eq!(
+        support::label_of(cx, win, ids::store_section_retry(STORE, "gamebanana")).as_deref(),
+        Some("Load now")
     );
     support::click_id(cx, win, ids::store_section_retry(STORE, "gamebanana"));
     cx.run_until_parked();
     assert!(
         !runs
             .try_recv()
-            .expect("Retry starts the add-ons sync")
+            .expect("Load now starts the add-ons sync")
             .force
     );
     assert!(cx.update(|cx| sync.read(cx).is_running()));

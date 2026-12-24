@@ -387,14 +387,10 @@ addon_store:
     gamefiles: "Rechercher des fichiers de jeu..."
     items: "Rechercher des add-ons..."
   all:
-    sections_synced: "%{synced} sur %{total} sections synchronisées"
-    not_synced: "Pas encore synchronisé"
     search: "Rechercher des add-ons..."
 
 hud_store:
   added: "Ajouté le %{date}"
-  all:
-    not_synced: "Pas encore synchronisé"
   source:
     all: "Tout"
     curated: "Sélection"
@@ -724,8 +720,6 @@ maps:
   search: "Rechercher..."
   no_tf2: "Indiquez le dossier de TF2 dans les Paramètres pour télécharger des cartes."
   serveme_info: "Cartes communautaires hébergées par serveme.tf. Les téléchargements vont dans le dossier maps de TF2."
-  all:
-    not_synced: "Pas encore synchronisé"
   source:
     all: "Tout"
   sort:
@@ -1472,6 +1466,8 @@ widgets:
     count: "%{done} sur %{total} vérifiés"
   store_error:
     retry: "Réessayer"
+    load: "Charger maintenant"
+    not_loaded: "Cette liste n'a pas encore été chargée."
 
 hud_maker:
   animations:
