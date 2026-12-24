@@ -787,6 +787,10 @@ store_grid:
     huds: { one: "%{shown} von %{count} HUD", other: "%{shown} von %{count} HUDs" }
     sounds: { one: "%{shown} von %{count} Sound", other: "%{shown} von %{count} Sounds" }
     crosshairs: { one: "%{shown} von %{count} Fadenkreuz", other: "%{shown} von %{count} Fadenkreuzen" }
+  total:
+    huds: { one: "%{count} HUD", other: "%{count} HUDs" }
+    sounds: { one: "%{count} Sound", other: "%{count} Sounds" }
+    crosshairs: { one: "%{count} Fadenkreuz", other: "%{count} Fadenkreuze" }
   loading: "Wird geladen..."
   tag: "Tag: %{tag}"
   clear_tag: "Tag entfernen"

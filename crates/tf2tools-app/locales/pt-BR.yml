@@ -788,6 +788,10 @@ store_grid:
     huds: { one: "%{shown} de %{count} HUD", other: "%{shown} de %{count} HUDs" }
     sounds: { one: "%{shown} de %{count} som", other: "%{shown} de %{count} sons" }
     crosshairs: { one: "%{shown} de %{count} mira", other: "%{shown} de %{count} miras" }
+  total:
+    huds: { one: "%{count} HUD", other: "%{count} HUDs" }
+    sounds: { one: "%{count} som", other: "%{count} sons" }
+    crosshairs: { one: "%{count} mira", other: "%{count} miras" }
   loading: "Carregando..."
   tag: "Tag: %{tag}"
   clear_tag: "Limpar tag"

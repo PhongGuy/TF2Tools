@@ -182,10 +182,11 @@ pub fn plural_form(code: &str, n: u64) -> PluralForm {
     }
 }
 
-/// The text of plural `key` for count `n` in the current language, with `%{count}` filled.
+/// The text of plural `key` for count `n` in the current language, with `%{count}` filled and
+/// its thousands grouped.
 /// A missing form falls back to the key's `other` text, then to English.
 pub fn plural(key: &str, n: u64) -> SharedString {
-    counted_plural(key, n, &n.to_string(), &[])
+    counted_plural(key, n, &format::grouped(n), &[])
 }
 
 /// Plural `key` chosen by `n`, with `%{count}` filled by `count` (the caller's formatted
@@ -767,12 +768,15 @@ mod tests {
         "settings.storage.addons",
         "settings.storage.huds",
         "settings.storage.total",
+        "settings.sync.items.one",
         "sound_store.category.hitsounds",
         "sound_store.category.killsounds",
         "sounds.button.hit",
         "sounds.button.kill",
         "store_grid.tag",
         "store_grid.facet_chip",
+        "store_grid.total.huds.one",
+        "store_grid.total.huds.other",
         // A count sign, the same in every language.
         "activity_log.repeat.count",
     ];
@@ -909,6 +913,8 @@ mod tests {
         "sounds.button.hit",
         "sounds.button.kill",
         "store_grid.facet_chip",
+        "store_grid.total.huds.one",
+        "store_grid.total.huds.other",
         // A count sign, the same in every language.
         "activity_log.repeat.count",
     ];
@@ -1098,6 +1104,8 @@ mod tests {
         "maps.gb.show.installed",
         "huds.button.installed",
         "sounds.badge.installed",
+        "store_grid.total.huds.one",
+        "store_grid.total.huds.other",
         // A count sign, the same in every language.
         "activity_log.repeat.count",
     ];
@@ -1263,6 +1271,7 @@ mod tests {
         "sound_store.category.killsounds",
         "sounds.button.hit",
         "sounds.button.kill",
+        "store_grid.total.huds.one",
         // A count sign, the same in every language.
         "activity_log.repeat.count",
     ];

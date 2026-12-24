@@ -10,6 +10,7 @@ use tf2tools_core::{LogColumns, LogDetail, PlayerLine};
 
 use super::popover::class_hover;
 use super::{NUMBER, team_cell};
+use crate::i18n::format::grouped;
 use crate::ids;
 use crate::pages::logs_tf::LogsTfPage;
 use crate::pages::logs_tf::head::{Align, sortable};
@@ -193,11 +194,11 @@ fn player_columns(c: &LogColumns) -> Vec<Column> {
         (P::Kills, |p| p.kills().to_string()),
         (P::Assists, |p| p.assists().to_string()),
         (P::Deaths, |p| p.deaths().to_string()),
-        (P::Damage, |p| p.dmg().to_string()),
-        (P::DamagePerMin, |p| p.da_per_min().to_string()),
+        (P::Damage, |p| grouped(p.dmg().into())),
+        (P::DamagePerMin, |p| grouped(p.da_per_min().into())),
         (P::KaPerD, |p| one_decimal(p.kapd())),
         (P::KPerD, |p| one_decimal(p.kpd())),
-        (P::DamageTaken, |p| p.dt().to_string()),
+        (P::DamageTaken, |p| grouped(p.dt().into())),
         (P::DamageTakenPerMin, |p| floored(p.dt_per_min())),
         (P::Medkits, |p| p.medkits().to_string()),
         (P::Backstabs, |p| p.backstabs().to_string()),

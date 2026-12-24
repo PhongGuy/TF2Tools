@@ -22,6 +22,7 @@ use super::ring_slots::RingSlot;
 use super::route::Page;
 use super::sidebar::icon as nav_icon;
 use super::{HEADER_HEIGHT, Shell};
+use crate::i18n::format::grouped;
 use crate::i18n::tr;
 use crate::ids;
 use crate::logs_sync::{ring_fill, try_logs_sync};
@@ -358,10 +359,9 @@ fn ring_start_label(row: SyncRow) -> SharedString {
     }
 }
 
-// The counting sentence; the counts stay plain digits to match the logs.tf ring. Curated HUDs
-// never learns a total, so it keeps its count-less label.
+// The counting sentence. Curated HUDs never learns a total, so it keeps its count-less label.
 fn ring_count_label(row: SyncRow, done: u32, total: u32) -> SharedString {
-    let (done, total) = (done.to_string(), total.to_string());
+    let (done, total) = (grouped(done.into()), grouped(total.into()));
     match row {
         SyncRow::Store(StoreKind::Sounds) => {
             tr!("header.sync.progress.sounds", done = done, total = total)

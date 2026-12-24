@@ -14,6 +14,7 @@ use gpui_kit::{
     canvas, div, point, px,
 };
 
+use crate::i18n::format::grouped;
 use crate::ids;
 use crate::shell::route::Page;
 use crate::widgets::card_grid::{GRID_GAP, SHELL_CHROME_WIDTH, cell_width, columns_for_store};
@@ -832,7 +833,7 @@ fn header(store: Page, spec: &SectionSpec, first: bool, cx: &App) -> impl IntoEl
             (false, Some(total)) => row.child(labelled(
                 div().text_sm().text_color(muted),
                 ids::store_section_count(store, &spec.key),
-                total.to_string(),
+                grouped(total),
             )),
             (false, None) => row,
         });

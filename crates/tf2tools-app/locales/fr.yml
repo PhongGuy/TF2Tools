@@ -789,6 +789,10 @@ store_grid:
     huds: { one: "%{shown} sur %{count} HUD", other: "%{shown} sur %{count} HUD" }
     sounds: { one: "%{shown} sur %{count} son", other: "%{shown} sur %{count} sons" }
     crosshairs: { one: "%{shown} sur %{count} viseur", other: "%{shown} sur %{count} viseurs" }
+  total:
+    huds: { one: "%{count} HUD", other: "%{count} HUD" }
+    sounds: { one: "%{count} son", other: "%{count} sons" }
+    crosshairs: { one: "%{count} viseur", other: "%{count} viseurs" }
   loading: "Chargement..."
   tag: "Tag\u00A0: %{tag}"
   clear_tag: "Retirer le tag"

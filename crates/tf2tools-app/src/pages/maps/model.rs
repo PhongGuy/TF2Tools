@@ -5,6 +5,7 @@ use std::cmp::Reverse;
 use gpui_kit::SharedString;
 use tf2tools_core::{MapEntry, MapState};
 
+use crate::i18n::format::grouped_len;
 use crate::i18n::tr;
 
 /// One listed map as the page draws it.
@@ -94,14 +95,14 @@ pub fn last_played_label(last: Option<&str>) -> String {
     )
 }
 
-/// "1 map", "4368 maps", or "2 of 4368 maps" while a search hides some.
+/// "1 map", "4,368 maps", or "2 of 4,368 maps" while a search hides some.
 pub fn count_label(shown: usize, total: usize) -> String {
     let n = u64::try_from(total).unwrap_or(u64::MAX);
-    let count = total.to_string();
+    let count = grouped_len(total);
     if shown == total {
         crate::i18n::counted_plural("maps.count", n, &count, &[]).to_string()
     } else {
-        let shown = shown.to_string();
+        let shown = grouped_len(shown);
         let vars = [("shown", shown.as_str())];
         crate::i18n::counted_plural("maps.count_of", n, &count, &vars).to_string()
     }

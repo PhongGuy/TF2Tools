@@ -23,6 +23,7 @@ use gpui_kit::{
 use tf2tools_core::{LogEntry, LogLevel, LogQuery};
 
 use super::common::{YELLOW_500, badge_of};
+use crate::i18n::format::grouped_len;
 use crate::i18n::{self, Phrase, tr};
 use crate::ids;
 use crate::local_messages::{describe_log, internal, log_phrase};
@@ -570,7 +571,7 @@ fn details(
 // How many equal rows a card stands for, muted beside its action; hovering it tells when the
 // oldest of them was written.
 fn repeat_count(id: i64, count: usize, oldest: String, cx: &App) -> impl IntoElement {
-    let text = tr!("activity_log.repeat.count", count = count);
+    let text = tr!("activity_log.repeat.count", count = grouped_len(count));
     div()
         .id(ids::log_count(id))
         .aria_label(text.clone())

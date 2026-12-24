@@ -934,7 +934,7 @@ fn map_row(
                 .child(map.name.clone()),
         )
         .when(!shown_in.compact.get(), |row| {
-            row.child(cell(PLAYED_WIDTH, map.times_played.to_string()))
+            row.child(cell(PLAYED_WIDTH, i18n::format::grouped(map.times_played)))
                 .child(cell(
                     LAST_WIDTH,
                     last_played_label(map.last_played.as_deref()),

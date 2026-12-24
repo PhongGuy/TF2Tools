@@ -24,6 +24,7 @@ use gpui_kit::{
 
 use tf2tools_core::{BuiltinCrosshairs, CrosshairEntry, CrosshairFormat, CrosshairRef};
 
+use crate::i18n::format::grouped_len;
 use crate::i18n::tr;
 use crate::ids::{self, IdScope};
 use crate::previews::{CrosshairPreviews, Preview};
@@ -813,12 +814,20 @@ pub(crate) fn preview_image(preview: Preview, size: Pixels) -> Option<impl IntoE
 
 // The built-in group's heading and chip, with its count.
 fn builtin_label(count: usize) -> String {
-    tr!("widgets.crosshair_picker.builtin", count = count).to_string()
+    tr!(
+        "widgets.crosshair_picker.builtin",
+        count = grouped_len(count)
+    )
+    .to_string()
 }
 
 // The library group's heading and chip, with its count.
 fn library_label(count: usize) -> String {
-    tr!("widgets.crosshair_picker.library", count = count).to_string()
+    tr!(
+        "widgets.crosshair_picker.library",
+        count = grouped_len(count)
+    )
+    .to_string()
 }
 
 // A group header row, labelled with its text and count.

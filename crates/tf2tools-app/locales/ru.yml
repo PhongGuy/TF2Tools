@@ -762,6 +762,10 @@ store_grid:
     huds: { one: "%{shown} из %{count} HUD", few: "%{shown} из %{count} HUD", many: "%{shown} из %{count} HUD" }
     sounds: { one: "%{shown} из %{count} звука", few: "%{shown} из %{count} звуков", many: "%{shown} из %{count} звуков" }
     crosshairs: { one: "%{shown} из %{count} прицела", few: "%{shown} из %{count} прицелов", many: "%{shown} из %{count} прицелов" }
+  total:
+    huds: { one: "%{count} HUD", few: "%{count} HUD", many: "%{count} HUD" }
+    sounds: { one: "%{count} звук", few: "%{count} звука", many: "%{count} звуков" }
+    crosshairs: { one: "%{count} прицел", few: "%{count} прицела", many: "%{count} прицелов" }
   loading: "Загрузка..."
   tag: "Тег: %{tag}"
   clear_tag: "Сбросить тег"

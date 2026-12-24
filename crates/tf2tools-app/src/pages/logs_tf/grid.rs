@@ -17,6 +17,7 @@ use super::LogsTfPage;
 use super::head::{Align, sortable};
 use super::sort::{ClassSort, ClassStat, sort_classes};
 use super::text::{one_decimal, range_label, summary_text, time_played_text, whole};
+use crate::i18n::format::grouped;
 use crate::i18n::{names, tr};
 use crate::ids;
 use crate::services::Services;
@@ -252,7 +253,7 @@ fn class_row(
     let values: [Option<String>; 9] = if average.played() {
         [
             Some(time_played_text(average.seconds())),
-            Some(average.logs().to_string()),
+            Some(grouped(average.logs().into())),
             Some(one_decimal(average.kills_per_min())),
             Some(one_decimal(average.assists_per_min())),
             Some(one_decimal(average.deaths_per_min())),

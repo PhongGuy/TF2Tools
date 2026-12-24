@@ -148,7 +148,7 @@ fn hovering_a_class_icon_opens_its_card(cx: &mut TestAppContext) {
             ids::logstf_weapon(sid(ARIE), TfClass::Scout, "scattergun")
         )
         .as_deref(),
-        Some("scattergun 7 (100%) 3334 (86%) 56%")
+        Some("scattergun 7 (100%) 3,334 (86%) 56%")
     );
 }
 
@@ -400,7 +400,7 @@ fn a_medic_block_reads_like_logs_tf(cx: &mut TestAppContext) {
     let rahmed = sid(175_790_976);
     scroll_to_in_log(cx, &s, &page, 3, ids::logstf_medic(rahmed));
     let facts = [
-        ("Healing", "28170 (986/m)"),
+        ("Healing", "28,170 (986/m)"),
         ("Charges:medigun", "Medigun: 12 (100%)"),
         ("Drops", "0"),
         ("Avg time to build", "63 s"),
@@ -1178,7 +1178,7 @@ fn the_class_card_shows_the_games_weapon_names(cx: &mut TestAppContext) {
     open_scout_card(cx, &s, &page);
     assert_eq!(
         scout_scattergun(cx, &s).as_deref(),
-        Some("Scattergun 7 (100%) 3334 (86%) 56%")
+        Some("Scattergun 7 (100%) 3,334 (86%) 56%")
     );
 }
 
@@ -1194,13 +1194,13 @@ fn an_open_class_card_switches_to_game_names_when_they_load(cx: &mut TestAppCont
     open_scout_card(cx, &s, &page);
     assert_eq!(
         scout_scattergun(cx, &s).as_deref(),
-        Some("scattergun 7 (100%) 3334 (86%) 56%")
+        Some("scattergun 7 (100%) 3,334 (86%) 56%")
     );
     load_names(cx, &env, &names);
     support::settle(cx, s.win);
     assert_eq!(
         scout_scattergun(cx, &s).as_deref(),
-        Some("Scattergun 7 (100%) 3334 (86%) 56%"),
+        Some("Scattergun 7 (100%) 3,334 (86%) 56%"),
         "the open card re-renders with the game's name"
     );
 }
@@ -1228,7 +1228,7 @@ fn the_class_card_shows_a_kill_icon_where_the_game_has_one(cx: &mut TestAppConte
     );
     assert_eq!(
         scout_scattergun(cx, &s).as_deref(),
-        Some("scattergun 7 (100%) 3334 (86%) 56%"),
+        Some("scattergun 7 (100%) 3,334 (86%) 56%"),
         "the row's label is unchanged"
     );
     let pistol = ids::logstf_weapon(sid(ARIE), TfClass::Scout, "pistol_scout");

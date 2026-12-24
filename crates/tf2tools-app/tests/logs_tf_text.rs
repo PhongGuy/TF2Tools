@@ -243,7 +243,7 @@ fn the_ring_label_matches_the_store_rings() {
             total: 1000,
             left: Duration::ZERO
         })),
-        "Syncing logs.tf: 120 / 1000"
+        "Syncing logs.tf: 120 / 1,000"
     );
 }
 
@@ -508,7 +508,7 @@ fn open_log_whole_numbers_floor_like_logs_tf() {
     assert_eq!(floored(per_min_3319519(4540.0)), "153");
     assert_eq!(
         healing_text(32_039, per_min_3319519(32_039.0)),
-        "32039 (1086/m)"
+        "32,039 (1,086/m)"
     );
     assert_eq!(seconds_text(58.9167), "58 s");
     assert_eq!(seconds_text(35.7), "35 s");
@@ -533,7 +533,7 @@ fn the_list_ka_per_d_matches_the_players_table() {
 
 #[test]
 fn an_unknown_list_value_reads_as_a_dash() {
-    assert_eq!(known_text(Some(5964)), "5964");
+    assert_eq!(known_text(Some(5964)), "5,964");
     assert_eq!(known_text(None), "\u{2013}");
 }
 
@@ -578,7 +578,8 @@ fn round_lengths_pad_their_minutes_like_logs_tf() {
 #[test]
 fn medic_numbers_read_like_logs_tf() {
     use tf2tools_core::Medigun;
-    assert_eq!(healing_text(28_170, 986.11), "28170 (986/m)");
+    assert_eq!(healing_text(28_170, 986.11), "28,170 (986/m)");
+    assert_eq!(healing_text(28_170, 1_204.9), "28,170 (1,204/m)");
     assert_eq!(charge_text(&Medigun::MediGun, 12, 12), "Medigun: 12 (100%)");
     assert_eq!(
         charge_text(&Medigun::Kritzkrieg, 1, 4),

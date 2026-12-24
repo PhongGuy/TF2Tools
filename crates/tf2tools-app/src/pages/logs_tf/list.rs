@@ -19,6 +19,7 @@ use super::text::{
     log_unreadable, log_url, no_logs_text, per_min_text, profile_url,
 };
 use super::{LogsTfPage, detail};
+use crate::i18n::format::grouped;
 use crate::i18n::tr;
 use crate::ids;
 use crate::services::Services;
@@ -43,11 +44,11 @@ pub(crate) const LENGTH: Pixels = px(56.);
 const CLASSES: Pixels = px(84.);
 const CLASSES_NARROW: Pixels = px(40.);
 // The stat columns' widths in STAT_COLUMNS order, and tighter ones in smaller text for a
-// narrow window, so all eight stay on screen while the title gives way.
+// narrow window, so all eight stay on screen while the title gives way. DA and DT fit "12,345".
 const STATS: [f32; 8] = [28., 28., 28., 48., 40., 40., 48., 40.];
 // The four-letter titles are about 29 px wide, so their narrow columns keep a few pixels
 // over that: with the 2 px gap it is all that parts a title from the one before it.
-const STATS_NARROW: [f32; 8] = [16., 16., 16., 36., 34., 34., 36., 34.];
+const STATS_NARROW: [f32; 8] = [16., 16., 16., 40., 34., 34., 40., 34.];
 const STAT_GAP: Pixels = px(8.);
 const STAT_GAP_NARROW: Pixels = px(2.);
 pub(crate) const GAP: Pixels = px(16.);
@@ -58,10 +59,10 @@ const TITLE_MIN: Pixels = px(100.);
 // 448 px list.
 const GAP_NARROW: Pixels = px(8.);
 const TITLE_MIN_NARROW: Pixels = px(72.);
-// The row's padding on each side. A narrow row gives some of it up to pay for the wider
-// stat titles, so the title column keeps its width.
+// The row's padding on each side. A narrow row gives most of it up to pay for the wider
+// stat columns, so the title column keeps its width.
 const PAD: Pixels = px(12.);
-const PAD_NARROW: Pixels = px(8.);
+const PAD_NARROW: Pixels = px(4.);
 
 /// How the rows fit the list's width. A narrow window moves Map under the title first, then
 /// gives up Length, then moves Date under Map and tightens the gaps, title and stats.
@@ -411,7 +412,7 @@ fn stats(row: &LogRow, fit: Fit, cx: &App) -> impl Iterator<Item = AnyElement> {
         kills.to_string(),
         assists.to_string(),
         deaths.to_string(),
-        row.dmg().to_string(),
+        grouped(row.dmg().into()),
         per_min_text(Some(row.dmg()), row.length()),
         kapd_text(kills, assists, deaths),
         known_text(row.dt()),

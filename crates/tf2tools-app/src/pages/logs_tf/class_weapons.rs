@@ -10,6 +10,7 @@ use tf2tools_core::{ClassWeapons, LogsRange, TfClass, WeaponNames};
 
 use super::tables::{WeaponRow, class_weapon_rows};
 use super::text::{counting_text, no_weapons_text, weapons_title};
+use crate::i18n::format::grouped;
 use crate::i18n::tr;
 use crate::ids;
 use crate::kill_icons::{ICON_SLOT, KillIconImages, SLOT_GAP, icon_slot, weapon_icon};
@@ -19,8 +20,8 @@ use crate::widgets::scroll::sideways;
 // The name column keeps room for long logs.tf names; the rest fit their own title and years
 // of logs on one line: "123,456 (100%)" kills and "12,345,678 (100%)" damage.
 const NAME: Pixels = px(200.);
-const KILLS: Pixels = px(128.);
-const DAMAGE: Pixels = px(156.);
+const KILLS: Pixels = px(136.);
+const DAMAGE: Pixels = px(172.);
 const ACCURACY: Pixels = px(80.);
 // The block starts under the class name, past the row's padding and icon.
 const INDENT: Pixels = px(40.);
@@ -113,8 +114,8 @@ fn weapon_table(
         .child(cell(DAMAGE).child(tr!("logs_tf.weapons.damage")))
         .child(cell(ACCURACY).child(tr!("logs_tf.weapons.accuracy")));
     let rows = rows.into_iter().map(|(w, image)| {
-        let kills = format!("{} ({})", w.kills, w.kill_share);
-        let dmg = format!("{} ({})", w.dmg, w.dmg_share);
+        let kills = format!("{} ({})", grouped(w.kills.into()), w.kill_share);
+        let dmg = format!("{} ({})", grouped(w.dmg.into()), w.dmg_share);
         let label: SharedString = format!("{} {kills} {dmg} {}", w.name, w.accuracy).into();
         let icon =
             image.map(|image| weapon_icon(ids::logstf_class_weapon_icon(class, &w.raw), &image));

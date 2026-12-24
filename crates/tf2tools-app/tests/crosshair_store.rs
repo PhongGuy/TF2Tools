@@ -46,7 +46,7 @@ fn the_page_lists_crosshairs_most_liked_first_with_library_state(cx: &mut TestAp
     });
     assert_eq!(
         support::label_of(cx, win, ids::STORE_COUNT).as_deref(),
-        Some("3 of 3 crosshairs")
+        Some("3 crosshairs")
     );
     let order: Vec<StoreItemId> = cx.update(|cx| {
         page.read(cx)
@@ -526,7 +526,7 @@ fn clearing_the_search_brings_every_crosshair_back(cx: &mut TestAppContext) {
     assert_eq!(shown_ids(cx, &page), [gb(3), gb(2), gb(1)]);
     assert_eq!(
         support::label_of(cx, win, ids::STORE_COUNT).as_deref(),
-        Some("3 of 3 crosshairs")
+        Some("3 crosshairs")
     );
 }
 

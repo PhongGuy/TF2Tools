@@ -124,7 +124,7 @@ pub fn logs_tf_busy() -> SharedString {
 
 /// A count with thousands separators in the player's language: "4,812".
 pub fn count_text(n: usize) -> String {
-    format::grouped(u64::try_from(n).unwrap_or(u64::MAX))
+    format::grouped_len(n)
 }
 
 /// The progress line while a sync reads the player's list: "Finding logs: 2,000 of 4,812".
@@ -159,9 +159,12 @@ pub fn progress_text(done: usize, total: usize, left: Duration) -> String {
 /// plain "Syncing logs.tf..." while the list is still read.
 pub fn ring_label(progress: Option<SyncProgress>) -> String {
     match progress {
-        Some(SyncProgress::Downloading { done, total, .. }) => {
-            tr!("logs_tf.ring.progress", done = done, total = total).to_string()
-        }
+        Some(SyncProgress::Downloading { done, total, .. }) => tr!(
+            "logs_tf.ring.progress",
+            done = count_text(done),
+            total = count_text(total)
+        )
+        .to_string(),
         _ => tr!("logs_tf.ring.listing").to_string(),
     }
 }
@@ -379,7 +382,8 @@ fn half_up(value: f64) -> String {
 
 /// A rate as a whole number, rounded to nearest, for the app's own numbers: "136".
 pub fn whole(value: f64) -> String {
-    format!("{value:.0}")
+    let rounded = format!("{value:.0}");
+    rounded.parse().map_or(rounded, format::grouped)
 }
 
 /// What a log row shows for a value it does not have.
@@ -390,7 +394,7 @@ pub const UNKNOWN: &str = "\u{2013}";
 pub fn per_min_text(n: Option<u32>, length: Option<u32>) -> String {
     // Whole-number math, as core's per-minute rates, so an exact answer never floors one less.
     match (n, length.filter(|&length| length > 0)) {
-        (Some(n), Some(length)) => (u64::from(n) * 60 / u64::from(length)).to_string(),
+        (Some(n), Some(length)) => format::grouped(u64::from(n) * 60 / u64::from(length)),
         _ => UNKNOWN.to_owned(),
     }
 }
@@ -402,13 +406,13 @@ pub fn kapd_text(kills: u32, assists: u32, deaths: u32) -> String {
 
 /// A count a log row may not have: the number, or a dash.
 pub fn known_text(n: Option<u32>) -> String {
-    n.map_or_else(|| UNKNOWN.to_owned(), |n| n.to_string())
+    n.map_or_else(|| UNKNOWN.to_owned(), |n| format::grouped(n.into()))
 }
 
 /// A number logs.tf shows whole, cut down as logs.tf does: 154.9 reads "154". These counts
 /// are never negative, so anything below zero, -0.0 included, reads "0".
 pub fn floored(value: f64) -> String {
-    floor_whole(value).to_string()
+    format::grouped(floor_whole(value))
 }
 
 // The cast saturates, so a negative or NaN value lands on 0 rather than printing "-0".
@@ -494,7 +498,11 @@ pub fn weapons_title(class: TfClass, range: LogsRange, logs: u32) -> String {
 
 /// The class weapons block's note while older logs still wait for their weapons counted.
 pub fn counting_text(left: u32) -> String {
-    tr!("logs_tf.weapons.counting", left = left).to_string()
+    tr!(
+        "logs_tf.weapons.counting",
+        left = format::grouped(left.into())
+    )
+    .to_string()
 }
 
 /// The log list's line when logs.tf has no logs for the active player.
@@ -611,9 +619,9 @@ pub fn medigun_name(medigun: &Medigun) -> &str {
     }
 }
 
-/// A Medic's healing with its rate per minute: "28170 (986/m)".
+/// A Medic's healing with its rate per minute: "28,170 (986/m)".
 pub fn healing_text(heal: u32, per_min: f64) -> String {
-    format!("{heal} ({}/m)", floored(per_min))
+    format!("{} ({}/m)", format::grouped(heal.into()), floored(per_min))
 }
 
 /// One medigun's charges and their share of all `total`: "Medigun: 12 (100%)".

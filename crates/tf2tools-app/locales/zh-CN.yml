@@ -786,6 +786,10 @@ store_grid:
     huds: { other: "%{shown} / %{count} 个 HUD" }
     sounds: { other: "%{shown} / %{count} 个音效" }
     crosshairs: { other: "%{shown} / %{count} 个准星" }
+  total:
+    huds: { other: "%{count} 个 HUD" }
+    sounds: { other: "%{count} 个音效" }
+    crosshairs: { other: "%{count} 个准星" }
   loading: "正在加载…"
   tag: "标签：%{tag}"
   clear_tag: "清除标签"

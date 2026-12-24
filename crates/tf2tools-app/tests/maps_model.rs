@@ -90,9 +90,9 @@ fn the_sort_menu_lists_every_sort_once() {
 fn row_texts_read_as_plain_words() {
     assert_eq!(last_played_label(None), "Never");
     assert_eq!(last_played_label(Some("2026-11-01")), "2026-11-01");
-    assert_eq!(count_label(4368, 4368), "4368 maps");
+    assert_eq!(count_label(4368, 4368), "4,368 maps");
     assert_eq!(count_label(1, 1), "1 map");
-    assert_eq!(count_label(2, 4368), "2 of 4368 maps");
+    assert_eq!(count_label(2, 4368), "2 of 4,368 maps");
 }
 
 #[test]

@@ -1498,7 +1498,10 @@ fn map_texts_read_in_russian() {
         total: 6802,
         part: None,
     };
-    assert_eq!(banner_count(tick).as_deref(), Some("Проверено 50 из 6802"));
+    assert_eq!(
+        banner_count(tick).as_deref(),
+        Some("Проверено 50 из 6\u{a0}802")
+    );
     assert_eq!(
         texts(&Confirm::remove_map("cp_alpha"))[..3],
         [

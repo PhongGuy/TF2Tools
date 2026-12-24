@@ -13,6 +13,7 @@ use gpui_kit::{
 use tf2tools_core::{LogDetail, RoundLine, SteamId, Team};
 
 use super::{NUMBER, team_cell, team_colour};
+use crate::i18n::format::grouped;
 use crate::i18n::tr;
 use crate::ids;
 use crate::pages::logs_tf::LogsTfPage;
@@ -179,7 +180,7 @@ fn round_row(
                 .id(ids::logstf_round_cell(log, n, title))
                 .test_support()
                 .text_right()
-                .child(read(round).to_string())
+                .child(grouped(read(round).into()))
         }))
         .child(midfight)
         .child(
@@ -237,7 +238,7 @@ fn round_panel(
             let in_log = log_name(p.steam_id());
             let row = line().id(ids::logstf_round_player(log, n, p.steam_id()));
             super::player_row(row, tracked.is(p.steam_id()), cx)
-                .aria_label(format!("{name} {} {}", p.kills(), p.dmg()))
+                .aria_label(format!("{name} {} {}", p.kills(), grouped(p.dmg().into())))
                 .test_support()
                 .child(team_cell(p.team(), cx).w(TEAM))
                 .child(super::name_cell(
@@ -248,7 +249,7 @@ fn round_panel(
                     &format!("round:{log}:{n}"),
                 ))
                 .child(round_number(p.kills().to_string()))
-                .child(round_number(p.dmg().to_string()))
+                .child(round_number(grouped(p.dmg().into())))
         }));
     let events = v_flex()
         .child(

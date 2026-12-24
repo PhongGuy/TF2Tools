@@ -614,7 +614,7 @@ fn a_store_sync_failure_follows_a_language_switch(cx: &mut TestAppContext) {
     let shown = status(cx);
     assert!(
         shown.ends_with(
-            ". Ошибка синхронизации: Не удалось подключиться к GameBanana. Проверьте подключение к интернету и попробуйте снова."
+            ". Ошибка обновления: Не удалось подключиться к GameBanana. Проверьте подключение к интернету и попробуйте снова."
         ),
         "{shown}"
     );

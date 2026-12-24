@@ -46,7 +46,7 @@ fn the_banner_shows_only_while_the_maps_sync_runs(cx: &mut TestAppContext) {
     );
     assert_eq!(
         support::label_of(cx, s.win, ids::SYNC_BANNER_COUNT).as_deref(),
-        Some("50 of 6802 checked")
+        Some("50 of 6,802 checked")
     );
     support::assert_banner_over_search(cx, s.win, ids::MAPS_GB_SEARCH);
     run.finish(Ok(DONE));

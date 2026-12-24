@@ -115,7 +115,7 @@ fn the_tab_lists_the_store_with_library_state(cx: &mut TestAppContext) {
     assert!(support::present(cx, win, ids::store_card(GB, &gb(7))));
     assert_eq!(
         support::label_of(cx, win, ids::STORE_COUNT).as_deref(),
-        Some("2 of 2 HUDs")
+        Some("2 HUDs")
     );
     assert_eq!(
         support::label_of(cx, win, ids::store_download(GB, &gb(7))).as_deref(),

@@ -11,6 +11,7 @@ use tf2tools_core::{LogDetail, LogRow, Team, TeamTotals};
 use super::super::list::open_link;
 use super::super::text::{date_text, duration_text};
 use super::team_cell;
+use crate::i18n::format::grouped;
 use crate::i18n::tr;
 use crate::ids;
 use crate::theme::team_fill;
@@ -146,7 +147,7 @@ pub(super) fn team_table(log: &LogDetail, cx: &App) -> Div {
             .border_color(cx.theme().border)
             .child(team_cell(team, cx).w(px(TEAM)))
             .children(COLUMNS.map(|(title, _, width, read)| {
-                let value = read(totals).to_string();
+                let value = grouped(read(totals).into());
                 labelled(cell(width), ids::logstf_team_cell(team, title), value)
             }))
     };
