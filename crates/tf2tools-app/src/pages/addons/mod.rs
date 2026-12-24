@@ -31,7 +31,7 @@ use crate::i18n::tr;
 use crate::ids;
 use crate::library_events::{LibraryChanged, LibraryEvents};
 use crate::local_messages::{describe_library, describe_tf2_install};
-use crate::pages::common::{badge_of, card_frame, no_tf2_warning};
+use crate::pages::common::{badge_of, card_frame, no_tf2_warning, trash_icon};
 use crate::pages::graphics::jobs;
 use crate::pages::profiles::probe::Tf2Probe;
 use crate::services::{OpError, Services, Tf2State, require_tf2, run_blocking, tf2_state};
@@ -681,10 +681,9 @@ fn addon_card(
     window: &Window,
     cx: &mut Context<AddonsPage>,
 ) -> AnyElement {
-    let (danger, primary, muted, theme_fg, border) = {
+    let (primary, muted, theme_fg, border) = {
         let theme = cx.theme();
         (
-            theme.danger,
             theme.primary,
             theme.muted_foreground,
             theme.foreground,
@@ -775,7 +774,7 @@ fn addon_card(
                 }
                 AddonAction::Delete => Button::new(ids::addon_delete(name))
                     .ghost()
-                    .icon(Icon::new(IconName::Trash).text_color(danger))
+                    .icon(trash_icon(disabled(action), cx))
                     .named(tr!("addons.button.delete"))
                     .disabled(disabled(action))
                     .on_click(on(action))

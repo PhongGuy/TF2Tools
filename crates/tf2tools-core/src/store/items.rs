@@ -515,7 +515,7 @@ fn read_curated(
 ) -> rusqlite::Result<Vec<StoreItem>> {
     let mut stmt = conn.prepare(&format!(
         "SELECT hud_id, name, author, repo, hash, data_json, fetched_at
-         FROM store_huds{} ORDER BY name",
+         FROM store_huds{} ORDER BY name COLLATE NOCASE, name, hud_id",
         key_filter("hud_id", hud_id.is_some())
     ))?;
     let rows = stmt.query_map(params_from_iter(hud_id), |r| {

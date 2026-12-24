@@ -8,7 +8,7 @@ use gpui_kit::{
     size,
 };
 use support::scroll::bounds;
-use tf2tools_app::audio::player::{NowPlaying, PLAYER_CLEARANCE};
+use tf2tools_app::audio::player::{NowPlaying, PLAYER_CLEARANCE, PLAYING_TOP};
 use tf2tools_app::ids;
 use tf2tools_app::pages::sounds::SoundsPage;
 use tf2tools_app::services::Tf2State;
@@ -308,4 +308,77 @@ fn a_sound_started_at_the_top_of_the_list_leaves_the_page_where_it_is(cx: &mut T
     play(cx, &s, &page);
     support::settle(cx, s.win);
     assert_eq!(scroll.offset().y, px(0.));
+}
+
+/// Where the lowest card drawn ends.
+fn last_row_bottom(
+    cx: &mut TestAppContext,
+    s: &support::ShellWindow,
+    cards: &[ElementId],
+) -> Pixels {
+    let bottoms = drawn(cx, s, cards).into_iter().map(|b| b.bottom());
+    bottoms.fold(px(0.), Pixels::max)
+}
+
+// Five sounds fit 1280x800 with their last row above the player, so Play leaves every card
+// under the pointer it was under.
+#[gpui_kit::test]
+fn a_sound_started_clear_of_the_player_leaves_the_page_where_it_is(cx: &mut TestAppContext) {
+    let env = support::env();
+    let s = support::shell_window(cx, &env, Tf2State::Found(tf2(&env)));
+    let cards = seed_many(&s, &env, 5);
+    resize(cx, &s, 1280., 800.);
+    let page = open_sounds(cx, &s);
+    let scroll = page_scroll(cx, &page);
+    // The room for the player must outgrow the window, while the last row stays clear of it.
+    let last = last_row_bottom(cx, &s, &cards);
+    resize(cx, &s, 1280., f32::from(last) + 110.);
+    assert_eq!(scroll.max_offset().y, px(0.), "every row fits");
+    let before = drawn(cx, &s, &cards);
+    play(cx, &s, &page);
+    support::settle(cx, s.win);
+    assert!(scroll.max_offset().y > px(0.), "the page grew");
+    assert!(last <= bounds(cx, s.win, ids::SOUND_PLAYER).top());
+    assert_eq!(drawn(cx, &s, &cards), before, "the cards moved");
+}
+
+// Every row fits, but the last ends where the player floats: it still comes clear.
+#[gpui_kit::test]
+fn a_last_row_that_fits_under_the_player_is_brought_clear(cx: &mut TestAppContext) {
+    let env = support::env();
+    let s = support::shell_window(cx, &env, Tf2State::Found(tf2(&env)));
+    let cards = seed_many(&s, &env, 5);
+    resize(cx, &s, 1280., 800.);
+    let page = open_sounds(cx, &s);
+    let scroll = page_scroll(cx, &page);
+    let last = last_row_bottom(cx, &s, &cards);
+    resize(cx, &s, 1280., f32::from(last) + 70.);
+    assert_eq!(scroll.max_offset().y, px(0.), "every row fits");
+    play(cx, &s, &page);
+    support::settle(cx, s.win);
+    let player = bounds(cx, s.win, ids::SOUND_PLAYER);
+    let page = bounds(cx, s.win, ids::page(Page::Sounds));
+    assert_eq!(page.bottom() - player.top(), PLAYING_TOP);
+    let last = last_row_bottom(cx, &s, &cards);
+    assert!(
+        last > px(0.) && last <= player.top(),
+        "the last row ends at {last:?}, under the player {player:?}"
+    );
+}
+
+// Near the end is not at it: the player was not reading the last row, so nothing moves.
+#[gpui_kit::test]
+fn a_sound_started_short_of_the_end_leaves_the_page_where_it_is(cx: &mut TestAppContext) {
+    let env = support::env();
+    let s = support::shell_window(cx, &env, Tf2State::Found(tf2(&env)));
+    seed_many(&s, &env, 12);
+    resize(cx, &s, 900., 600.);
+    let page = open_sounds(cx, &s);
+    let scroll = page_scroll(cx, &page);
+    let short = point(px(0.), px(60.) - scroll.max_offset().y);
+    scroll.set_offset(short);
+    support::settle(cx, s.win);
+    play(cx, &s, &page);
+    support::settle(cx, s.win);
+    assert_eq!(scroll.offset(), short);
 }
