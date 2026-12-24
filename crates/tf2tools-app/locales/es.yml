@@ -1094,6 +1094,9 @@ confirm:
   reset_crosshairs:
     title: "¿Restablecer todas las miras?"
     body: { one: "%{count} arma vuelve a la mira predeterminada. Tu biblioteca conserva todas las miras.", other: "%{count} armas vuelven a la mira predeterminada. Tu biblioteca conserva todas las miras." }
+  reset_graphics:
+    title: "¿Restablecer todos los cambios?"
+    body: { one: "%{count} cambio vuelve al preajuste %{preset}.", other: "%{count} cambios vuelven al preajuste %{preset}." }
   remove: "Quitar"
   delete_addon:
     title: "¿Eliminar %{name}?"

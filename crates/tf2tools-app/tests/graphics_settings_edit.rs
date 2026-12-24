@@ -106,6 +106,7 @@ fn reset_and_reset_all_go_back_to_the_preset(cx: &mut TestAppContext) {
     assert_eq!(shown(cx, &page, "fpscap"), Some(value("400")));
     scroll_to_top(cx, &s);
     support::click_id(cx, s.win, ids::GRAPHICS_RESET_ALL);
+    support::click_id(cx, s.win, ids::CONFIRM_OK);
     support::wait_real(cx, "the reset all", |cx| {
         cx.update(|cx| {
             page.read(cx)

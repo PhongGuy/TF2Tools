@@ -1094,6 +1094,9 @@ confirm:
   reset_crosshairs:
     title: "Alle Fadenkreuze zurücksetzen?"
     body: { one: "%{count} Waffe bekommt wieder das Standard-Fadenkreuz. Deine Bibliothek behält jedes Fadenkreuz.", other: "%{count} Waffen bekommen wieder das Standard-Fadenkreuz. Deine Bibliothek behält jedes Fadenkreuz." }
+  reset_graphics:
+    title: "Alle Änderungen zurücksetzen?"
+    body: { one: "%{count} Änderung wird auf die Voreinstellung %{preset} zurückgesetzt.", other: "%{count} Änderungen werden auf die Voreinstellung %{preset} zurückgesetzt." }
   remove: "Entfernen"
   delete_addon:
     title: "%{name} löschen?"

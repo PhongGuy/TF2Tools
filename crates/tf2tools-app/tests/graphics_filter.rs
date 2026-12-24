@@ -235,6 +235,7 @@ fn every_settings_list_control_has_a_stable_id(cx: &mut TestAppContext) {
     reveal(cx, &s, ids::GRAPHICS_SHOW_ALL.into());
     support::click_id(cx, s.win, ids::GRAPHICS_SHOW_ALL);
     support::click_id(cx, s.win, ids::GRAPHICS_RESET_ALL);
+    support::click_id(cx, s.win, ids::CONFIRM_OK);
     support::wait_real(cx, "the reset all", |cx| {
         saved(cx, &page, "fpscap").is_none()
     });

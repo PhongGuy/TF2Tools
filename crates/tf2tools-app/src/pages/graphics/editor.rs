@@ -29,6 +29,7 @@ use crate::i18n::{self, counted_plural, tr};
 use crate::ids::{self, IdScope};
 use crate::pages::common::card_frame;
 use crate::remote_images::{ImageKey, RemoteImages};
+use crate::shell::confirm::{Confirm, confirm};
 use crate::widgets::Named as _;
 
 // The chip strip's height with one row of 28 px chips. The empty strip reserves it, so the first
@@ -445,6 +446,26 @@ impl GraphicsChoicesEditor {
         }
     }
 
+    // Asks first, since it drops every change at once; a dialog closed unanswered counts as no.
+    // The answer applies only to the choices the question counted.
+    fn reset_all(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let asked = self.choices.clone();
+        let count = self.built.changes().len();
+        let question = Confirm::reset_graphics(count, &preset_label(asked.preset()));
+        let answer = confirm(question, window, cx);
+        cx.spawn(async move |editor, cx| {
+            if !answer.recv().await.unwrap_or(false) {
+                return;
+            }
+            let _ = editor.update(cx, |editor, cx| {
+                if editor.choices == asked {
+                    editor.propose(|c, _| c.clear(), cx);
+                }
+            });
+        })
+        .detach();
+    }
+
     /// The changes from the preset as chips with an undo each, and Reset all; a dashed "as is"
     /// strip when there are none. Without a catalog the chips only name the saved values. A strip
     /// narrower than `STACK_BELOW` puts the title and Reset all on a line above the chips.
@@ -597,7 +618,7 @@ impl GraphicsChoicesEditor {
                 .small()
                 .label(tr!("graphics.changes.reset_all"))
                 .disabled(self.disabled)
-                .on_click(cx.listener(|editor, _, _, cx| editor.propose(|c, _| c.clear(), cx)))
+                .on_click(cx.listener(|editor, _, window, cx| editor.reset_all(window, cx)))
         });
         let title = div().mr_1().font_weight(FontWeight::SEMIBOLD).child(title);
         let strip = card_frame(cx)

@@ -1071,6 +1071,9 @@ confirm:
   reset_crosshairs:
     title: "Reset all crosshairs?"
     body: { one: "%{count} weapon goes back to the default crosshair. Your library keeps every crosshair.", other: "%{count} weapons go back to the default crosshair. Your library keeps every crosshair." }
+  reset_graphics:
+    title: "Reset all changes?"
+    body: { one: "%{count} change goes back to the %{preset} preset.", other: "%{count} changes go back to the %{preset} preset." }
   remove: "Remove"
   delete_addon:
     title: "Delete %{name}?"

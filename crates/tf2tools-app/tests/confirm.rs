@@ -272,6 +272,7 @@ fn only_confirms_that_lose_something_are_destructive() {
         Confirm::delete_sound("boop"),
         Confirm::delete_crosshair("dot", 2, true),
         Confirm::reset_crosshairs(3),
+        Confirm::reset_graphics(2, "High"),
         Confirm::delete_snapshot("snap"),
         Confirm::reset_all_options(),
         Confirm::clear_logs(),

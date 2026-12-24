@@ -1093,6 +1093,9 @@ confirm:
   reset_crosshairs:
     title: "重置所有准星？"
     body: { other: "%{count} 把武器将恢复为默认准星。你的库会保留所有准星。" }
+  reset_graphics:
+    title: "重置所有更改？"
+    body: { other: "%{count} 处更改将恢复为 %{preset} 预设。" }
   remove: "移除"
   delete_addon:
     title: "删除 %{name}？"

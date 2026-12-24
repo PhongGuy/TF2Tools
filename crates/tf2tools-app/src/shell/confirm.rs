@@ -8,7 +8,7 @@ use gpui_kit::{
     StatefulInteractiveElement as _, Styled as _, TestSupportExt as _, Window, div,
 };
 
-use crate::i18n::{plural, tr};
+use crate::i18n::{counted_plural, plural, tr};
 use crate::ids;
 use crate::widgets::dialog_frame::{DIALOG_WIDTH, DialogFrame};
 
@@ -143,6 +143,23 @@ impl Confirm {
                 u64::try_from(weapons).unwrap_or(u64::MAX),
             ),
             confirm_label: tr!("crosshairs_page.button.reset_all"),
+            cancel_label: tr!("confirm.cancel"),
+            destructive: true,
+        }
+    }
+
+    /// The prompt before Graphics' Reset all, naming how many changes go back to `preset`.
+    pub fn reset_graphics(changes: usize, preset: &str) -> Self {
+        let n = u64::try_from(changes).unwrap_or(u64::MAX);
+        Self {
+            title: tr!("confirm.reset_graphics.title"),
+            description: counted_plural(
+                "confirm.reset_graphics.body",
+                n,
+                &n.to_string(),
+                &[("preset", preset)],
+            ),
+            confirm_label: tr!("graphics.changes.reset_all"),
             cancel_label: tr!("confirm.cancel"),
             destructive: true,
         }

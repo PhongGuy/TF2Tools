@@ -1096,6 +1096,9 @@ confirm:
   reset_crosshairs:
     title: "Réinitialiser tous les viseurs\u00A0?"
     body: { one: "%{count} arme reprend le viseur par défaut. Votre bibliothèque garde tous les viseurs.", other: "%{count} armes reprennent le viseur par défaut. Votre bibliothèque garde tous les viseurs." }
+  reset_graphics:
+    title: "Réinitialiser toutes les modifications\u00A0?"
+    body: { one: "%{count} modification revient au préréglage %{preset}.", other: "%{count} modifications reviennent au préréglage %{preset}." }
   remove: "Retirer"
   delete_addon:
     title: "Supprimer %{name}\u00A0?"
