@@ -1055,6 +1055,10 @@ crosshairs_page:
     pick_first: "Wähle zuerst ein Fadenkreuz"
     everything: "%{name} ist jetzt auf jeder Waffe"
     class: "%{name} ist jetzt auf allen Waffen von %{class}"
+    cell:
+      primary: "%{name} ist jetzt auf allen Primärwaffen von %{class}"
+      secondary: "%{name} ist jetzt auf allen Sekundärwaffen von %{class}"
+      melee: "%{name} ist jetzt auf allen Nahkampfwaffen von %{class}"
     slot:
       primary: "%{name} ist jetzt auf den Primärwaffen jeder Klasse"
       secondary: "%{name} ist jetzt auf den Sekundärwaffen jeder Klasse"

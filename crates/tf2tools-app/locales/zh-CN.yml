@@ -1054,6 +1054,10 @@ crosshairs_page:
     pick_first: "请先选择一个准星"
     everything: "%{name} 已应用到所有武器"
     class: "%{name} 已应用到%{class}的所有武器"
+    cell:
+      primary: "%{name} 已应用到%{class}的所有主武器"
+      secondary: "%{name} 已应用到%{class}的所有副武器"
+      melee: "%{name} 已应用到%{class}的所有近战武器"
     slot:
       primary: "%{name} 已应用到所有兵种的主武器"
       secondary: "%{name} 已应用到所有兵种的副武器"

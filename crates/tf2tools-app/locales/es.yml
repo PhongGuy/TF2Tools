@@ -1055,6 +1055,10 @@ crosshairs_page:
     pick_first: "Elige una mira primero"
     everything: "%{name} está ahora en todas las armas"
     class: "%{name} está ahora en todas las armas de %{class}"
+    cell:
+      primary: "%{name} está ahora en todas las armas principales de %{class}"
+      secondary: "%{name} está ahora en todas las armas secundarias de %{class}"
+      melee: "%{name} está ahora en todas las armas cuerpo a cuerpo de %{class}"
     slot:
       primary: "%{name} está ahora en las armas principales de todas las clases"
       secondary: "%{name} está ahora en las armas secundarias de todas las clases"

@@ -1032,6 +1032,10 @@ crosshairs_page:
     pick_first: "Pick a crosshair first"
     everything: "%{name} is now on every weapon"
     class: "%{name} is now on all %{class} weapons"
+    cell:
+      primary: "%{name} is now on all %{class} primary weapons"
+      secondary: "%{name} is now on all %{class} secondary weapons"
+      melee: "%{name} is now on all %{class} melee weapons"
     slot:
       primary: "%{name} is now on every class's primary weapons"
       secondary: "%{name} is now on every class's secondary weapons"

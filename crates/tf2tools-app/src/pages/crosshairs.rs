@@ -39,7 +39,7 @@ use crate::i18n::names::{class_name, slot_name};
 use crate::i18n::{plural, tr};
 use crate::ids::{self, IdScope};
 use crate::library_events::{LibraryChanged, LibraryEvents};
-use crate::loadout::{BoardTarget, Loadout, SLOTS};
+use crate::loadout::{BoardTarget, CellState, Loadout, SLOTS};
 use crate::local_messages::{
     describe_crosshair_import, describe_library, describe_png_write, describe_tf2_install,
 };
@@ -76,11 +76,37 @@ fn export_failed() -> SharedString {
     tr!("messages.action.export_png")
 }
 
-/// The success toast for giving `name` to every weapon a header covers, or None for a
-/// single cell, which offers no Undo.
-fn assigned_title(target: BoardTarget, name: String) -> Option<SharedString> {
-    Some(match target {
-        BoardTarget::Cell(..) => return None,
+/// The success toast for giving `name` to every weapon `target` covers.
+fn assigned_title(target: BoardTarget, name: String) -> SharedString {
+    match target {
+        BoardTarget::Cell(class, slot) => {
+            let class = class_name(class);
+            match slot {
+                WeaponSlot::Primary => {
+                    tr!(
+                        "crosshairs_page.toast.cell.primary",
+                        name = name,
+                        class = class
+                    )
+                }
+                WeaponSlot::Secondary => {
+                    tr!(
+                        "crosshairs_page.toast.cell.secondary",
+                        name = name,
+                        class = class
+                    )
+                }
+                WeaponSlot::Melee => {
+                    tr!(
+                        "crosshairs_page.toast.cell.melee",
+                        name = name,
+                        class = class
+                    )
+                }
+                // The board has no other slot, so the class alone is close enough.
+                _ => tr!("crosshairs_page.toast.class", name = name, class = class),
+            }
+        }
         BoardTarget::Class(class) => {
             tr!(
                 "crosshairs_page.toast.class",
@@ -105,8 +131,12 @@ fn assigned_title(target: BoardTarget, name: String) -> Option<SharedString> {
             )
         }
         BoardTarget::Everything => tr!("crosshairs_page.toast.everything", name = name),
-    })
+    }
 }
+
+/// What an assign's Undo needs: the target it changed, the board before it and the title of
+/// its success toast.
+type Undoable = (BoardTarget, Vec<Assignment>, SharedString);
 
 /// The action in flight: its button spins and the other mutating controls disable.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -188,9 +218,8 @@ pub struct CrosshairsPage {
     scroll: ScrollHandle,
     /// Whether files from the desktop are dragged over the page, to show the drop target.
     file_drop: FileDrop,
-    /// The board before the header assign in flight and the title of its success toast,
-    /// which offers to put that board back.
-    undo: Option<(Vec<Assignment>, SharedString)>,
+    /// Set while an assign that replaces more than one choice runs; its success offers Undo.
+    undo: Option<Undoable>,
     _tf2: Subscription,
     _library: Subscription,
     _previews: Subscription,
@@ -760,12 +789,16 @@ impl CrosshairsPage {
             return toast(window, cx, ToastKind::Error, none, SharedString::default());
         };
         let scripts = target.scripts();
-        // A header rewrites a whole line or the board, so it snapshots for an Undo; a
-        // single cell is a small enough change to redo by hand.
-        let name = self.assigned_name(&crosshair, cx);
-        if let Some(title) = assigned_title(target, name) {
-            self.undo = Some((self.assignments.clone(), title));
-        }
+        // A header or a Mixed cell replaces several choices at once, so it snapshots for an
+        // Undo; a cell with one crosshair or none is easy to redo by hand.
+        let undoable = match target {
+            BoardTarget::Cell(class, slot) => self.loadout.cell(class, slot) == CellState::Mixed,
+            BoardTarget::Class(_) | BoardTarget::Slot(_) | BoardTarget::Everything => true,
+        };
+        self.undo = undoable.then(|| {
+            let title = assigned_title(target, self.assigned_name(&crosshair, cx));
+            (target, self.assignments.clone(), title)
+        });
         self.run(
             Busy::Board(target),
             move |s| {
@@ -796,15 +829,15 @@ impl CrosshairsPage {
         );
     }
 
-    // Toasts `title` with an Undo that puts `before` back.
-    fn offer_undo(&self, (before, title): (Vec<Assignment>, SharedString), cx: &mut Context<Self>) {
+    // Toasts `title` with an Undo that takes `target` back to how `before` had it.
+    fn offer_undo(&self, (target, before, title): Undoable, cx: &mut Context<Self>) {
         let page = cx.entity().downgrade();
         let action = ToastAction {
             id: ids::CROSSHAIRS_UNDO,
             label: tr!("crosshairs_page.button.undo"),
             on_click: Rc::new(move |_, cx| {
                 let before = before.clone();
-                let _ = page.update(cx, |page, cx| page.restore(before, cx));
+                let _ = page.update(cx, |page, cx| page.restore(target, before, cx));
             }),
         };
         let _ = self.win.update(cx, |_, window, cx| {
@@ -819,27 +852,32 @@ impl CrosshairsPage {
         });
     }
 
-    // Puts the board back to `before`: weapons it left empty are cleared and the rest get
-    // their old crosshair again, one batch per crosshair. While busy it does nothing.
-    fn restore(&mut self, before: Vec<Assignment>, cx: &mut Context<Self>) {
+    // Puts the weapons `target` covers back to `before`: the ones it left empty are cleared and
+    // the rest get their old crosshair again, one batch per crosshair. Other weapons keep any
+    // later change. While busy it does nothing.
+    fn restore(&mut self, target: BoardTarget, before: Vec<Assignment>, cx: &mut Context<Self>) {
         if self.busy.is_some() {
             return;
         }
         self.run(
-            Busy::Board(BoardTarget::Everything),
+            Busy::Board(target),
             move |s| {
+                let covered = target.scripts();
                 let failed =
                     |e| describe_library(&e).into_op(tr!("messages.action.assign_crosshairs"));
                 let mut groups: Vec<(&CrosshairRef, Vec<&str>)> = Vec::new();
-                for a in &before {
+                for a in before
+                    .iter()
+                    .filter(|a| covered.contains(&a.weapon_script()))
+                {
                     match groups.iter_mut().find(|(c, _)| *c == a.crosshair()) {
                         Some((_, scripts)) => scripts.push(a.weapon_script()),
                         None => groups.push((a.crosshair(), vec![a.weapon_script()])),
                     }
                 }
-                let empty: Vec<&str> = BoardTarget::Everything
-                    .scripts()
-                    .into_iter()
+                let empty: Vec<&str> = covered
+                    .iter()
+                    .copied()
                     .filter(|script| !before.iter().any(|a| a.weapon_script() == *script))
                     .collect();
                 s.library.unassign_many(&empty).map_err(failed)?;
