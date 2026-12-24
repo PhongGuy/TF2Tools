@@ -1889,6 +1889,12 @@ hud_maker:
     meter: "Jauge\u00A0: %{name}"
     button: "%{class}, %{health}\u00A0PV"
     tip: "Le moment du jeu que montre l'aperçu"
+    group:
+      class: "Classe"
+      levels: "Santé et munitions"
+      weapon: "Arme"
+      now: "En ce moment"
+      settings: "Carte et réglages"
     switch:
       meter: "Arme avec jauge"
       aiming: "Joueur visé"

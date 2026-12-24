@@ -1887,6 +1887,12 @@ hud_maker:
     meter: "Medidor: %{name}"
     button: "%{class}, %{health} de salud"
     tip: "El momento de la partida que muestra la vista previa"
+    group:
+      class: "Clase"
+      levels: "Salud y munición"
+      weapon: "Arma"
+      now: "Ahora mismo"
+      settings: "Mapa y ajustes"
     switch:
       meter: "Arma con medidor"
       aiming: "Apuntando a un jugador"

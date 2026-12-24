@@ -1068,3 +1068,77 @@ fn the_spectator_tab_draws_the_screenshot_behind_its_bars(cx: &mut TestAppContex
         support::bounds_of(cx, s.win, ids::HUD_MAKER_CANVAS)
     );
 }
+
+// Contrast of an outline over the tile's near-black screen, by relative luminance.
+fn contrast(over: gpui_kit::Hsla, under: gpui_kit::Hsla) -> f32 {
+    let (over, under) = (gpui_kit::Rgba::from(over), gpui_kit::Rgba::from(under));
+    let light = |c: [f32; 3]| {
+        let [r, g, b] = c.map(|c| match c <= 0.04045 {
+            true => c / 12.92,
+            false => ((c + 0.055) / 1.055).powf(2.4),
+        });
+        0.2126 * r + 0.7152 * g + 0.0722 * b
+    };
+    let mix = |o: f32, u: f32| o * over.a + u * (1. - over.a);
+    let a = light([
+        mix(over.r, under.r),
+        mix(over.g, under.g),
+        mix(over.b, under.b),
+    ]);
+    let b = light([under.r, under.g, under.b]);
+    (a.max(b) + 0.05) / (a.min(b) + 0.05)
+}
+
+#[gpui_kit::test]
+fn every_screen_outlines_parts_clearly_and_shows_the_killfeed(cx: &mut TestAppContext) {
+    let health = with_blocks(HEALTH, &apart());
+    let layout = support::hud_stock::hudlayout_with_killfeed(
+        "  HudDeathNotice { fieldName HudDeathNotice xpos r640 ypos 18 wide 628 tall 468 }\n",
+    );
+    let files = [
+        ("resource/ui/hudplayerhealth.res", Some(health.as_str())),
+        ("scripts/hudlayout.res", Some(layout.as_str())),
+    ];
+    let (_env, s, _page, _) = open_with(cx, &files, &[], Vec::new(), |_| {});
+    more(cx, &s, ids::HUD_MAKER_EVERY_SCREEN);
+    let feed = PartKey::new("HudDeathNotice");
+    for shape in Screen::PRESETS {
+        let tile = support::bounds_of(cx, s.win, ids::hud_maker_screen_tile(shape)).unwrap();
+        let line = |i| ids::hud_maker_game_box(shape, &feed, i);
+        assert_eq!(
+            support::label_of(cx, s.win, line(0)).as_deref(),
+            Some("Killfeed"),
+            "{shape:?}"
+        );
+        let (first, second) = (
+            support::bounds_of(cx, s.win, line(0)).unwrap(),
+            support::bounds_of(cx, s.win, line(1)).unwrap(),
+        );
+        assert!(first.bottom() <= second.top(), "{shape:?}");
+        // The lines sit at the right, as wide as their text rather than their whole box.
+        assert!(first.right() <= tile.right() && first.left() > tile.center().x);
+        for id in [ids::hud_maker_outline(shape, &k("Right")), line(0)] {
+            let b = support::bounds_of(cx, s.win, id.clone()).unwrap();
+            let best = cx
+                .update_window(s.win, |_, w, _| {
+                    let at = b.scale(w.scale_factor());
+                    let near = |q: &gpui_kit::Bounds<gpui_kit::ScaledPixels>| {
+                        (q.origin.x.0 - at.origin.x.0).abs() <= 1.
+                            && (q.origin.y.0 - at.origin.y.0).abs() <= 1.
+                            && (q.size.width.0 - at.size.width.0).abs() <= 1.
+                    };
+                    // A square border paints as solid strips, so its top edge is a fill.
+                    (w.painted_quads().iter())
+                        .filter(|q| near(&q.bounds))
+                        .filter_map(|q| match q.border_widths.top.0 > 0. {
+                            true => Some(q.border_color),
+                            false => q.background.as_solid(),
+                        })
+                        .map(|c| contrast(c, gpui_kit::rgb(0x101010).into()))
+                        .fold(0., f32::max)
+                })
+                .unwrap();
+            assert!(best >= 3., "{id:?}: {best}");
+        }
+    }
+}
