@@ -44,7 +44,7 @@ fn the_page_lists_sound_cards_under_the_category_buttons(cx: &mut TestAppContext
     }
     assert_eq!(
         support::label_of(cx, w.win, ids::STORE_COUNT).as_deref(),
-        Some("3 of 3 sounds")
+        Some("3 sounds")
     );
     for slug in ["all", "hitsound", "killsound"] {
         assert!(
@@ -154,7 +154,7 @@ fn the_banner_shows_while_sounds_sync(cx: &mut TestAppContext) {
     );
     assert_eq!(
         support::label_of(cx, w.win, ids::SYNC_BANNER_COUNT).as_deref(),
-        Some("120 of 1000 checked")
+        Some("120 of 1,000 checked")
     );
     // The source line leads, then the banner, then the search row.
     support::assert_banner_over_search(cx, w.win, ids::STORE_SEARCH);
@@ -183,7 +183,7 @@ fn the_banner_shows_no_count_until_the_total_is_known(cx: &mut TestAppContext) {
     support::next_repaint(cx);
     assert_eq!(
         support::label_of(cx, w.win, ids::SYNC_BANNER_COUNT).as_deref(),
-        Some("50 of 1000 checked")
+        Some("50 of 1,000 checked")
     );
     run.finish(Ok(SyncSummary::default()));
 }

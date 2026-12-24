@@ -75,7 +75,7 @@ fn the_first_page_and_count_show_and_scrolling_pages_to_the_end(cx: &mut TestApp
     assert_eq!(first_id(cx, &grid), 150);
     assert_eq!(
         support::label_of(cx, win, ids::STORE_COUNT).as_deref(),
-        Some("150 of 150 crosshairs")
+        Some("150 crosshairs")
     );
     for id in [
         card_id(150),
@@ -871,11 +871,20 @@ fn the_count_line_names_each_stores_items() {
         count_text(StoreKind::Crosshairs, 11, 150),
         "11 of 150 crosshairs"
     );
-    assert_eq!(count_text(StoreKind::GameBananaHuds, 2, 2), "2 of 2 HUDs");
+    assert_eq!(count_text(StoreKind::GameBananaHuds, 2, 2), "2 HUDs");
     assert_eq!(count_text(StoreKind::CuratedHuds, 2, 304), "2 of 304 HUDs");
-    assert_eq!(count_text(StoreKind::Sounds, 1, 1), "1 of 1 sound");
-    assert_eq!(count_text(StoreKind::Crosshairs, 1, 1), "1 of 1 crosshair");
-    assert_eq!(count_text(StoreKind::CuratedHuds, 1, 1), "1 of 1 HUD");
+    assert_eq!(count_text(StoreKind::Sounds, 1, 1), "1 sound");
+    assert_eq!(count_text(StoreKind::Crosshairs, 1, 1), "1 crosshair");
+    assert_eq!(count_text(StoreKind::CuratedHuds, 1, 1), "1 HUD");
+    assert_eq!(
+        count_text(StoreKind::Sounds, 19_787, 19_787),
+        "19,787 sounds"
+    );
+    assert_eq!(
+        count_text(StoreKind::Sounds, 1_204, 19_787),
+        "1,204 of 19,787 sounds"
+    );
+    assert_eq!(count_text(StoreKind::Sounds, 0, 5), "0 of 5 sounds");
 }
 
 /// Sound grid 1-4 (likes = id); 1 and 4 tagged "Pack", 4 also "Retro".

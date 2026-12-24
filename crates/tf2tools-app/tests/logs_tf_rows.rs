@@ -25,7 +25,7 @@ fn a_row_shows_the_players_own_stats_in_logs_tf_order(cx: &mut TestAppContext) {
         ["K", "A", "D", "DA", "DA/M", "KA/D", "DT", "DT/M"]
     );
     // Arie in 4137103: 7/6/21, 3896 damage and 5964 taken over 1714 s.
-    let values = ["7", "6", "21", "3896", "136", "0.6", "5964", "208"];
+    let values = ["7", "6", "21", "3,896", "136", "0.6", "5,964", "208"];
     let mut last_right = px(0.);
     for (column, value) in STAT_COLUMNS.iter().zip(values) {
         assert_eq!(
@@ -118,7 +118,13 @@ fn the_smallest_window_cuts_the_title_and_keeps_every_stat(cx: &mut TestAppConte
             cell.left() >= last_right,
             "{column} {cell:?} clear of the cells before"
         );
-        assert!(cell.size.width >= px(16.), "{column} {cell:?} readable");
+        // DA and DT hold a five-digit number with its separator in the app's font, 40 px.
+        let least = if ["DA", "DT"].contains(&column) {
+            40.
+        } else {
+            16.
+        };
+        assert!(cell.size.width >= px(least), "{column} {cell:?} readable");
         last_right = cell.right();
     }
 }
@@ -239,7 +245,7 @@ fn a_log_stored_without_damage_taken_gets_it_from_its_body(cx: &mut TestAppConte
     to_end(cx, &page);
     assert_eq!(
         support::label_of(cx, s.win, ids::logstf_log_stat(3, "DT")).as_deref(),
-        Some("5964")
+        Some("5,964")
     );
 }
 

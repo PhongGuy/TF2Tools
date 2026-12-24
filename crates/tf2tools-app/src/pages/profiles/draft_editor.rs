@@ -959,7 +959,7 @@ impl ProfileDraftEditor {
                 labelled(
                     div().text_sm().text_color(cx.theme().danger),
                     ids::PROFILE_EDITOR_HUD_HINT,
-                    tr!("profiles.editor.pick_hud"),
+                    editor_model::pick_hud_text(),
                 )
             });
         // Under the Add-ons header: why its Set segment is off.
@@ -968,7 +968,10 @@ impl ProfileDraftEditor {
                 labelled(
                     div().text_sm().text_color(muted),
                     ids::PROFILE_ADDONS_NEED_GRAPHICS,
-                    tr!("profiles.editor.addons_need_graphics"),
+                    tr!(
+                        "profiles.editor.addons_need_graphics",
+                        choice = tr!("profiles.mode.none")
+                    ),
                 )
             });
         let body = match self.draft.mode(slot) {

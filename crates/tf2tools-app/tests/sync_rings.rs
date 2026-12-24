@@ -59,7 +59,7 @@ fn a_running_kind_shows_its_ring_with_fetched_over_total(cx: &mut TestAppContext
     support::next_repaint(cx);
     assert_eq!(
         support::label_of(cx, s.win, ids::sync_ring(StoreKind::Sounds)).as_deref(),
-        Some("Syncing Sounds: 120 of 1000 checked")
+        Some("Syncing Sounds: 120 of 1,000 checked")
     );
     start(cx, &hub, StoreKind::Addons);
     let addons = runs.try_recv().unwrap();

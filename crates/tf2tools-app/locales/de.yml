@@ -43,8 +43,8 @@ settings:
     description: "Lautstärke der Vorschau für Hitsounds und Killsounds"
     volume: "Lautstärke: %{percent}"
   cache:
-    duration: "Cache-Dauer: %{duration}"
-    hint: "Die Shops synchronisieren sich automatisch neu, wenn der Cache abläuft. Standard: 7 Tage (168 Stunden)."
+    duration: "Zeit zwischen Aktualisierungen: %{duration}"
+    hint: "Die Shops aktualisieren ihre Listen von selbst, sobald diese Zeit vergangen ist. Standard: 7 Tage."
     hours: { one: "%{count} Stunde", other: "%{count} Stunden" }
     days: { one: "%{count} Tag", other: "%{count} Tage" }
     days_hours: "%{days} Tg. %{hours} Std."
@@ -84,16 +84,16 @@ settings:
     unmeasured: "Die Größe des Log-Caches konnte nicht gemessen werden."
   stores:
     title: "Shops"
-    description: "Zwischengespeicherte Einträge und letzte Synchronisierung jedes Shops"
-    resync_all: "Alle synchronisieren"
+    description: "Wie viele Einträge jeder Shop hat und wann seine Liste zuletzt aktualisiert wurde"
+    resync_all: "Alle aktualisieren"
   sync:
-    items: { one: "%{count} Eintrag im Cache", other: "%{count} Einträge im Cache" }
-    last_synced: "Zuletzt synchronisiert: %{when}"
-    failed: "Synchronisierung fehlgeschlagen: %{error}"
+    items: { one: "%{count} Eintrag", other: "%{count} Einträge" }
+    last_synced: "Zuletzt aktualisiert: %{when}"
+    failed: "Aktualisierung fehlgeschlagen: %{error}"
     never: "Nie"
     unknown: "Unbekannt"
-    resync: "Synchronisieren"
-    syncing: "Wird synchronisiert..."
+    resync: "Aktualisieren"
+    syncing: "Wird aktualisiert..."
     sounds: { title: "Sound-Shop", description: "Hitsounds und Killsounds von GameBanana" }
     crosshairs: { title: "Fadenkreuz-Shop", description: "Fadenkreuz-Mods von GameBanana" }
     gamebanana_huds: { title: "GameBanana-HUD-Shop", description: "HUD-Mods von GameBanana" }
@@ -351,14 +351,12 @@ addon_store:
   unloaded: "Add-ons konnten nicht geladen werden"
   empty: "Keine Add-ons gefunden"
   empty_tag: "Keine Add-ons mit diesem Tag"
-  not_synced: "Noch nicht synchronisiert"
   button:
     refresh: "Neu laden"
     syncing: "Wird synchronisiert..."
     installing: "Wird installiert..."
     update: "Aktualisieren"
     load_more: "Mehr laden"
-    sync: "Jetzt synchronisieren"
   offer:
     install: "Installieren"
     install_again: "Erneut installieren"
@@ -376,7 +374,7 @@ addon_store:
   hint:
     category: "Probiere eine andere Kategorie."
     search: "Probiere eine andere Suche."
-    sync: "Add-ons erscheinen hier, während GameBanana synchronisiert wird."
+    sync: "Add-ons erscheinen hier, sobald die Liste geladen ist."
   search:
     skins: "Skins suchen..."
     effects: "Effekte suchen..."
@@ -789,6 +787,10 @@ store_grid:
     huds: { one: "%{shown} von %{count} HUD", other: "%{shown} von %{count} HUDs" }
     sounds: { one: "%{shown} von %{count} Sound", other: "%{shown} von %{count} Sounds" }
     crosshairs: { one: "%{shown} von %{count} Fadenkreuz", other: "%{shown} von %{count} Fadenkreuzen" }
+  total:
+    huds: { one: "%{count} HUD", other: "%{count} HUDs" }
+    sounds: { one: "%{count} Sound", other: "%{count} Sounds" }
+    crosshairs: { one: "%{count} Fadenkreuz", other: "%{count} Fadenkreuze" }
   loading: "Wird geladen..."
   tag: "Tag: %{tag}"
   clear_tag: "Tag entfernen"
@@ -862,7 +864,7 @@ profiles:
     crosshairs: { one: "%{count} Waffenfadenkreuz", other: "%{count} Waffenfadenkreuze" }
     crosshairs_none: "Die Fadenkreuze von TF2"
     graphics: { one: "%{preset}, %{count} Änderung", other: "%{preset}, %{count} Änderungen" }
-    graphics_as_is: "%{preset} unverändert"
+    graphics_as_is: "%{preset}, keine Änderungen"
     graphics_none: "mastercomfig aus"
     addons_only_one: "Nur %{list}"
     addons_only: { one: "Nur diese %{count}: %{list}", other: "Nur diese %{count}: %{list}" }
@@ -911,7 +913,7 @@ profiles:
     save: "Speichern"
     delete: "Profil löschen"
     name_blank: "Gib diesem Profil einen Namen"
-    pick_hud: "Wähle ein HUD oder „Keine“"
+    pick_hud: "Wähle ein HUD oder „%{choice}“"
     loading: "Lese, was du gerade hast…"
     note_title: "Ausgefüllt mit dem, was du gerade hast"
     note_seeded: "Beginnt mit %{name}"
@@ -934,7 +936,7 @@ profiles:
     addons_only: "Nur diese"
     addons_only_on: "Add-ons, die hier nicht eingeschaltet sind, werden beim Anwenden ausgeschaltet."
     addons_only_off: "Add-ons, die hier eingeschaltet sind, werden eingeschaltet; der Rest bleibt, wie er ist."
-    addons_need_graphics: "Add-ons brauchen mastercomfig, und Grafik steht auf Keine"
+    addons_need_graphics: "Add-ons brauchen mastercomfig, und Grafik steht auf „%{choice}“"
     addons_empty: "Noch keine mastercomfig-Add-ons in deiner Bibliothek."
     addons_store: "Add-on-Shop öffnen"
   toast:
@@ -1096,6 +1098,9 @@ confirm:
   reset_crosshairs:
     title: "Alle Fadenkreuze zurücksetzen?"
     body: { one: "%{count} Waffe bekommt wieder das Standard-Fadenkreuz. Deine Bibliothek behält jedes Fadenkreuz.", other: "%{count} Waffen bekommen wieder das Standard-Fadenkreuz. Deine Bibliothek behält jedes Fadenkreuz." }
+  reset_graphics:
+    title: "Alle Änderungen zurücksetzen?"
+    body: { one: "%{count} Änderung wird auf die Voreinstellung %{preset} zurückgesetzt.", other: "%{count} Änderungen werden auf die Voreinstellung %{preset} zurückgesetzt." }
   remove: "Entfernen"
   delete_addon:
     title: "%{name} löschen?"
@@ -3330,7 +3335,7 @@ graphics:
     dismiss: "Ausblenden"
   status:
     not_installed: "mastercomfig ist nicht installiert"
-    install_hint: "Installiere es, um eine Grafik-Voreinstellung zu wählen."
+    install_hint: "mastercomfig ist eine kostenlose Sammlung von Grafikeinstellungen für TF2, mit der das Spiel schneller laufen oder besser aussehen kann. Installiere es, um eine Voreinstellung zu wählen."
     installed: "mastercomfig %{version} ist installiert"
     up_to_date: "mastercomfig %{version} ist installiert und aktuell"
     saves: "Jede Änderung wird sofort gespeichert."

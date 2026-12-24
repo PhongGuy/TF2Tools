@@ -203,7 +203,7 @@ fn set_with_no_hud_picked_says_pick_one(cx: &mut TestAppContext) {
     support::settle(cx, s.win);
     assert_eq!(
         label(cx, &s, ids::PROFILE_EDITOR_HUD_HINT).as_deref(),
-        Some("Pick a HUD, or choose None")
+        Some("Pick a HUD, or choose \"TF2's own\"")
     );
     assert!(support::disabled_of(cx, s.win, ids::PROFILE_EDITOR_SAVE));
 }

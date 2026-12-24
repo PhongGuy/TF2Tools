@@ -40,7 +40,10 @@ fn the_banner_reads_as_v5_s() {
         total: 19718,
         part: None,
     };
-    assert_eq!(banner_count(tick).as_deref(), Some("1215 of 19718 checked"));
+    assert_eq!(
+        banner_count(tick).as_deref(),
+        Some("1,215 of 19,718 checked")
+    );
     assert_eq!(banner_count(SyncTick::default()), None);
     assert!((banner_percent(tick) - 6.162).abs() < 0.01);
     assert_eq!(

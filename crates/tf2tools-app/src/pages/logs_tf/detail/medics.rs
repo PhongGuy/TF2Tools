@@ -9,6 +9,7 @@ use gpui_kit::{
 use tf2tools_core::{LogDetail, MedicLine};
 
 use super::{ICON, NUMBER, number, team_cell};
+use crate::i18n::format::grouped;
 use crate::i18n::tr;
 use crate::ids;
 use crate::pages::logs_tf::tables::heal_rows;
@@ -196,7 +197,7 @@ fn heal_table(medic: &MedicLine, tracked: &super::Tracked, cx: &App) -> Div {
                     .flex_none()
                     .children(icon),
             )
-            .child(number(row.heals.to_string()))
+            .child(number(grouped(row.heals.into())))
             .child(share)
     });
     v_flex().child(header).children(rows)

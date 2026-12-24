@@ -215,3 +215,26 @@ fn no_segmented_row_shows_two_segments_with_the_same_word() {
         }
     }
 }
+
+// The question before Reset all takes each plural form, in the languages with the most and the
+// longest ones.
+#[test]
+fn the_reset_all_question_counts_its_changes() {
+    use tf2tools_app::shell::confirm::Confirm;
+    let cases = [
+        ("ru", 1, "1 изменение вернётся к пресету «High»."),
+        ("ru", 3, "3 изменения вернутся к пресету «High»."),
+        ("ru", 5, "5 изменений вернутся к пресету «High»."),
+        (
+            "de",
+            2,
+            "2 Änderungen werden auf die Voreinstellung High zurückgesetzt.",
+        ),
+        ("fr", 1, "1 modification revient au préréglage High."),
+    ];
+    for (code, n, text) in cases {
+        let _guard = LocaleGuard::switch(code);
+        let spec = Confirm::reset_graphics(n, "High");
+        assert_eq!(spec.description.as_ref(), text, "{code}: {n}");
+    }
+}

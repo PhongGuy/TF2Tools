@@ -12,6 +12,7 @@ use gpui_kit::{
 };
 use tf2tools_core::{PlayerLine, SteamId, TfClass, WeaponNames};
 
+use crate::i18n::format::grouped;
 use crate::i18n::{names, tr};
 use crate::ids;
 use crate::kill_icons::{ICON_SLOT, KillIconImages, SLOT_GAP, icon_slot, weapon_icon};
@@ -21,7 +22,7 @@ use crate::pages::logs_tf::text::duration_text;
 
 // logs.tf opens its card a tenth of a second after the pointer arrives.
 const OPEN_DELAY: Duration = Duration::from_millis(100);
-// The kills and damage columns fit the fixtures' widest, "46 (100%)" and "14029 (100%)", and
+// The kills and damage columns fit the fixtures' widest, "46 (100%)" and "14,029 (100%)", and
 // accuracy fits "100 %" with the no-break space some languages put before the sign; the
 // weapon name takes what is left, and the card widens by the icon slot when it has one.
 const CARD_WIDTH: Pixels = px(360.);
@@ -81,7 +82,7 @@ fn card_for(
             ("K".into(), on.kills().to_string()),
             ("A".into(), on.assists().to_string()),
             ("D".into(), on.deaths().to_string()),
-            ("DA".into(), on.dmg().to_string()),
+            ("DA".into(), grouped(on.dmg().into())),
         ],
         weapons: weapon_rows(line, on, names)
             .into_iter()
@@ -146,7 +147,7 @@ fn class_card(card: &Card, cx: &App) -> impl IntoElement + use<> {
                     .child(w.name.clone()),
             );
         let kills = format!("{} ({})", w.kills, w.kill_share);
-        let dmg = format!("{} ({})", w.dmg, w.dmg_share);
+        let dmg = format!("{} ({})", grouped(w.dmg.into()), w.dmg_share);
         let label: SharedString = format!("{} {kills} {dmg} {}", w.name, w.accuracy).into();
         h_flex()
             .id(ids::logstf_weapon(card.id, card.class, &w.raw))

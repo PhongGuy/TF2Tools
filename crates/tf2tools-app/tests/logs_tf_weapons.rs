@@ -92,7 +92,7 @@ fn a_played_row_opens_its_weapons_and_a_second_click_closes_them(cx: &mut TestAp
     // Shares are of the class's summed weapon kills (7) and damage (3511).
     assert_eq!(
         row(cx, &s, TfClass::Scout, "scattergun").as_deref(),
-        Some("scattergun 7 (100%) 3334 (95%) 56%")
+        Some("scattergun 7 (100%) 3,334 (95%) 56%")
     );
     assert_eq!(
         row(cx, &s, TfClass::Scout, "pistol_scout").as_deref(),
@@ -157,7 +157,7 @@ fn the_column_titles_keep_to_one_line(cx: &mut TestAppContext) {
 }
 
 // Years of logs sum to millions, so the numbers need more digits than one log's do. The count
-// here is wider than "12,345,678 (100%)", leaving room for grouped digits and the app's font.
+// here is wider than "12,345,678 (100%)", leaving room for the app's font.
 #[gpui_kit::test]
 fn years_of_kills_and_damage_keep_to_one_line(cx: &mut TestAppContext) {
     for (width, height) in [(1280., 800.), (800., 600.)] {
@@ -182,7 +182,7 @@ fn years_of_kills_and_damage_keep_to_one_line(cx: &mut TestAppContext) {
         support::settle(cx, s.win);
         assert_eq!(
             row(cx, &s, TfClass::Scout, "scattergun").as_deref(),
-            Some("scattergun 1234567 (100%) 1234567890 (100%) 56%")
+            Some("scattergun 1,234,567 (100%) 1,234,567,890 (100%) 56%")
         );
         let height = |cx: &mut TestAppContext, name: &str| {
             support::bounds_of(cx, s.win, ids::logstf_class_weapon(TfClass::Scout, name))
@@ -320,7 +320,7 @@ fn the_weapons_follow_a_range_pick(cx: &mut TestAppContext) {
     );
     assert_eq!(
         row(cx, &s, TfClass::Scout, "scattergun").as_deref(),
-        Some("scattergun 14 (100%) 6668 (95%) 56%")
+        Some("scattergun 14 (100%) 6,668 (95%) 56%")
     );
 }
 
@@ -359,7 +359,7 @@ fn the_weapons_follow_the_chip_and_close_for_a_player_without_the_class(cx: &mut
     });
     assert_eq!(
         row(cx, &s, TfClass::Scout, "scattergun").as_deref(),
-        Some("scattergun 17 (85%) 10006 (87%) 63%")
+        Some("scattergun 17 (85%) 10,006 (87%) 63%")
     );
 
     // Arie played Pyro; Cabo never did, so his chip closes the weapons.
@@ -462,7 +462,7 @@ fn logs_stored_before_weapon_rows_are_counted_after_the_first_load(cx: &mut Test
     });
     assert_eq!(
         row(cx, &s, TfClass::Scout, "scattergun").as_deref(),
-        Some("scattergun 7 (100%) 3334 (95%) 56%")
+        Some("scattergun 7 (100%) 3,334 (95%) 56%")
     );
     assert!(!support::present(cx, s.win, ids::LOGSTF_CLASS_WEAPONS_NOTE));
     assert_eq!(
@@ -551,7 +551,7 @@ fn a_backfill_batch_refills_the_open_weapons(cx: &mut TestAppContext) {
     );
     assert_eq!(
         row(cx, &s, TfClass::Scout, "scattergun").as_deref(),
-        Some("scattergun 14 (100%) 6668 (95%) 56%")
+        Some("scattergun 14 (100%) 6,668 (95%) 56%")
     );
 }
 
@@ -715,13 +715,13 @@ fn the_weapons_switch_to_game_names_when_they_load(cx: &mut TestAppContext) {
     wait_for(cx, &page, TfClass::Scout);
     assert_eq!(
         row(cx, &s, TfClass::Scout, "scattergun").as_deref(),
-        Some("scattergun 7 (100%) 3334 (95%) 56%")
+        Some("scattergun 7 (100%) 3,334 (95%) 56%")
     );
     load_names(cx, &env, &names);
     support::settle(cx, s.win);
     assert_eq!(
         row(cx, &s, TfClass::Scout, "scattergun").as_deref(),
-        Some("Scattergun 7 (100%) 3334 (95%) 56%"),
+        Some("Scattergun 7 (100%) 3,334 (95%) 56%"),
         "the id keeps the log name"
     );
     assert_eq!(

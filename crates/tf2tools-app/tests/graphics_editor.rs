@@ -117,12 +117,65 @@ fn undo_and_reset_all_propose_the_choices_without_the_change(cx: &mut TestAppCon
         Some("1 change from Medium")
     );
     support::click_id(cx, win, SCOPE.id(ids::graphics_change_undo("phong")));
+    assert!(
+        !support::present(cx, win, ids::CONFIRM_DIALOG),
+        "one undo asks nothing"
+    );
     support::click_id(cx, win, SCOPE.id(ids::GRAPHICS_RESET_ALL));
+    support::click_id(cx, win, ids::CONFIRM_OK);
     let edit = ChoicesEdit::Modules {
         from: phong_off(&catalog),
         to: Choices::new(Preset::Medium),
     };
     assert_eq!(*events.borrow(), vec![edit.clone(), edit]);
+}
+
+fn two_changes(catalog: &ModuleCatalog) -> Choices {
+    let mut choices = phong_off(catalog);
+    choices.set(catalog, "lod", ModuleChoice::Value("high".to_owned()));
+    choices
+}
+
+#[gpui_kit::test]
+fn reset_all_says_how_many_changes_go_and_a_no_keeps_them(cx: &mut TestAppContext) {
+    let env = support::env();
+    let (win, _, events, _) = open(cx, &env, two_changes);
+    let ask = |cx: &mut TestAppContext| {
+        support::click_id(cx, win, SCOPE.id(ids::GRAPHICS_RESET_ALL));
+        assert_eq!(
+            support::label_of(cx, win, ids::CONFIRM_TITLE).as_deref(),
+            Some("Reset all changes?"),
+            "Reset all asks first"
+        );
+    };
+    ask(cx);
+    assert_eq!(
+        support::label_of(cx, win, ids::CONFIRM_DESCRIPTION).as_deref(),
+        Some("2 changes go back to the Medium preset.")
+    );
+    support::click_id(cx, win, ids::CONFIRM_CANCEL);
+    support::settle(cx, win);
+    ask(cx);
+    support::press(cx, win, "escape");
+    support::settle(cx, win);
+    assert!(!support::present(cx, win, ids::CONFIRM_DIALOG));
+    assert!(events.borrow().is_empty(), "a no proposes nothing");
+}
+
+// The question named the changes shown then, so an answer never clears other ones.
+#[gpui_kit::test]
+fn a_reset_all_answered_after_the_choices_changed_does_nothing(cx: &mut TestAppContext) {
+    let env = support::env();
+    let (win, editor, events, _) = open(cx, &env, phong_off);
+    support::click_id(cx, win, SCOPE.id(ids::GRAPHICS_RESET_ALL));
+    let catalog = support::module_catalog();
+    cx.update_window(win, |_, window, cx| {
+        editor.update(cx, |e, cx| e.set_choices(two_changes(&catalog), window, cx))
+    })
+    .unwrap();
+    support::click_id(cx, win, ids::CONFIRM_OK);
+    support::settle(cx, win);
+    assert!(events.borrow().is_empty());
 }
 
 #[gpui_kit::test]

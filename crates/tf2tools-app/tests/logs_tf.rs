@@ -1079,7 +1079,7 @@ fn the_banner_and_team_table_read_like_logs_tf(cx: &mut TestAppContext) {
     );
     let cells = [
         (Team::Blue, "Kills", "117"),
-        (Team::Red, "Damage", "37145"),
+        (Team::Red, "Damage", "37,145"),
         (Team::Blue, "Charges", "14"),
         (Team::Red, "Drops", "0"),
         (Team::Red, "Caps", "17"),

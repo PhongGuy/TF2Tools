@@ -53,6 +53,7 @@ fn the_strip_lists_each_change_and_undoes_them(cx: &mut TestAppContext) {
         Some("1 change from Medium")
     );
     support::click_id(cx, s.win, ids::GRAPHICS_RESET_ALL);
+    support::click_id(cx, s.win, ids::CONFIRM_OK);
     support::wait_real(cx, "the reset all", |cx| saved(cx, &page, "lod").is_none());
     idle(cx, &page);
     assert_eq!(modules_cfg(&env).as_deref(), Some(HEADER));

@@ -171,11 +171,11 @@ fn russian_counts_take_their_plural_forms() {
         assert_eq!(format_hours(n), text, "{n} hours");
     }
     let items = [
-        (1, "1 элемент в кэше"),
-        (3, "3 элемента в кэше"),
-        (5, "5 элементов в кэше"),
-        (11, "11 элементов в кэше"),
-        (21, "21 элемент в кэше"),
+        (1, "1 элемент"),
+        (3, "3 элемента"),
+        (5, "5 элементов"),
+        (11, "11 элементов"),
+        (21, "21 элемент"),
     ];
     for (n, text) in items {
         assert_eq!(i18n::plural("settings.sync.items", n), text, "{n} items");
@@ -606,7 +606,7 @@ fn a_store_sync_failure_follows_a_language_switch(cx: &mut TestAppContext) {
     };
     support::wait_hub(cx, "the failure on the card", |cx| {
         status(cx).ends_with(
-            ". Sync failed: Couldn't reach GameBanana. Check your internet connection and try again.",
+            ". Update failed: Couldn't reach GameBanana. Check your internet connection and try again.",
         )
     });
 
@@ -614,7 +614,7 @@ fn a_store_sync_failure_follows_a_language_switch(cx: &mut TestAppContext) {
     let shown = status(cx);
     assert!(
         shown.ends_with(
-            ". Ошибка синхронизации: Не удалось подключиться к GameBanana. Проверьте подключение к интернету и попробуйте снова."
+            ". Ошибка обновления: Не удалось подключиться к GameBanana. Проверьте подключение к интернету и попробуйте снова."
         ),
         "{shown}"
     );

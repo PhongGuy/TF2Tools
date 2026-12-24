@@ -128,13 +128,13 @@ pub const SETTINGS_VOLUME: &str = "settings-volume";
 pub const SETTINGS_VOLUME_LABEL: &str = "settings-volume-label";
 /// Wraps the cache duration slider.
 pub const SETTINGS_CACHE: &str = "settings-cache";
-/// Labelled "Cache duration: {format_hours}".
+/// Labelled "Time between updates: {format_hours}".
 pub const SETTINGS_CACHE_LABEL: &str = "settings-cache-label";
-/// A store's status line: "{n} items cached. Last synced: {when}", plus ". Sync failed: {error}" while failed.
+/// A store's status line: "{n} items. Last updated: {when}", plus ". Update failed: {error}" while failed.
 pub const SETTINGS_SYNC: &str = "settings-sync";
-/// A store's "Resync" button, "Syncing..." and disabled while that store syncs.
+/// A store's "Update" button, "Updating..." and disabled while that store syncs.
 pub const SETTINGS_RESYNC: &str = "settings-resync";
-/// The Stores card's "Resync all" button, disabled with no sync hub or while every store syncs.
+/// The Stores card's "Update all" button, disabled with no sync hub or while every store syncs.
 pub const SETTINGS_RESYNC_ALL: &str = "settings-resync-all";
 /// The Licences card's "Show notices" / "Hide notices" button.
 pub const SETTINGS_NOTICES: &str = "settings-notices";
@@ -900,7 +900,7 @@ pub const ADDON_GRID_AREA: &str = "addon-grid-area";
 pub const ADDON_LOADING: &str = "addon-loading";
 /// A GameBanana add-on tab's "no add-ons found" line.
 pub const ADDON_EMPTY: &str = "addon-empty";
-/// The Sync button on a GameBanana add-on tab whose section has not synced yet.
+/// The "Load now" button on a GameBanana add-on tab whose section has not loaded yet.
 pub const ADDON_SYNC: &str = "addon-sync";
 /// The text of a failed add-ons sync on a GameBanana add-on tab that has not synced yet.
 pub const ADDON_SYNC_ERROR: &str = "addon-sync-error";
@@ -1097,7 +1097,7 @@ pub const PROFILE_EDITOR_SAVE: &str = "profile-editor-save";
 pub const PROFILE_EDITOR_NAME: &str = "profile-editor-name";
 /// The line under the name field saying why Save is off: a blank or taken name.
 pub const PROFILE_EDITOR_NAME_ERROR: &str = "profile-editor-name-error";
-/// The HUD card's "Pick a HUD, or choose None" line, shown while that keeps Save off.
+/// The HUD card's "Pick a HUD, or choose \"TF2's own\"" line, shown while that keeps Save off.
 pub const PROFILE_EDITOR_HUD_HINT: &str = "profile-editor-hud-hint";
 /// The new draft's note on what it copied.
 pub const PROFILE_EDITOR_NOTE: &str = "profile-editor-note";

@@ -1498,7 +1498,10 @@ fn map_texts_read_in_russian() {
         total: 6802,
         part: None,
     };
-    assert_eq!(banner_count(tick).as_deref(), Some("Проверено 50 из 6802"));
+    assert_eq!(
+        banner_count(tick).as_deref(),
+        Some("Проверено 50 из 6\u{a0}802")
+    );
     assert_eq!(
         texts(&Confirm::remove_map("cp_alpha"))[..3],
         [
@@ -1586,4 +1589,22 @@ fn a_copied_hud_is_named_in_every_language() {
     assert_eq!(fr, ["flawhud (copie)", "flawhud (copie 3)"]);
     assert_eq!(zh, ["flawhud（副本）", "flawhud（副本 3）"]);
     assert_eq!(en, "flawhud (copy 2)");
+}
+
+// The lines that point at the choice which takes a part out name it as its button does.
+#[test]
+fn the_profile_editor_names_tf2s_own_choice_in_every_language() {
+    use tf2tools_app::pages::profiles::editor_model::SaveBlock;
+    let text = |code: &str, key: &str| {
+        let text = tf2tools_app::_rust_i18n_try_translate(code, key);
+        text.expect("a translated line").into_owned()
+    };
+    for code in ["en", "de", "es", "fr", "pt-BR", "ru", "zh-CN"] {
+        let _guard = LocaleGuard::switch(code);
+        let choice = text(code, "profiles.mode.none");
+        let hint = SaveBlock::NoHud.message().unwrap_or_default();
+        assert!(hint.contains(&choice), "{code}: {hint:?} names {choice:?}");
+        let addons = text(code, "profiles.editor.addons_need_graphics");
+        assert!(addons.contains("%{choice}"), "{code}: {addons:?}");
+    }
 }

@@ -26,6 +26,11 @@ pub fn grouped(n: u64) -> String {
     group_with(n, &tr!("common.number.group"))
 }
 
+/// `grouped` for a length or an index count.
+pub fn grouped_len(n: usize) -> String {
+    grouped(u64::try_from(n).unwrap_or(u64::MAX))
+}
+
 /// v5's compact like and view count: "999", "1.3K", "1.2M" in English, "9,999", "1.3万",
 /// "124万", "1.2亿" in Chinese.
 pub fn compact_count(n: i64) -> String {

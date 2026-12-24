@@ -23,6 +23,7 @@ use gpui_kit::{
 use tf2tools_core::{Favorite, StoreCard, StoreKind, StoreQuery, StoreSort};
 
 use crate::favorites::{Favorites, favorites_toggle, missing_section};
+use crate::i18n::format::grouped_len;
 use crate::i18n::{self, Phrase, counted_plural, tr};
 use crate::ids;
 use crate::library_events::{LibraryChanged, LibraryEvents};
@@ -62,12 +63,21 @@ pub enum CardSize {
     },
 }
 
-/// The count line over a store grid: "11 of 150 crosshairs" while a search hides some.
+/// The count line over a store grid: "19,787 sounds", or "11 of 150 crosshairs" while a search
+/// hides some.
 pub fn count_text(kind: StoreKind, shown: usize, total: usize) -> SharedString {
-    // Counts stay ungrouped, as the grid has always shown them.
     let n = u64::try_from(total).unwrap_or(u64::MAX);
-    let (count, shown) = (total.to_string(), shown.to_string());
+    let (count, shown) = (grouped_len(total), grouped_len(shown));
     let vars = [("shown", shown.as_str())];
+    if shown == count {
+        return match kind {
+            StoreKind::Sounds => counted_plural("store_grid.total.sounds", n, &count, &[]),
+            StoreKind::Crosshairs => counted_plural("store_grid.total.crosshairs", n, &count, &[]),
+            StoreKind::CuratedHuds | StoreKind::GameBananaHuds | _ => {
+                counted_plural("store_grid.total.huds", n, &count, &[])
+            }
+        };
+    }
     match kind {
         StoreKind::Sounds => counted_plural("store_grid.count.sounds", n, &count, &vars),
         StoreKind::Crosshairs => counted_plural("store_grid.count.crosshairs", n, &count, &vars),

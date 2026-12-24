@@ -9,6 +9,7 @@ use tf2tools_core::StoreKind;
 
 use super::labelled;
 use crate::addons_sync::addons_sync;
+use crate::i18n::format::grouped;
 use crate::i18n::names::addon_section_name;
 use crate::i18n::tr;
 use crate::ids;
@@ -54,7 +55,7 @@ pub fn banner_count(tick: SyncTick) -> Option<String> {
     if tick.total == 0 {
         return None;
     }
-    let (done, total) = (tick.fetched.to_string(), tick.total.to_string());
+    let (done, total) = (grouped(tick.fetched.into()), grouped(tick.total.into()));
     Some(tr!("widgets.sync_banner.count", done = done, total = total).to_string())
 }
 

@@ -149,11 +149,11 @@ fn the_catalogue_rows_show_their_counts_and_last_sync(cx: &mut TestAppContext) {
     let when = format_synced(Some(STAMP));
     assert_eq!(
         status(cx, &s, GB_MAPS),
-        format!("3 items cached. Last synced: {when}")
+        format!("3 items. Last updated: {when}")
     );
     assert_eq!(
         status(cx, &s, GB_ADDONS),
-        format!("2 items cached. Last synced: {when}")
+        format!("2 items. Last updated: {when}")
     );
 }
 
@@ -175,11 +175,11 @@ fn the_sync_cards_name_their_sources_in_player_words() {
 fn one_cached_item_is_singular_in_english() {
     assert_eq!(
         tf2tools_app::i18n::plural("settings.sync.items", 1),
-        "1 item cached"
+        "1 item"
     );
     assert_eq!(
         tf2tools_app::i18n::plural("settings.sync.items", 0),
-        "0 items cached"
+        "0 items"
     );
 }
 
@@ -191,12 +191,12 @@ fn every_store_has_a_row_that_starts_never_synced(cx: &mut TestAppContext) {
     for kind in SYNC_CARDS.iter().map(|c| c.0) {
         assert_eq!(
             status(cx, &s, kind),
-            "0 items cached. Last synced: Never",
+            "0 items. Last updated: Never",
             "{kind:?}"
         );
         assert_eq!(
             support::label_of(cx, s.win, ids::settings_resync(kind)).as_deref(),
-            Some("Resync")
+            Some("Update")
         );
     }
 }
@@ -209,10 +209,7 @@ fn a_stamped_store_shows_its_local_sync_time(cx: &mut TestAppContext) {
     open_settings(cx, &s);
     assert_eq!(
         status(cx, &s, StoreKind::Sounds),
-        format!(
-            "0 items cached. Last synced: {}",
-            format_synced(Some(STAMP))
-        )
+        format!("0 items. Last updated: {}", format_synced(Some(STAMP)))
     );
 }
 
@@ -227,7 +224,7 @@ fn resync_forces_a_sync_and_reloads_the_status_when_it_ends(cx: &mut TestAppCont
     let resync = ids::settings_resync(StoreKind::Crosshairs);
     assert_eq!(
         support::label_of(cx, s.win, resync.clone()).as_deref(),
-        Some("Syncing...")
+        Some("Updating...")
     );
     // The kit's Button exposes no a11y disabled flag; a second click while the store syncs
     // must still start no run, which the hub's refusal guarantees.
@@ -240,16 +237,13 @@ fn resync_forces_a_sync_and_reloads_the_status_when_it_ends(cx: &mut TestAppCont
     // The sync writes its stamp before it ends; the card must re-read it.
     stamp_synced(&s, "crosshairs");
     run.finish(Ok(SyncSummary::default()));
-    let want = format!(
-        "0 items cached. Last synced: {}",
-        format_synced(Some(STAMP))
-    );
+    let want = format!("0 items. Last updated: {}", format_synced(Some(STAMP)));
     support::wait_hub(cx, "the card to reload", |cx| {
         status(cx, &s, StoreKind::Crosshairs) == want
     });
     assert_eq!(
         support::label_of(cx, s.win, resync).as_deref(),
-        Some("Resync")
+        Some("Update")
     );
 }
 
@@ -289,17 +283,17 @@ fn a_failure_shows_on_its_card_until_a_resync_succeeds(cx: &mut TestAppContext) 
         .unwrap()
         .finish(Err(support::offline_failure()));
     support::wait_hub(cx, "the failure on the card", |cx| {
-        status(cx, &s, StoreKind::Addons).ends_with(". Sync failed: Couldn't reach GameBanana. Check your internet connection and try again.")
+        status(cx, &s, StoreKind::Addons).ends_with(". Update failed: Couldn't reach GameBanana. Check your internet connection and try again.")
     });
     click_resync(cx, s.win, StoreKind::Addons);
     let retry = runs.try_recv().expect("Resync starts a sync");
     assert!(
-        status(cx, &s, StoreKind::Addons).ends_with(". Sync failed: Couldn't reach GameBanana. Check your internet connection and try again."),
+        status(cx, &s, StoreKind::Addons).ends_with(". Update failed: Couldn't reach GameBanana. Check your internet connection and try again."),
         "the failure stays while the retry runs"
     );
     retry.finish(Ok(SyncSummary::default()));
     support::wait_hub(cx, "the failure to clear", |cx| {
-        status(cx, &s, StoreKind::Addons) == "0 items cached. Last synced: Never"
+        status(cx, &s, StoreKind::Addons) == "0 items. Last updated: Never"
     });
 }
 
@@ -317,7 +311,7 @@ fn resync_stays_in_view_beside_the_longest_failure(cx: &mut TestAppContext) {
         "cannot read or write /data/store: No space left on device (os error 28)",
     )));
     support::wait_hub(cx, "the failure on the card", |cx| {
-        status(cx, &s, StoreKind::Addons).ends_with(&format!(". Sync failed: {DISK}"))
+        status(cx, &s, StoreKind::Addons).ends_with(&format!(". Update failed: {DISK}"))
     });
     support::settle(cx, s.win);
     let page = support::bounds_of(cx, s.win, ids::page(Page::Settings)).expect("the settings page");
@@ -401,13 +395,13 @@ fn a_running_sync_keeps_its_cached_count_current(cx: &mut TestAppContext) {
     support::seed_crosshairs(&env, 1..=8, 0, false);
     run.report(8, 158);
     support::wait_hub(cx, "the first page's count", |cx| {
-        status(cx, &s, StoreKind::Crosshairs) == "8 items cached. Last synced: Never"
+        status(cx, &s, StoreKind::Crosshairs) == "8 items. Last updated: Never"
     });
     // A page inside the same second is covered by the trailing read.
     support::seed_crosshairs(&env, 9..=12, 0, false);
     run.report(12, 158);
     support::wait_hub(cx, "the second page's count", |cx| {
-        status(cx, &s, StoreKind::Crosshairs) == "12 items cached. Last synced: Never"
+        status(cx, &s, StoreKind::Crosshairs) == "12 items. Last updated: Never"
     });
     run.finish(Ok(SyncSummary::default()));
 }
@@ -423,13 +417,13 @@ fn a_running_catalogue_sync_keeps_its_cached_count_current(cx: &mut TestAppConte
     support::maps::seed_maps(&env);
     run.report(3, 40);
     support::wait_hub(cx, "the first page's count", |cx| {
-        status(cx, &s, GB_MAPS) == "3 items cached. Last synced: Never"
+        status(cx, &s, GB_MAPS) == "3 items. Last updated: Never"
     });
     run.finish(Ok(SyncSummary::default()));
 }
 
 const OFFLINE: &str =
-    ". Sync failed: Couldn't reach GameBanana. Check your internet connection and try again.";
+    ". Update failed: Couldn't reach GameBanana. Check your internet connection and try again.";
 
 #[gpui_kit::test]
 fn a_catalogue_resync_forces_its_sync_and_reloads_the_row(cx: &mut TestAppContext) {
@@ -444,22 +438,19 @@ fn a_catalogue_resync_forces_its_sync_and_reloads_the_row(cx: &mut TestAppContex
     assert!(run.force, "Resync forces");
     assert_eq!(
         support::label_of(cx, s.win, resync.clone()).as_deref(),
-        Some("Syncing...")
+        Some("Updating...")
     );
     assert!(support::disabled_of(cx, s.win, resync.clone()));
     support::maps::seed_maps(&env);
     stamp_synced(&s, "gb_maps");
     run.finish(Ok(SyncSummary::default()));
-    let want = format!(
-        "3 items cached. Last synced: {}",
-        format_synced(Some(STAMP))
-    );
+    let want = format!("3 items. Last updated: {}", format_synced(Some(STAMP)));
     support::wait_hub(cx, "the maps row to reload", |cx| {
         status(cx, &s, GB_MAPS) == want
     });
     assert_eq!(
         support::label_of(cx, s.win, resync).as_deref(),
-        Some("Resync")
+        Some("Update")
     );
 }
 
@@ -485,7 +476,7 @@ fn a_catalogue_failure_shows_on_its_row_until_a_resync_succeeds(cx: &mut TestApp
     );
     retry.finish(Ok(SyncSummary::default()));
     support::wait_hub(cx, "the failure to clear", |cx| {
-        status(cx, &s, GB_ADDONS) == "0 items cached. Last synced: Never"
+        status(cx, &s, GB_ADDONS) == "0 items. Last updated: Never"
     });
 }
 

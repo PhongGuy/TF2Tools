@@ -182,10 +182,11 @@ pub fn plural_form(code: &str, n: u64) -> PluralForm {
     }
 }
 
-/// The text of plural `key` for count `n` in the current language, with `%{count}` filled.
+/// The text of plural `key` for count `n` in the current language, with `%{count}` filled and
+/// its thousands grouped.
 /// A missing form falls back to the key's `other` text, then to English.
 pub fn plural(key: &str, n: u64) -> SharedString {
-    counted_plural(key, n, &n.to_string(), &[])
+    counted_plural(key, n, &format::grouped(n), &[])
 }
 
 /// Plural `key` chosen by `n`, with `%{count}` filled by `count` (the caller's formatted
@@ -438,12 +439,9 @@ mod tests {
     fn counted_plural_fills_the_given_count_and_the_other_variables() {
         assert_eq!(
             counted_plural("settings.sync.items", 1_400, "1,400", &[]),
-            "1,400 items cached"
+            "1,400 items"
         );
-        assert_eq!(
-            counted_plural("settings.sync.items", 1, "1", &[]),
-            "1 item cached"
-        );
+        assert_eq!(counted_plural("settings.sync.items", 1, "1", &[]), "1 item");
         assert_eq!(
             counted_plural(
                 "messages.local.copy_updated.no_longer_fit",
@@ -453,7 +451,7 @@ mod tests {
             ),
             "2 of your changes no longer fit: a and b."
         );
-        assert_eq!(super::plural("settings.sync.items", 3), "3 items cached");
+        assert_eq!(super::plural("settings.sync.items", 3), "3 items");
     }
 
     #[test]
@@ -770,12 +768,15 @@ mod tests {
         "settings.storage.addons",
         "settings.storage.huds",
         "settings.storage.total",
+        "settings.sync.items.one",
         "sound_store.category.hitsounds",
         "sound_store.category.killsounds",
         "sounds.button.hit",
         "sounds.button.kill",
         "store_grid.tag",
         "store_grid.facet_chip",
+        "store_grid.total.huds.one",
+        "store_grid.total.huds.other",
         // A count sign, the same in every language.
         "activity_log.repeat.count",
     ];
@@ -912,6 +913,8 @@ mod tests {
         "sounds.button.hit",
         "sounds.button.kill",
         "store_grid.facet_chip",
+        "store_grid.total.huds.one",
+        "store_grid.total.huds.other",
         // A count sign, the same in every language.
         "activity_log.repeat.count",
     ];
@@ -1101,6 +1104,8 @@ mod tests {
         "maps.gb.show.installed",
         "huds.button.installed",
         "sounds.badge.installed",
+        "store_grid.total.huds.one",
+        "store_grid.total.huds.other",
         // A count sign, the same in every language.
         "activity_log.repeat.count",
     ];
@@ -1266,6 +1271,7 @@ mod tests {
         "sound_store.category.killsounds",
         "sounds.button.hit",
         "sounds.button.kill",
+        "store_grid.total.huds.one",
         // A count sign, the same in every language.
         "activity_log.repeat.count",
     ];

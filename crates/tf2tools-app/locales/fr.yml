@@ -45,8 +45,8 @@ settings:
     description: "Volume de l'aperçu des hitsounds et des killsounds"
     volume: "Volume\u00A0: %{percent}"
   cache:
-    duration: "Durée du cache\u00A0: %{duration}"
-    hint: "Les magasins se resynchronisent automatiquement quand le cache expire. Par défaut\u00A0: 7 jours (168 heures)."
+    duration: "Temps entre les mises à jour\u00A0: %{duration}"
+    hint: "Les magasins mettent leurs listes à jour d'eux-mêmes une fois ce temps écoulé. Par défaut\u00A0: 7 jours."
     hours: { one: "%{count} heure", other: "%{count} heures" }
     days: { one: "%{count} jour", other: "%{count} jours" }
     days_hours: "%{days}\u00A0j %{hours}\u00A0h"
@@ -86,16 +86,16 @@ settings:
     unmeasured: "Impossible de mesurer la taille du cache des logs."
   stores:
     title: "Magasins"
-    description: "Les objets en cache et la dernière synchronisation de chaque magasin"
-    resync_all: "Tout resynchroniser"
+    description: "Le nombre d'objets de chaque magasin et la dernière mise à jour de sa liste"
+    resync_all: "Tout mettre à jour"
   sync:
-    items: { one: "%{count} objet en cache", other: "%{count} objets en cache" }
-    last_synced: "Dernière synchronisation\u00A0: %{when}"
-    failed: "Échec de la synchronisation\u00A0: %{error}"
+    items: { one: "%{count} objet", other: "%{count} objets" }
+    last_synced: "Dernière mise à jour\u00A0: %{when}"
+    failed: "Échec de la mise à jour\u00A0: %{error}"
     never: "Jamais"
     unknown: "Inconnue"
-    resync: "Resynchroniser"
-    syncing: "Synchronisation..."
+    resync: "Mettre à jour"
+    syncing: "Mise à jour..."
     sounds: { title: "Magasin de sons", description: "Hitsounds et killsounds de GameBanana" }
     crosshairs: { title: "Magasin de viseurs", description: "Mods de viseur de GameBanana" }
     gamebanana_huds: { title: "Magasin de HUD GameBanana", description: "Mods de HUD de GameBanana" }
@@ -353,14 +353,12 @@ addon_store:
   unloaded: "Impossible de charger les add-ons"
   empty: "Aucun add-on trouvé"
   empty_tag: "Aucun add-on avec ce tag"
-  not_synced: "Pas encore synchronisé"
   button:
     refresh: "Actualiser"
     syncing: "Synchronisation..."
     installing: "Installation..."
     update: "Mettre à jour"
     load_more: "Afficher plus"
-    sync: "Synchroniser maintenant"
   offer:
     install: "Installer"
     install_again: "Réinstaller"
@@ -378,7 +376,7 @@ addon_store:
   hint:
     category: "Essayez une autre catégorie."
     search: "Essayez une autre recherche."
-    sync: "Les add-ons apparaissent ici au fil de la synchronisation avec GameBanana."
+    sync: "Les add-ons apparaissent ici une fois la liste chargée."
   search:
     skins: "Rechercher des skins..."
     effects: "Rechercher des effets..."
@@ -791,6 +789,10 @@ store_grid:
     huds: { one: "%{shown} sur %{count} HUD", other: "%{shown} sur %{count} HUD" }
     sounds: { one: "%{shown} sur %{count} son", other: "%{shown} sur %{count} sons" }
     crosshairs: { one: "%{shown} sur %{count} viseur", other: "%{shown} sur %{count} viseurs" }
+  total:
+    huds: { one: "%{count} HUD", other: "%{count} HUD" }
+    sounds: { one: "%{count} son", other: "%{count} sons" }
+    crosshairs: { one: "%{count} viseur", other: "%{count} viseurs" }
   loading: "Chargement..."
   tag: "Tag\u00A0: %{tag}"
   clear_tag: "Retirer le tag"
@@ -864,7 +866,7 @@ profiles:
     crosshairs: { one: "%{count} viseur d'arme", other: "%{count} viseurs d'arme" }
     crosshairs_none: "Les viseurs de TF2"
     graphics: { one: "%{preset}, %{count} modification", other: "%{preset}, %{count} modifications" }
-    graphics_as_is: "%{preset} tel quel"
+    graphics_as_is: "%{preset}, aucune modification"
     graphics_none: "mastercomfig désactivé"
     addons_only_one: "Seulement %{list}"
     addons_only: { one: "Seulement ces %{count}\u00A0: %{list}", other: "Seulement ces %{count}\u00A0: %{list}" }
@@ -913,7 +915,7 @@ profiles:
     save: "Enregistrer"
     delete: "Supprimer le profil"
     name_blank: "Donne un nom à ce profil"
-    pick_hud: "Choisis un HUD, ou choisis Aucun"
+    pick_hud: "Choisissez un HUD, ou choisissez «\u00A0%{choice}\u00A0»"
     loading: "Lecture de ce que vous avez en ce moment…"
     note_title: "Rempli avec ce que vous avez en ce moment"
     note_seeded: "Commence avec %{name}"
@@ -936,7 +938,7 @@ profiles:
     addons_only: "Uniquement ceux-ci"
     addons_only_on: "Les add-ons non activés ici sont désactivés quand vous appliquez."
     addons_only_off: "Les add-ons activés ici sont activés\u00A0; les autres restent tels quels."
-    addons_need_graphics: "Les add-ons ont besoin de mastercomfig, et Graphismes est sur Aucun"
+    addons_need_graphics: "Les add-ons ont besoin de mastercomfig, et Graphismes est sur «\u00A0%{choice}\u00A0»"
     addons_empty: "Aucun add-on mastercomfig dans votre bibliothèque pour l'instant."
     addons_store: "Ouvrir le Magasin d'add-ons"
   toast:
@@ -1098,6 +1100,9 @@ confirm:
   reset_crosshairs:
     title: "Réinitialiser tous les viseurs\u00A0?"
     body: { one: "%{count} arme reprend le viseur par défaut. Votre bibliothèque garde tous les viseurs.", other: "%{count} armes reprennent le viseur par défaut. Votre bibliothèque garde tous les viseurs." }
+  reset_graphics:
+    title: "Réinitialiser toutes les modifications\u00A0?"
+    body: { one: "%{count} modification revient au préréglage %{preset}.", other: "%{count} modifications reviennent au préréglage %{preset}." }
   remove: "Retirer"
   delete_addon:
     title: "Supprimer %{name}\u00A0?"
@@ -3332,7 +3337,7 @@ graphics:
     dismiss: "Ignorer"
   status:
     not_installed: "mastercomfig n'est pas installé"
-    install_hint: "Installez-le pour choisir un préréglage graphique."
+    install_hint: "mastercomfig est un ensemble gratuit de réglages graphiques pour TF2, qui peut rendre le jeu plus rapide ou plus beau. Installez-le pour choisir un préréglage."
     installed: "mastercomfig %{version} est installé"
     up_to_date: "mastercomfig %{version} est installé et à jour"
     saves: "Chaque modification est enregistrée aussitôt."

@@ -34,7 +34,10 @@ fn rows(s: &Summary) -> Vec<(&str, String, &str, &str)> {
 
 #[test]
 fn graphics_reads_its_preset_and_change_count() {
-    assert_eq!(graphics_text(&Choices::new(Preset::Ultra)), "Ultra as is");
+    assert_eq!(
+        graphics_text(&Choices::new(Preset::Ultra)),
+        "Ultra, no changes"
+    );
     assert_eq!(graphics_text(&low_fps60()), "Low, 1 change");
     let mut two = low_fps60();
     two.set(
@@ -100,7 +103,7 @@ fn set_slots_with_little_in_them_still_read_plainly() {
     let lines = card_lines(&p, &label);
     assert_eq!(lines[1].text, "Hit: Ding, kill: TF2's own");
     assert_eq!(lines[2].text, "TF2's own crosshairs");
-    assert_eq!(lines[3].text, "Ultra as is");
+    assert_eq!(lines[3].text, "Ultra, no changes");
     assert_eq!(lines[4].text, "Turns on flat-mouse, no-pyroland");
     let only = f.create(ProfileDraft::new("Only").with_addons(SlotMode::Set((
         vec![DraftItem::Pick(addon(PYRO)), DraftItem::Pick(addon(FLAT))],
@@ -165,7 +168,12 @@ fn a_switch_lists_each_part_that_differs() {
             ("hud", "HUD".into(), "rayshud", "budhud"),
             ("hitsound", "Hitsound".into(), "Ding", "Bell"),
             ("killsound", "Killsound".into(), "Bell", "TF2's own"),
-            ("graphics", "Graphics".into(), "Low, 1 change", "High as is"),
+            (
+                "graphics",
+                "Graphics".into(),
+                "Low, 1 change",
+                "High, no changes"
+            ),
             (
                 "addons",
                 "Add-ons".into(),

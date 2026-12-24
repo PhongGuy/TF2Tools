@@ -64,7 +64,7 @@ fn counted_plurals_take_the_formatted_count_and_other_variables() {
     );
     assert_eq!(text, "21 изменение больше не подходит: a и b.");
     let text = counted_plural("settings.sync.items", 1_400, "1\u{a0}400", &[]);
-    assert_eq!(text, "1\u{a0}400 элементов в кэше");
+    assert_eq!(text, "1\u{a0}400 элементов");
     assert_ru(&text);
 }
 
@@ -338,10 +338,23 @@ fn library_and_store_counts_read_in_russian() {
         assert_eq!(count_label(n, n), text, "{n} maps");
     }
     assert_eq!(count_label(2, 21), "2 из 21 карты");
-    assert_eq!(count_label(2, 4368), "2 из 4368 карт");
+    assert_eq!(count_label(2, 4368), "2 из 4\u{a0}368 карт");
     assert_eq!(count_text(StoreKind::Sounds, 2, 5), "2 из 5 звуков");
     assert_eq!(count_text(StoreKind::Crosshairs, 1, 21), "1 из 21 прицела");
     assert_eq!(count_text(StoreKind::GameBananaHuds, 2, 3), "2 из 3 HUD");
+    // A store that hides nothing names its total alone.
+    let totals = [
+        (StoreKind::Sounds, 19_787, "19\u{a0}787 звуков"),
+        (StoreKind::Crosshairs, 2, "2 прицела"),
+        (StoreKind::GameBananaHuds, 21, "21 HUD"),
+    ];
+    for (kind, n, text) in totals {
+        assert_eq!(count_text(kind, n, n), text, "{n} of {kind:?}");
+    }
+    assert_eq!(
+        tf2tools_app::pages::logs_tf::text::known_text(Some(3_896)),
+        "3\u{a0}896"
+    );
     let curated = tf2tools_app::pages::hud_store::curated::count_label(2, 304);
     assert_eq!(curated, "2 из 304 HUD");
     assert_eq!(weapon_crosshairs(1), "1 прицел для оружия");

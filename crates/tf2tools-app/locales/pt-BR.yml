@@ -44,8 +44,8 @@ settings:
     description: "Volume da prévia de hitsounds e killsounds"
     volume: "Volume: %{percent}"
   cache:
-    duration: "Duração do cache: %{duration}"
-    hint: "As lojas sincronizam de novo sozinhas quando o cache expira. Padrão: 7 dias (168 horas)."
+    duration: "Tempo entre atualizações: %{duration}"
+    hint: "As lojas atualizam suas listas sozinhas depois desse tempo. Padrão: 7 dias."
     hours: { one: "%{count} hora", other: "%{count} horas" }
     days: { one: "%{count} dia", other: "%{count} dias" }
     days_hours: "%{days}d %{hours}h"
@@ -85,16 +85,16 @@ settings:
     unmeasured: "Não foi possível medir o tamanho do cache de logs."
   stores:
     title: "Lojas"
-    description: "Os itens em cache e a última sincronização de cada loja"
-    resync_all: "Sincronizar tudo"
+    description: "Quantos itens cada loja tem e quando sua lista foi atualizada pela última vez"
+    resync_all: "Atualizar tudo"
   sync:
-    items: { one: "%{count} item em cache", other: "%{count} itens em cache" }
-    last_synced: "Última sincronização: %{when}"
-    failed: "Falha na sincronização: %{error}"
+    items: { one: "%{count} item", other: "%{count} itens" }
+    last_synced: "Última atualização: %{when}"
+    failed: "Falha na atualização: %{error}"
     never: "Nunca"
     unknown: "Desconhecida"
-    resync: "Sincronizar"
-    syncing: "Sincronizando..."
+    resync: "Atualizar"
+    syncing: "Atualizando..."
     sounds: { title: "Loja de sons", description: "Hitsounds e killsounds do GameBanana" }
     crosshairs: { title: "Loja de miras", description: "Mods de mira do GameBanana" }
     gamebanana_huds: { title: "Loja de HUDs do GameBanana", description: "Mods de HUD do GameBanana" }
@@ -352,14 +352,12 @@ addon_store:
   unloaded: "Não foi possível carregar os add-ons"
   empty: "Nenhum add-on encontrado"
   empty_tag: "Nenhum add-on com esta tag"
-  not_synced: "Ainda não sincronizado"
   button:
     refresh: "Recarregar"
     syncing: "Sincronizando..."
     installing: "Instalando..."
     update: "Atualizar"
     load_more: "Carregar mais"
-    sync: "Sincronizar agora"
   offer:
     install: "Instalar"
     install_again: "Instalar de novo"
@@ -377,7 +375,7 @@ addon_store:
   hint:
     category: "Tente outra categoria."
     search: "Tente outra busca."
-    sync: "Os add-ons aparecem aqui conforme o GameBanana sincroniza."
+    sync: "Os add-ons aparecem aqui quando a lista é carregada."
   search:
     skins: "Buscar skins..."
     effects: "Buscar efeitos..."
@@ -790,6 +788,10 @@ store_grid:
     huds: { one: "%{shown} de %{count} HUD", other: "%{shown} de %{count} HUDs" }
     sounds: { one: "%{shown} de %{count} som", other: "%{shown} de %{count} sons" }
     crosshairs: { one: "%{shown} de %{count} mira", other: "%{shown} de %{count} miras" }
+  total:
+    huds: { one: "%{count} HUD", other: "%{count} HUDs" }
+    sounds: { one: "%{count} som", other: "%{count} sons" }
+    crosshairs: { one: "%{count} mira", other: "%{count} miras" }
   loading: "Carregando..."
   tag: "Tag: %{tag}"
   clear_tag: "Limpar tag"
@@ -863,7 +865,7 @@ profiles:
     crosshairs: { one: "%{count} mira de arma", other: "%{count} miras de arma" }
     crosshairs_none: "As miras próprias do TF2"
     graphics: { one: "%{preset}, %{count} mudança", other: "%{preset}, %{count} mudanças" }
-    graphics_as_is: "%{preset} como está"
+    graphics_as_is: "%{preset}, sem alterações"
     graphics_none: "mastercomfig desligado"
     addons_only_one: "Só %{list}"
     addons_only: { one: "Só estes %{count}: %{list}", other: "Só estes %{count}: %{list}" }
@@ -912,7 +914,7 @@ profiles:
     save: "Salvar"
     delete: "Excluir perfil"
     name_blank: "Dê um nome a este perfil"
-    pick_hud: "Escolha um HUD ou escolha Nenhum"
+    pick_hud: "Escolha um HUD ou escolha “%{choice}”"
     loading: "Lendo o que você tem agora…"
     note_title: "Preenchido com o que você tem agora"
     note_seeded: "Começa com %{name}"
@@ -935,7 +937,7 @@ profiles:
     addons_only: "Só estes"
     addons_only_on: "Os add-ons não ativados aqui são desativados quando você aplica."
     addons_only_off: "Os add-ons ativados aqui são ativados; o resto fica como está."
-    addons_need_graphics: "Os add-ons precisam do mastercomfig, e Gráficos está como Nenhum"
+    addons_need_graphics: "Os add-ons precisam do mastercomfig, e Gráficos está como “%{choice}”"
     addons_empty: "Ainda não há add-ons do mastercomfig na sua biblioteca."
     addons_store: "Abrir a Loja de add-ons"
   toast:
@@ -1097,6 +1099,9 @@ confirm:
   reset_crosshairs:
     title: "Redefinir todas as miras?"
     body: { one: "%{count} arma volta para a mira padrão. Sua biblioteca mantém todas as miras.", other: "%{count} armas voltam para a mira padrão. Sua biblioteca mantém todas as miras." }
+  reset_graphics:
+    title: "Redefinir todas as alterações?"
+    body: { one: "%{count} alteração volta para a predefinição %{preset}.", other: "%{count} alterações voltam para a predefinição %{preset}." }
   remove: "Remover"
   delete_addon:
     title: "Excluir %{name}?"
@@ -3331,7 +3336,7 @@ graphics:
     dismiss: "Dispensar"
   status:
     not_installed: "O mastercomfig não está instalado"
-    install_hint: "Instale-o para escolher uma predefinição gráfica."
+    install_hint: "O mastercomfig é um conjunto gratuito de configurações gráficas para o TF2 que pode deixar o jogo mais rápido ou mais bonito. Instale-o para escolher uma predefinição."
     installed: "O mastercomfig %{version} está instalado"
     up_to_date: "O mastercomfig %{version} está instalado e atualizado"
     saves: "Cada alteração é salva na hora."
