@@ -498,7 +498,6 @@ sound_store:
     all: "全部"
     hitsounds: "命中音效"
     killsounds: "击杀音效"
-    sound: "音效"
   preview:
     play: "播放预览"
     stop: "停止预览"

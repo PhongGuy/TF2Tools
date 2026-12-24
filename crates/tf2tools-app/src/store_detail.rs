@@ -821,15 +821,12 @@ impl Render for StoreDetail {
                     .and_then(|b| b(row))
                     .unwrap_or_else(|| row.author().to_owned())
             })
-            .filter(|a| !a.is_empty())
-            .map(|a| {
+            .and_then(|a| crate::i18n::format::credit(&a))
+            .map(|author| {
                 labelled(
                     div().text_sm().text_color(cx.theme().muted_foreground),
                     ids::STORE_DETAIL_AUTHOR,
-                    tr!(
-                        "addon_store.card.by",
-                        author = crate::i18n::format::credit(&a)
-                    ),
+                    tr!("addon_store.card.by", author = author),
                 )
             });
         // The progress covers the file rows in place, so nothing under them moves.

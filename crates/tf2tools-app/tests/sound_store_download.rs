@@ -425,3 +425,25 @@ fn a_download_with_the_pointer_over_the_cards_updates_the_card_at_once(cx: &mut 
         })
     });
 }
+
+// A sound that is neither a hitsound nor a killsound has no category badge, on its card or in
+// its detail.
+#[gpui_kit::test]
+fn a_plain_sound_has_no_category_badge(cx: &mut TestAppContext) {
+    let env = support::env();
+    let server = support::StoreServer::start();
+    let w = support::sound_store_window(cx, &env, &server, |env| {
+        support::seed_sounds(env, &[(5, "Ding", "sound", None)]);
+    });
+    assert!(support::present(cx, w.win, ids::store_card(S, &gb(5))));
+    assert!(!support::present(
+        cx,
+        w.win,
+        ids::store_card_category(S, &gb(5))
+    ));
+    support::click_id(cx, w.win, ids::store_card_image(S, &gb(5)));
+    support::wait_real(cx, "the detail tags", |cx| {
+        support::present(cx, w.win, ids::store_detail_tag("tags", 0))
+    });
+    assert!(!support::present(cx, w.win, ids::STORE_DETAIL_CATEGORY));
+}

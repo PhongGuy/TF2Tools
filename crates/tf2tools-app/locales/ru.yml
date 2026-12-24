@@ -474,7 +474,6 @@ sound_store:
     all: "Все"
     hitsounds: "Хитсаунды"
     killsounds: "Килсаунды"
-    sound: "Звук"
   preview:
     play: "Воспроизвести"
     stop: "Остановить"

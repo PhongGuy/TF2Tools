@@ -7,6 +7,7 @@ use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::spinner::Spinner;
 use gpui_kit::component::tag::Tag;
 use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, Size, h_flex, v_flex};
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, InteractiveElement as _, IntoElement, ParentElement as _,
     StatefulInteractiveElement as _, Styled as _, TestSupportExt as _, WeakEntity, Window, div, px,
@@ -25,7 +26,7 @@ use crate::pages::common::{badge_rows, card_frame, card_top_radius, tag_badge, t
 use crate::store_detail::OnTag;
 use crate::store_download::{card_hold, download_button_held};
 use crate::store_preview::play_preview;
-use crate::widgets::card_title;
+use crate::widgets::{card_title, labelled};
 
 /// v5 shows at most this many tags beside the category badge.
 const CARD_TAGS: usize = 3;
@@ -119,12 +120,16 @@ pub(super) fn sound_card(
         )
         // The star rides the header's top right corner, clear of the name and play button.
         .child(div().absolute().top_2().right_2().child(star));
-    let badge = tag_badge(
-        ids::store_card_category(StoreKind::Sounds, &card.id),
-        Tag::secondary(),
-        transparent_black(),
-        category_label(card.category.as_deref()),
-    );
+    let badge = category_label(card.category.as_deref()).map(|label| {
+        tag_badge(
+            ids::store_card_category(StoreKind::Sounds, &card.id),
+            Tag::secondary(),
+            transparent_black(),
+            label,
+        )
+        .into_any_element()
+    });
+    let badges: Vec<AnyElement> = badge.into_iter().chain(tags).collect();
     // The grid already wraps this card in its `store_card` id, so the click target gets its own.
     card_frame(cx)
         .id(ids::SOUND_STORE_CARD_TARGET)
@@ -171,17 +176,19 @@ pub(super) fn sound_card(
                                                 .text_color(theme.primary)
                                         })),
                                 )
-                                .child(
-                                    div()
-                                        .truncate()
-                                        .text_sm()
-                                        .line_height(px(20.))
-                                        .text_color(theme.muted_foreground)
-                                        .child(tr!(
-                                            "addon_store.card.by",
-                                            author = crate::i18n::format::credit(&card.author)
-                                        )),
-                                ),
+                                .children(crate::i18n::format::credit(&card.author).map(
+                                    |author| {
+                                        labelled(
+                                            div()
+                                                .truncate()
+                                                .text_sm()
+                                                .line_height(px(20.))
+                                                .text_color(theme.muted_foreground),
+                                            ids::store_card_author(StoreKind::Sounds, &card.id),
+                                            tr!("addon_store.card.by", author = author),
+                                        )
+                                    },
+                                )),
                         )
                         .children(play),
                 )
@@ -192,15 +199,14 @@ pub(super) fn sound_card(
                         .flex_1()
                         .min_w_0()
                         .pb_2()
-                        .child(
-                            badge_rows(
+                        .when(!badges.is_empty(), |content| {
+                            content.child(badge_rows(
                                 ids::store_card_tags(StoreKind::Sounds, &card.id),
                                 BADGE_ROWS,
                                 px(6.),
-                            )
-                            .child(badge)
-                            .children(tags),
-                        )
+                                badges,
+                            ))
+                        })
                         .child(
                             h_flex()
                                 .flex_none()

@@ -15,11 +15,17 @@ fn categories_follow_v5_s_pills() {
 }
 
 #[test]
-fn a_category_badge_reads_as_v5_s() {
-    assert_eq!(category_label(Some("hitsound")), "Hitsound");
-    assert_eq!(category_label(Some("killsound")), "Killsound");
-    assert_eq!(category_label(Some("sound")), "Sound");
-    assert_eq!(category_label(None), "Sound");
+fn only_hitsounds_and_killsounds_have_a_category_badge() {
+    assert_eq!(
+        category_label(Some("hitsound")).as_deref(),
+        Some("Hitsound")
+    );
+    assert_eq!(
+        category_label(Some("killsound")).as_deref(),
+        Some("Killsound")
+    );
+    assert_eq!(category_label(Some("sound")), None);
+    assert_eq!(category_label(None), None);
 }
 
 #[test]

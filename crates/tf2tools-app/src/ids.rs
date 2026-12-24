@@ -2104,6 +2104,12 @@ pub fn store_card_name(kind: StoreKind, id: &StoreItemId) -> ElementId {
     keyed("store-card-name", &store_key(kind, id))
 }
 
+/// A store card's "by {author}" line: "store-card-author:<slug>:<id>", keyed as `store_card`;
+/// absent when nobody is named.
+pub fn store_card_author(kind: StoreKind, id: &StoreItemId) -> ElementId {
+    keyed("store-card-author", &store_key(kind, id))
+}
+
 /// A curated card's repository button: "store-card-repo:<slug>:<id>", keyed as `store_card`.
 pub fn store_card_repo(kind: StoreKind, id: &StoreItemId) -> ElementId {
     keyed("store-card-repo", &store_key(kind, id))

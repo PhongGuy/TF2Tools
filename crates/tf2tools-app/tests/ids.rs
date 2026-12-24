@@ -378,6 +378,17 @@ fn store_detail_badge_ids_are_keyed_by_row_and_position() {
 }
 
 #[test]
+fn store_card_authors_are_keyed_by_store_item() {
+    assert_eq!(
+        name(ids::store_card_author(
+            StoreKind::GameBananaHuds,
+            &StoreItemId::GameBanana(GbId::new(8))
+        )),
+        "store-card-author:gamebanana-huds:8"
+    );
+}
+
+#[test]
 fn store_card_tag_rows_are_keyed_by_store_item() {
     assert_eq!(
         name(ids::store_card_tags(

@@ -53,12 +53,13 @@ impl Category {
     }
 }
 
-/// v5's `categoryLabel`: "Hitsound", "Killsound", else "Sound", in the player's language.
-pub fn category_label(category: Option<&str>) -> SharedString {
+/// "Hitsound" or "Killsound" in the player's language; `None` for a sound that is neither,
+/// which gets no badge.
+pub fn category_label(category: Option<&str>) -> Option<SharedString> {
     match category {
-        Some("hitsound") => names::sound_kind_name(SoundKind::Hitsound),
-        Some("killsound") => names::sound_kind_name(SoundKind::Killsound),
-        _ => tr!("sound_store.category.sound"),
+        Some("hitsound") => Some(names::sound_kind_name(SoundKind::Hitsound)),
+        Some("killsound") => Some(names::sound_kind_name(SoundKind::Killsound)),
+        _ => None,
     }
 }
 

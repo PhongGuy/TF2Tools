@@ -660,9 +660,15 @@ fn sound_store_labels_read_in_russian() {
         .map(|c| c.label().to_string())
         .collect();
     assert_eq!(pills, ["Все", "Хитсаунды", "Килсаунды"]);
-    assert_eq!(category_label(Some("hitsound")), "Хитсаунд");
-    assert_eq!(category_label(Some("killsound")), "Килсаунд");
-    assert_eq!(category_label(None), "Звук");
+    assert_eq!(
+        category_label(Some("hitsound")).as_deref(),
+        Some("Хитсаунд")
+    );
+    assert_eq!(
+        category_label(Some("killsound")).as_deref(),
+        Some("Килсаунд")
+    );
+    assert_eq!(category_label(None), None);
 }
 
 fn addon_store_reads_in(cx: &mut TestAppContext, lang: &str) {

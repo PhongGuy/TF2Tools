@@ -13,7 +13,6 @@ use gpui_kit::{
     AnyElement, App, AppContext as _, Context, Entity, EventEmitter, Hsla, InteractiveElement as _,
     IntoElement, ParentElement as _, Pixels, Render, ScrollHandle, SharedString,
     StatefulInteractiveElement as _, Styled as _, Subscription, TestSupportExt as _, Window, div,
-    px,
 };
 use tf2tools_core::{StoreItemId, StoreKind};
 
@@ -22,6 +21,7 @@ use super::curated::Facet;
 use super::curated_tab::{CuratedTab, card_height};
 use super::gamebanana_tab::hud_card_renderer;
 use crate::favorites::favorites_toggle;
+use crate::gb_card::CARD_TEXT_HEIGHT;
 use crate::i18n::tr;
 use crate::ids;
 use crate::pages::common::empty_state_with_action;
@@ -39,8 +39,6 @@ use crate::widgets::store_header::StoreHeader;
 const STORE: Page = Page::HudStore;
 /// The section keys, in section order.
 const KEYS: [&str; 2] = ["curated", "gamebanana"];
-/// The text under a GameBanana HUD card's 16:9 thumbnail, as the GameBanana tab draws it.
-const GB_TEXT_HEIGHT: Pixels = px(317.);
 
 /// What the sections were last built from, so a source's notify rebuilds only on a real change.
 #[derive(Default)]
@@ -109,7 +107,7 @@ impl EventEmitter<AllViewEvent> for AllView {}
 
 impl AllView {
     /// Needs `Services`. Builds `CuratedTab::for_all` and an undrawn `StoreGrid`
-    /// (GameBananaHuds, `image_card(px(317.))`, Most Liked) and starts both loading.
+    /// (GameBananaHuds, `image_card(CARD_TEXT_HEIGHT)`, Most Liked) and starts both loading.
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let search = cx.new(|cx| {
             InputState::new(window, cx)
@@ -131,7 +129,7 @@ impl AllView {
             });
         });
         let (render, quick) = hud_card_renderer(downloaded.clone(), on_tag, cx);
-        let config = StoreGridConfig::new(StoreKind::GameBananaHuds).image_card(GB_TEXT_HEIGHT);
+        let config = StoreGridConfig::new(StoreKind::GameBananaHuds).image_card(CARD_TEXT_HEIGHT);
         let gamebanana = cx.new(|cx| StoreGrid::new(config, render, window, cx));
 
         let mut subscriptions = vec![
@@ -422,7 +420,7 @@ impl AllView {
         let gamebanana = SectionSpec::new(
             KEYS[1],
             "GameBanana",
-            SectionLayout::cards(|width| width * (9. / 16.) + GB_TEXT_HEIGHT),
+            SectionLayout::cards(|width| width * (9. / 16.) + CARD_TEXT_HEIGHT),
             gb.cards().len(),
         )
         .total(gb.shown())

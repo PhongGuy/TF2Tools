@@ -271,12 +271,10 @@ fn the_crosshair_card_shows_one_row_of_tags(cx: &mut TestAppContext) {
     let first = support::bounds_of(cx, win, ids::store_card_tag(C, &id, 0)).unwrap();
     assert_eq!(rows.size.height, px(21.), "{rows:?}");
     assert_eq!(first.top(), rows.top(), "{first:?} in {rows:?}");
-    if let Some(second) = support::bounds_of(cx, win, ids::store_card_tag(C, &id, 1)) {
-        assert!(
-            second.top() >= rows.bottom(),
-            "{second:?} shows in {rows:?}"
-        );
-    }
+    assert!(
+        !support::present(cx, win, ids::store_card_tag(C, &id, 1)),
+        "a tag past the row is not drawn"
+    );
     let likes = support::bounds_of(cx, win, ids::store_likes(C, &id)).unwrap();
     assert_eq!(
         likes.top() - rows.bottom(),

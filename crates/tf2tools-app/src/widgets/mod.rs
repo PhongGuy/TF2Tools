@@ -20,6 +20,7 @@ pub mod sync_banner;
 pub mod sync_ring;
 pub mod tip;
 pub mod weapon_assigner;
+pub(crate) mod whole_badges;
 pub mod width_watch;
 
 use gpui_kit::component::ActiveTheme as _;

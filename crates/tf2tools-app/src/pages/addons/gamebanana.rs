@@ -337,11 +337,12 @@ fn gb_card(
                         .font_weight(FontWeight::SEMIBOLD)
                         .child(name),
                 )
-                .children((!entry.author().is_empty()).then(|| {
-                    div().text_sm().text_color(muted).truncate().child(tr!(
-                        "addons.card.by",
-                        author = crate::i18n::format::credit(entry.author())
-                    ))
+                .children(crate::i18n::format::credit(entry.author()).map(|author| {
+                    div()
+                        .text_sm()
+                        .text_color(muted)
+                        .truncate()
+                        .child(tr!("addons.card.by", author = author))
                 }))
                 .children(tag),
         )

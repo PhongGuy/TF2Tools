@@ -501,7 +501,6 @@ sound_store:
     all: "Toutes"
     hitsounds: "Hitsounds"
     killsounds: "Killsounds"
-    sound: "Son"
   preview:
     play: "Écouter l'aperçu"
     stop: "Arrêter l'aperçu"

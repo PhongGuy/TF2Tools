@@ -500,7 +500,6 @@ sound_store:
     all: "Todos"
     hitsounds: "Hitsounds"
     killsounds: "Killsounds"
-    sound: "Som"
   preview:
     play: "Tocar prévia"
     stop: "Parar prévia"

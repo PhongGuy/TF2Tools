@@ -127,10 +127,14 @@ pub fn gb_addon_card(
             })
             .collect();
         // The row keeps its height when empty, so an untagged card's likes stay level.
-        badge_rows(ids::store_card_tags(StoreKind::Addons, &item), 1, TAG_GAP)
-            .mt(TAG_GAP)
-            .min_h(BADGE_HEIGHT)
-            .children(chips)
+        badge_rows(
+            ids::store_card_tags(StoreKind::Addons, &item),
+            1,
+            TAG_GAP,
+            chips,
+        )
+        .mt(TAG_GAP)
+        .min_h(BADGE_HEIGHT)
     });
     let top = card_top_radius(cx);
     let theme = cx.theme();
@@ -286,18 +290,17 @@ pub fn gb_addon_card(
                                 .children(outdated)
                                 .children(installed),
                         )
-                        .child(labelled(
-                            div()
-                                .truncate()
-                                .text_sm()
-                                .line_height(px(20.))
-                                .text_color(theme.muted_foreground),
-                            ids::addon_gb_card_author(section, card.id),
-                            tr!(
-                                "addon_store.card.by",
-                                author = crate::i18n::format::credit(&card.author)
-                            ),
-                        ))
+                        .children(crate::i18n::format::credit(&card.author).map(|author| {
+                            labelled(
+                                div()
+                                    .truncate()
+                                    .text_sm()
+                                    .line_height(px(20.))
+                                    .text_color(theme.muted_foreground),
+                                ids::addon_gb_card_author(section, card.id),
+                                tr!("addon_store.card.by", author = author),
+                            )
+                        }))
                         .children(tags),
                 )
                 .child(

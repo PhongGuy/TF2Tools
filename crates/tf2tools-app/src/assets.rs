@@ -122,7 +122,7 @@ mod extra {
         RotateCcw, ArrowUpLeft, ArrowUpRight, ArrowDownLeft, ArrowDownRight, Dot, Map, Gamepad2,
         CircleQuestionMark, Sparkles, Gauge, ChartLine, LayersPlus, CircleDashed, Clapperboard,
         GripVertical, Pause, StepBack, StepForward, Move, Video, PencilRuler, Music,
-        DraftingCompass, Package,
+        DraftingCompass, Package, BadgeCheck,
     ]);
 }
 use extra::ExtraIcons;

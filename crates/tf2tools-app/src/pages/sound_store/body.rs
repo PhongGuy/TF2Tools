@@ -56,18 +56,20 @@ pub fn sound_body(player: WeakEntity<Player>, on_tag: Option<OnTag>) -> DetailBo
             .collect();
         let theme = cx.theme();
         let muted = theme.muted_foreground;
-        // An empty category reads as "Sound", as on the card, never as an empty badge.
+        // Only a hitsound or killsound has a badge, as on the card.
         let summary = h_flex()
             .gap_3()
             .items_center()
             .text_sm()
             .text_color(muted)
-            .child(badge_of(
-                ids::STORE_DETAIL_CATEGORY,
-                Tag::secondary(),
-                transparent_black(),
-                category_label(item.category()),
-            ))
+            .children(category_label(item.category()).map(|label| {
+                badge_of(
+                    ids::STORE_DETAIL_CATEGORY,
+                    Tag::secondary(),
+                    transparent_black(),
+                    label,
+                )
+            }))
             .child(count_stat(
                 ids::STORE_DETAIL_LIKES,
                 IconName::ThumbsUp,

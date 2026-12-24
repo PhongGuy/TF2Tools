@@ -499,7 +499,6 @@ sound_store:
     all: "Alle"
     hitsounds: "Hitsounds"
     killsounds: "Killsounds"
-    sound: "Sound"
   preview:
     play: "Vorschau abspielen"
     stop: "Vorschau stoppen"

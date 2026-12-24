@@ -8,11 +8,11 @@ use gpui_kit::component::v_flex;
 use gpui_kit::{
     App, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement,
     ParentElement as _, Render, ScrollHandle, StatefulInteractiveElement as _, Styled as _,
-    Subscription, TestSupportExt as _, Window, px,
+    Subscription, TestSupportExt as _, Window,
 };
 use tf2tools_core::{StoreCard, StoreItemId, StoreKind};
 
-use crate::gb_card::{OpenCard, gamebanana_card};
+use crate::gb_card::{CARD_TEXT_HEIGHT, OpenCard, gamebanana_card};
 use crate::ids;
 use crate::library_mark::LibraryMark;
 use crate::pages::hud_store::bodies::gamebanana_body;
@@ -85,7 +85,7 @@ impl CrosshairStorePage {
             })
         };
         let config = StoreGridConfig::new(KIND)
-            .image_card(px(268.5))
+            .image_card(CARD_TEXT_HEIGHT)
             .external_toolbar();
         // The cards scroll with the page, so the banner scrolls away above them.
         let scroll = ScrollHandle::new();
