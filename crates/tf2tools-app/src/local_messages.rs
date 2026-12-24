@@ -520,6 +520,9 @@ pub fn describe_import(err: &ImportError) -> LocalFailure {
         ImportError::NotAHud { .. } => {
             tr!("messages.local.import.not_a_hud")
         }
+        ImportError::NoHudInFolder { .. } => tr!("messages.local.import.folder_no_hud"),
+        ImportError::FolderTooLarge { .. } => tr!("messages.local.import.folder_too_large"),
+        ImportError::NotCopyable { .. } => tr!("messages.local.import.folder_shortcut"),
         ImportError::UnsupportedFile { .. }
         | ImportError::NotAVpk { .. }
         | ImportError::UnsupportedProvenance => unusable(),

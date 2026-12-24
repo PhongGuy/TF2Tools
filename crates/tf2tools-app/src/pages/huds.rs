@@ -1193,10 +1193,15 @@ impl HudsPage {
     }
 }
 
-// Imports the HUD archive at `path` into the library as a local HUD and logs it by name.
+// Imports the HUD at `path`, an archive or an unpacked folder, into the library as a local HUD
+// and logs it by name.
 fn hud_import_job(s: &Services, path: &Path) -> Result<Done, OpError> {
-    let hud = (s.library.import_hud(path, Provenance::Local))
-        .map_err(|e| describe_import(&e).into_op(tr!("messages.action.import_hud")))?;
+    let hud = if path.is_dir() {
+        s.library.import_hud_folder(path)
+    } else {
+        s.library.import_hud(path, Provenance::Local)
+    };
+    let hud = hud.map_err(|e| describe_import(&e).into_op(tr!("messages.action.import_hud")))?;
     let message = tr!("huds.activity.imported", name = hud.name()).to_string();
     // The source path is developer detail, so it goes to tracing only.
     tracing::info!(source = %path.display(), "imported a HUD");
