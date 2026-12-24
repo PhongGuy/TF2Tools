@@ -106,6 +106,7 @@ fn the_readme_has_the_player_sections_in_order() {
         "### Make your own crosshair",
         "### Make your own HUD",
         "### Maps",
+        "### Demos.tf",
         "### logs.tf stats",
         "### Profiles",
         "### Settings",
@@ -547,20 +548,24 @@ fn the_readme_says_tf2tools_5_cannot_read_a_compressed_library() {
 }
 
 #[test]
-fn the_maps_section_mentions_the_demos_tf_page() {
+fn the_demos_section_mentions_the_demos_tf_page() {
     let readme = repo_file("README.md");
-    let (_, maps) = readme.split_once("### Maps").expect("a Maps section");
-    let (maps, _) = maps.split_once("\n### ").expect("a section after it");
-    assert!(maps.contains("Demos.tf page"), "Maps section: {maps}");
-    assert!(maps.contains("preview"), "Maps section: {maps}");
-    assert!(maps.contains("in TF2 itself"), "Maps section: {maps}");
+    let (_, demos) = readme
+        .split_once("### Demos.tf\n")
+        .expect("a Demos.tf section");
+    let (demos, _) = demos.split_once("\n### ").expect("a section after it");
+    assert!(demos.contains("Demos.tf page"), "Demos.tf section: {demos}");
+    assert!(demos.contains("preview"), "Demos.tf section: {demos}");
+    assert!(demos.contains("in TF2 itself"), "Demos.tf section: {demos}");
 }
 
 #[test]
 fn the_readme_describes_the_demos_tf_list() {
     let readme = repo_file("README.md");
-    let (_, maps) = readme.split_once("### Maps").expect("a Maps section");
-    let (maps, _) = maps.split_once("\n### ").expect("a section after it");
+    let (_, demos) = readme
+        .split_once("### Demos.tf\n")
+        .expect("a Demos.tf section");
+    let (demos, _) = demos.split_once("\n### ").expect("a section after it");
     for needle in [
         "Demos.tf page lists",
         "**Download demo**",
@@ -571,8 +576,8 @@ fn the_readme_describes_the_demos_tf_list() {
         "scroll",
     ] {
         assert!(
-            maps.contains(needle),
-            "Maps section lacks {needle:?}: {maps}"
+            demos.contains(needle),
+            "Demos.tf section lacks {needle:?}: {demos}"
         );
     }
     let (_, privacy) = readme
