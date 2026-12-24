@@ -1699,6 +1699,9 @@ pub fn settings_resync(row: impl Into<SyncRow>) -> ElementId {
     keyed(SETTINGS_RESYNC, row.into().slug())
 }
 
+/// The tick on the current choice of an open menu long enough to scroll.
+pub const MENU_TICK: &str = "menu-tick";
+
 /// One option row of a labelled Select, under the id of the Select's wrapper and keyed by its
 /// label: "<select>-option:<label>", for example "maps-sort-option:Most played".
 pub fn select_option(select: &str, label: &str) -> ElementId {

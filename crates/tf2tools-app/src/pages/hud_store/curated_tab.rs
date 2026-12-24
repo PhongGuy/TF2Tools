@@ -48,6 +48,7 @@ use crate::widgets::card_grid::{
     CardGrid, SHELL_CHROME_WIDTH, columns_for_store, fill_unless_grid,
 };
 use crate::widgets::label_option::LabelOption;
+use crate::widgets::menu_rows::MenuRows;
 use crate::widgets::search::search_input;
 use crate::widgets::store_error::store_error_line;
 use crate::widgets::store_header::StoreHeader;
@@ -107,7 +108,7 @@ pub struct CuratedTab {
     sync_reload_pending: bool,
     more: bool,
     search: Entity<InputState>,
-    sort_select: Entity<SelectState<Vec<LabelOption>>>,
+    sort_select: Entity<SelectState<MenuRows<LabelOption>>>,
     /// The language the search placeholder and the sort rows were titled in.
     language: &'static str,
     grid: CardGrid,
@@ -140,8 +141,14 @@ impl CuratedTab {
                 .placeholder(tr!("store_grid.search.huds"))
                 .clean_on_escape()
         });
-        let sort_select =
-            cx.new(|cx| SelectState::new(sort_rows(), Some(IndexPath::default()), window, cx));
+        let sort_select = cx.new(|cx| {
+            SelectState::new(
+                MenuRows::from(sort_rows()),
+                Some(IndexPath::default()),
+                window,
+                cx,
+            )
+        });
         let mut subscriptions = vec![
             cx.subscribe(&search, |tab, input, event, cx| {
                 if matches!(event, InputEvent::Change) {
@@ -151,7 +158,7 @@ impl CuratedTab {
             }),
             cx.subscribe(
                 &sort_select,
-                |tab, _, event: &SelectEvent<Vec<LabelOption>>, cx| {
+                |tab, _, event: &SelectEvent<MenuRows<LabelOption>>, cx| {
                     let SelectEvent::Confirm(Some(value)) = event else {
                         return;
                     };
@@ -686,8 +693,9 @@ impl CuratedTab {
         self.search.update(cx, |input, cx| {
             input.set_placeholder(placeholder, window, cx)
         });
-        self.sort_select
-            .update(cx, |select, cx| select.set_items(sort_rows(), window, cx));
+        self.sort_select.update(cx, |select, cx| {
+            select.set_items(MenuRows::from(sort_rows()), window, cx)
+        });
     }
 
     fn error_line(&self, cx: &mut Context<Self>) -> Option<impl IntoElement> {

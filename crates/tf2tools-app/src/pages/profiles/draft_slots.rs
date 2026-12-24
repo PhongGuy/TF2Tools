@@ -44,6 +44,7 @@ use crate::shell::toast::{ToastKind, toast, toast_error};
 use crate::widgets::card_grid::{GRID_GAP, columns_for_min};
 use crate::widgets::labelled;
 use crate::widgets::loadout_board::{BOARD_COLUMNS, BoardBusy, BoardEvent, LoadoutBoard, OnBoard};
+use crate::widgets::menu_rows::MenuRows;
 
 /// A HUD tile's narrowest width: the grid fits as many columns of at least this as it can.
 const HUD_TILE_MIN: Pixels = px(170.);
@@ -181,7 +182,7 @@ impl ProfileDraftEditor {
             SoundOption::level(&mut options);
             let shown = self.sound_option(self.draft.sound(kind));
             self.sound_select(kind).update(cx, |select, cx| {
-                select.set_items(options, window, cx);
+                select.set_items(MenuRows::from(options), window, cx);
                 select.set_selected_value(&shown, window, cx);
             });
         }
@@ -191,7 +192,7 @@ impl ProfileDraftEditor {
     pub(super) fn sound_confirmed(
         &mut self,
         kind: SoundKind,
-        event: &SelectEvent<Vec<SoundOption>>,
+        event: &SelectEvent<MenuRows<SoundOption>>,
         cx: &mut Context<Self>,
     ) {
         let SelectEvent::Confirm(Some(option)) = event else {
@@ -660,7 +661,7 @@ fn tf2_default() -> SoundOption {
 
 /// Subscribes the editor to `select`'s confirmed entries for `kind`.
 pub(super) fn on_sound_confirm(
-    select: &Entity<gpui_kit::component::select::SelectState<Vec<SoundOption>>>,
+    select: &Entity<gpui_kit::component::select::SelectState<MenuRows<SoundOption>>>,
     kind: SoundKind,
     cx: &mut Context<ProfileDraftEditor>,
 ) -> gpui_kit::Subscription {

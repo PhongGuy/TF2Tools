@@ -45,6 +45,7 @@ use crate::shell::toast::toast_error;
 use crate::shell::{CONTENT_PADDING, SIDEBAR_WIDTH};
 use crate::widgets::crosshair_picker::{CrosshairPicker, ImportCrosshair};
 use crate::widgets::labelled;
+use crate::widgets::menu_rows::MenuRows;
 use crate::widgets::scroll::scroll_area;
 use crate::widgets::width_watch;
 
@@ -203,8 +204,8 @@ pub struct ProfileDraftEditor {
     /// The scroll column's child index of the first slot card, for the rail's jumps.
     cards_from: usize,
     crumb: Entity<EditorCrumb>,
-    hit_select: Entity<SelectState<Vec<SoundOption>>>,
-    kill_select: Entity<SelectState<Vec<SoundOption>>>,
+    hit_select: Entity<SelectState<MenuRows<SoundOption>>>,
+    kill_select: Entity<SelectState<MenuRows<SoundOption>>>,
     /// The HUDs and sounds the Set bodies pick from; None until the first load lands.
     pub(super) library: Option<Library>,
     /// Bumped per library load, so a slower older load never replaces a newer one.
@@ -278,8 +279,10 @@ impl ProfileDraftEditor {
         // Focus starts inside the editor, so Esc reaches its key context.
         let focus = cx.focus_handle();
         focus.focus(window, cx);
-        let hit_select = cx.new(|cx| SelectState::new(Vec::new(), None, window, cx));
-        let kill_select = cx.new(|cx| SelectState::new(Vec::new(), None, window, cx));
+        let hit_select =
+            cx.new(|cx| SelectState::new(MenuRows::from(Vec::new()), None, window, cx));
+        let kill_select =
+            cx.new(|cx| SelectState::new(MenuRows::from(Vec::new()), None, window, cx));
         subscriptions.push(on_sound_confirm(&hit_select, SoundKind::Hitsound, cx));
         subscriptions.push(on_sound_confirm(&kill_select, SoundKind::Killsound, cx));
         // The play buttons read the player's phase, and HUD pictures redraw as they land; the
@@ -380,7 +383,7 @@ impl ProfileDraftEditor {
     }
 
     /// The Sounds body's select for `kind`.
-    pub fn sound_select(&self, kind: SoundKind) -> &Entity<SelectState<Vec<SoundOption>>> {
+    pub fn sound_select(&self, kind: SoundKind) -> &Entity<SelectState<MenuRows<SoundOption>>> {
         if kind == SoundKind::Hitsound {
             &self.hit_select
         } else {
