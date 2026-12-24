@@ -7,7 +7,7 @@ use gpui_kit::{AppContext as _, Entity, TestAppContext};
 use support::maker_page::{VALUE, click_in_panel, open_maker};
 use tf2tools_app::ids;
 use tf2tools_app::pages::hud_maker::{HudMakerPage, SituationSlider};
-use tf2tools_core::{GameSituation, PartKey, Scene, SituationSwitch, TfClass};
+use tf2tools_core::{GameSituation, PartKey, Scene, SituationSwitch, TfClass, WeaponKind};
 
 fn situation(cx: &mut TestAppContext, page: &Entity<HudMakerPage>) -> GameSituation {
     cx.update(|cx| page.read(cx).editor().unwrap().situation().clone())
@@ -191,4 +191,106 @@ fn a_slider_value_sits_clear_of_the_handle_at_the_top(cx: &mut TestAppContext) {
             "{slug}: {value:?} under the handle ending {reach:?}"
         );
     }
+}
+
+#[gpui_kit::test]
+fn the_menu_groups_its_choices_under_headings_with_even_rows(cx: &mut TestAppContext) {
+    let (_env, s, _page) = open_maker(cx);
+    support::click_id(cx, s.win, ids::HUD_MAKER_SITUATION);
+    let switch = |sw| ids::hud_maker_situation_switch(sw);
+    let groups: [(&str, &str, Vec<gpui_kit::ElementId>); 4] = [
+        (
+            "class",
+            "Class",
+            TfClass::ALL.map(ids::hud_maker_situation_class).into(),
+        ),
+        (
+            "weapon",
+            "Weapon",
+            vec![
+                ids::hud_maker_situation_weapon(WeaponKind::Clip),
+                ids::hud_maker_situation_weapon(WeaponKind::NoClip),
+                switch(SituationSwitch::Meter),
+                ids::HUD_MAKER_SITUATION_METER.into(),
+            ],
+        ),
+        (
+            "now",
+            "Happening now",
+            vec![
+                switch(SituationSwitch::Aiming),
+                switch(SituationSwitch::Effect),
+                switch(SituationSwitch::Powerup),
+                switch(SituationSwitch::Typing),
+                switch(SituationSwitch::JustHit),
+            ],
+        ),
+        (
+            "settings",
+            "Map and settings",
+            vec![
+                switch(SituationSwitch::Koth),
+                switch(SituationSwitch::Portrait),
+                ids::HUD_MAKER_MINMODE.into(),
+            ],
+        ),
+    ];
+    assert_eq!(
+        support::label_of(cx, s.win, ids::hud_maker_situation_group("levels")).as_deref(),
+        Some("Health and ammo")
+    );
+    let mut above = gpui_kit::px(0.);
+    for (slug, name, choices) in groups {
+        let heading = ids::hud_maker_situation_group(slug);
+        assert_eq!(
+            support::label_of(cx, s.win, heading.clone()).as_deref(),
+            Some(name)
+        );
+        let heading = support::bounds_of(cx, s.win, heading).unwrap();
+        assert!(heading.top() > above, "{slug} is not below the last group");
+        let mut rows: Vec<f32> = (choices.into_iter())
+            .map(|id| support::bounds_of(cx, s.win, id).unwrap())
+            .inspect(|b| above = above.max(b.bottom()))
+            .map(|b| f32::from(b.top()))
+            .collect();
+        rows.sort_by(f32::total_cmp);
+        rows.dedup();
+        assert!(rows[0] >= f32::from(heading.bottom()), "{slug}");
+        for pair in rows.windows(2) {
+            assert!((pair[1] - pair[0] - 24.).abs() < 0.5, "{slug}: {rows:?}");
+        }
+    }
+}
+
+#[gpui_kit::test]
+fn a_short_window_scrolls_the_menu_to_its_last_choice(cx: &mut TestAppContext) {
+    let (_env, s, page) = open_maker(cx);
+    cx.simulate_window_resize(
+        s.win,
+        gpui_kit::size(gpui_kit::px(800.), gpui_kit::px(600.)),
+    );
+    support::settle(cx, s.win);
+    in_menu(
+        cx,
+        &s,
+        ids::hud_maker_situation_switch(SituationSwitch::Meter),
+    );
+    let body = support::bounds_of(cx, s.win, ids::HUD_MAKER_SITUATION_BODY).unwrap();
+    assert!(
+        body.bottom() <= gpui_kit::px(600.) && body.top() >= gpui_kit::px(0.),
+        "{body:?} leaves the window"
+    );
+    let bar = ids::HUD_MAKER_SITUATION_BODY_SCROLLBAR;
+    support::scroll::assert_bar_on_right_edge(cx, s.win, ids::HUD_MAKER_SITUATION_BODY, bar);
+    cx.update(|cx| {
+        page.update(cx, |p, cx| {
+            p.situation_scroll().scroll_to_bottom();
+            cx.notify();
+        })
+    });
+    support::settle(cx, s.win);
+    let reset = support::bounds_of(cx, s.win, ids::HUD_MAKER_SITUATION_RESET).unwrap();
+    assert!(reset.bottom() <= body.bottom(), "{reset:?} below {body:?}");
+    support::click_id(cx, s.win, ids::HUD_MAKER_SITUATION_RESET);
+    assert_eq!(situation(cx, &page), GameSituation::default());
 }

@@ -41,6 +41,7 @@ use crate::store_grid::{SEARCH_DEBOUNCE, same_search};
 use crate::store_messages::read_failed;
 use crate::widgets::card_grid::{CardGrid, SHELL_CHROME_WIDTH, columns_for_store};
 use crate::widgets::label_option::LabelOption;
+use crate::widgets::menu_rows::MenuRows;
 use crate::widgets::search::search_input;
 use crate::widgets::store_error::error_line;
 use crate::widgets::store_header::StoreHeader;
@@ -161,9 +162,9 @@ pub struct GbMapsTab {
     /// The catalogue's first-level gamemodes, A to Z; empty until read.
     gamemodes: Vec<GbMapGamemode>,
     search_input: Entity<InputState>,
-    sort_select: Entity<SelectState<Vec<LabelOption>>>,
-    gamemode_select: Entity<SelectState<Vec<CategoryOption>>>,
-    show_select: Entity<SelectState<Vec<LabelOption>>>,
+    sort_select: Entity<SelectState<MenuRows<LabelOption>>>,
+    gamemode_select: Entity<SelectState<MenuRows<CategoryOption>>>,
+    show_select: Entity<SelectState<MenuRows<LabelOption>>>,
     installs: WeakEntity<GbAddonInstalls>,
     /// The library entries' states the current list was read with.
     entry_states: Vec<EntryState>,
@@ -243,13 +244,26 @@ impl GbMapsTab {
                 .placeholder(tr!("maps.search"))
                 .clean_on_escape()
         });
-        let sort_select =
-            cx.new(|cx| SelectState::new(sort_rows(), Some(IndexPath::default()), window, cx));
+        let sort_select = cx.new(|cx| {
+            SelectState::new(
+                MenuRows::from(sort_rows()),
+                Some(IndexPath::default()),
+                window,
+                cx,
+            )
+        });
         let rows = gamemode_rows(&[]);
-        let gamemode_select =
-            cx.new(|cx| SelectState::new(rows, Some(IndexPath::default()), window, cx));
-        let show_select =
-            cx.new(|cx| SelectState::new(show_rows(), Some(IndexPath::default()), window, cx));
+        let gamemode_select = cx.new(|cx| {
+            SelectState::new(MenuRows::from(rows), Some(IndexPath::default()), window, cx)
+        });
+        let show_select = cx.new(|cx| {
+            SelectState::new(
+                MenuRows::from(show_rows()),
+                Some(IndexPath::default()),
+                window,
+                cx,
+            )
+        });
         subscriptions.extend([
             cx.subscribe(&search_input, |tab, input, event: &InputEvent, cx| {
                 if matches!(event, InputEvent::Change) {
@@ -259,7 +273,7 @@ impl GbMapsTab {
             }),
             cx.subscribe(
                 &sort_select,
-                |tab, _, event: &SelectEvent<Vec<LabelOption>>, cx| {
+                |tab, _, event: &SelectEvent<MenuRows<LabelOption>>, cx| {
                     if let SelectEvent::Confirm(Some(value)) = event
                         && let Some((_, sort)) = SORTS.iter().find(|(v, _)| v == value)
                         && *sort != tab.sort
@@ -271,7 +285,7 @@ impl GbMapsTab {
             ),
             cx.subscribe(
                 &show_select,
-                |tab, _, event: &SelectEvent<Vec<LabelOption>>, cx| {
+                |tab, _, event: &SelectEvent<MenuRows<LabelOption>>, cx| {
                     if let SelectEvent::Confirm(Some(value)) = event
                         && let Some((_, show)) = SHOWS.iter().find(|(v, _)| v == value)
                         && *show != tab.show
@@ -283,7 +297,7 @@ impl GbMapsTab {
             ),
             cx.subscribe(
                 &gamemode_select,
-                |tab, _, event: &SelectEvent<Vec<CategoryOption>>, cx| {
+                |tab, _, event: &SelectEvent<MenuRows<CategoryOption>>, cx| {
                     if let SelectEvent::Confirm(Some(id)) = event
                         && *id != tab.gamemode
                     {
@@ -885,13 +899,16 @@ impl GbMapsTab {
         self.search_input.update(cx, |input, cx| {
             input.set_placeholder(tr!("maps.search"), window, cx)
         });
-        self.sort_select
-            .update(cx, |select, cx| select.set_items(sort_rows(), window, cx));
-        self.show_select
-            .update(cx, |select, cx| select.set_items(show_rows(), window, cx));
+        self.sort_select.update(cx, |select, cx| {
+            select.set_items(MenuRows::from(sort_rows()), window, cx)
+        });
+        self.show_select.update(cx, |select, cx| {
+            select.set_items(MenuRows::from(show_rows()), window, cx)
+        });
         let rows = gamemode_rows(&self.gamemodes);
-        self.gamemode_select
-            .update(cx, |select, cx| select.set_items(rows, window, cx));
+        self.gamemode_select.update(cx, |select, cx| {
+            select.set_items(MenuRows::from(rows), window, cx)
+        });
     }
 
     // Fills the gamemode Select from the stored tree; a failure leaves it at "All gamemodes".
@@ -916,7 +933,7 @@ impl GbMapsTab {
                     .gamemode
                     .is_some_and(|id| !gamemodes.iter().any(|g| g.id == id));
                 tab.gamemode_select.update(cx, |select, cx| {
-                    select.set_items(rows, window, cx);
+                    select.set_items(MenuRows::from(rows), window, cx);
                     if gone {
                         select.set_selected_index(Some(IndexPath::default()), window, cx);
                     }

@@ -11,7 +11,7 @@ use gpui_kit::{
 };
 use tf2tools_core::ScreenCheck;
 
-use super::checks::FlagLabels;
+use super::checks::{FlagLabels, GameBox};
 use super::view::CanvasFit;
 use super::{HudMakerPage, Load, SCREEN_LABELS};
 use crate::i18n::{plural, tr};
@@ -63,7 +63,7 @@ impl HudMakerPage {
         let Load::Ready(loaded) = &self.load else {
             return Vec::new();
         };
-        let (checks, labels) = self.checks.screens_with_labels(&loaded.editor);
+        let (checks, labels, game) = self.checks.screens_with_labels(&loaded.editor);
         let area = self.area.get();
         let back = div().absolute().left(px(GAP)).top(px(GAP)).child(
             Button::new(ids::HUD_MAKER_SCREENS_BACK)
@@ -93,6 +93,7 @@ impl HudMakerPage {
                     i,
                     check,
                     &labels[i],
+                    &game[i],
                     Bounds::new(at, size(px(cell_w), px(cell_h))),
                     cx,
                 )
@@ -110,18 +111,22 @@ impl HudMakerPage {
         vec![back.into_any_element(), grid.into_any_element()]
     }
 
-    // One shape: its screen fitted above the caption, each drawn part as an outline and each
-    // flagged part filled, with the caption under it. A click opens that shape.
+    // One shape: its screen fitted above the caption, each drawn part as an outline, the ones
+    // the game's code draws too, and each flagged part filled, with the caption under it. A
+    // click opens that shape.
     fn tile(
         &self,
         index: usize,
         check: &ScreenCheck,
         labels: &FlagLabels,
+        game: &[GameBox],
         cell: Bounds<Pixels>,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let theme = cx.theme();
-        let (border, danger, muted) = (theme.border, theme.danger, theme.muted_foreground);
+        let (danger, muted) = (theme.danger, theme.muted_foreground);
+        // The theme's border is made for cards and vanishes on the near-black screen.
+        let line = muted.opacity(0.8);
         let shape = check.screen();
         let room = Bounds::new(
             point(px(0.), px(0.)),
@@ -138,14 +143,30 @@ impl HudMakerPage {
             let r = fit.rect(b.x(), b.y(), b.wide(), b.tall());
             Some(
                 div()
+                    .id(ids::hud_maker_outline(shape, key))
+                    .test_support()
                     .absolute()
                     .left(r.origin.x - screen.origin.x)
                     .top(r.origin.y - screen.origin.y)
                     .w(r.size.width)
                     .h(r.size.height)
                     .border_1()
-                    .border_color(border),
+                    .border_color(line),
             )
+        });
+        let game = game.iter().map(|g| {
+            let r = fit.rect(g.rect.x, g.rect.y, g.rect.wide, g.rect.tall);
+            div()
+                .id(ids::hud_maker_game_box(shape, &g.key, g.index))
+                .aria_label(g.label.clone())
+                .test_support()
+                .absolute()
+                .left(r.origin.x - screen.origin.x)
+                .top(r.origin.y - screen.origin.y)
+                .w(r.size.width)
+                .h(r.size.height)
+                .border_1()
+                .border_color(line)
         });
         // A part off the screen is still drawn where the layout put it, clipped by the screen.
         let flags = labels.iter().filter_map(|(key, text)| {
@@ -202,6 +223,7 @@ impl HudMakerPage {
             .overflow_hidden()
             .bg(rgb(0x101010))
             .children(outlines)
+            .children(game)
             .children(flags)
             .children(arrows);
         let caption = caption(index, check, labels.len());

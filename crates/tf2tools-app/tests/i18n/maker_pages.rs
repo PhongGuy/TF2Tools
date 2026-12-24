@@ -288,6 +288,10 @@ fn the_situation_menu_and_the_parts_list_read_in_russian(cx: &mut TestAppContext
         .as_deref(),
         Some("Набор в чате")
     );
+    assert_eq!(
+        support::label_of(cx, s.win, ids::hud_maker_situation_group("now")).as_deref(),
+        Some("Что происходит")
+    );
     support::press(cx, s.win, "escape");
     if !support::present(cx, s.win, ids::HUD_MAKER_PARTS) {
         support::click_id(cx, s.win, ids::HUD_MAKER_PARTS_PANEL_COLLAPSE);
@@ -868,10 +872,18 @@ fn the_chinese_start_card_clears_the_toolbar_at_800_by_600(cx: &mut TestAppConte
 // its sentence runs.
 fn minmode_tip_fits_at_800_by_600(cx: &mut TestAppContext, lang: &str) {
     let _guard = LocaleGuard::switch(lang);
-    let (_env, s, _page) = open_maker(cx);
+    let (_env, s, page) = open_maker(cx);
     cx.simulate_window_resize(s.win, gpui_kit::size(px(800.), px(600.)));
     support::settle(cx, s.win);
     support::click_id(cx, s.win, ids::HUD_MAKER_SITUATION);
+    // The last group sits below the fold of a window this short.
+    cx.update(|cx| {
+        page.update(cx, |p, cx| {
+            p.situation_scroll().scroll_to_bottom();
+            cx.notify();
+        })
+    });
+    support::settle(cx, s.win);
     let holder = ids::hud_maker_tip_for(&ids::HUD_MAKER_MINMODE.into());
     cx.update_window(s.win, |_, w, cx| w.hover(holder, cx))
         .unwrap();
@@ -924,4 +936,67 @@ fn the_french_minmode_tip_fits_at_800_by_600(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn the_chinese_minmode_tip_fits_at_800_by_600(cx: &mut TestAppContext) {
     minmode_tip_fits_at_800_by_600(cx, "zh-CN");
+}
+
+// The situation menu shows whole at 1280x800 in `lang`, and on a short window it scrolls only
+// after it has used the room down to the window's edge.
+fn the_situation_menu_scrolls_only_when_it_must(cx: &mut TestAppContext, lang: &str) {
+    let _guard = LocaleGuard::switch(lang);
+    let (_env, s, page) = open_maker(cx);
+    for (wide, tall) in [(1280., 800.), (800., 600.)] {
+        cx.simulate_window_resize(s.win, gpui_kit::size(px(wide), px(tall)));
+        support::settle(cx, s.win);
+        support::click_id(cx, s.win, ids::HUD_MAKER_SITUATION);
+        support::settle(cx, s.win);
+        let body = support::bounds_of(cx, s.win, ids::HUD_MAKER_SITUATION_BODY).unwrap();
+        let hidden = cx.update(|cx| page.read(cx).situation_scroll().max_offset().y);
+        assert!(
+            body.bottom() <= px(tall),
+            "{lang}: {body:?} leaves the window"
+        );
+        assert!(
+            hidden <= px(0.) || (tall < 700. && px(tall) - body.bottom() <= px(32.)),
+            "{lang}, {wide}x{tall}: {hidden:?} hidden with room under {body:?}"
+        );
+        assert!(
+            lang != "en" || hidden <= px(0.),
+            "{hidden:?} hidden in English"
+        );
+        support::press(cx, s.win, "escape");
+    }
+}
+
+#[gpui_kit::test]
+fn the_english_situation_menu_scrolls_only_when_it_must(cx: &mut TestAppContext) {
+    the_situation_menu_scrolls_only_when_it_must(cx, "en");
+}
+
+#[gpui_kit::test]
+fn the_german_situation_menu_scrolls_only_when_it_must(cx: &mut TestAppContext) {
+    the_situation_menu_scrolls_only_when_it_must(cx, "de");
+}
+
+#[gpui_kit::test]
+fn the_spanish_situation_menu_scrolls_only_when_it_must(cx: &mut TestAppContext) {
+    the_situation_menu_scrolls_only_when_it_must(cx, "es");
+}
+
+#[gpui_kit::test]
+fn the_french_situation_menu_scrolls_only_when_it_must(cx: &mut TestAppContext) {
+    the_situation_menu_scrolls_only_when_it_must(cx, "fr");
+}
+
+#[gpui_kit::test]
+fn the_portuguese_situation_menu_scrolls_only_when_it_must(cx: &mut TestAppContext) {
+    the_situation_menu_scrolls_only_when_it_must(cx, "pt-BR");
+}
+
+#[gpui_kit::test]
+fn the_russian_situation_menu_scrolls_only_when_it_must(cx: &mut TestAppContext) {
+    the_situation_menu_scrolls_only_when_it_must(cx, "ru");
+}
+
+#[gpui_kit::test]
+fn the_chinese_situation_menu_scrolls_only_when_it_must(cx: &mut TestAppContext) {
+    the_situation_menu_scrolls_only_when_it_must(cx, "zh-CN");
 }

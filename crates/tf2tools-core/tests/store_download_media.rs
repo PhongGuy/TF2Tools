@@ -7,7 +7,8 @@ use std::io::Cursor;
 use std::path::Path;
 
 use common::{
-    StoreEnv, count, gb_file, sql, store_env, tmp_is_empty, tree, vpk_bytes, wav_bytes, zip_bytes,
+    StoreEnv, count, gb_file, sql, store_env, tmp_is_empty, tree, vpk_bytes, wav_bytes, write_file,
+    zip_bytes,
 };
 use tf2tools_core::{
     CrosshairFormat, DownloadError, GbId, ImportError, LibraryEntry, LibraryError, LibraryKind,
@@ -137,6 +138,44 @@ async fn every_playable_wav_in_an_archive_becomes_a_sound() {
             (s("b - Jeremy Kim"), SoundFormat::Wav, s("b.wav")),
         ]
     );
+}
+
+#[tokio::test]
+async fn a_pack_sound_knows_its_own_name_and_its_packs() {
+    let env = store_env().await;
+    seed_store_rows(&env);
+    let archive = zip_bytes(&[("b.wav", &wav()[..]), ("a.wav", &wav()[..])]);
+    let entries = fetch(&env, StoreKind::Sounds, 93300, "pack.zip", archive)
+        .await
+        .unwrap();
+    // Older versions put the pack first; the list still goes by the sounds' own names.
+    sql(&env.dir)
+        .execute(
+            "UPDATE library_sounds SET name = 'Jeremy Kim - b' WHERE store_member = 'b.wav'",
+            [],
+        )
+        .unwrap();
+    env.lib
+        .import_sound(
+            &write_file(&env.tmp.path().join("in/ab.wav"), &wav()),
+            "ab - Jeremy Kim",
+            Provenance::Local,
+        )
+        .unwrap();
+    let listed = env.lib.list_sounds().unwrap();
+    let names: Vec<_> = listed.iter().map(|s| (s.title(), s.pack_name())).collect();
+    assert_eq!(
+        names,
+        [
+            ("a", Some("Jeremy Kim")),
+            ("ab - Jeremy Kim", None),
+            ("b", Some("Jeremy Kim")),
+        ]
+    );
+    let LibraryEntry::Sound(first) = &entries[0] else {
+        panic!("not a sound: {:?}", entries[0])
+    };
+    assert_eq!(first, &listed[0], "an import reads as the list does");
 }
 
 #[tokio::test]

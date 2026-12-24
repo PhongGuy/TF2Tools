@@ -46,11 +46,11 @@ pub(super) fn kill_icon_key(name: &str) -> PartKey {
 }
 
 /// The 3D class model panel, drawn as the class portrait the game ships.
-const MODEL_PANEL: &str = "CTFPlayerModelPanel";
+pub(super) const MODEL_PANEL: &str = "CTFPlayerModelPanel";
 /// The portrait a class model draws: the default situation's Soldier.
 pub(super) const MODEL_STAND_IN: &str = "../hud/class_soldierred";
 /// The main menu's rank panel, whose medal, name and level bar the game's code draws.
-const RANK_PANEL: &str = "CPvPRankPanel";
+pub(super) const RANK_PANEL: &str = "CPvPRankPanel";
 /// How near, in window pixels, a dragged part's edge or centre must come to snap.
 const SNAP_WINDOW_PX: f32 = 6.;
 /// A resize handle's side, in window pixels.
@@ -61,9 +61,9 @@ const SIDE_HANDLES_FROM: Pixels = px(24.);
 /// The text size of a placeholder's name.
 const PLACEHOLDER_TEXT: Pixels = px(9.);
 /// The class the game's code fills with player rows.
-const SECTIONED_LIST: &str = "SectionedListPanel";
+pub(super) const SECTIONED_LIST: &str = "SectionedListPanel";
 /// The killfeed part, which draws sample notice lines.
-const KILLFEED: &str = "HudDeathNotice";
+pub(super) const KILLFEED: &str = "HudDeathNotice";
 
 /// The eight resize handles, each with where it sits on the selection (0, half or 1 of each
 /// side) and the cursor it shows.

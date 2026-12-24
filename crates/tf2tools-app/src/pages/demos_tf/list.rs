@@ -2,6 +2,8 @@
 //! one row per demo, then a footer that says whether more is loading, nothing was found or
 //! the page failed.
 
+use std::rc::Rc;
+
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::Input;
@@ -11,9 +13,8 @@ use gpui_kit::component::{ActiveTheme as _, Disableable as _, Sizable as _, h_fl
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, Context, Div, ElementId, Entity, FontWeight, InteractiveElement as _,
-    IntoElement, ListState, ParentElement as _, Pixels, SharedString,
-    StatefulInteractiveElement as _, Styled as _, TestSupportExt as _, WeakEntity, Window, div,
-    list, px,
+    IntoElement, ParentElement as _, Pixels, SharedString, StatefulInteractiveElement as _,
+    Styled as _, TestSupportExt as _, WeakEntity, Window, canvas, div, list, px,
 };
 use tf2tools_core::DemosRange;
 
@@ -53,19 +54,25 @@ const MAP_INPUT: Pixels = px(176.);
 /// How the rows fit the list's width: a narrow list moves format and map under the title,
 /// then the date too; title, length and the actions always keep their columns.
 #[derive(Clone, Copy)]
-struct Fit {
+pub(super) struct Fit {
     side_columns: bool,
     date_column: bool,
 }
 
-fn fit(list: &ListState) -> Fit {
-    let width = list.viewport_bounds().size.width.min(MAX_WIDTH);
-    // Before the first frame the list has no width yet, so it lays out in full.
-    let unknown = width <= px(0.);
+impl Fit {
+    /// Every column, for a list not laid out yet.
+    pub(super) const ALL: Self = Self {
+        side_columns: true,
+        date_column: true,
+    };
+}
+
+fn fit(width: Pixels) -> Fit {
+    let width = width.min(MAX_WIDTH);
     let dated = DATE + TITLE_MIN + LENGTH + ACTIONS + GAP * 3. + PADDING;
     Fit {
-        side_columns: unknown || width >= dated + FORMAT + MAP + GAP * 2.,
-        date_column: unknown || width >= dated,
+        side_columns: width >= dated + FORMAT + MAP + GAP * 2.,
+        date_column: width >= dated,
     }
 }
 
@@ -73,12 +80,24 @@ fn fit(list: &ListState) -> Fit {
 /// `n` the demo at `rows[n - 1]`, and the last item the footer. The caller sizes it.
 pub(super) fn page_list(page: &DemosTfPage, cx: &mut Context<DemosTfPage>) -> Div {
     let this = cx.entity().downgrade();
-    let fit = fit(&page.list);
-    let rows = div().size_full().child(
+    // As on logs.tf, a probe over the list's own box sets the fit from this frame's width just
+    // before the rows are built: a resize draws one frame, so last frame's width would stick.
+    let fit = Rc::clone(&page.fit);
+    let probe = canvas(
+        {
+            let fit = Rc::clone(&fit);
+            move |bounds, _, _| fit.set(self::fit(bounds.size.width))
+        },
+        |_, _, _, _| {},
+    )
+    .absolute()
+    .size_full();
+    let rows = div().relative().size_full().child(probe).child(
         list(page.list.clone(), move |ix, window, cx| {
             let Some(page) = this.upgrade() else {
                 return div().into_any_element();
             };
+            let fit = fit.get();
             let item = if ix == 0 {
                 // The player chips take listeners, so the top builds inside the page.
                 page.update(cx, |page, cx| top(page, fit, window, cx))

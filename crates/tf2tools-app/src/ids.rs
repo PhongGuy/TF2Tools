@@ -222,6 +222,8 @@ pub const CROSSHAIRS_NO_TF2_SETTINGS: &str = "crosshairs-no-tf2-settings";
 pub const CROSSHAIRS_INSTALL: &str = "crosshairs-install";
 /// The "Uninstall" button, "Removing..." while busy.
 pub const CROSSHAIRS_UNINSTALL: &str = "crosshairs-uninstall";
+/// The "Put back in TF2" button, in place of `CROSSHAIRS_UNINSTALL` while the board is not in TF2.
+pub const CROSSHAIRS_PUT_BACK: &str = "crosshairs-put-back";
 /// The rival weapon scripts box, labelled "Conflicts Detected"; present only with conflicts.
 pub const CROSSHAIRS_CONFLICTS: &str = "crosshairs-conflicts";
 /// The "All {Class}" bulk button, assigning the selection to every weapon of the class.
@@ -1144,6 +1146,16 @@ pub fn profile_slot_text(slot: &str) -> ElementId {
     keyed("profile-slot-text", slot)
 }
 
+/// A library sound's row in the profile editor's open sound menu.
+pub fn profile_sound_option(id: &str) -> ElementId {
+    keyed("profile-sound-option", id)
+}
+
+/// The pack's name under a row's sound in that menu; present only for a pack sound.
+pub fn profile_sound_option_pack(id: &str) -> ElementId {
+    keyed("profile-sound-option-pack", id)
+}
+
 /// The HUD Set body's line when the library has no HUDs.
 pub const PROFILE_HUD_EMPTY: &str = "profile-hud-empty";
 /// The empty HUD body's link to the HUDs page.
@@ -1687,6 +1699,9 @@ pub fn settings_resync(row: impl Into<SyncRow>) -> ElementId {
     keyed(SETTINGS_RESYNC, row.into().slug())
 }
 
+/// The tick on the current choice of an open menu long enough to scroll.
+pub const MENU_TICK: &str = "menu-tick";
+
 /// One option row of a labelled Select, under the id of the Select's wrapper and keyed by its
 /// label: "<select>-option:<label>", for example "maps-sort-option:Most played".
 pub fn select_option(select: &str, label: &str) -> ElementId {
@@ -1851,9 +1866,14 @@ pub fn sound_play_spinner(folder: &str) -> ElementId {
     keyed("sound-play-spinner", folder)
 }
 
-/// A library sound card's name, labelled with the whole name however it is cut.
+/// A library sound card's name, labelled whole however it is cut; a pack sound's own name.
 pub fn sound_name(folder: &str) -> ElementId {
     keyed("sound-name", folder)
+}
+
+/// The pack's name under a library sound card's name; present only for a pack sound.
+pub fn sound_pack(folder: &str) -> ElementId {
+    keyed("sound-pack", folder)
 }
 
 /// The tooltip naming a library sound in full, over its card's name.
@@ -1922,6 +1942,11 @@ pub fn sound_slot_vpk(kind: SoundKind) -> ElementId {
 /// A slot's name line, or "No <kind> installed" when empty.
 pub fn sound_slot_name(kind: SoundKind) -> ElementId {
     keyed("sound-slot-name", kind.name())
+}
+
+/// The pack's name under an installed slot's sound; present only for a pack sound.
+pub fn sound_slot_pack(kind: SoundKind) -> ElementId {
+    keyed("sound-slot-pack", kind.name())
 }
 
 /// A slot's play button; present only when installed.
@@ -2669,6 +2694,9 @@ pub fn hud_maker_snapshot(file: &str) -> ElementId {
     keyed("hud-maker-snapshot", file)
 }
 
+/// The name inside each HUD and part row of the Borrow a part section.
+pub const HUD_MAKER_BORROW_ROW_NAME: &str = "hud-maker-borrow-row-name";
+
 /// A HUD to borrow from in the Borrow a part section: "hud-maker-borrow-hud:<id>".
 pub fn hud_maker_borrow_hud(id: &HudId) -> ElementId {
     keyed("hud-maker-borrow-hud", id.as_str())
@@ -2909,6 +2937,23 @@ pub fn hud_maker_screen_tile(screen: Screen) -> ElementId {
     )
 }
 
+/// Box `i` of a part the game's code draws on a six-screen tile, such as a killfeed line:
+/// "hud-maker-game-box:<w>x<h>/<part key>/<i>".
+pub fn hud_maker_game_box(screen: Screen, key: &PartKey, i: usize) -> ElementId {
+    keyed(
+        "hud-maker-game-box",
+        &format!("{}x{}/{}/{i}", screen.wide(), screen.tall(), key.as_str()),
+    )
+}
+
+/// A drawn part's outline on a six-screen tile: "hud-maker-outline:<w>x<h>/<part key>".
+pub fn hud_maker_outline(screen: Screen, key: &PartKey) -> ElementId {
+    keyed(
+        "hud-maker-outline",
+        &format!("{}x{}/{}", screen.wide(), screen.tall(), key.as_str()),
+    )
+}
+
 /// A flagged part on a six-screen tile, labelled with its problems:
 /// "hud-maker-flag:<w>x<h>/<part key>".
 pub fn hud_maker_flag(screen: Screen, key: &PartKey) -> ElementId {
@@ -2957,6 +3002,10 @@ pub const HUD_MAKER_SITUATION: &str = "hud-maker-situation";
 pub const HUD_MAKER_SITUATION_RESET: &str = "hud-maker-situation-reset";
 /// The situation menu's meter row, labelled "Meter: <weapons>"; it opens the meter list.
 pub const HUD_MAKER_SITUATION_METER: &str = "hud-maker-situation-meter";
+/// The situation menu's choices, which scroll in a short window.
+pub const HUD_MAKER_SITUATION_BODY: &str = "hud-maker-situation-body";
+/// The scrollbar over the situation menu's choices.
+pub const HUD_MAKER_SITUATION_BODY_SCROLLBAR: &str = "hud-maker-situation-body-scrollbar";
 /// The situation menu's scrolling list of meters, while open.
 pub const HUD_MAKER_SITUATION_METERS: &str = "hud-maker-situation-meters";
 /// The scrollbar over the situation menu's meter list.
@@ -3001,6 +3050,11 @@ pub fn hud_maker_situation_switch(switch: SituationSwitch) -> ElementId {
         _ => "other",
     };
     keyed("hud-maker-situation-switch", slug)
+}
+
+/// A group's heading in the situation menu: "hud-maker-situation-group:weapon".
+pub fn hud_maker_situation_group(name: &str) -> ElementId {
+    keyed("hud-maker-situation-group", name)
 }
 
 /// A weapon kind in the situation menu: "hud-maker-situation-weapon:no-clip".

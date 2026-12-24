@@ -638,3 +638,122 @@ fn closing_the_weapons_panel_scrolls_back_to_where_the_page_was(cx: &mut TestApp
         status
     );
 }
+
+// Puts the second and third builtin on the first two weapons of `class`'s `slot`, so it reads Mixed.
+fn mix(s: &support::ShellWindow, class: TfClass, slot: WeaponSlot) {
+    let scripts = BoardTarget::Cell(class, slot).scripts();
+    assert!(scripts.len() > 1, "a cell with one weapon is never Mixed");
+    for (ix, script) in scripts.iter().take(2).enumerate() {
+        let builtin = s.services.builtins.all()[ix + 1].name().to_owned();
+        s.services
+            .library
+            .assign(script, &CrosshairRef::Builtin(builtin))
+            .unwrap();
+    }
+}
+
+fn wait_undo(cx: &mut TestAppContext, s: &support::ShellWindow) {
+    support::wait_real(cx, "the undo toast", |cx| {
+        support::present(cx, s.win, ids::CROSSHAIRS_UNDO)
+    });
+}
+
+#[gpui_kit::test]
+fn undo_after_filling_a_mixed_cell_brings_back_each_weapons_crosshair(cx: &mut TestAppContext) {
+    let env = support::env();
+    let s = support::shell_window(cx, &env, found(&env));
+    mix(&s, TfClass::Scout, WeaponSlot::Secondary);
+    let before = pairs(&s);
+    let _page = open(cx, &s);
+    assert_eq!(
+        cell_label(cx, &s, TfClass::Scout, WeaponSlot::Secondary).as_deref(),
+        Some("Mixed")
+    );
+    let name = select_first(cx, &s);
+    support::click_id(
+        cx,
+        s.win,
+        ids::loadout_cell(TfClass::Scout, WeaponSlot::Secondary),
+    );
+    wait_undo(cx, &s);
+    assert_eq!(
+        toast_text(cx, &s),
+        format!("{name} is now on all Scout secondary weapons")
+    );
+    assert_ne!(pairs(&s), before);
+    support::click_id(cx, s.win, ids::CROSSHAIRS_UNDO);
+    support::wait_real(cx, "the undo", |_| pairs(&s) == before);
+}
+
+#[gpui_kit::test]
+fn dropping_onto_a_mixed_cell_offers_undo_too(cx: &mut TestAppContext) {
+    let env = support::env();
+    let s = support::shell_window(cx, &env, found(&env));
+    mix(&s, TfClass::Scout, WeaponSlot::Secondary);
+    let before = pairs(&s);
+    let _page = open(cx, &s);
+    let first = s.services.builtins.all()[0].clone();
+    let cell = ids::loadout_cell(TfClass::Scout, WeaponSlot::Secondary);
+    cx.update_window(s.win, |_, w, cx| {
+        w.drag_to(ids::crosshair_builtin(first.name()), cell, cx)
+    })
+    .unwrap();
+    wait_undo(cx, &s);
+    support::click_id(cx, s.win, ids::CROSSHAIRS_UNDO);
+    support::wait_real(cx, "the undo", |_| pairs(&s) == before);
+}
+
+#[gpui_kit::test]
+fn filling_a_cell_with_one_or_no_crosshair_says_nothing(cx: &mut TestAppContext) {
+    let env = support::env();
+    let s = support::shell_window(cx, &env, found(&env));
+    let second = CrosshairRef::Builtin(s.services.builtins.all()[1].name().to_owned());
+    assign(
+        &s,
+        BoardTarget::Cell(TfClass::Medic, WeaponSlot::Primary),
+        &second,
+    );
+    let _page = open(cx, &s);
+    select_first(cx, &s);
+    for slot in [WeaponSlot::Primary, WeaponSlot::Melee] {
+        support::click_id(cx, s.win, ids::loadout_cell(TfClass::Medic, slot));
+        wait_saved(cx, &s);
+        assert!(!support::present(cx, s.win, ids::TOAST), "{slot:?}");
+    }
+}
+
+// The toast can outlive the next change, which Undo must not take with it.
+#[gpui_kit::test]
+fn undoing_a_mixed_cell_keeps_a_later_change_to_another(cx: &mut TestAppContext) {
+    let env = support::env();
+    let s = support::shell_window(cx, &env, found(&env));
+    mix(&s, TfClass::Scout, WeaponSlot::Secondary);
+    let before = pairs(&s);
+    let _page = open(cx, &s);
+    select_first(cx, &s);
+    support::click_id(
+        cx,
+        s.win,
+        ids::loadout_cell(TfClass::Scout, WeaponSlot::Secondary),
+    );
+    wait_undo(cx, &s);
+    // Clear of the toast in the bottom right corner.
+    let other = BoardTarget::Cell(TfClass::Scout, WeaponSlot::Primary);
+    support::click_id(
+        cx,
+        s.win,
+        ids::loadout_cell(TfClass::Scout, WeaponSlot::Primary),
+    );
+    support::wait_real(cx, "the second save", |_| {
+        let on: Vec<_> = pairs(&s).into_iter().map(|(script, _)| script).collect();
+        other.scripts().iter().all(|w| on.iter().any(|o| o == w))
+    });
+    support::settle(cx, s.win);
+    support::click_id(cx, s.win, ids::CROSSHAIRS_UNDO);
+    support::wait_real(cx, "the undo", |_| {
+        let (on_other, rest): (Vec<_>, Vec<_>) = pairs(&s)
+            .into_iter()
+            .partition(|(script, _)| other.scripts().contains(&script.as_str()));
+        rest == before && on_other.len() == other.scripts().len()
+    });
+}

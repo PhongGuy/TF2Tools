@@ -92,6 +92,7 @@ use crate::shell::external_huds::{HudAction, check_external};
 use crate::shell::route::{NavigateTo, Page};
 use crate::shell::toast::{ToastKind, lift_toasts, toast, toast_error};
 use crate::widgets::labelled;
+use crate::widgets::menu_rows::MenuRows;
 use canvas::{LastPress, Marquee, PartDrag};
 use editor::{FontAddRefused, HudEditor};
 use panel::PanelDrag;
@@ -632,7 +633,7 @@ pub struct HudMakerPage {
     sliders: HashMap<&'static str, Entity<SliderState>>,
     // One menu per built-in Choice option with too many choices for buttons, such as the HUD
     // crosshair's symbol.
-    option_selects: HashMap<&'static str, Entity<SelectState<Vec<options::ChoiceRow>>>>,
+    option_selects: HashMap<&'static str, Entity<SelectState<MenuRows<options::ChoiceRow>>>>,
     // The running switch reload, keyed by the HUD choices it builds for; dropping it cancels
     // it. Also the choices whose reload failed, so it is not retried every frame, and the
     // counts of reloads started and landed, for the tests.
@@ -640,7 +641,7 @@ pub struct HudMakerPage {
     // A copy's own Number options' sliders and long Choice options' menus, by option id,
     // rebuilt with the built-in sliders.
     hud_sliders: HashMap<String, Entity<SliderState>>,
-    hud_selects: HashMap<String, Entity<SelectState<Vec<options::ChoiceRow>>>>,
+    hud_selects: HashMap<String, Entity<SelectState<MenuRows<options::ChoiceRow>>>>,
     hud_texts: HashMap<String, Entity<InputState>>,
     // The copy's own Colour option the option picker edits, with the colour picked so far.
     active_hud_option: Option<(String, Option<[u8; 4]>)>,
@@ -1294,11 +1295,11 @@ impl HudMakerPage {
                 let rows: Vec<_> = (choices.iter())
                     .map(|c| options::ChoiceRow::of(id, c))
                     .collect();
-                let state = cx.new(|cx| SelectState::new(rows, None, window, cx));
+                let state = cx.new(|cx| SelectState::new(MenuRows::from(rows), None, window, cx));
                 self._slider_subscriptions.push(cx.subscribe_in(
                     &state,
                     window,
-                    move |page, _, ev: &SelectEvent<Vec<options::ChoiceRow>>, window, cx| {
+                    move |page, _, ev: &SelectEvent<MenuRows<options::ChoiceRow>>, window, cx| {
                         let SelectEvent::Confirm(Some(key)) = ev else {
                             return;
                         };
@@ -1370,12 +1371,17 @@ impl HudMakerPage {
                     let rows: Vec<_> = (choices.iter())
                         .map(|c| options::ChoiceRow::of(&id, c))
                         .collect();
-                    let state = cx.new(|cx| SelectState::new(rows, None, window, cx));
+                    let state =
+                        cx.new(|cx| SelectState::new(MenuRows::from(rows), None, window, cx));
                     let option = id.clone();
                     self._slider_subscriptions.push(cx.subscribe_in(
                         &state,
                         window,
-                        move |page, _, ev: &SelectEvent<Vec<options::ChoiceRow>>, window, cx| {
+                        move |page,
+                              _,
+                              ev: &SelectEvent<MenuRows<options::ChoiceRow>>,
+                              window,
+                              cx| {
                             let SelectEvent::Confirm(Some(key)) = ev else {
                                 return;
                             };
@@ -1418,12 +1424,12 @@ impl HudMakerPage {
     }
 
     /// The menu of built-in Choice option `id` when it has too many choices for buttons.
-    fn option_select(&self, id: &str) -> Option<Entity<SelectState<Vec<options::ChoiceRow>>>> {
+    fn option_select(&self, id: &str) -> Option<Entity<SelectState<MenuRows<options::ChoiceRow>>>> {
         self.option_selects.get(id).cloned()
     }
 
     /// The menu of the copy's own Choice option `id` when it has too many choices for buttons.
-    fn hud_select(&self, id: &str) -> Option<Entity<SelectState<Vec<options::ChoiceRow>>>> {
+    fn hud_select(&self, id: &str) -> Option<Entity<SelectState<MenuRows<options::ChoiceRow>>>> {
         self.hud_selects.get(id).cloned()
     }
 
