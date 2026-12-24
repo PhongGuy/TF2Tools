@@ -19,8 +19,8 @@ use crate::widgets::scroll::sideways;
 // The name column keeps room for long logs.tf names; the rest fit their own title and years
 // of logs on one line: "123,456 (100%)" kills and "12,345,678 (100%)" damage.
 const NAME: Pixels = px(200.);
-const KILLS: Pixels = px(116.);
-const DAMAGE: Pixels = px(144.);
+const KILLS: Pixels = px(128.);
+const DAMAGE: Pixels = px(156.);
 const ACCURACY: Pixels = px(80.);
 // The block starts under the class name, past the row's padding and icon.
 const INDENT: Pixels = px(40.);
