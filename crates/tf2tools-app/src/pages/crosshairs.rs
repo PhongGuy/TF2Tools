@@ -56,6 +56,7 @@ use crate::widgets::file_drop::FileDrop;
 use crate::widgets::label_option::LabelOption;
 use crate::widgets::labelled;
 use crate::widgets::loadout_board::{BOARD_COLUMNS, BoardBusy, BoardEvent, LoadoutBoard, OnBoard};
+use crate::widgets::menu_rows::MenuRows;
 use crate::widgets::profile_menu::{OnNew, Section, profile_menu};
 use crate::widgets::scroll::scroll_area;
 use crate::widgets::weapon_assigner::{
@@ -184,7 +185,7 @@ pub struct CrosshairsPage {
     /// The picker's search box and list scroll, held so their accessors need no `cx`.
     search: Entity<InputState>,
     picker_scroll: ScrollHandle,
-    background: Entity<SelectState<Vec<LabelOption>>>,
+    background: Entity<SelectState<MenuRows<LabelOption>>>,
     scroll: ScrollHandle,
     /// Whether files from the desktop are dragged over the page, to show the drop target.
     file_drop: FileDrop,
@@ -275,8 +276,14 @@ impl CrosshairsPage {
                 .chain(BACKGROUNDS)
                 .map(|value| (value, background_label(value))),
         );
-        let background =
-            cx.new(|cx| SelectState::new(backgrounds, Some(IndexPath::default()), window, cx));
+        let background = cx.new(|cx| {
+            SelectState::new(
+                MenuRows::from(backgrounds),
+                Some(IndexPath::default()),
+                window,
+                cx,
+            )
+        });
         // Each finished apply changes what is in the game, so the page reloads its scan.
         let sync = CrosshairSync::get_or_install(window.window_handle(), cx);
         let observe_sync = cx.observe(&sync, |page: &mut Self, sync, cx| {
@@ -423,7 +430,7 @@ impl CrosshairsPage {
     }
 
     /// The composite preview's background picker, over `BACKGROUNDS`, starting on "2fort".
-    pub fn background_select(&self) -> &Entity<SelectState<Vec<LabelOption>>> {
+    pub fn background_select(&self) -> &Entity<SelectState<MenuRows<LabelOption>>> {
         &self.background
     }
 

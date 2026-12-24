@@ -39,6 +39,7 @@ use crate::sync::{SyncEvent, SyncHub, sync_hub};
 use crate::widgets::card_grid::{CardGrid, SHELL_CHROME_WIDTH, columns_for_store};
 use crate::widgets::label_option::LabelOption;
 use crate::widgets::labelled;
+use crate::widgets::menu_rows::MenuRows;
 use crate::widgets::search::search_input;
 use crate::widgets::store_error::store_error_line;
 use crate::widgets::store_header::StoreHeader;
@@ -176,7 +177,7 @@ fn sort_rows() -> Vec<LabelOption> {
 
 /// A store header's Sort control over `select`: "Sort:" (`STORE_SORT_LABEL`) 8 px before the
 /// 144 px select (`STORE_SORT`).
-pub fn sort_control(select: &Entity<SelectState<Vec<LabelOption>>>, cx: &App) -> AnyElement {
+pub fn sort_control(select: &Entity<SelectState<MenuRows<LabelOption>>>, cx: &App) -> AnyElement {
     // The kit's medium trigger is 32 px; `h_9` refines it to v5's 36.
     h_flex()
         .gap_2()
@@ -254,7 +255,7 @@ pub struct StoreGrid {
     feed: Feed<StoreCard>,
     grid: CardGrid,
     search_input: Entity<InputState>,
-    sort_select: Entity<SelectState<Vec<LabelOption>>>,
+    sort_select: Entity<SelectState<MenuRows<LabelOption>>>,
     /// The language the search box and the sort rows were titled in.
     language: &'static str,
     search: String,
@@ -317,8 +318,14 @@ impl StoreGrid {
                 .placeholder(placeholder)
                 .clean_on_escape()
         });
-        let sort_select =
-            cx.new(|cx| SelectState::new(sort_rows(), Some(IndexPath::default()), window, cx));
+        let sort_select = cx.new(|cx| {
+            SelectState::new(
+                MenuRows::from(sort_rows()),
+                Some(IndexPath::default()),
+                window,
+                cx,
+            )
+        });
         let mut subscriptions = vec![
             cx.subscribe(&search_input, |grid, input, event: &InputEvent, cx| {
                 if matches!(event, InputEvent::Change) {
@@ -328,7 +335,7 @@ impl StoreGrid {
             }),
             cx.subscribe(
                 &sort_select,
-                |grid, _, event: &SelectEvent<Vec<LabelOption>>, cx| {
+                |grid, _, event: &SelectEvent<MenuRows<LabelOption>>, cx| {
                     let SelectEvent::Confirm(Some(value)) = event else {
                         return;
                     };
@@ -1129,8 +1136,9 @@ impl StoreGrid {
         self.search_input.update(cx, |input, cx| {
             input.set_placeholder(placeholder, window, cx)
         });
-        self.sort_select
-            .update(cx, |select, cx| select.set_items(sort_rows(), window, cx));
+        self.sort_select.update(cx, |select, cx| {
+            select.set_items(MenuRows::from(sort_rows()), window, cx)
+        });
     }
 
     fn error_line(&self, cx: &mut Context<Self>) -> Option<impl IntoElement> {

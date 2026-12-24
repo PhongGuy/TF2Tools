@@ -55,6 +55,7 @@ use crate::shell::toast::{ToastKind, toast, toast_error};
 use crate::widgets::crosshair_picker::IN_GAME_SIZE;
 use crate::widgets::file_drop::FileDrop;
 use crate::widgets::label_option::LabelOption;
+use crate::widgets::menu_rows::MenuRows;
 use crate::widgets::scroll::scroll_area;
 use crate::widgets::tip::tip_box;
 use model::{
@@ -142,7 +143,7 @@ pub struct CrosshairMakerPage {
     outline_colour: Entity<ColorPickerState>,
     /// The colour "Add outline" paints with.
     outline_rgb: [u8; 3],
-    background: Entity<SelectState<Vec<LabelOption>>>,
+    background: Entity<SelectState<MenuRows<LabelOption>>>,
     name: Entity<InputState>,
     /// The trimmed name core last refused as taken, and the line shown under the field.
     name_error: Option<(String, String)>,
@@ -231,7 +232,7 @@ impl CrosshairMakerPage {
         // Read at render, so a background change needs no subscription.
         let background = cx.new(|cx| {
             let rows = LabelOption::all(ids::CROSSHAIR_MAKER_BACKGROUND, BACKGROUNDS);
-            SelectState::new(rows, Some(IndexPath::default()), window, cx)
+            SelectState::new(MenuRows::from(rows), Some(IndexPath::default()), window, cx)
         });
         let focus = cx.focus_handle();
         focus.focus(window, cx);

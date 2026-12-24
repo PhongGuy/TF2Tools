@@ -13,6 +13,7 @@ use tf2tools_app::pages::profiles::draft_editor::SoundOption;
 use tf2tools_app::services::Tf2State;
 use tf2tools_app::shell::CONTENT_PADDING;
 use tf2tools_app::shell::route::Page;
+use tf2tools_app::widgets::menu_rows::MenuRows;
 use tf2tools_core::{DraftItem, ProfileDraft, SlotMode, SoundKind};
 
 fn crosshairs_profile(
@@ -258,7 +259,7 @@ fn a_kept_sound_missing_from_the_library_keeps_its_select_entry(cx: &mut TestApp
     for option in [bell, ding] {
         cx.update(|cx| {
             hit.update(cx, |_, cx| {
-                cx.emit(SelectEvent::<Vec<SoundOption>>::Confirm(Some(option)))
+                cx.emit(SelectEvent::<MenuRows<SoundOption>>::Confirm(Some(option)))
             })
         });
         support::settle(cx, s.win);
