@@ -17,6 +17,7 @@ use tf2tools_app::pages::profiles::draft_editor::SoundOption;
 use tf2tools_app::pages::profiles::editor_model::{Mode, SlotKind};
 use tf2tools_app::services::OpError;
 use tf2tools_app::widgets::loadout_board::BoardEvent;
+use tf2tools_app::widgets::menu_rows::MenuRows;
 use tf2tools_core::{
     Choices, CrosshairRef, DraftCrosshair, DraftItem, ModuleChoice, Preset, ProfileCrosshairRef,
     ProfileDraft, SlotMode, SoundKind, TfClass, WeaponSlot,
@@ -245,7 +246,7 @@ fn the_sound_selects_pick_a_sound_or_tf2_default(cx: &mut TestAppContext) {
     let bell = SoundOption::new(Some(seeded.bell.id().clone()), "Bell");
     cx.update(|cx| {
         kill.update(cx, |_, cx| {
-            cx.emit(SelectEvent::<Vec<SoundOption>>::Confirm(Some(bell)))
+            cx.emit(SelectEvent::<MenuRows<SoundOption>>::Confirm(Some(bell)))
         })
     });
     support::settle(cx, s.win);
@@ -253,7 +254,7 @@ fn the_sound_selects_pick_a_sound_or_tf2_default(cx: &mut TestAppContext) {
     let default = SoundOption::new(None, "TF2's own");
     cx.update(|cx| {
         hit.update(cx, |_, cx| {
-            cx.emit(SelectEvent::<Vec<SoundOption>>::Confirm(Some(default)))
+            cx.emit(SelectEvent::<MenuRows<SoundOption>>::Confirm(Some(default)))
         })
     });
     support::settle(cx, s.win);
@@ -421,7 +422,7 @@ fn a_refused_save_drops_the_deleted_picks_so_the_next_save_works(cx: &mut TestAp
     let bell = SoundOption::new(Some(seeded.bell.id().clone()), "Bell");
     cx.update(|cx| {
         kill.update(cx, |_, cx| {
-            cx.emit(SelectEvent::<Vec<SoundOption>>::Confirm(Some(bell)))
+            cx.emit(SelectEvent::<MenuRows<SoundOption>>::Confirm(Some(bell)))
         })
     });
     s.services.library.delete_hud(seeded.budhud.id()).unwrap();
@@ -1268,7 +1269,7 @@ fn an_edit_while_saving_is_refused_and_the_save_holds_the_draft(cx: &mut TestApp
                 cx,
             );
             kill.update(cx, |_, cx| {
-                cx.emit(SelectEvent::<Vec<SoundOption>>::Confirm(Some(bell)))
+                cx.emit(SelectEvent::<MenuRows<SoundOption>>::Confirm(Some(bell)))
             });
             e.update(cx, |e, cx| {
                 assert!(!e.set_mode(SlotKind::Graphics, Mode::None, cx));

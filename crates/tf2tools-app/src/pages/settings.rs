@@ -55,6 +55,7 @@ use crate::shell::toast::{ToastKind, error_label, toast, toast_error};
 use crate::store_grid::feed::{Gate, REQUERY_INTERVAL, Throttle};
 use crate::sync::{SyncEvent, SyncRow, row_progress, sync_hub};
 use crate::updater::{self, updater};
+use crate::widgets::menu_rows::MenuRows;
 use crate::widgets::scroll::{BAR_WIDTH, scroll_area};
 use crate::widgets::tip::tip;
 
@@ -93,7 +94,7 @@ impl SearchableListItem for Tf2Candidate {
     }
 }
 
-type Candidates = Entity<SelectState<Vec<Tf2Candidate>>>;
+type Candidates = Entity<SelectState<MenuRows<Tf2Candidate>>>;
 
 /// One offered language, as a row of the Language select.
 #[derive(Debug, Clone)]
@@ -282,9 +283,9 @@ pub struct SettingsPage {
     failed_path: Option<(SharedString, SharedString)>,
     /// The install select, present only after Auto-detect found several installs.
     candidates: Option<Candidates>,
-    language: Entity<SelectState<Vec<LanguageRow>>>,
+    language: Entity<SelectState<MenuRows<LanguageRow>>>,
     trim: Entity<LogsTrim>,
-    keep: Entity<SelectState<Vec<KeepRow>>>,
+    keep: Entity<SelectState<MenuRows<KeepRow>>>,
     /// The library job, whose figures the Storage card draws.
     pack: Entity<LibraryPack>,
     /// Whether the shell hides the page; a hidden page asks for no measures.
@@ -986,7 +987,7 @@ impl SettingsPage {
     fn language_select(
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> Entity<SelectState<Vec<LanguageRow>>> {
+    ) -> Entity<SelectState<MenuRows<LanguageRow>>> {
         let rows: Vec<LanguageRow> = i18n::LANGUAGES
             .iter()
             .map(|l| LanguageRow {
@@ -998,8 +999,14 @@ impl SettingsPage {
             .iter()
             .position(|r| r.code == i18n::current())
             .unwrap_or_default();
-        let select =
-            cx.new(|cx| SelectState::new(rows, Some(IndexPath::default().row(chosen)), window, cx));
+        let select = cx.new(|cx| {
+            SelectState::new(
+                MenuRows::from(rows),
+                Some(IndexPath::default().row(chosen)),
+                window,
+                cx,
+            )
+        });
         cx.subscribe_in(&select, window, |page, _, event, window, cx| {
             if let SelectEvent::Confirm(Some(code)) = event {
                 page.pick_language(code, window, cx);
@@ -1014,7 +1021,7 @@ impl SettingsPage {
     fn keep_select(
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> (Entity<LogsTrim>, Entity<SelectState<Vec<KeepRow>>>) {
+    ) -> (Entity<LogsTrim>, Entity<SelectState<MenuRows<KeepRow>>>) {
         let trim = LogsTrim::global(cx);
         let rows = keep_rows(trim.read(cx).space());
         let chosen = trim
@@ -1023,7 +1030,7 @@ impl SettingsPage {
             .and_then(|keep| KeepFullLogs::ALL.iter().position(|k| *k == keep));
         let select = cx.new(|cx| {
             SelectState::new(
-                rows,
+                MenuRows::from(rows),
                 chosen.map(|i| IndexPath::default().row(i)),
                 window,
                 cx,
@@ -1050,7 +1057,7 @@ impl SettingsPage {
         let rows = keep_rows(trim.space());
         let chosen: Option<SharedString> = trim.keep().map(|keep| keep.key().into());
         self.keep.update(cx, |select, cx| {
-            select.set_items(rows, window, cx);
+            select.set_items(MenuRows::from(rows), window, cx);
             if let Some(key) = chosen
                 && select.selected_value() != Some(&key)
             {
@@ -1102,7 +1109,9 @@ impl SettingsPage {
             .enumerate()
             .map(|(index, path)| Tf2Candidate { index, path })
             .collect();
-        let select = cx.new(|cx| SelectState::new(rows, Some(IndexPath::default()), window, cx));
+        let select = cx.new(|cx| {
+            SelectState::new(MenuRows::from(rows), Some(IndexPath::default()), window, cx)
+        });
         cx.subscribe_in(&select, window, |page, _, event, window, cx| {
             if let SelectEvent::Confirm(Some(path)) = event {
                 page.path

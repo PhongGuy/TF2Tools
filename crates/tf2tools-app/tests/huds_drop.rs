@@ -164,3 +164,52 @@ fn the_button_reads_importing_only_once_a_file_is_picked(cx: &mut TestAppContext
         library_huds(&s) == 1 && !support::disabled_of(cx, s.win, ids::HUDS_ADD)
     });
 }
+
+/// The same minimal HUD as `hud_zip`, unpacked as the folder `<name>` in `dir`.
+fn hud_folder(dir: &Path, name: &str) -> PathBuf {
+    let root = dir.join(name);
+    std::fs::create_dir_all(root.join("resource/ui")).unwrap();
+    std::fs::write(root.join("info.vdf"), "\"hud\"\n{\n}\n").unwrap();
+    std::fs::write(root.join("resource/ui/hudlayout.res"), "\"r\"\n{\n}\n").unwrap();
+    root
+}
+
+#[gpui_kit::test]
+fn a_dropped_hud_folder_is_added_to_the_library(cx: &mut TestAppContext) {
+    let env = support::env();
+    let folder = hud_folder(env.tmp.path(), "budhud");
+    let s = shell(cx, &env, Arc::new(ScriptedPicker::empty()));
+    let _page = open_huds(cx, &s);
+    drop_files(cx, &s, &[&folder]);
+    support::wait_real(cx, "the import toast", |cx| {
+        support::present(cx, s.win, ids::TOAST)
+    });
+    assert_eq!(
+        support::toast_labels(cx, s.win),
+        vec!["HUD imported. budhud added to your library".to_owned()]
+    );
+    assert_eq!(library_huds(&s), 1);
+    assert!(folder.join("resource/ui/hudlayout.res").is_file());
+}
+
+#[gpui_kit::test]
+fn a_dropped_folder_without_a_hud_says_none_was_found(cx: &mut TestAppContext) {
+    let env = support::env();
+    let folder = env.tmp.path().join("holiday");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(folder.join("notes.txt"), "not a hud").unwrap();
+    let s = shell(cx, &env, Arc::new(ScriptedPicker::empty()));
+    let _page = open_huds(cx, &s);
+    drop_files(cx, &s, &[&folder]);
+    support::wait_real(cx, "the import toast", |cx| {
+        support::present(cx, s.win, ids::TOAST)
+    });
+    assert_eq!(
+        support::toast_labels(cx, s.win),
+        vec![
+            "Failed to import HUD. No HUD was found in this folder. Drop the folder with the HUD's files in it."
+                .to_owned()
+        ]
+    );
+    assert_eq!(library_huds(&s), 0);
+}

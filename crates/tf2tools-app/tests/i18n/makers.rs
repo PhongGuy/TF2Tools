@@ -1,7 +1,7 @@
 //! The HUD Maker and the Crosshair Maker in Russian, with the Portuguese fit checks: core's
 //! labels, the pages and their dialogs.
 
-use gpui_kit::{AppContext as _, ElementId, Entity, TestAppContext};
+use gpui_kit::{AppContext as _, ElementId, Entity, TestAppContext, px};
 use tf2tools_app::i18n::names::{
     board_mode_name, maker_label, maker_part_english, meter_name, scene_name, starting_point_about,
     starting_point_name,
@@ -311,11 +311,16 @@ fn a_long_item_colour_keeps_clear_of_its_neighbour(cx: &mut TestAppContext, lang
         let ((id, swatch, name), (next, next_swatch, _)) = (&pair[0], &pair[1]);
         if next_swatch.top() == swatch.top() {
             assert!(
-                name.right() <= next_swatch.left(),
+                name.right() + px(8.) <= next_swatch.left(),
                 "{lang}: {id} runs into {next}"
             );
         }
     }
+}
+
+#[gpui_kit::test]
+fn an_english_item_colour_keeps_clear_of_its_neighbour(cx: &mut TestAppContext) {
+    a_long_item_colour_keeps_clear_of_its_neighbour(cx, "en");
 }
 
 #[gpui_kit::test]

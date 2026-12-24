@@ -31,8 +31,8 @@ pub fn extract_archive(archive: &Path, dest: &Path) -> Result<PathBuf, ArchiveEr
 }
 
 /// Unpacked-size and entry-count caps shared by every archive kind.
-const MAX_UNPACKED_BYTES: u64 = 2 * 1024 * 1024 * 1024;
-const MAX_ENTRIES: u64 = 65_536;
+pub(crate) const MAX_UNPACKED_BYTES: u64 = 2 * 1024 * 1024 * 1024;
+pub(crate) const MAX_ENTRIES: u64 = 65_536;
 
 /// What one unpack (outer archive plus any inner VPKs) may still write.
 #[derive(Debug)]

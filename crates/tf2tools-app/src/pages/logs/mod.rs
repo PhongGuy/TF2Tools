@@ -34,6 +34,7 @@ use crate::shell::route::Page;
 use crate::shell::toast::{ToastKind, toast, toast_error};
 use crate::widgets::label_option::LabelOption;
 use crate::widgets::labelled;
+use crate::widgets::menu_rows::MenuRows;
 use crate::widgets::scroll::{scroll_area, scroll_beside};
 use crate::widgets::store_error::error_line;
 use crate::widgets::tip::tip;
@@ -46,7 +47,7 @@ use model::{
 const GREEN_500: u32 = 0x22c55e;
 const RED_500: u32 = 0xef4444;
 
-type Labels = Entity<SelectState<Vec<LabelOption>>>;
+type Labels = Entity<SelectState<MenuRows<LabelOption>>>;
 
 /// The Activity Log page. It queries the first page on creation and again on each return,
 /// keeping its filters and open rows.
@@ -84,15 +85,27 @@ impl LogsPage {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let categories = category_options();
         let levels = level_options();
-        let category_select =
-            cx.new(|cx| SelectState::new(categories, Some(IndexPath::default()), window, cx));
-        let level_select =
-            cx.new(|cx| SelectState::new(levels, Some(IndexPath::default()), window, cx));
+        let category_select = cx.new(|cx| {
+            SelectState::new(
+                MenuRows::from(categories),
+                Some(IndexPath::default()),
+                window,
+                cx,
+            )
+        });
+        let level_select = cx.new(|cx| {
+            SelectState::new(
+                MenuRows::from(levels),
+                Some(IndexPath::default()),
+                window,
+                cx,
+            )
+        });
         // Each select maps its confirmed English value back to its filter and re-queries.
         let subscriptions = [
             cx.subscribe(
                 &category_select,
-                |page, _, event: &SelectEvent<Vec<LabelOption>>, cx| {
+                |page, _, event: &SelectEvent<MenuRows<LabelOption>>, cx| {
                     if let SelectEvent::Confirm(Some(value)) = event
                         && let Some((_, category)) = CATEGORIES.iter().find(|(v, _)| v == value)
                     {
@@ -102,7 +115,7 @@ impl LogsPage {
             ),
             cx.subscribe(
                 &level_select,
-                |page, _, event: &SelectEvent<Vec<LabelOption>>, cx| {
+                |page, _, event: &SelectEvent<MenuRows<LabelOption>>, cx| {
                     if let SelectEvent::Confirm(Some(value)) = event
                         && let Some((_, level)) = LEVELS.iter().find(|(v, _)| v == value)
                     {
@@ -258,10 +271,10 @@ impl LogsPage {
         }
         self.language = i18n::current();
         self.category_select.update(cx, |select, cx| {
-            select.set_items(category_options(), window, cx)
+            select.set_items(MenuRows::from(category_options()), window, cx)
         });
         self.level_select.update(cx, |select, cx| {
-            select.set_items(level_options(), window, cx)
+            select.set_items(MenuRows::from(level_options()), window, cx)
         });
     }
 

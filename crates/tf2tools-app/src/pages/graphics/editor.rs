@@ -31,6 +31,7 @@ use crate::pages::common::card_frame;
 use crate::remote_images::{ImageKey, RemoteImages};
 use crate::shell::confirm::{Confirm, confirm};
 use crate::widgets::Named as _;
+use crate::widgets::menu_rows::MenuRows;
 
 // The chip strip's height with one row of 28 px chips. The empty strip reserves it, so the first
 // change does not push the rows below down under the pointer.
@@ -91,7 +92,7 @@ pub struct GraphicsChoicesEditor {
 }
 
 /// A settings row's value picker.
-pub(super) type ValueSelect = Entity<SelectState<Vec<ValueOption>>>;
+pub(super) type ValueSelect = Entity<SelectState<MenuRows<ValueOption>>>;
 
 impl EventEmitter<ChoicesEdit> for GraphicsChoicesEditor {}
 
@@ -256,14 +257,14 @@ impl GraphicsChoicesEditor {
             let shown = shown_choice(&catalog, &self.choices, module.name());
             let options = scoped_value_options(module, self.scope);
             let select = cx.new(|cx| {
-                let mut select = SelectState::new(options, None, window, cx);
+                let mut select = SelectState::new(MenuRows::from(options), None, window, cx);
                 select.set_selected_value(&shown, window, cx);
                 select
             });
             let name = module.name().to_owned();
             self.select_subscriptions.push(cx.subscribe(
                 &select,
-                move |editor, _, event: &SelectEvent<Vec<ValueOption>>, cx| {
+                move |editor, _, event: &SelectEvent<MenuRows<ValueOption>>, cx| {
                     if let SelectEvent::Confirm(Some(choice)) = event {
                         let choice = choice.clone();
                         editor.propose(|c, catalog| c.set(catalog, &name, choice), cx);

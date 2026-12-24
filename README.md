@@ -14,7 +14,7 @@ This is TF2Tools 6, a native desktop app rebuilt from the ground up. It replaces
 
 ### HUDs
 
-Keep all your HUDs in one place and switch between them with one click. Add one with **Add HUD**, or drag its file onto the page. TF2 can only use one HUD at a time, so TF2Tools takes the old one out when you install another. If a HUD needs fonts you don't have, TF2Tools offers to install them. Get new HUDs from the HUD Store: the hand-picked list from hud-db, or everything on GameBanana. Once a HUD is downloaded, **Install to TF2** in its store details puts it in your game right there. When a newer version of a HUD you got from the HUD Store is out, its card shows **Update**. If it has several files on GameBanana, you pick which one. On Linux, TF2Tools installs HUDs with lowercase file names, the way TF2 on Linux needs them.
+Keep all your HUDs in one place and switch between them with one click. Add one with **Add HUD**, or drag its file or its unpacked folder onto the page. TF2 can only use one HUD at a time, so TF2Tools takes the old one out when you install another. If a HUD needs fonts you don't have, TF2Tools offers to install them. Get new HUDs from the HUD Store: the hand-picked list from hud-db, or everything on GameBanana. Once a HUD is downloaded, **Install to TF2** in its store details puts it in your game right there. When a newer version of a HUD you got from the HUD Store is out, its card shows **Update**. If it has several files on GameBanana, you pick which one. On Linux, TF2Tools installs HUDs with lowercase file names, the way TF2 on Linux needs them.
 
 ![The HUDs page: the HUD in your game at the top, your library below](.github/readme/huds.webp)
 
