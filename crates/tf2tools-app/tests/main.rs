@@ -219,6 +219,7 @@ mod mastercomfig_restore;
 mod name_tips;
 mod notices;
 mod old_v4_notice;
+mod pack_sounds;
 mod packaging;
 mod payload_checklist;
 mod picker;

@@ -4,10 +4,10 @@
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::tag::Tag;
-use gpui_kit::component::{ActiveTheme as _, Disableable as _, Icon, h_flex, v_flex};
+use gpui_kit::component::{ActiveTheme as _, Disableable as _, h_flex, v_flex};
 use gpui_kit::{
-    AnyElement, App, ClickEvent, Context, Entity, FontWeight, Hsla, InteractiveElement as _,
-    IntoElement, ParentElement, Pixels, SharedString, StatefulInteractiveElement as _, Styled,
+    AnyElement, App, ClickEvent, Context, Entity, FontWeight, InteractiveElement as _, IntoElement,
+    ParentElement, Pixels, SharedString, StatefulInteractiveElement as _, Styled,
     TestSupportExt as _, Window, div, px,
 };
 use tf2tools_core::{AddonSection, GbAddonEntry, GbId};
@@ -19,7 +19,7 @@ use crate::i18n::names::addon_section_name;
 use crate::i18n::tr;
 use crate::ids;
 use crate::links::gamebanana_page;
-use crate::pages::common::{badge_of, card_frame};
+use crate::pages::common::{badge_of, card_frame, trash_icon};
 use crate::pages::graphics::jobs::refuse_while_running;
 use crate::pages::profiles::probe::Tf2Probe;
 use crate::services::{run_blocking, tf2_state};
@@ -165,7 +165,7 @@ fn gb_button(
     action: AddonAction,
     beside_update: bool,
     disabled: bool,
-    danger: Hsla,
+    cx: &App,
     worded: &dyn Fn(Button, SharedString) -> Button,
     on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
 ) -> AnyElement {
@@ -208,7 +208,7 @@ fn gb_button(
         }
         AddonAction::Delete => Button::new(ids::addons_gb_delete(id))
             .ghost()
-            .icon(Icon::new(IconName::Trash).text_color(danger))
+            .icon(trash_icon(disabled, cx))
             .named(tr!("addons.button.delete"))
             .disabled(disabled)
             .on_click(on_click)
@@ -236,14 +236,9 @@ fn gb_card(
     window: &Window,
     cx: &mut Context<AddonsPage>,
 ) -> AnyElement {
-    let (danger, muted, theme_fg, border) = {
+    let (muted, theme_fg, border) = {
         let theme = cx.theme();
-        (
-            theme.danger,
-            theme.muted_foreground,
-            theme.foreground,
-            theme.border,
-        )
+        (theme.muted_foreground, theme.foreground, theme.border)
     };
     let id = entry.gb_id();
     let name = entry.name().to_owned();
@@ -299,15 +294,7 @@ fn gb_card(
             footer
                 .iter()
                 .map(|&action| {
-                    gb_button(
-                        id,
-                        action,
-                        beside_update,
-                        disabled,
-                        danger,
-                        &worded,
-                        on(action),
-                    )
+                    gb_button(id, action, beside_update, disabled, cx, &worded, on(action))
                 })
                 .chain([open.into_any_element()])
                 .collect()

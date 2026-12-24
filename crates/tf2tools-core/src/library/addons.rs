@@ -275,7 +275,10 @@ impl Library {
         let mut addons = self
             .db
             .read(|conn| {
-                let mut stmt = conn.prepare(&format!("{SELECT_ADDONS} ORDER BY l.display_name"))?;
+                let mut stmt = conn.prepare(&format!(
+                    "{SELECT_ADDONS}
+                     ORDER BY l.display_name COLLATE NOCASE, l.display_name, asset_name"
+                ))?;
                 let rows = stmt.query_map([], addon_from_row)?;
                 rows.filter_map(Result::transpose)
                     .collect::<Result<Vec<_>, _>>()

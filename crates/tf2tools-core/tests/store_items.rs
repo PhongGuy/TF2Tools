@@ -103,6 +103,23 @@ async fn curated_huds_read_back_sorted_by_name() {
 }
 
 #[tokio::test]
+async fn curated_huds_sort_whatever_their_case() {
+    let env = store_env().await;
+    for name in ["RaysHUD", "budhud", "Ahud"] {
+        sql(&env.dir)
+            .execute(
+                "INSERT INTO store_huds (hud_id, name, author, data_json, fetched_at)
+                     VALUES (?1, ?1, 'x', '{}', 'x')",
+                [name],
+            )
+            .unwrap();
+    }
+    let items = env.client.store_items(StoreKind::CuratedHuds).unwrap();
+    let names: Vec<&str> = items.iter().map(|i| i.name()).collect();
+    assert_eq!(names, ["Ahud", "budhud", "RaysHUD"]);
+}
+
+#[tokio::test]
 async fn addons_read_back_and_unsafe_names_are_left_out() {
     let env = store_env().await;
     sql(&env.dir).execute_batch(SEED).unwrap();

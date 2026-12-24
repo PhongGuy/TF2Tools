@@ -1413,7 +1413,8 @@ impl Library {
         self.db
             .read(|conn| {
                 let mut stmt = conn.prepare(&format!(
-                    "SELECT {PROFILE_COLUMNS} FROM profiles ORDER BY name, id"
+                    "SELECT {PROFILE_COLUMNS} FROM profiles
+                     ORDER BY name COLLATE NOCASE, name, id"
                 ))?;
                 let mut profiles = stmt
                     .query_map([], profile_row)?

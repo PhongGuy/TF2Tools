@@ -5,6 +5,7 @@
 use rusqlite::{Connection, OptionalExtension, Row, params_from_iter};
 
 use super::favorites::{Download, snapshot_download};
+use super::gamebanana::stored_thumbnail;
 use super::http::under_prefix;
 use super::pacer::Priority;
 use super::tags::clean_tags_json;
@@ -494,8 +495,8 @@ fn read_mods(
             return Ok(None);
         };
         let mut item = StoreItem::new(id, kind, r.get(1)?, r.get(2)?);
-        item.thumbnail_url = r.get(3)?;
         item.images = string_list(&r.get::<_, String>(4)?);
+        item.thumbnail_url = stored_thumbnail(r.get(3)?, &item.images);
         item.like_count = r.get(5)?;
         item.view_count = r.get(6)?;
         item.tags = clean_tags_json(&r.get::<_, String>(7)?);
@@ -514,7 +515,7 @@ fn read_curated(
 ) -> rusqlite::Result<Vec<StoreItem>> {
     let mut stmt = conn.prepare(&format!(
         "SELECT hud_id, name, author, repo, hash, data_json, fetched_at
-         FROM store_huds{} ORDER BY name",
+         FROM store_huds{} ORDER BY name COLLATE NOCASE, name, hud_id",
         key_filter("hud_id", hud_id.is_some())
     ))?;
     let rows = stmt.query_map(params_from_iter(hud_id), |r| {

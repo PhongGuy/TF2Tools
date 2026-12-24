@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use gpui_kit::assets::IconName;
+use gpui_kit::base::ObservedElement;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::menu::DropdownMenu as _;
@@ -19,7 +20,7 @@ use gpui_kit::{
     AnyElement, AnyWindowHandle, App, AppContext as _, AsyncApp, ClickEvent, Context, Div,
     DragMoveEvent, ElementId, Entity, EventEmitter, ExternalPaths, FontWeight, Hsla,
     InteractiveElement as _, IntoElement, ParentElement as _, Pixels, Render, Role, ScrollHandle,
-    SharedString, StatefulInteractiveElement as _, Styled as _, Subscription, Task,
+    SharedString, Stateful, StatefulInteractiveElement as _, Styled as _, Subscription, Task,
     TestSupportExt as _, WeakEntity, Window, canvas, div, px, rems, rgb, transparent_black,
 };
 
@@ -30,9 +31,12 @@ use tf2tools_core::{
 
 use super::common::{
     SM_ICON_PX, YELLOW_500, badge_of, card_frame, library_empty_state, needs_tf2, no_tf2_notice,
+    trash_icon,
 };
 use crate::activity;
-use crate::audio::player::{NowPlaying, PLAYER_CLEARANCE, PlayState, Player, sound_player};
+use crate::audio::player::{
+    NowPlaying, PLAYER_CLEARANCE, PLAYING_TOP, PlayState, Player, sound_player,
+};
 use crate::i18n::{names, tr};
 use crate::ids;
 use crate::library_events::{LibraryChanged, LibraryEvents};
@@ -49,7 +53,7 @@ use crate::shell::external_huds::{ExternalAnswer, KeepIds, keep_dialog};
 use crate::shell::route::{NavigateTo, Page};
 use crate::shell::toast::{ToastKind, toast, toast_error};
 use crate::widgets::Named as _;
-use crate::widgets::card_grid::{CardGrid, fill_unless_grid};
+use crate::widgets::card_grid::{CardGrid, GRID_GAP, fill_unless_grid};
 use crate::widgets::file_drop::FileDrop;
 use crate::widgets::profile_menu::{OnNew, OnPick, Section, added_title, profile_menu};
 use crate::widgets::scroll::scroll_area;
@@ -551,7 +555,10 @@ fn slot_title(kind: SoundKind) -> SharedString {
 
 /// What a slot card shows when its kind is installed.
 struct Slot {
+    /// The whole name, or the words for a sound the library does not have.
     name: String,
+    /// The library sound's own name and its pack's; `None` for an outside sound.
+    shown: Option<(String, Option<String>)>,
     vpk: bool,
 }
 
@@ -561,14 +568,13 @@ impl SoundsPage {
     fn slot(&self, kind: SoundKind) -> Option<Slot> {
         let slot = self.installed.as_ref()?.slot(kind);
         let vpk = slot.active()? == SoundFormat::Vpk;
-        let name = slot
-            .managed()
-            .and_then(|id| self.sounds.iter().find(|s| s.id() == id))
-            .map_or_else(
-                || tr!("sounds.slot.outside").to_string(),
-                |s| s.name().to_owned(),
-            );
-        Some(Slot { name, vpk })
+        let sound = (slot.managed()).and_then(|id| self.sounds.iter().find(|s| s.id() == id));
+        let name = sound.map_or_else(
+            || tr!("sounds.slot.outside").to_string(),
+            |s| s.name().to_owned(),
+        );
+        let shown = sound.map(|s| (s.title().to_owned(), s.pack_name().map(str::to_owned)));
+        Some(Slot { name, shown, vpk })
     }
 
     // v5's slot card: icon and title with the badges at the right, then play, name and
@@ -622,24 +628,39 @@ impl SoundsPage {
                 };
                 let card = (self.slots_width.get() - SLOT_GAP) / 2.;
                 let tip: SharedString = slot.name.into();
-                let name_w = label_width_at(&tip, rems(0.875), window, cx);
+                // The library's sounds read like their cards; an outside one stays a muted note.
+                let (title, pack, color) = match slot.shown {
+                    Some((title, pack)) => (SharedString::from(title), pack, theme.foreground),
+                    None => (tip.clone(), None, muted),
+                };
+                let pack_w = (pack.as_ref()).map_or(px(0.), |pack| {
+                    label_width_at(&pack.clone().into(), rems(0.75), window, cx)
+                });
+                let name_w = label_width_at(&title, rems(0.875), window, cx).max(pack_w);
                 let labelled_uninstall =
                     name_w + label_width(&label, window, cx) <= card - SLOT_LABELLED_ROW;
                 let cut = !labelled_uninstall && name_w > card - SLOT_ICON_ROW;
                 let shown = div()
                     .id(ids::sound_slot_name(kind))
-                    .aria_label(tip.clone())
+                    .aria_label(title.clone())
                     .test_support()
                     .min_w_0()
                     .truncate()
                     .text_sm()
-                    .text_color(muted)
-                    .child(tip.clone());
-                let shown = if cut {
-                    shown.tooltip(move |window, cx| tip_box(tip.clone()).build(window, cx))
-                } else {
-                    shown
+                    .line_height(px(20.))
+                    .text_color(color)
+                    .child(title);
+                let pack = pack.map(|pack| pack_line(ids::sound_slot_pack(kind), &pack, cx));
+                let whole_name = |line: ObservedElement<Stateful<Div>>| {
+                    let tip = tip.clone();
+                    line.when(cut, |line| {
+                        line.tooltip(move |window, cx| tip_box(tip.clone()).build(window, cx))
+                    })
                 };
+                let shown = v_flex()
+                    .min_w_0()
+                    .child(whole_name(shown))
+                    .children(pack.map(whole_name));
                 let uninstall = Button::new(ids::sound_slot_uninstall(kind))
                     .flex_none()
                     .outline()
@@ -827,34 +848,52 @@ fn slot_status(
         .tooltip(move |window, cx| tip_box(tip.clone()).build(window, cx))
 }
 
-/// The sound's name (`ids::sound_name`), semibold over at most two lines so a pack name after
-/// the member's own shows too, the whole name in its tooltip, with the VPK badge
-/// (`ids::sound_vpk`) for a VPK sound.
-pub(crate) fn sound_title(sound: &SoundEntry) -> Div {
+/// The sound's own name (`ids::sound_name`), semibold, over its pack's (`ids::sound_pack`); a
+/// sound with no pack takes both lines for its name. The tooltip has the whole name, and a VPK
+/// sound its badge (`ids::sound_vpk`).
+pub(crate) fn sound_title(sound: &SoundEntry, cx: &App) -> Div {
+    let folder = sound.folder_name();
     let vpk = (sound.format() == SoundFormat::Vpk).then(|| {
         badge_of(
-            ids::sound_vpk(sound.folder_name()),
+            ids::sound_vpk(folder),
             Tag::secondary(),
             transparent_black(),
             "VPK",
         )
     });
+    let whole_name = || tip(ids::SOUND_NAME_TIP, sound.name().to_owned());
+    let pack = sound.pack_name();
+    let name = div()
+        .id(ids::sound_name(folder))
+        .aria_label(sound.title().to_owned())
+        .test_support()
+        .min_w_0()
+        .overflow_hidden()
+        .line_clamp(if pack.is_some() { 1 } else { 2 })
+        .text_ellipsis()
+        .line_height(px(20.))
+        .font_weight(FontWeight::SEMIBOLD)
+        .tooltip(whole_name())
+        .child(sound.title().to_owned());
+    let pack = pack.map(|pack| pack_line(ids::sound_pack(folder), pack, cx).tooltip(whole_name()));
     h_flex()
         .gap_2()
-        .child(
-            div()
-                .id(ids::sound_name(sound.folder_name()))
-                .aria_label(sound.name().to_owned())
-                .test_support()
-                .min_w_0()
-                .overflow_hidden()
-                .line_clamp(2)
-                .text_ellipsis()
-                .font_weight(FontWeight::SEMIBOLD)
-                .tooltip(tip(ids::SOUND_NAME_TIP, sound.name().to_owned()))
-                .child(sound.name().to_owned()),
-        )
+        .child(v_flex().min_w_0().child(name).children(pack))
         .children(vpk)
+}
+
+/// A pack's name for the line under its sound's: small, muted and cut to one line.
+pub(crate) fn pack_line(id: ElementId, pack: &str, cx: &App) -> ObservedElement<Stateful<Div>> {
+    div()
+        .id(id)
+        .aria_label(pack.to_owned())
+        .test_support()
+        .min_w_0()
+        .text_xs()
+        .line_height(px(16.))
+        .text_color(cx.theme().muted_foreground)
+        .truncate()
+        .child(pack.to_owned())
 }
 
 /// Gives `button` its face for the player's `state` of its sound: Play, Stop while playing, and
@@ -952,7 +991,7 @@ fn sound_card(
                 .pt_6()
                 .gap_2()
                 .justify_between()
-                .child(sound_title(sound).min_w_0())
+                .child(sound_title(sound, cx).min_w_0())
                 .child(add_to_profile_button(sound, busy, page)),
         )
         .child(
@@ -984,7 +1023,7 @@ fn sound_card(
                             Button::new(ids::sound_delete(folder))
                                 .ghost()
                                 .px(SM_ICON_PX)
-                                .icon(Icon::new(IconName::Trash).text_color(cx.theme().danger))
+                                .icon(trash_icon(busy.is_some() && !deleting, cx))
                                 .named(tr!("sounds.button.delete"))
                                 .loading(deleting)
                                 .disabled(busy.is_some() && !deleting)
@@ -1104,21 +1143,34 @@ impl SoundsPage {
         }
     }
 
-    // As the player appears the page grows by its room but the scroll stays put, so a page near
-    // its end would leave its last rows under the player. Scroll down by the part of the old end
-    // that room covers; the page clamps an overshoot at layout.
+    // As the player appears the page grows by its room but the scroll stays put, so a page at its
+    // end could leave its last row under the player. Only then scroll on to the new end; any other
+    // scroll would move the cards under the pointer. The page clamps the overshoot at layout.
     fn follow_the_player(&mut self, cx: &App) {
         let playing = self.player.read(cx).now_playing().is_some();
-        if playing && !self.playing {
+        if playing && !self.playing && self.player_would_hide_the_last_row(cx) {
             let mut offset = self.scroll.offset();
-            let left = self.scroll.max_offset().y + offset.y;
-            let covered = PLAYER_CLEARANCE - left;
-            if covered > px(0.) {
-                offset.y -= covered;
-                self.scroll.set_offset(offset);
-            }
+            offset.y -= PLAYER_CLEARANCE;
+            self.scroll.set_offset(offset);
         }
         self.playing = playing;
+    }
+
+    // Whether the page is at its end with the last row drawn where the player opens, by the last
+    // frame's layout. The library is the page's last child and ends a gap below its last row.
+    fn player_would_hide_the_last_row(&self, cx: &App) -> bool {
+        let query = self.search.read(cx).value().to_lowercase();
+        let has_rows = self.loaded && self.lowered.iter().any(|name| name.contains(&query));
+        let offset = self.scroll.offset().y;
+        let at_end = self.scroll.max_offset().y + offset < px(1.);
+        let library = (self.scroll.children_count().checked_sub(1))
+            .and_then(|last| self.scroll.bounds_for_item(last));
+        has_rows
+            && at_end
+            && library.is_some_and(|library| {
+                let last_row = library.bottom() - GRID_GAP + offset;
+                last_row > self.scroll.bounds().bottom() - PLAYING_TOP
+            })
     }
 
     // The "Your Library" row with the search beside Add Sound, then the grid of sounds whose

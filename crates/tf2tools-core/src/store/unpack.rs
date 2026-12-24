@@ -264,6 +264,19 @@ pub(super) fn member_labels(keys: &[&str]) -> Vec<String> {
     labels
 }
 
+/// Every label `member_labels` could give `key`, whatever its siblings were: one per level.
+pub(crate) fn member_label_choices(key: &str) -> Vec<String> {
+    let parts: Vec<&str> = key.split('/').collect();
+    let mut labels: Vec<String> = Vec::new();
+    for level in 0..=parts.len() + 1 {
+        let label = label_at(&parts, level);
+        if !label.is_empty() && !labels.contains(&label) {
+            labels.push(label);
+        }
+    }
+    labels
+}
+
 /// The label of a key split into `parts` at `level`, as the Contract numbers the levels.
 fn label_at(parts: &[&str], level: usize) -> String {
     let n = parts.len();

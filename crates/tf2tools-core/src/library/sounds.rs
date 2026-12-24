@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 
 use rusqlite::{OptionalExtension, params};
 
+use super::pack_name::{PackName, PackSource};
 use super::{
     IoFailure, Library, Provenance, SoundId, check_vpk_magic, create_dir_all, folder_name,
     game_custom_dir, gb_id_column, import_db, install_db, io_at, is_plain_name, library_db, new_id,
@@ -172,6 +173,7 @@ pub struct SoundEntry {
     format: SoundFormat,
     provenance: Provenance,
     created_at: String,
+    pack: Option<PackName>,
 }
 
 impl SoundEntry {
@@ -188,6 +190,16 @@ impl SoundEntry {
     /// The display name.
     pub fn name(&self) -> &str {
         &self.name
+    }
+
+    /// The sound's own name: `name` without its pack's, or all of `name`.
+    pub fn title(&self) -> &str {
+        self.pack.as_ref().map_or(&self.name, |pack| &pack.own)
+    }
+
+    /// The name of the pack the sound came from, when `name` holds one.
+    pub fn pack_name(&self) -> Option<&str> {
+        self.pack.as_ref().map(|pack| pack.pack.as_str())
     }
 
     /// The imported file's name, kept inside the folder.
@@ -211,31 +223,53 @@ impl SoundEntry {
     }
 }
 
+/// Every column `sound_from_row` reads, with the store's present name for the sound's item.
+const SELECT_SOUNDS: &str = "SELECT l.id, l.folder_name, l.name, l.original_filename,
+        l.store_gb_id, l.sound_type, l.created_at, l.store_member, l.store_pack_size,
+        s.name AS store_name
+     FROM library_sounds l LEFT JOIN store_sounds s ON s.gb_id = l.store_gb_id";
+
 fn sound_from_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<SoundEntry> {
+    let name: String = r.get("name")?;
+    let (member, store_name): (Option<String>, Option<String>) =
+        (r.get("store_member")?, r.get("store_name")?);
+    let size = r.get("store_pack_size")?;
+    let pack = member.and_then(|member| {
+        let source = PackSource {
+            member: &member,
+            size,
+            store_name: store_name.as_deref(),
+        };
+        PackName::split(&name, &source)
+    });
     Ok(SoundEntry {
         id: SoundId::new(r.get::<_, String>("id")?),
         folder_name: r.get("folder_name")?,
-        name: r.get("name")?,
+        name,
         original_filename: r.get("original_filename")?,
         format: SoundFormat::from_column(&r.get::<_, String>("sound_type")?),
         provenance: Provenance::from_columns(None, r.get("store_gb_id")?, ""),
         created_at: r.get("created_at")?,
+        pack,
     })
 }
 
 impl Library {
-    /// Every library sound, ordered by display name.
+    /// Every library sound, ordered by its own name whatever its case, then by display name.
     pub fn list_sounds(&self) -> Result<Vec<SoundEntry>, LibraryError> {
-        self.db
+        let mut sounds: Vec<SoundEntry> = self
+            .db
             .read(|conn| {
-                let mut stmt = conn.prepare(
-                    "SELECT id, folder_name, name, original_filename, store_gb_id, sound_type,
-                         created_at
-                     FROM library_sounds ORDER BY name",
-                )?;
+                let mut stmt = conn.prepare(&format!(
+                    "{SELECT_SOUNDS}
+                     ORDER BY l.name COLLATE NOCASE, l.name, l.rowid"
+                ))?;
                 stmt.query_map([], sound_from_row)?.collect()
             })
-            .map_err(library_db)
+            .map_err(library_db)?;
+        // Older imports stored the pack's name first; the sort is stable, so ties keep SQL's order.
+        sounds.sort_by_cached_key(|sound| sound.title().to_ascii_lowercase());
+        Ok(sounds)
     }
 
     /// Imports a `.wav` (TF2-playable, or any convertible PCM stored as 16-bit 44,100 Hz
@@ -327,16 +361,6 @@ impl Library {
             return Err(failure.into());
         }
 
-        let entry = SoundEntry {
-            id: SoundId::new(id),
-            folder_name: folder,
-            name: name.to_owned(),
-            original_filename,
-            format,
-            // Sounds keep no author column, so the entry matches what a list reads back.
-            provenance: Provenance::from_columns(None, store_gb_id, ""),
-            created_at: now(),
-        };
         let source = if store_gb_id.is_some() {
             "store"
         } else {
@@ -346,30 +370,35 @@ impl Library {
             Some((key, size)) => (Some(key), i64::try_from(size).ok()),
             None => (None, None),
         };
+        // Read back, so the entry is what a list gives, its pack's name included.
         let recorded = self.db.write(|conn| {
-            conn.execute(
+            let tx = conn.transaction()?;
+            tx.execute(
                 "INSERT INTO library_sounds (id, folder_name, name, original_filename, source,
                      store_gb_id, sound_type, created_at, store_member, store_pack_size)
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
                 params![
-                    entry.id.as_str(),
-                    entry.folder_name,
-                    entry.name,
-                    entry.original_filename,
+                    id,
+                    folder,
+                    name,
+                    original_filename,
                     source,
                     store_gb_id,
                     format.as_str(),
-                    entry.created_at,
+                    now(),
                     member,
                     pack_size
                 ],
-            )
+            )?;
+            let query = format!("{SELECT_SOUNDS} WHERE l.id = ?1");
+            let entry = tx.query_row(&query, [&id], sound_from_row)?;
+            tx.commit()?;
+            Ok(entry)
         });
-        if let Err(e) = recorded {
+        recorded.map_err(|e| {
             let _ = remove_dir_if_present(&dest);
-            return Err(import_db(e));
-        }
-        Ok(entry)
+            import_db(e)
+        })
     }
 
     /// Changes a sound's display name; its folder keeps the name it was imported under.

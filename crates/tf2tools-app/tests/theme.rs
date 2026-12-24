@@ -292,3 +292,40 @@ fn a_checked_pill_segment_stands_out_from_its_track(cx: &mut TestAppContext) {
         );
     });
 }
+
+/// Every line under `dir` that colours a trash can itself, outside the shared helper.
+fn coloured_trash_in(dir: &std::path::Path, hits: &mut Vec<String>) {
+    for entry in std::fs::read_dir(dir).unwrap() {
+        let path = entry.unwrap().path();
+        if path.is_dir() {
+            coloured_trash_in(&path, hits);
+        } else if path.extension().is_some_and(|e| e == "rs") && !path.ends_with("pages/common.rs")
+        {
+            let text = std::fs::read_to_string(&path).unwrap();
+            // A button's own colour also outlives its disabled style, so look just above too.
+            let lines: Vec<&str> = text.lines().collect();
+            for (n, line) in lines.iter().enumerate() {
+                let above = &lines[n.saturating_sub(4)..=n];
+                if line.contains("IconName::Trash")
+                    && above
+                        .iter()
+                        .any(|l| l.contains(".text_color(") && l.contains("danger"))
+                {
+                    hits.push(format!("{}:{}", path.display(), n + 1));
+                }
+            }
+        }
+    }
+}
+
+// A colour set on the icon or the button wins over the kit's disabled style, so every red trash
+// can comes from `trash_icon`, which drops it while the button is disabled.
+#[test]
+fn every_red_trash_can_greys_out_with_its_button() {
+    let mut hits = Vec::new();
+    coloured_trash_in(
+        &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src"),
+        &mut hits,
+    );
+    assert!(hits.is_empty(), "red even while disabled: {hits:#?}");
+}
