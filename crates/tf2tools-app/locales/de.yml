@@ -1880,6 +1880,12 @@ hud_maker:
     meter: "Anzeige: %{name}"
     button: "%{class}, %{health} Gesundheit"
     tip: "Der Spielmoment, den die Vorschau zeigt"
+    group:
+      class: "Klasse"
+      levels: "Gesundheit und Munition"
+      weapon: "Waffe"
+      now: "Passiert gerade"
+      settings: "Karte und Einstellungen"
     switch:
       meter: "Waffe mit Anzeige"
       aiming: "Zielen auf einen Spieler"

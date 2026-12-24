@@ -1879,6 +1879,12 @@ hud_maker:
     meter: "计量条：%{name}"
     button: "%{class}，%{health} 生命值"
     tip: "预览所展示的游戏时刻"
+    group:
+      class: "兵种"
+      levels: "生命值和弹药"
+      weapon: "武器"
+      now: "当前状况"
+      settings: "地图和设置"
     switch:
       meter: "带计量条的武器"
       aiming: "瞄准一名玩家"

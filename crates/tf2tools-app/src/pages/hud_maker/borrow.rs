@@ -10,9 +10,9 @@ use gpui_kit::component::{
     ActiveTheme as _, Disableable as _, Selectable as _, Sizable as _, v_flex,
 };
 use gpui_kit::{
-    AnyElement, Context, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _,
-    SharedString, Styled as _, TestSupportExt as _, UniformListScrollHandle, Window, div, px,
-    uniform_list,
+    AnyElement, Context, ElementId, FontWeight, InteractiveElement as _, IntoElement,
+    ParentElement as _, SharedString, Styled as _, TestSupportExt as _, UniformListScrollHandle,
+    Window, div, px, uniform_list,
 };
 use tf2tools_core::{
     BoardMode, BorrowRefused, BorrowSource, Borrowed, Brings, HudEntry, HudFiles, HudId, HudModel,
@@ -285,6 +285,25 @@ fn source_parts(model: &HudModel, screen: Screen) -> Vec<SourcePart> {
         .collect()
 }
 
+// A list row to pick from: a button across the panel with its name at the left, so the whole
+// row lights up under the pointer and a long name is cut inside it.
+fn row_button(id: ElementId, name: SharedString) -> Button {
+    Button::new(id)
+        .ghost()
+        .small()
+        .w_full()
+        .accessibility_label(name.clone())
+        .child(
+            div()
+                .id(ids::HUD_MAKER_BORROW_ROW_NAME)
+                .test_support()
+                .flex_1()
+                .min_w_0()
+                .truncate()
+                .child(name),
+        )
+}
+
 impl HudMakerPage {
     /// Whether the Borrow a part section shows.
     pub fn borrow_open(&self) -> bool {
@@ -463,19 +482,18 @@ impl HudMakerPage {
             return vec![section.child(note).into_any_element()];
         }
         section = section.child(heading(tr!("hud_maker.borrow.borrow_from")));
+        let mut rows = v_flex().gap_1();
         for (id, name) in huds {
             let chosen = self.borrow.chosen.as_ref() == Some(id);
-            let pick = Button::new(ids::hud_maker_borrow_hud(id))
-                .ghost()
-                .small()
-                .label(name.clone())
+            let pick = row_button(ids::hud_maker_borrow_hud(id), name.clone().into())
                 .selected(chosen)
                 .on_click({
                     let id = id.clone();
                     cx.listener(move |page, _, _, cx| page.choose_borrow_hud(id.clone(), cx))
                 });
-            section = section.child(div().min_w_0().overflow_hidden().child(pick));
+            rows = rows.child(pick);
         }
+        section = section.child(rows);
         if self.borrow.chosen.is_none() {
             return vec![section.into_any_element()];
         }
@@ -520,10 +538,7 @@ impl HudMakerPage {
                     false => row.label.clone().into(),
                 };
                 let (source, key) = (source.clone(), row.key.clone());
-                let pick = Button::new(id.clone())
-                    .ghost()
-                    .small()
-                    .label(label)
+                let pick = row_button(id.clone(), label)
                     .disabled(!row.readable)
                     .on_click(cx.listener(move |page, _, window, cx| {
                         if let Some(source) = source.clone() {

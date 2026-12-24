@@ -2663,6 +2663,9 @@ pub fn hud_maker_snapshot(file: &str) -> ElementId {
     keyed("hud-maker-snapshot", file)
 }
 
+/// The name inside each HUD and part row of the Borrow a part section.
+pub const HUD_MAKER_BORROW_ROW_NAME: &str = "hud-maker-borrow-row-name";
+
 /// A HUD to borrow from in the Borrow a part section: "hud-maker-borrow-hud:<id>".
 pub fn hud_maker_borrow_hud(id: &HudId) -> ElementId {
     keyed("hud-maker-borrow-hud", id.as_str())
@@ -2903,6 +2906,23 @@ pub fn hud_maker_screen_tile(screen: Screen) -> ElementId {
     )
 }
 
+/// Box `i` of a part the game's code draws on a six-screen tile, such as a killfeed line:
+/// "hud-maker-game-box:<w>x<h>/<part key>/<i>".
+pub fn hud_maker_game_box(screen: Screen, key: &PartKey, i: usize) -> ElementId {
+    keyed(
+        "hud-maker-game-box",
+        &format!("{}x{}/{}/{i}", screen.wide(), screen.tall(), key.as_str()),
+    )
+}
+
+/// A drawn part's outline on a six-screen tile: "hud-maker-outline:<w>x<h>/<part key>".
+pub fn hud_maker_outline(screen: Screen, key: &PartKey) -> ElementId {
+    keyed(
+        "hud-maker-outline",
+        &format!("{}x{}/{}", screen.wide(), screen.tall(), key.as_str()),
+    )
+}
+
 /// A flagged part on a six-screen tile, labelled with its problems:
 /// "hud-maker-flag:<w>x<h>/<part key>".
 pub fn hud_maker_flag(screen: Screen, key: &PartKey) -> ElementId {
@@ -2951,6 +2971,10 @@ pub const HUD_MAKER_SITUATION: &str = "hud-maker-situation";
 pub const HUD_MAKER_SITUATION_RESET: &str = "hud-maker-situation-reset";
 /// The situation menu's meter row, labelled "Meter: <weapons>"; it opens the meter list.
 pub const HUD_MAKER_SITUATION_METER: &str = "hud-maker-situation-meter";
+/// The situation menu's choices, which scroll in a short window.
+pub const HUD_MAKER_SITUATION_BODY: &str = "hud-maker-situation-body";
+/// The scrollbar over the situation menu's choices.
+pub const HUD_MAKER_SITUATION_BODY_SCROLLBAR: &str = "hud-maker-situation-body-scrollbar";
 /// The situation menu's scrolling list of meters, while open.
 pub const HUD_MAKER_SITUATION_METERS: &str = "hud-maker-situation-meters";
 /// The scrollbar over the situation menu's meter list.
@@ -2995,6 +3019,11 @@ pub fn hud_maker_situation_switch(switch: SituationSwitch) -> ElementId {
         _ => "other",
     };
     keyed("hud-maker-situation-switch", slug)
+}
+
+/// A group's heading in the situation menu: "hud-maker-situation-group:weapon".
+pub fn hud_maker_situation_group(name: &str) -> ElementId {
+    keyed("hud-maker-situation-group", name)
 }
 
 /// A weapon kind in the situation menu: "hud-maker-situation-weapon:no-clip".
