@@ -32,8 +32,8 @@ use tf2tools_core::{
 };
 
 use super::common::{
-    ORANGE_500, SM_ICON_PX, badge_of, card_frame, library_empty_state, needs_tf2, no_tf2_notice,
-    styled_tag_button,
+    ORANGE_500, SM_ICON_PX, badge_of, card_frame, card_top_radius, library_empty_state, needs_tf2,
+    no_tf2_notice, styled_tag_button, trash_icon,
 };
 use crate::activity;
 use crate::font_check::FontCheckSession;
@@ -1721,16 +1721,7 @@ impl HudsPage {
 }
 
 /// The 16:9 picture area with the image under `key` once ready, else the muted placeholder.
-pub(crate) fn hud_picture(
-    area_id: ElementId,
-    image_id: ElementId,
-    key: Option<&ImageKey>,
-    cx: &App,
-) -> ObservedElement<Stateful<Div>> {
-    rounded_picture(area_id, image_id, key, None, cx)
-}
-
-/// `hud_picture` with its area and image rounded by `radius`, square when `None`.
+/// Both are rounded by `radius`, square when `None`.
 pub(crate) fn rounded_picture(
     area_id: ElementId,
     image_id: ElementId,
@@ -1741,7 +1732,7 @@ pub(crate) fn rounded_picture(
     picture(area_id, image_id, key, radius.map(Rounding::All), cx)
 }
 
-/// `hud_picture` with only its top corners rounded by `radius`, to sit at the top of a card.
+/// `rounded_picture` with only its top corners rounded by `radius`, to sit at the top of a card.
 pub(crate) fn top_rounded_picture(
     area_id: ElementId,
     image_id: ElementId,
@@ -1852,10 +1843,11 @@ fn screenshot(
                     .text_color(cx.theme().muted_foreground),
             )
     });
-    hud_picture(
+    top_rounded_picture(
         ids::hud_shot(folder),
         ids::hud_image(folder),
         key.as_ref(),
+        card_top_radius(cx),
         cx,
     )
     .relative()
@@ -2194,7 +2186,7 @@ fn hud_card(
                 .child(
                     Button::new(ids::hud_delete(folder))
                         .ghost()
-                        .icon(Icon::new(IconName::Trash).text_color(cx.theme().danger))
+                        .icon(trash_icon(busy.is_some() && !deleting, cx))
                         .named(tr!("huds.button.delete"))
                         .loading(deleting)
                         .disabled(busy.is_some() && !deleting)

@@ -29,6 +29,9 @@ use crate::widgets::labelled;
 /// clear of the player and one toast lifted over it.
 pub const PLAYER_CLEARANCE: Pixels = px(152.);
 
+/// How far above the page's bottom edge the player reaches while a sound plays.
+pub const PLAYING_TOP: Pixels = px(102.);
+
 // Below this window width the idle player takes `IDLE_NARROW_WIDTH`, not v5's 288 px.
 const NARROW_WINDOW: Pixels = px(1100.);
 const IDLE_NARROW_WIDTH: Pixels = px(176.);

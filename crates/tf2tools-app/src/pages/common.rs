@@ -48,6 +48,12 @@ pub(crate) fn card_top_radius(cx: &App) -> Pixels {
     cx.theme().radius_lg - px(1.)
 }
 
+/// A red trash can for a delete button, plain while the button is `disabled`: a colour set on the
+/// icon would outlive the kit's disabled style.
+pub(crate) fn trash_icon(disabled: bool, cx: &App) -> Icon {
+    Icon::new(IconName::Trash).when(!disabled, |icon| icon.text_color(cx.theme().danger))
+}
+
 // shadcn's Badge, as the header draws it, labelled with its text for the tests and the pilot.
 pub(crate) fn badge_of(
     id: impl Into<ElementId>,

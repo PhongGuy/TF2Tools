@@ -231,7 +231,8 @@ impl Library {
                 let mut stmt = conn.prepare(
                     "SELECT id, folder_name, name, original_filename, store_gb_id, sound_type,
                          created_at
-                     FROM library_sounds ORDER BY name",
+                     FROM library_sounds
+                     ORDER BY name COLLATE NOCASE, name, rowid",
                 )?;
                 stmt.query_map([], sound_from_row)?.collect()
             })
