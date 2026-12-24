@@ -250,7 +250,8 @@ fn parse_mod(record: &Value) -> Option<ModRecord> {
 
 /// A record's gallery URLs and card thumbnail. The gallery prefers the 530 px rendition,
 /// then the original (most screenshots carry only that and a 100 px one), then 220 px;
-/// the thumbnail is the first 100 px rendition.
+/// the thumbnail is the first screenshot at 530 px, since cards are wider than 220 px, else at
+/// 220 px, the original, then at 100 px.
 pub(super) fn preview_images(record: &Value) -> (Vec<String>, Option<String>) {
     let mut images = Vec::new();
     let mut thumbnail_url = None;
@@ -268,12 +269,27 @@ pub(super) fn preview_images(record: &Value) -> (Vec<String>, Option<String>) {
             images.push(format!("{base}/{file}"));
         }
         if thumbnail_url.is_none() {
-            thumbnail_url = image["_sFile100"]
-                .as_str()
+            thumbnail_url = ["_sFile530", "_sFile220", "_sFile", "_sFile100"]
+                .iter()
+                .find_map(|rendition| image[*rendition].as_str())
                 .map(|file| format!("{base}/{file}"));
         }
     }
     (images, thumbnail_url)
+}
+
+/// The card picture for a stored HUD or crosshair. Rows synced by earlier versions kept the
+/// 100 px copy, too small for a card, so the gallery's first picture, a wider copy of the same
+/// screenshot, replaces it.
+pub(super) fn stored_thumbnail(stored: Option<String>, images: &[String]) -> Option<String> {
+    let small = stored
+        .as_deref()
+        .and_then(|url| url.rsplit('/').next())
+        .is_some_and(|file| file.starts_with("100-"));
+    match images.first() {
+        Some(wide) if small => Some(wide.clone()),
+        _ => stored,
+    }
 }
 
 pub(super) fn int(value: &Value) -> i64 {
@@ -331,7 +347,36 @@ mod tests {
         );
         assert_eq!(
             parsed.thumbnail_url.as_deref(),
-            Some("https://img/mods/100-a.jpg")
+            Some("https://img/mods/530-a.jpg")
+        );
+    }
+
+    #[test]
+    fn a_card_takes_the_first_screenshot_that_is_wide_enough_for_it() {
+        let thumbnail = |image: serde_json::Value| {
+            preview_images(&serde_json::json!({"_aPreviewMedia": {"_aImages": [
+                image, {"_sBaseUrl": "https://img", "_sFile530": "530-later.jpg"}
+            ]}}))
+            .1
+        };
+        let mut image = serde_json::json!({"_sBaseUrl": "https://img", "_sFile": "a.jpg",
+            "_sFile530": "530-a.jpg", "_sFile220": "220-a.jpg", "_sFile100": "100-a.jpg"});
+        for (rendition, file) in [
+            ("_sFile530", "530-a.jpg"),
+            ("_sFile220", "220-a.jpg"),
+            ("_sFile", "a.jpg"),
+            ("_sFile100", "100-a.jpg"),
+        ] {
+            assert_eq!(
+                thumbnail(image.clone()),
+                Some(format!("https://img/{file}"))
+            );
+            image.as_object_mut().unwrap().remove(rendition);
+        }
+        // A screenshot without any file leaves the card to the next one.
+        assert_eq!(
+            thumbnail(image),
+            Some("https://img/530-later.jpg".to_owned())
         );
     }
 }

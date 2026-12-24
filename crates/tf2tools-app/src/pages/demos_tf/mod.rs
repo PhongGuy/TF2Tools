@@ -4,7 +4,9 @@ mod list;
 mod save;
 pub mod text;
 
+use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
 
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::select::{SelectEvent, SelectState};
@@ -107,6 +109,9 @@ pub struct DemosTfPage {
     feed: Feed<DemoRow>,
     // Item 0 is the toolbar, then one item per row, then the footer.
     list: ListState,
+    // Which row columns fit, set from the list's width as each frame lays out, just before the
+    // list builds its rows.
+    fit: Rc<Cell<list::Fit>>,
     query: DemoListQuery,
     // The cursor a failed or skip-limited page stopped at, so the next ask starts there.
     resume: Option<DemoCursor>,
@@ -176,6 +181,7 @@ impl DemosTfPage {
         let mut page = Self {
             feed: Feed::new(),
             list: ListState::new(2, ListAlignment::Top, px(200.)),
+            fit: Rc::new(Cell::new(list::Fit::ALL)),
             query: DemoListQuery::new(DemosRange::default(), 0),
             resume: None,
             stalled: false,

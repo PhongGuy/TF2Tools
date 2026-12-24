@@ -6,7 +6,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
-use gpui_kit::{AppContext, ElementId, Entity, TestAppContext};
+use gpui_kit::{AppContext, ElementId, Entity, TestAppContext, px, size};
 use tf2tools_app::ids;
 use tf2tools_app::pages::logs_tf::LogsTfPage;
 use tf2tools_app::pages::logs_tf::text::{
@@ -154,6 +154,48 @@ fn the_column_titles_keep_to_one_line(cx: &mut TestAppContext) {
         head.size.height <= row.size.height,
         "titles {head:?} are taller than a row {row:?}"
     );
+}
+
+// Years of logs sum to millions, so the numbers need more digits than one log's do. The count
+// here is wider than "12,345,678 (100%)", leaving room for grouped digits and the app's font.
+#[gpui_kit::test]
+fn years_of_kills_and_damage_keep_to_one_line(cx: &mut TestAppContext) {
+    for (width, height) in [(1280., 800.), (800., 600.)] {
+        let env = support::env();
+        let server = support::StoreServer::start();
+        let mut sixes: serde_json::Value = serde_json::from_str(SIXES).unwrap();
+        for player in sixes["players"].as_object_mut().unwrap().values_mut() {
+            for class in player["class_stats"].as_array_mut().unwrap() {
+                if let Some(gun) = class["weapon"].get_mut("scattergun") {
+                    gun["kills"] = 1_234_567.into();
+                    gun["dmg"] = 1_234_567_890.into();
+                }
+            }
+        }
+        server.mount_bytes("/json/3", sixes.to_string().into_bytes());
+        server.mount_bytes("/api/v1/log", list_body(&[(3, day_ago(1))]));
+        let s = shell(cx, &env, &server.uri(), &[(ARIE, "Arie")]);
+        cx.simulate_window_resize(s.win, size(px(width), px(height)));
+        let page = open_page(cx, &s);
+        cx.update(|cx| page.update(cx, |p, cx| p.pick_class(TfClass::Scout, cx)));
+        wait_for(cx, &page, TfClass::Scout);
+        support::settle(cx, s.win);
+        assert_eq!(
+            row(cx, &s, TfClass::Scout, "scattergun").as_deref(),
+            Some("scattergun 1234567 (100%) 1234567890 (100%) 56%")
+        );
+        let height = |cx: &mut TestAppContext, name: &str| {
+            support::bounds_of(cx, s.win, ids::logstf_class_weapon(TfClass::Scout, name))
+                .expect("a weapon row")
+                .size
+                .height
+        };
+        assert_eq!(
+            height(cx, "scattergun"),
+            height(cx, "pistol_scout"),
+            "the big numbers wrap at {width} px"
+        );
+    }
 }
 
 #[gpui_kit::test]
