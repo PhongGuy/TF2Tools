@@ -68,11 +68,11 @@ fn open(
 
 const OVERLONG: &str = "Casual Compatibility: Casual Compatible in every gamemode, for every class and every weapon slot";
 
-/// Three long titled tags, none sharing a card-wide row and none a resolution.
+/// Three tags that each fit a card's row, no two of them together, and none a resolution.
 const LONG_HUD_TAGS: [&str; 3] = [
-    "Menu Style: Classic Main Menu",
-    support::LONG_TAGS[1],
-    support::LONG_TAGS[2],
+    "Classic main menu style",
+    "Casual compatible mode",
+    "Widescreen 16:9 layout",
 ];
 
 /// FlawHUD (7) with one overlong tag, ToonHUD (8) with `LONG_HUD_TAGS`, NoTags (9) with
@@ -88,7 +88,7 @@ fn open_tagged(
         server,
         |env| {
             support::seed_gb_huds(env, &[(7, "FlawHUD"), (8, "ToonHUD"), (9, "NoTags")]);
-            support::set_gb_tags(env, "store_huds_gb", 7, &[OVERLONG]);
+            support::set_gb_tags(env, "store_huds_gb", 7, &[OVERLONG, "Minimal"]);
             support::set_gb_tags(env, "store_huds_gb", 8, &LONG_HUD_TAGS);
             support::set_gb_tags(env, "store_huds_gb", 9, &[]);
         },
@@ -836,7 +836,7 @@ fn the_gamebanana_card_body_pads_24_px(cx: &mut TestAppContext) {
         likes.bottom() + gpui_kit::px(8.) <= button.top(),
         "{likes:?} crowds {button:?}"
     );
-    assert_eq!(card.size.height, gpui_kit::px(465.5), "{card:?}");
+    assert_eq!(card.size.height, gpui_kit::px(417.), "{card:?}");
 }
 
 #[gpui_kit::test]
@@ -866,9 +866,9 @@ fn the_gamebanana_card_spaces_its_sections_like_v5(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-// v5's tags flex-wrap: three tags too long to share a row stack 4 px apart, each whole inside the
-// body, and the stats follow the last row (as on v5's Helltaker card).
-fn three_long_tags_wrap_onto_three_rows_like_v5(cx: &mut TestAppContext) {
+// The card holds one row of tags, so it is only as tall as most HUDs need: tags that do not
+// fit the row are left out whole, and the stats sit right under it.
+fn long_tags_keep_to_one_whole_row(cx: &mut TestAppContext) {
     let env = support::env();
     let server = support::StoreServer::start();
     let (win, page) = open_tagged(cx, &env, &server);
@@ -876,39 +876,28 @@ fn three_long_tags_wrap_onto_three_rows_like_v5(cx: &mut TestAppContext) {
     let id = gb(8);
     let card = support::bounds_of(cx, win, ids::store_card(GB, &id)).unwrap();
     let button = support::bounds_of(cx, win, ids::store_download(GB, &id)).unwrap();
-    let rows = support::bounds_of(cx, win, ids::store_card_tags(GB, &id)).expect("the tag rows");
-    let tags: Vec<_> = (0..3)
-        .map(|ix| support::bounds_of(cx, win, ids::store_card_tag(GB, &id, ix)).expect("a tag"))
+    let rows = support::bounds_of(cx, win, ids::store_card_tags(GB, &id)).expect("the tag row");
+    assert_eq!(rows.size.height, gpui_kit::px(21.), "{rows:?}");
+    let shown: Vec<_> = (0..3)
+        .filter_map(|ix| support::bounds_of(cx, win, ids::store_card_tag(GB, &id, ix)))
         .collect();
-    for (ix, tag) in tags.iter().enumerate() {
-        assert_eq!(tag.size.height, gpui_kit::px(21.), "tag {ix}");
-        assert!(
-            tag.left() >= button.left() && tag.right() <= button.right(),
-            "tag {ix} {tag:?} past {button:?}"
-        );
-    }
-    for pair in tags.windows(2) {
-        assert_eq!(
-            pair[1].top() - pair[0].bottom(),
-            gpui_kit::px(4.),
-            "{pair:?}"
-        );
-    }
-    assert_eq!(rows.bottom(), tags[2].bottom(), "{rows:?}");
+    assert_eq!(shown.len(), 1, "{shown:?}");
+    assert!(support::inside(shown[0], rows), "{shown:?} in {rows:?}");
     let likes = support::bounds_of(cx, win, ids::store_likes(GB, &id)).unwrap();
     assert_eq!(
-        likes.top() - tags[2].bottom(),
+        likes.top() - rows.bottom(),
         gpui_kit::px(8.),
-        "{likes:?}"
+        "{likes:?} under {rows:?}"
     );
     assert!(
         likes.bottom() + gpui_kit::px(32.) <= button.top(),
         "{likes:?} crowds {button:?}"
     );
-    assert_eq!(card.size.height, gpui_kit::px(465.5), "{card:?}");
+    assert_eq!(card.size.height, gpui_kit::px(417.), "{card:?}");
 }
 
-/// FlawHUD (7) tagged with three resolutions around one ordinary tag; on the GameBanana tab.
+/// FlawHUD (7) tagged with three resolutions around one ordinary tag, ToonHUD (8) with the
+/// three alone; on the GameBanana tab.
 fn open_with_resolutions(
     cx: &mut TestAppContext,
     env: &support::Env,
@@ -919,7 +908,13 @@ fn open_with_resolutions(
         env,
         server,
         |env| {
-            support::seed_gb_huds(env, &[(7, "FlawHUD")]);
+            support::seed_gb_huds(env, &[(7, "FlawHUD"), (8, "ToonHUD")]);
+            let only = [
+                "Resolution: 1920x1080",
+                "Resolution: 1280x720",
+                "Resolution: 2560x1440",
+            ];
+            support::set_gb_tags(env, "store_huds_gb", 8, &only);
             let tags = [
                 "Resolution: 1920x1080",
                 "Minimal",
@@ -940,19 +935,14 @@ fn open_with_resolutions(
 
 const RESOLUTIONS: &str = "Resolutions: 1920x1080, 1280x720, 2560x1440";
 
-// Three resolution tags read as one muted line under the one real tag chip, inside the body,
-// and the card keeps its height.
+// The card has one line for tags: real tags take it, and resolutions are never chips.
 #[gpui_kit::test]
-fn a_card_lists_its_resolutions_on_one_line_and_not_as_chips(cx: &mut TestAppContext) {
+fn a_card_with_real_tags_leaves_its_resolutions_to_the_dialog(cx: &mut TestAppContext) {
     let env = support::env();
     let server = support::StoreServer::start();
     let (win, page) = open_with_resolutions(cx, &env, &server);
     let _tab = gamebanana(cx, &page);
     let id = gb(7);
-    assert_eq!(
-        support::label_of(cx, win, ids::store_card_resolutions(GB, &id)).as_deref(),
-        Some(RESOLUTIONS)
-    );
     assert_eq!(
         support::label_of(cx, win, ids::store_card_tag(GB, &id, 0)).as_deref(),
         Some("Minimal")
@@ -961,17 +951,30 @@ fn a_card_lists_its_resolutions_on_one_line_and_not_as_chips(cx: &mut TestAppCon
         !support::present(cx, win, ids::store_card_tag(GB, &id, 1)),
         "a resolution is no chip"
     );
+    assert!(!support::present(
+        cx,
+        win,
+        ids::store_card_resolutions(GB, &id)
+    ));
+}
+
+// Without real tags the resolutions read as one muted line in the tags' place.
+#[gpui_kit::test]
+fn a_card_tagged_only_with_resolutions_lists_them_on_one_line(cx: &mut TestAppContext) {
+    let env = support::env();
+    let server = support::StoreServer::start();
+    let (win, page) = open_with_resolutions(cx, &env, &server);
+    let _tab = gamebanana(cx, &page);
+    let id = gb(8);
+    assert_eq!(
+        support::label_of(cx, win, ids::store_card_resolutions(GB, &id)).as_deref(),
+        Some(RESOLUTIONS)
+    );
     let card = support::bounds_of(cx, win, ids::store_card(GB, &id)).unwrap();
     let button = support::bounds_of(cx, win, ids::store_download(GB, &id)).unwrap();
-    let tag = support::bounds_of(cx, win, ids::store_card_tag(GB, &id, 0)).unwrap();
     let line = support::bounds_of(cx, win, ids::store_card_resolutions(GB, &id)).unwrap();
     let likes = support::bounds_of(cx, win, ids::store_likes(GB, &id)).unwrap();
     assert_eq!(line.size.height, gpui_kit::px(16.), "one line: {line:?}");
-    assert_eq!(
-        line.top() - tag.bottom(),
-        gpui_kit::px(4.),
-        "{line:?} under {tag:?}"
-    );
     assert!(
         line.left() >= button.left() && line.right() <= button.right(),
         "{line:?} past {button:?}"
@@ -981,11 +984,7 @@ fn a_card_lists_its_resolutions_on_one_line_and_not_as_chips(cx: &mut TestAppCon
         gpui_kit::px(8.),
         "{likes:?} under {line:?}"
     );
-    assert!(
-        likes.bottom() + gpui_kit::px(8.) <= button.top(),
-        "{likes:?} crowds {button:?}"
-    );
-    assert_eq!(card.size.height, gpui_kit::px(465.5), "{card:?}");
+    assert_eq!(card.size.height, gpui_kit::px(417.), "{card:?}");
 }
 
 #[gpui_kit::test]
@@ -1013,24 +1012,18 @@ fn the_detail_lists_the_resolutions_on_one_line_and_not_as_chips(cx: &mut TestAp
 }
 
 #[gpui_kit::test]
-// A tag wider than the body stops at the body's edge with an ellipsis; v5 ran it under the card.
-fn an_overlong_tag_stays_inside_the_card_body(cx: &mut TestAppContext) {
+// A tag wider than the card is left out, never cut to an ellipsis, and the next one that fits
+// still shows; the dialog has every tag.
+fn a_tag_wider_than_the_card_is_left_out(cx: &mut TestAppContext) {
     let env = support::env();
     let server = support::StoreServer::start();
     let (win, page) = open_tagged(cx, &env, &server);
     let _tab = gamebanana(cx, &page);
     let id = gb(7);
-    let tag = support::bounds_of(cx, win, ids::store_card_tag(GB, &id, 0)).unwrap();
-    let button = support::bounds_of(cx, win, ids::store_download(GB, &id)).unwrap();
-    assert_eq!(tag.size.height, gpui_kit::px(21.), "{tag:?}");
-    assert!(
-        tag.left() >= button.left() && tag.right() <= button.right(),
-        "{tag:?} past {button:?}"
-    );
-    assert_eq!(
-        support::label_of(cx, win, ids::store_card_tag(GB, &id, 0)).as_deref(),
-        Some(OVERLONG)
-    );
+    assert!(!support::present(cx, win, ids::store_card_tag(GB, &id, 0)));
+    let next = support::bounds_of(cx, win, ids::store_card_tag(GB, &id, 1)).expect("the next tag");
+    let rows = support::bounds_of(cx, win, ids::store_card_tags(GB, &id)).unwrap();
+    assert!(support::inside(next, rows), "{next:?} in {rows:?}");
 }
 
 #[gpui_kit::test]
@@ -1125,14 +1118,14 @@ fn a_search_with_no_match_says_v5_s_hint(cx: &mut TestAppContext) {
 fn a_gamebanana_card_tag_filters_the_tab(cx: &mut TestAppContext) {
     let env = support::env();
     let server = support::StoreServer::start();
-    // ToonHUD (8) carries LONG_HUD_TAGS; only it has "Casual Compatibility: Casual Compatible".
+    // ToonHUD (8) carries LONG_HUD_TAGS; only it has "Classic main menu style".
     let (win, page) = open_tagged(cx, &env, &server);
     let tab = gamebanana(cx, &page);
-    support::click_id(cx, win, ids::store_card_tag(GB, &gb(8), 1));
+    support::click_id(cx, win, ids::store_card_tag(GB, &gb(8), 0));
     support::wait_real(cx, "the tag filter", |cx| {
         cx.update(|cx| {
             let grid = tab.read(cx).grid().read(cx);
-            grid.tag() == Some("Casual Compatibility: Casual Compatible")
+            grid.tag() == Some("Classic main menu style")
                 && grid.shown() == Some(1)
                 && !grid.is_loading()
         })
@@ -1148,4 +1141,63 @@ fn escape_and_the_clear_button_empty_the_search(cx: &mut TestAppContext) {
     let tab = gamebanana(cx, &page);
     let input = cx.update(|cx| tab.read(cx).grid().read(cx).search_input().clone());
     support::assert_search_clears(cx, win, &input, ids::STORE_SEARCH_CLEAR);
+}
+
+#[gpui_kit::test]
+fn a_card_credits_its_author_and_nobody_when_unknown(cx: &mut TestAppContext) {
+    let env = support::env();
+    let server = support::StoreServer::start();
+    let (win, page) = support::store_window(
+        cx,
+        &env,
+        &server,
+        |env| {
+            support::seed_gb_huds(env, &[(7, "FlawHUD"), (8, "ToonHUD")]);
+            support::addons::sql(
+                env,
+                "UPDATE store_huds_gb SET author = 'Unknown' WHERE gb_id = 8",
+            );
+        },
+        HudStorePage::new,
+    );
+    support::click_id(
+        cx,
+        win,
+        ids::store_source_chip(Page::HudStore, "gamebanana"),
+    );
+    let _tab = gamebanana(cx, &page);
+    assert_eq!(
+        support::label_of(cx, win, ids::store_card_author(GB, &gb(7))).as_deref(),
+        Some("by vex")
+    );
+    assert!(support::present(cx, win, ids::store_card(GB, &gb(8))));
+    assert!(!support::present(
+        cx,
+        win,
+        ids::store_card_author(GB, &gb(8))
+    ));
+}
+
+// The narrowest window has the narrowest cards: every tag drawn there is whole, and the button
+// keeps its place under the stats.
+#[gpui_kit::test]
+fn a_card_at_800_px_shows_only_whole_tags(cx: &mut TestAppContext) {
+    let env = support::env();
+    let server = support::StoreServer::start();
+    let (win, page) = open_tagged(cx, &env, &server);
+    let _tab = gamebanana(cx, &page);
+    cx.simulate_window_resize(win, gpui_kit::size(gpui_kit::px(800.), gpui_kit::px(600.)));
+    support::settle(cx, win);
+    let mut drawn = 0;
+    for id in [gb(7), gb(8), gb(9)] {
+        for ix in 0..3 {
+            let Some(tag) = support::bounds_of(cx, win, ids::store_card_tag(GB, &id, ix)) else {
+                continue;
+            };
+            let rows = support::bounds_of(cx, win, ids::store_card_tags(GB, &id)).unwrap();
+            assert!(support::inside(tag, rows), "{tag:?} cut in {rows:?}");
+            drawn += 1;
+        }
+    }
+    assert!(drawn > 0, "a tag shows");
 }

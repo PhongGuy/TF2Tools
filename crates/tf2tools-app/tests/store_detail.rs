@@ -8,7 +8,9 @@ use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{AnyWindowHandle, AppContext as _, Entity, TestAppContext};
 use support::scroll::{assert_bar_beside, assert_clear_of_bar, assert_track_scrolls, bounds};
 use tf2tools_app::ids;
-use tf2tools_app::pages::hud_store::bodies::{curated_body, gamebanana_body, social_icon};
+use tf2tools_app::pages::hud_store::bodies::{
+    VERIFIED_ICON, curated_body, gamebanana_body, social_icon,
+};
 use tf2tools_app::store_detail::VanishedCheck;
 use tf2tools_app::store_detail::detail_width;
 use tf2tools_app::store_detail::{DetailItem, FilesState, StoreDetail, open_detail};
@@ -468,6 +470,38 @@ fn a_curated_hud_without_contributors_reads_by_its_author(cx: &mut TestAppContex
         support::label_of(cx, win, ids::STORE_DETAIL_AUTHOR).as_deref(),
         Some("by raysfire")
     );
+}
+
+// The library's own check would read as "already installed" beside a name.
+#[test]
+fn the_verified_mark_is_not_the_library_check() {
+    use tf2tools_app::pages::sound_store::model::LibraryMark;
+    assert!(VERIFIED_ICON != LibraryMark::Whole.icon());
+}
+
+#[gpui_kit::test]
+fn a_detail_by_nobody_known_has_no_author_line(cx: &mut TestAppContext) {
+    let env = support::env();
+    let server = support::StoreServer::start();
+    let repo = RAYSHUD_REPO.to_owned();
+    let (win, _) = support::store_window(
+        cx,
+        &env,
+        &server,
+        move |env| support::seed_curated(env, "rayshud", "rayshud", "Unknown", Some(&repo), "{}"),
+        |_, _| support::Blank,
+    );
+    let rayshud = StoreItemId::Curated("rayshud".into());
+    let _d = detail(
+        cx,
+        win,
+        item(StoreKind::CuratedHuds, rayshud, "rayshud", false),
+        true,
+    );
+    support::wait_real(cx, "the repository link", |cx| {
+        support::present(cx, win, ids::store_detail_link("repo"))
+    });
+    assert!(!support::present(cx, win, ids::STORE_DETAIL_AUTHOR));
 }
 
 #[test]

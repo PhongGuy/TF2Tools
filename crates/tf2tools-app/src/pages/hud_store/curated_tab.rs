@@ -989,17 +989,17 @@ fn curated_card(
                                                 .text_color(theme.success)
                                         })),
                                 )
-                                .child(
-                                    div()
-                                        .truncate()
-                                        .text_sm()
-                                        .line_height(px(20.))
-                                        .text_color(theme.muted_foreground)
-                                        .child(tr!(
-                                            "addon_store.card.by",
-                                            author = crate::i18n::format::credit(&hud.author)
-                                        )),
-                                ),
+                                .children(crate::i18n::format::credit(&hud.author).map(|author| {
+                                    labelled(
+                                        div()
+                                            .truncate()
+                                            .text_sm()
+                                            .line_height(px(20.))
+                                            .text_color(theme.muted_foreground),
+                                        ids::store_card_author(KIND, &id),
+                                        tr!("addon_store.card.by", author = author),
+                                    )
+                                })),
                         ),
                 )
                 // v5's CardContent: the wrapped flags (left out when there are none) over pb-2.
@@ -1009,10 +1009,12 @@ fn curated_card(
                         .min_w_0()
                         .pb_2()
                         .when(!flags.is_empty(), |content| {
-                            content.child(
-                                badge_rows(ids::store_card_tags(KIND, &id), FLAG_ROWS, px(4.))
-                                    .children(flags),
-                            )
+                            content.child(badge_rows(
+                                ids::store_card_tags(KIND, &id),
+                                FLAG_ROWS,
+                                px(4.),
+                                flags,
+                            ))
                         }),
                 )
                 // v5's footer: the button alone at the card's bottom, full width.

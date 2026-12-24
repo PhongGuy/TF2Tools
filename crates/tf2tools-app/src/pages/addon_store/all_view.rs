@@ -14,7 +14,7 @@ use gpui_kit::{
     IntoElement, ParentElement as _, Pixels, Render, ScrollHandle, SharedString,
     StatefulInteractiveElement as _, Styled as _, Subscription, TestSupportExt as _, Window, div,
 };
-use tf2tools_core::{AddonSection, GbId, StoreItem, StoreItemId};
+use tf2tools_core::{GbId, StoreItem, StoreItemId};
 
 use super::KIND;
 use super::card::card_height;
@@ -66,8 +66,10 @@ pub enum AllViewEvent {
 enum Retry {
     /// Re-runs the GameBanana tab's failed query.
     Query,
-    /// Starts an add-ons sync, for a catalogue that has never synced.
+    /// Starts an add-ons sync again after one failed.
     Sync,
+    /// Starts the first add-ons sync, for a catalogue never loaded.
+    Load,
 }
 
 /// A section's empty line: its text and colour, and the Retry beside it if any.
@@ -362,7 +364,7 @@ impl AllView {
                     retry: Some(Retry::Sync),
                 };
             }
-            return line(tr!("addon_store.all.not_synced"), Some(Retry::Sync));
+            return line(tr!("widgets.store_error.not_loaded"), Some(Retry::Load));
         }
         line(tr!("store_grid.no_match.search.items"), None)
     }
@@ -431,7 +433,7 @@ impl AllView {
         .total(self.built.mc_total);
         let gamebanana = SectionSpec::new(
             KEYS[1],
-            gamebanana_title(self.built.gb_synced),
+            GAMEBANANA,
             SectionLayout::cards(|width| card_height(width, true)),
             tab.cards().len(),
         )
@@ -468,20 +470,6 @@ impl AllView {
         self.gamebanana
             .update(cx, |tab, cx| tab.set_visible(range, cx));
     }
-}
-
-// "GameBanana" once every section has synced, else how many have so far.
-fn gamebanana_title(synced: usize) -> SharedString {
-    let total = AddonSection::ALL.len();
-    if synced >= total {
-        return GAMEBANANA.into();
-    }
-    let progress = tr!(
-        "addon_store.all.sections_synced",
-        synced = synced,
-        total = total
-    );
-    format!("{GAMEBANANA} · {progress}").into()
 }
 
 // Whether GameBanana can page further. Before its first page lands the section draws empty,
@@ -554,10 +542,13 @@ impl Render for AllView {
                         Button::new(ids::store_section_retry(STORE, key))
                             .small()
                             .outline()
-                            .label(tr!("widgets.store_error.retry"))
+                            .label(match retry {
+                                Retry::Load => tr!("widgets.store_error.load"),
+                                Retry::Query | Retry::Sync => tr!("widgets.store_error.retry"),
+                            })
                             .on_click(move |_, _, cx| match retry {
                                 Retry::Query => gamebanana.update(cx, |tab, cx| tab.retry(cx)),
-                                Retry::Sync => start_addons_sync(cx),
+                                Retry::Sync | Retry::Load => start_addons_sync(cx),
                             }),
                     )
                 })

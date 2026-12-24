@@ -222,7 +222,9 @@ fn scrolling_to_the_end_pages_gamebanana_without_a_jump(cx: &mut TestAppContext)
 }
 
 #[gpui_kit::test]
-fn an_unsynced_gamebanana_section_offers_a_sync_beside_the_serveme_rows(cx: &mut TestAppContext) {
+fn a_gamebanana_list_never_loaded_offers_to_load_it_beside_the_serveme_rows(
+    cx: &mut TestAppContext,
+) {
     let (env, server) = (support::env(), support::StoreServer::start());
     let s = maps_shell(cx, &env, &server);
     let (_sync, runs) = fake_maps_sync(cx);
@@ -230,13 +232,17 @@ fn an_unsynced_gamebanana_section_offers_a_sync_beside_the_serveme_rows(cx: &mut
     open_all(cx, &s, &page);
     assert_eq!(
         empty(cx, s.win, "gamebanana").as_deref(),
-        Some("Not synced yet")
+        Some("This list hasn't been loaded yet.")
+    );
+    assert_eq!(
+        support::label_of(cx, s.win, ids::store_section_retry(STORE, "gamebanana")).as_deref(),
+        Some("Load now")
     );
     assert!(support::present(cx, s.win, ids::map_row("1cp_cage")));
     support::click_id(cx, s.win, ids::store_section_retry(STORE, "gamebanana"));
     cx.run_until_parked();
     // Held, not dropped: a dropped run ends the sync as failed.
-    let run = runs.try_recv().expect("Retry starts a maps sync");
+    let run = runs.try_recv().expect("Load now starts a maps sync");
     assert!(!run.force);
     assert_eq!(
         empty(cx, s.win, "gamebanana").as_deref(),
@@ -266,6 +272,10 @@ fn a_failed_sync_shows_its_message_and_retry_starts_another(cx: &mut TestAppCont
     support::wait_hub(cx, "the failure line", |cx| {
         empty(cx, s.win, "gamebanana") == Some(message.clone())
     });
+    assert_eq!(
+        support::label_of(cx, s.win, ids::store_section_retry(STORE, "gamebanana")).as_deref(),
+        Some("Retry")
+    );
     support::click_id(cx, s.win, ids::store_section_retry(STORE, "gamebanana"));
     cx.run_until_parked();
     let again = runs.try_recv().expect("Retry starts another run");

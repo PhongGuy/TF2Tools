@@ -1088,7 +1088,6 @@ mod tests {
         "settings.storage.sounds",
         "sound_store.category.hitsounds",
         "sound_store.category.killsounds",
-        "sound_store.category.sound",
         "sounds.activity.format",
         "sounds.button.hit",
         "sounds.button.kill",
