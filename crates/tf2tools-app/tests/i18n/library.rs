@@ -646,6 +646,42 @@ fn installed_sound_names_show_at_800(cx: &mut TestAppContext, lang: &str) {
     );
 }
 
+// At 800x600 a pack sound's two lines keep clear of the buttons, in German's long words too: on
+// its slot, whose name stays readable beside Uninstall, and on its card.
+#[gpui_kit::test]
+fn the_german_pack_sound_fits_at_800(cx: &mut TestAppContext) {
+    let _guard = LocaleGuard::switch("de");
+    let env = support::env();
+    let s = support::shell_window(cx, &env, found(&env));
+    let pack = "Star_'s super hitsound pack 1.3 (UPDATED with more sounds)";
+    let sound = support::seed_pack_sound(&s.services, &env, "GoodJob", pack);
+    let tf2 = Tf2Install::from_path(&env.game).unwrap();
+    let kind = SoundKind::Hitsound;
+    let library = &s.services.library;
+    library.install_sound(sound.id(), kind, &tf2).unwrap();
+    resize_800(cx, &s);
+    let _page = open_sounds(cx, &s);
+    let mut at = |id: gpui_kit::ElementId| support::bounds_of(cx, s.win, id).unwrap();
+    let slot = at(ids::sound_slot(kind));
+    let uninstall = at(ids::sound_slot_uninstall(kind));
+    assert_inside("Uninstall", uninstall, slot);
+    for line in [ids::sound_slot_name(kind), ids::sound_slot_pack(kind)] {
+        let line = at(line);
+        assert!(line.right() <= uninstall.left(), "{line:?} {uninstall:?}");
+        assert!(
+            line.size.width >= gpui_kit::px(40.),
+            "{line:?} is cut short"
+        );
+    }
+    let folder = sound.folder_name();
+    let card = at(ids::sound_card(folder));
+    let play = at(ids::sound_play(folder));
+    let last = at(ids::sound_pack(folder));
+    assert_inside("the pack", last, card);
+    assert!(last.bottom() + gpui_kit::px(8.) <= play.top());
+    assert_inside("Kill", at(ids::sound_kill(folder)), card);
+}
+
 #[gpui_kit::test]
 fn the_english_installed_sound_names_show_at_800(cx: &mut TestAppContext) {
     installed_sound_names_show_at_800(cx, "en");
