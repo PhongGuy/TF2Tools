@@ -16,6 +16,8 @@ use tf2tools_app::services::Tf2State;
 use tf2tools_app::shell::route::Page;
 use tf2tools_core::{CrosshairRef, Tf2Install, TfClass, WeaponSlot};
 
+const REMOVED: &str = "Removed from TF2";
+
 fn found(env: &support::Env) -> Tf2State {
     Tf2State::Found(Tf2Install::from_path(&env.game).unwrap())
 }
@@ -347,7 +349,7 @@ fn remove_from_tf2_keeps_the_board_and_the_next_change_reapplies(cx: &mut TestAp
     support::click_id(cx, s.win, ids::CROSSHAIRS_UNINSTALL);
     support::wait_real(cx, "the removal", |_| !managed(&env).exists());
     support::wait_real(cx, "the line", |cx| {
-        line(cx, &s).as_deref() == Some("Removed from TF2. Your next change puts them back")
+        line(cx, &s).as_deref() == Some(REMOVED)
     });
     assert!(!s.services.library.assignments().unwrap().is_empty());
     // The board keeps the choice, marked as not in TF2, and nothing is left to remove.
@@ -359,7 +361,8 @@ fn remove_from_tf2_keeps_the_board_and_the_next_change_reapplies(cx: &mut TestAp
         support::label_of(cx, s.win, scout).as_deref(),
         Some("Not in TF2")
     );
-    assert!(support::disabled_of(cx, s.win, ids::CROSSHAIRS_UNINSTALL));
+    assert!(!support::present(cx, s.win, ids::CROSSHAIRS_UNINSTALL));
+    assert!(!support::disabled_of(cx, s.win, ids::CROSSHAIRS_PUT_BACK));
     support::click_id(
         cx,
         s.win,
@@ -404,12 +407,9 @@ fn saved_choices_not_in_tf2_say_so_on_the_line_and_the_board(cx: &mut TestAppCon
     let _page = open(cx, &s);
     assert_eq!(
         support::label_of(cx, s.win, ids::CROSSHAIRS_BOARD_LEGEND).as_deref(),
-        Some("Not in TF2 yet. TF2 keeps what it had on these weapons until your next change")
+        Some("Not in TF2 yet. TF2 keeps what it had on these weapons until they're put in")
     );
-    assert_eq!(
-        line(cx, &s).as_deref(),
-        Some("Not in TF2 yet. Your next change puts them in")
-    );
+    assert_eq!(line(cx, &s).as_deref(), Some("Not in TF2 yet"));
     assert!(support::present(
         cx,
         s.win,
@@ -420,7 +420,9 @@ fn saved_choices_not_in_tf2_say_so_on_the_line_and_the_board(cx: &mut TestAppCon
         s.win,
         ids::loadout_cell_not_in_tf2(TfClass::Scout, WeaponSlot::Primary)
     ));
-    assert!(support::disabled_of(cx, s.win, ids::CROSSHAIRS_UNINSTALL));
+    // They may have been removed before a restart, so the button is offered here too.
+    assert!(!support::present(cx, s.win, ids::CROSSHAIRS_UNINSTALL));
+    assert!(!support::disabled_of(cx, s.win, ids::CROSSHAIRS_PUT_BACK));
 }
 
 #[gpui_kit::test]
@@ -472,4 +474,134 @@ fn only_a_status_with_the_board_in_tf2_shows_a_check() {
     }
     assert_eq!(SyncStatus::Saving.icon(0), IconName::Loader);
     assert_eq!(SyncStatus::Failed.icon(0), IconName::TriangleAlert);
+}
+
+/// Opens the page with the first builtin on Scout's primaries, in the game, then removes it.
+fn removed(cx: &mut TestAppContext, env: &support::Env) -> support::ShellWindow {
+    let s = window(cx, env, found(env));
+    let first = s.services.builtins.all()[0].name().to_owned();
+    s.services
+        .library
+        .assign_many(
+            &BoardTarget::Cell(TfClass::Scout, WeaponSlot::Primary).scripts(),
+            &CrosshairRef::Builtin(first),
+        )
+        .unwrap();
+    s.services
+        .library
+        .apply_crosshairs(
+            &Tf2Install::from_path(&env.game).unwrap(),
+            &s.services.builtins,
+        )
+        .unwrap();
+    let _page = open(cx, &s);
+    support::click_id(cx, s.win, ids::CROSSHAIRS_UNINSTALL);
+    support::wait_real(cx, "the put back button", |cx| {
+        support::present(cx, s.win, ids::CROSSHAIRS_PUT_BACK)
+            && !support::disabled_of(cx, s.win, ids::CROSSHAIRS_PUT_BACK)
+    });
+    assert!(!managed(env).exists(), "the removal left files behind");
+    // The removal's own toast goes first, so the next one is the only one.
+    cx.executor()
+        .advance_clock(std::time::Duration::from_secs(30));
+    support::wait_real(cx, "the removal's toast to go", |cx| {
+        !support::present(cx, s.win, ids::TOAST)
+    });
+    s
+}
+
+fn toasts(cx: &mut TestAppContext, s: &support::ShellWindow, text: &str) -> bool {
+    support::label_of(cx, s.win, ids::TOAST).is_some_and(|t| t.starts_with(text))
+}
+
+#[gpui_kit::test]
+fn put_back_installs_the_board_as_shown_and_says_so(cx: &mut TestAppContext) {
+    let env = support::env();
+    let s = removed(cx, &env);
+    let before = s.services.library.assignments().unwrap();
+    assert_eq!(line(cx, &s).as_deref(), Some(REMOVED));
+    support::click_id(cx, s.win, ids::CROSSHAIRS_PUT_BACK);
+    wait_applied(cx, 1);
+    for weapon in BoardTarget::Cell(TfClass::Scout, WeaponSlot::Primary).scripts() {
+        assert!(script(&env, weapon).is_file(), "{weapon}");
+    }
+    assert_eq!(s.services.library.assignments().unwrap(), before);
+    support::wait_real(cx, "the toast", |cx| {
+        toasts(cx, &s, "Crosshairs put back in TF2")
+    });
+    support::wait_real(cx, "Remove from TF2 to return", |cx| {
+        support::present(cx, s.win, ids::CROSSHAIRS_UNINSTALL)
+            && !support::disabled_of(cx, s.win, ids::CROSSHAIRS_UNINSTALL)
+    });
+    assert!(!support::present(cx, s.win, ids::CROSSHAIRS_PUT_BACK));
+    assert_eq!(line(cx, &s).as_deref(), Some("In TF2"));
+}
+
+#[gpui_kit::test]
+fn put_back_while_tf2_runs_says_when_it_takes_effect(cx: &mut TestAppContext) {
+    let env = support::env();
+    let s = removed(cx, &env);
+    cx.update(|cx| Tf2Probe::install(cx, || true));
+    support::click_id(cx, s.win, ids::CROSSHAIRS_PUT_BACK);
+    support::wait_real(cx, "the toast", |cx| {
+        support::label_of(cx, s.win, ids::TOAST).is_some_and(|t| {
+            t.contains("Crosshairs put back in TF2") && t.contains("next time TF2 starts")
+        })
+    });
+}
+
+#[gpui_kit::test]
+fn put_back_names_the_weapons_it_had_to_skip(cx: &mut TestAppContext) {
+    let env = support::env();
+    let s = removed(cx, &env);
+    s.services
+        .library
+        .assign("tf_weapon_bat", &CrosshairRef::Builtin("nope".into()))
+        .unwrap();
+    support::click_id(cx, s.win, ids::CROSSHAIRS_PUT_BACK);
+    support::wait_real(cx, "the toast", |cx| {
+        support::label_of(cx, s.win, ids::TOAST).is_some_and(|t| {
+            t.contains("Crosshairs put back in TF2") && t.contains("Skipped 1: tf_weapon_bat")
+        })
+    });
+}
+
+#[gpui_kit::test]
+fn put_back_waits_for_tf2_to_be_found(cx: &mut TestAppContext) {
+    let env = support::env();
+    let s = removed(cx, &env);
+    cx.update(|cx| {
+        s.tf2.update(cx, |tf2, cx| {
+            *tf2 = Tf2State::Missing { saved: None };
+            cx.notify();
+        })
+    });
+    support::settle(cx, s.win);
+    assert!(support::disabled_of(cx, s.win, ids::CROSSHAIRS_PUT_BACK));
+}
+
+#[gpui_kit::test]
+fn removing_leftovers_of_an_empty_board_offers_nothing_to_put_back(cx: &mut TestAppContext) {
+    let env = support::env();
+    let s = window(cx, &env, found(&env));
+    let first = s.services.builtins.all()[0].name().to_owned();
+    let library = &s.services.library;
+    library
+        .assign("tf_weapon_bat", &CrosshairRef::Builtin(first))
+        .unwrap();
+    library
+        .apply_crosshairs(
+            &Tf2Install::from_path(&env.game).unwrap(),
+            &s.services.builtins,
+        )
+        .unwrap();
+    library.unassign_many(&["tf_weapon_bat"]).unwrap();
+    let _page = open(cx, &s);
+    support::click_id(cx, s.win, ids::CROSSHAIRS_UNINSTALL);
+    support::wait_real(cx, "the removal", |_| !managed(&env).exists());
+    support::wait_real(cx, "the line", |cx| {
+        line(cx, &s).as_deref() == Some("TF2 is using its own crosshairs")
+    });
+    assert!(!support::present(cx, s.win, ids::CROSSHAIRS_PUT_BACK));
+    assert!(support::disabled_of(cx, s.win, ids::CROSSHAIRS_UNINSTALL));
 }
