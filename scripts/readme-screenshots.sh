@@ -22,11 +22,11 @@ crop_of() {
   esac
 }
 
-# Stops the run. Mid-drive it first puts back what the run changed and closes the app.
 # Labels the conversion paints over with what is just above them: the logs.tf player chips,
 # which name the player. An entry ending in ":" covers every id it starts, painted as one box.
 BLANKED="logstf-chip: logstf-chip-rename: logstf-chip-remove:"
 
+# Stops the run. Mid-drive it first puts back what the run changed and closes the app.
 die() {
   echo "readme-shots: $*" >&2
   if [ -n "${drive:-}" ] && [ -z "${dying:-}" ]; then
