@@ -252,10 +252,7 @@ test_readme_shots_check_catches_a_home_path_and_passes_clean_shots() {
   # A home path scrolled off screen is not in the picture.
   echo '{"nodes": [{"path": ["input-1"], "value": "/home/someone/tf", "visible": false}]}' > "$dir/tree-4.json"
   shots_check "$WORK/offscreen.out" "$dir" || fail "an off-screen path failed: $(cat "$WORK/offscreen.out")"
-  # The installed HUD's folder path is painted over when the shot is converted.
-  echo '{"nodes": [{"path": ["huds-installed-path"], "name": "/home/someone/tf/custom/x", "visible": true}]}' > "$dir/tree-4.json"
-  shots_check "$WORK/blanked.out" "$dir" || fail "a blanked path failed: $(cat "$WORK/blanked.out")"
-  # So are the logs.tf chips, by their id prefix.
+  # The logs.tf chips are painted over when the shot is converted, by their id prefix.
   echo '{"nodes": [{"path": ["logstf-chip:76561197960287930"], "name": "/home/someone", "visible": true}]}' > "$dir/tree-4.json"
   shots_check "$WORK/chip.out" "$dir" || fail "a blanked chip failed: $(cat "$WORK/chip.out")"
   echo '{"nodes": [{"path": ["input-1"], "value": "/home/someone/tf", "visible": true}]}' > "$dir/tree-4.json"

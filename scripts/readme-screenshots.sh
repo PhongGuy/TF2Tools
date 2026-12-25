@@ -23,10 +23,9 @@ crop_of() {
 }
 
 # Stops the run. Mid-drive it first puts back what the run changed and closes the app.
-# Labels the conversion paints over with what is just above them: the installed HUD's folder
-# path, which holds the player's home path, and the logs.tf player chips, which name the player.
-# An entry ending in ":" covers every id it starts, painted as one box.
-BLANKED="huds-installed-path logstf-chip: logstf-chip-rename: logstf-chip-remove: logstf-add"
+# Labels the conversion paints over with what is just above them: the logs.tf player chips,
+# which name the player. An entry ending in ":" covers every id it starts, painted as one box.
+BLANKED="logstf-chip: logstf-chip-rename: logstf-chip-remove:"
 
 die() {
   echo "readme-shots: $*" >&2
