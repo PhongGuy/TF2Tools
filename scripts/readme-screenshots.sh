@@ -1,10 +1,9 @@
 #!/usr/bin/env bash
 # Regenerates the README screenshots in .github/readme: `make readme-shots`. Drives the real app
-# (TF2TOOLS_PILOT_REAL=1: your own library, TF2 install and the online stores) through fourteen
-# pages with gpui-pilot's drive.py and saves each page as lossless WebP. Besides looking, it
-# installs your first library HUD if none is installed, and opens the sidebar; it adds a
-# "Competitive" profile for the Profiles shot and deletes it, and closes the sidebar again if it
-# was closed. README_SHOTS_DRY_RUN=1 prints the drive calls instead, with stand-in answers;
+# (TF2TOOLS_PILOT_REAL=1: your own library, TF2 install and the online stores) through thirteen
+# pages with gpui-pilot's drive.py, then the sample setup for Graphics, and saves each page as
+# lossless WebP. It only looks: the one thing it changes is the sidebar, which it opens and
+# closes again. README_SHOTS_DRY_RUN=1 prints the drive calls instead, with stand-in answers;
 # README_SHOTS_CHECK=<dir> only checks a shots dir. Inputs: CARGO, CARGO_TARGET_DIR,
 # GPUI_PILOT, GPUI_PILOT_REPO. Needs magick. Must stay bash 3.2 safe (macOS ships 3.2).
 set -euo pipefail
@@ -12,7 +11,7 @@ set -euo pipefail
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 cargo=${CARGO:-cargo}
 pilot_repo=${GPUI_PILOT_REPO:-${HOME:?HOME is not set}/git/gpui-pilot}
-NAMES="huds sounds crosshairs hud-store sound-store crosshair-store addon-store profiles settings graphics maps logs-tf hud-maker crosshair-maker"
+NAMES="huds sounds crosshairs hud-store sound-store crosshair-store addon-store profiles settings maps logs-tf hud-maker crosshair-maker graphics"
 COUNT=14
 # Shots cut to a box (WxH+X+Y): the Sound Store loses the bottom strip where the floating
 # volume bar would cover a card.
@@ -23,12 +22,11 @@ crop_of() {
   esac
 }
 
-# Stops the run. Mid-drive it first puts back what the run changed and closes the app.
-# Labels the conversion paints over with what is just above them: the installed HUD's folder
-# path, which holds the player's home path, and the logs.tf player chips, which name the player.
-# An entry ending in ":" covers every id it starts, painted as one box.
-BLANKED="huds-installed-path logstf-chip: logstf-chip-rename: logstf-chip-remove: logstf-add"
+# Labels the conversion paints over with what is just above them: the logs.tf player chips,
+# which name the player. An entry ending in ":" covers every id it starts, painted as one box.
+BLANKED="logstf-chip: logstf-chip-rename: logstf-chip-remove:"
 
+# Stops the run. Mid-drive it first puts back what the run changed and closes the app.
 die() {
   echo "readme-shots: $*" >&2
   if [ -n "${drive:-}" ] && [ -z "${dying:-}" ]; then
@@ -86,6 +84,7 @@ send() {
 # <id prefix>" or "width <id>"); a dry run answers $2. Waits at most five minutes for the tree.
 trees=0
 ask() {
+  send "# ask $1"
   if [ -n "$dry" ]; then
     send tree
     ANSWER=$2
@@ -118,7 +117,7 @@ EOF
 # Moves the pointer onto the sidebar's empty middle first, so no tooltip or hover outline shows.
 shot() {
   send "# shot $1"
-  send 'hover {"target": {"x": 24, "y": 690}}'
+  send 'hover {"target": {"x": 24, "y": 702}}'
   send 'wait {"ms": 1500}'
   send screenshot
   send tree
@@ -128,7 +127,7 @@ shot() {
 click() { send "click {\"target\": {\"id_suffix\": \"$1\"}}"; }
 
 # The installed HUD's missing fonts are skipped, never installed onto the machine; the app asks
-# at start and after an install.
+# at start.
 skip_fonts() {
   ask "count hud-fonts-skip" 0
   [ "$ANSWER" = 0 ] || click hud-fonts-skip
@@ -147,13 +146,17 @@ wait_gone() {
 # Waits at most thirty minutes until store $1's sync ring is gone; a full resync takes that long.
 wait_sync() { wait_gone "sync-ring:$1" 30; }
 
-# What the run changed and still has to undo: the sidebar it opened, the profile it added.
+# What the run changed and still has to undo: the sidebar it opened.
 opened_sidebar=""
-profile=""
 undo() {
-  [ -n "$profile" ] && { click nav-profiles; click "$profile"; click confirm-ok; profile=""; }
   [ -n "$opened_sidebar" ] && { click sidebar-toggle; opened_sidebar=""; }
   return 0
+}
+
+# Starts the app with $1=1, which picks the real setup or the sample one.
+launch() {
+  send "launch {\"mode\": \"headless\", \"build\": false, \"width\": 1280, \"height\": 800, \"scale\": 1, \"env\": {\"$1\": \"1\", \"TF2TOOLS_ASSETS\": \"$ROOT/assets\", \"TF2TOOLS_PILOT_REDUCE_MOTION\": \"1\"}}"
+  send 'wait {"ms": 3000}'
 }
 
 # Every drive call in order. The Crosshairs page only searches and selects (a weapon row click
@@ -161,8 +164,8 @@ undo() {
 # shows the main menu, which draws the game's own menu picture instead of the player's backdrop.
 calls() {
   local page
-  send "launch {\"mode\": \"headless\", \"build\": false, \"width\": 1280, \"height\": 800, \"scale\": 1, \"env\": {\"TF2TOOLS_PILOT_REAL\": \"1\", \"TF2TOOLS_ASSETS\": \"$ROOT/assets\", \"TF2TOOLS_PILOT_REDUCE_MOTION\": \"1\"}}"
-  send 'wait {"ms": 3000}'
+  send "# blanked $BLANKED"
+  launch TF2TOOLS_PILOT_REAL
   skip_fonts
   click nav-huds
   # New players see the sidebar with its labels; a closed one is about 48 px wide.
@@ -171,15 +174,8 @@ calls() {
     click sidebar-toggle
     opened_sidebar=1
   fi
-  ask "count huds-installed-empty" 1
-  if [ "$ANSWER" != 0 ]; then
-    ask "first hud-install:" hud-install:example-hud
-    [ -n "$ANSWER" ] || die "the library has no HUD to install"
-    click "$ANSWER"
-    skip_fonts
-    send 'wait {"target": {"id_suffix": "huds-installed-empty"}, "gone": true, "timeout_ms": 60000}'
-    send 'wait {"ms": 5000}'
-  fi
+  ask "count huds-installed-empty" 0
+  [ "$ANSWER" = 0 ] || die "no HUD is installed; install one from your library first"
   shot huds
   click nav-sounds
   shot sounds
@@ -195,36 +191,17 @@ calls() {
     [ "$page" != crosshair-store ] || wait_sync crosshairs
     shot "$page"
   done
-  # A neutral profile, so no name from the player's own list shows; refused if one exists.
   click nav-profiles
-  send 'type {"target": {"id_suffix": "profiles-search"}, "text": "Competitive"}'
-  ask "count profile-delete:" 0
-  [ "$ANSWER" = 0 ] || die "a profile matching Competitive exists; rename it first"
-  # New profile selects its "Profile N" name, so an untargeted type replaces it; Back saves it.
-  click profiles-new
-  # The profile is created off the UI thread; typing before the editor opens would hit the search.
-  send 'wait {"target": {"id_suffix": "profile-editor-back"}, "timeout_ms": 20000}'
-  send 'type {"text": "Competitive"}'
-  click profile-editor-back
-  send 'wait {"ms": 2000}'
-  ask "first profile-delete:" profile-delete:example-profile
-  profile=$ANSWER
-  [ -n "$profile" ] || die "the Competitive profile was not saved"
+  ask "count profile-card:" 1
+  [ "$ANSWER" != 0 ] || die "there is no profile to show; save one first"
   shot profiles
-  click "$profile"
-  click confirm-ok
-  profile=""
   # The top two cards show the pilot's own version and the home path of the TF2 folder.
   click nav-settings
   send 'scroll {"target": {"id_suffix": "page-settings"}, "dy": 470}'
   shot settings
-  click nav-graphics
-  send 'wait {"target": {"id_suffix": "graphics-status"}, "timeout_ms": 20000}'
-  send 'wait {"ms": 2000}'
-  shot graphics
   # The GameBanana tab once its catalogue sync is done; with auto-sync off it syncs now.
   click nav-maps
-  click maps-source:gamebanana
+  click store-source-chip:maps:gamebanana
   send 'wait {"ms": 3000}'
   ask "count maps-gb-sync" 0
   [ "$ANSWER" = 0 ] || { click maps-gb-sync; send 'wait {"ms": 3000}'; }
@@ -251,13 +228,20 @@ calls() {
   send 'wait {"target": {"id_suffix": "hud-maker-menu-background"}, "timeout_ms": 20000}'
   click hud-maker-part:MainMenuOverride/CharacterSetupButton
   shot hud-maker
-  # Last, since leaving an unsaved drawing asks before it is dropped.
+  # Last on the real setup, since leaving an unsaved drawing asks before it is dropped.
   click nav-crosshair-maker
   click crosshair-maker-starters
   click crosshair-maker-starter:circle-dot
   click crosshair-maker-starter-use
   shot crosshair-maker
   undo
+  send close
+  # The sample setup always has a few changes and no notice about the player's old settings.
+  launch TF2TOOLS_PILOT_GRAPHICS
+  click nav-graphics
+  send 'wait {"target": {"id_suffix": "graphics-status"}, "timeout_ms": 20000}'
+  send 'wait {"ms": 2000}'
+  shot graphics
   send close
 }
 

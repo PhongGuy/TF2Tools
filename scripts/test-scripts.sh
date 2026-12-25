@@ -204,24 +204,18 @@ test_readme_shots_dry_run_drives_every_page_of_the_real_app() {
   [[ $out == *'"hud-maker-scene:main-menu"'* ]] || fail "HUD Maker not on the main menu: [$out]"
   [[ $out == *'"hud-maker-part:'* ]] || fail "selects no HUD part: [$out]"
   [[ $out == *'"crosshair-maker-starter-use"'* ]] || fail "draws no crosshair: [$out]"
-  [[ $out == *'"maps-source:gamebanana"'*'# shot maps'* ]] || fail "Maps not on the GameBanana tab: [$out]"
+  [[ $out == *'"store-source-chip:maps:gamebanana"'*'# shot maps'* ]] || fail "Maps not on the GameBanana tab: [$out]"
   [[ $out == *'"logstf-class:'*'"logstf-class-weapons"'*'# shot logs-tf'* ]] || fail "logs.tf opens no class: [$out]"
-  # The run's own changes: the sidebar opened and closed again, a temporary profile added and
-  # deleted, and a HUD installed from the library.
+  # The sidebar is all a run changes, and it is put back.
   [[ $(printf '%s\n' "$out" | grep -c '"sidebar-toggle"') == 2 ]] || fail "the sidebar is not put back: [$out]"
-  [[ $out == *'"profiles-search"}, "text": "Competitive"'* ]] || fail "no neutral profile filter: [$out]"
-  # New profile selects its "Profile N" name, so the name is typed with no target (a target
-  # clicks first and would append), and Back commits it.
-  [[ $out == *'"profiles-new"'*'type {"text": "Competitive"}'*'"profile-editor-back"'* ]] || fail "no neutral profile: [$out]"
-  [[ $out == *'"profiles-new"'*'wait {"target": {"id_suffix": "profile-editor-back"}'*'type {"text": "Competitive"}'* ]] || fail "types before the editor opens: [$out]"
-  [[ $out != *profiles-save* ]] || fail "uses the removed Save Current: [$out]"
-  [[ $out == *'"profile-delete:example-profile"'*'"confirm-ok"'*'# shot settings'* ]] || fail "the profile stays: [$out]"
-  [[ $out == *'"hud-install:example-hud"'*'# shot huds'* ]] || fail "installs no HUD before the HUDs shot: [$out]"
-  [[ $out != *'"hud-fonts-install"'* ]] || fail "installs fonts onto the machine: [$out]"
-  # Clicking a weapon row assigns a crosshair, and these change the player's library or game.
-  local banned
-  for banned in weapon-row sound-play hud-delete crosshair-maker-save hud-maker-save hud-maker-backdrop settings-save map-download map-remove logstf-log: logstf-chip-remove logstf-add-confirm logstf-rename-save graphics-install graphics-update graphics-remove graphics-take-over graphics-preset graphics-module graphics-reset; do
-    [[ $out != *"$banned"* ]] || fail "touches $banned: [$out]"
+  # Graphics comes from the sample setup, started once the real app is closed.
+  [[ $out == *'"TF2TOOLS_PILOT_REAL": "1"'*close*'"TF2TOOLS_PILOT_GRAPHICS": "1"'*'"nav-graphics"'*'# shot graphics'* ]] || fail "Graphics is not the sample setup: [$out]"
+  [[ $(printf '%s\n' "$out" | grep -c '^launch ') == 2 ]] || fail "not two launches: [$out]"
+  # Clicking a weapon row assigns a crosshair; all of these change the player's library or game.
+  local banned calls
+  calls=$(printf '%s\n' "$out" | grep -v '^#')
+  for banned in profiles-new profile-delete profile-apply profile-editor hud-install: hud-fonts-install weapon-row sound-play hud-delete crosshair-maker-save hud-maker-save hud-maker-backdrop settings-save map-download map-remove logstf-log: logstf-chip-remove logstf-add-confirm logstf-rename-save graphics-install graphics-update graphics-remove graphics-take-over graphics-preset graphics-module graphics-reset; do
+    [[ $calls != *"$banned"* ]] || fail "touches $banned: [$calls]"
   done
   [[ $(printf '%s\n' "$out" | tail -n 1) == close* ]] || fail "does not close the app: [$out]"
 }
@@ -258,10 +252,7 @@ test_readme_shots_check_catches_a_home_path_and_passes_clean_shots() {
   # A home path scrolled off screen is not in the picture.
   echo '{"nodes": [{"path": ["input-1"], "value": "/home/someone/tf", "visible": false}]}' > "$dir/tree-4.json"
   shots_check "$WORK/offscreen.out" "$dir" || fail "an off-screen path failed: $(cat "$WORK/offscreen.out")"
-  # The installed HUD's folder path is painted over when the shot is converted.
-  echo '{"nodes": [{"path": ["huds-installed-path"], "name": "/home/someone/tf/custom/x", "visible": true}]}' > "$dir/tree-4.json"
-  shots_check "$WORK/blanked.out" "$dir" || fail "a blanked path failed: $(cat "$WORK/blanked.out")"
-  # So are the logs.tf chips, by their id prefix.
+  # The logs.tf chips are painted over when the shot is converted, by their id prefix.
   echo '{"nodes": [{"path": ["logstf-chip:76561197960287930"], "name": "/home/someone", "visible": true}]}' > "$dir/tree-4.json"
   shots_check "$WORK/chip.out" "$dir" || fail "a blanked chip failed: $(cat "$WORK/chip.out")"
   echo '{"nodes": [{"path": ["input-1"], "value": "/home/someone/tf", "visible": true}]}' > "$dir/tree-4.json"
