@@ -242,6 +242,9 @@ mod profiles;
 mod profiles_apply;
 mod profiles_layout;
 mod profiles_model;
+// Runs a bash script.
+#[cfg(not(windows))]
+mod readme_shots_ids;
 mod remote_images;
 mod remote_images_queue;
 #[cfg(target_os = "linux")]
