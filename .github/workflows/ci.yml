@@ -3,8 +3,14 @@
 name: CI
 
 on:
+  # Every PR ran these checks already, so a merge repeats them only when it changes the build caches
+  # that PRs restore. Start a run by hand after a new Rust release, or to check a commit before its tag.
   push:
     branches: [master]
+    paths:
+      - "**/Cargo.toml"
+      - "**/Cargo.lock"
+      - ".github/workflows/ci.yml"
   pull_request:
   workflow_dispatch:
 

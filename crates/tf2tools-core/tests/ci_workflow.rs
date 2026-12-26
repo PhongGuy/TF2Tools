@@ -175,21 +175,47 @@ fn triggers(text: &str) -> String {
         .join("\n")
 }
 
+/// One trigger's own lines under `on:`, from `  name:` to the next two-space key.
+fn trigger(on: &str, name: &str) -> String {
+    let header = format!("  {name}:");
+    let mut lines = on.lines().skip_while(|l| *l != header);
+    let first = lines
+        .next()
+        .unwrap_or_else(|| panic!("no {name} trigger:\n{on}"));
+    std::iter::once(first)
+        .chain(lines.take_while(|l| l.starts_with("   ")))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
 #[test]
-fn the_required_checks_run_on_every_push_and_pr() {
+fn the_required_checks_run_on_every_pr() {
     // A required check whose workflow a path filter skips leaves a PR waiting on it forever.
     let on = triggers(&ci());
-    assert!(
-        on.contains("  push:") && on.contains("  pull_request:"),
-        "{on}"
-    );
-    assert!(
-        !on.contains("paths"),
-        "ci.yml must not filter by path:\n{on}"
-    );
+    assert_eq!(trigger(&on, "pull_request"), "  pull_request:");
     for name in ["gate", "windows", "zizmor"] {
         job(&ci(), name);
     }
+}
+
+/// Every PR already ran the checks, so a merge repeats them only when it changes what the build
+/// caches hold: PRs restore the caches master saved. A release commit can be checked by hand.
+#[test]
+fn master_runs_the_checks_when_the_build_caches_change_or_by_hand() {
+    let on = triggers(&ci());
+    let push = trigger(&on, "push");
+    let paths: Vec<&str> = push
+        .lines()
+        .skip_while(|l| l.trim() != "paths:")
+        .skip(1)
+        .map(|l| l.trim().trim_start_matches("- ").trim_matches('"'))
+        .collect();
+    assert!(push.contains("branches: [master]"), "{push}");
+    assert_eq!(
+        paths,
+        ["**/Cargo.toml", "**/Cargo.lock", ".github/workflows/ci.yml"]
+    );
+    trigger(&on, "workflow_dispatch");
 }
 
 #[test]

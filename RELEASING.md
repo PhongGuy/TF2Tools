@@ -124,7 +124,7 @@ Any rerun of this loopback test sets `HTTP_PROXY`, `HTTPS_PROXY` and `ALL_PROXY`
    ```
 
    `scripts/test-deb-prerelease.sh` uses podman or docker when the host has no `dpkg-deb`. `scripts/check-trailers.sh` checks every commit since the previous tag for AI credit, using the same `.github/scripts/attribution-lib.sh` as the PR attribution check.
-3. **(maintainer)** Push the branch.
+3. **(maintainer)** Push the branch and merge it. Wait for a green CI run on the exact commit you will tag. The version bump starts one; if a later merge started none, run `gh workflow run ci.yml --ref master`.
 4. **(maintainer)** Write the tag message to a file: the first line `TF2Tools <version>`, a blank line, then one or two sentences for players on what is new. Tag with it and push the tag:
 
    ```sh
