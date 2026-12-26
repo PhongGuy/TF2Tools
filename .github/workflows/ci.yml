@@ -39,6 +39,8 @@ jobs:
         with:
           # The key ignores build profiles; bump it when Cargo.toml changes how deps compile.
           prefix-key: v1-rust
+          # No other PR can read a PR's cache, and saving one pushes master's out of the 10 GB limit.
+          save-if: ${{ github.ref == 'refs/heads/master' }}
       - name: Third-party notices
         # Fails when Cargo.lock changed without licenses/THIRD-PARTY-NOTICES.txt, or a crate's licence is not in about.toml.
         run: |
@@ -70,6 +72,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           prefix-key: v1-rust
+          save-if: ${{ github.ref == 'refs/heads/master' }}
           workspaces: tools/tf2tools-pilot -> target
       - name: Install system libraries
         run: |
@@ -101,6 +104,7 @@ jobs:
         with:
           # The key ignores build profiles; bump it when Cargo.toml changes how deps compile.
           prefix-key: v1-rust
+          save-if: ${{ github.ref == 'refs/heads/master' }}
       - name: Lint
         run: cargo clippy --locked --workspace --all-targets --all-features -- -Dwarnings
       - name: Test

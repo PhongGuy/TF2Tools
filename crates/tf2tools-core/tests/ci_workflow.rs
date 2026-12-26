@@ -65,6 +65,30 @@ fn the_windows_job_has_room_to_finish_a_cold_build() {
     assert!(minutes >= 60, "windows timeout-minutes is {minutes}");
 }
 
+/// GitHub keeps 10 GB of caches per repo, and no other PR can read the ones a PR saves, so a PR
+/// that saves its own pushes out master's and leaves the next run building from scratch.
+#[test]
+fn only_master_saves_the_build_caches() {
+    let mut steps = 0;
+    for entry in std::fs::read_dir(repo().join(".github/workflows")).unwrap() {
+        let path = entry.unwrap().path();
+        let text = std::fs::read_to_string(&path).unwrap();
+        for step in text.split("\n      - ") {
+            if !step.starts_with("uses: Swatinem/rust-cache@") {
+                continue;
+            }
+            steps += 1;
+            assert!(
+                step.lines().map(str::trim).any(|l| l == "save-if: false"
+                    || l == "save-if: ${{ github.ref == 'refs/heads/master' }}"),
+                "{}: a rust-cache step may save from a PR:\n{step}",
+                path.display()
+            );
+        }
+    }
+    assert!(steps >= 4, "found only {steps} rust-cache steps");
+}
+
 /// Lint and test unify dev-dependency features into the app, so only a plain check sees the
 /// release binary as release.yml builds it.
 #[test]
