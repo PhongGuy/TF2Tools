@@ -12,4 +12,7 @@ ignore = [
     # Unmaintained, no known flaw. Core and the app format dates with it, and GPUI depends on it
     # too, so moving our code to jiff or time would not drop it from the app.
     { id = "RUSTSEC-2026-0543", reason = "chrono: GPUI depends on it too; no known flaw" },
+    # Another program of the same user can cut the app off from D-Bus; it can't read or change
+    # anything. zbus 6 is fixed in our lock files; zbus 5 has no fix. Remove once zbus 5 is gone.
+    { id = "RUSTSEC-2026-0724", reason = "zbus 5: GPUI's accesskit, atspi and ashpd need it; no fixed 5.x" },
 ]
