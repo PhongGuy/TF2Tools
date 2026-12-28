@@ -110,6 +110,7 @@ impl NotesGroup {
 pub struct NotesItem {
     text: String,
     pr: Option<u32>,
+    issues: Vec<NotesIssue>,
 }
 
 impl NotesItem {
@@ -121,6 +122,31 @@ impl NotesItem {
     /// The pull request number, when the notes name one.
     pub fn pr(&self) -> Option<u32> {
         self.pr
+    }
+
+    /// The issues the change closed, in their published order; empty when the notes list none.
+    pub fn issues(&self) -> &[NotesIssue] {
+        &self.issues
+    }
+}
+
+/// One issue a change closed: what is better now and the issue's number, when known.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct NotesIssue {
+    text: String,
+    issue: Option<u32>,
+}
+
+impl NotesIssue {
+    /// What is better now, in one line.
+    pub fn text(&self) -> &str {
+        &self.text
+    }
+
+    /// The issue number, when the notes name one.
+    pub fn issue(&self) -> Option<u32> {
+        self.issue
     }
 }
 
@@ -150,6 +176,14 @@ struct RawGroup {
 struct RawItem {
     text: String,
     pr: Option<u32>,
+    #[serde(default)]
+    issues: Vec<RawIssue>,
+}
+
+#[derive(Deserialize)]
+struct RawIssue {
+    text: String,
+    issue: Option<u32>,
 }
 
 const TEXT_MAX: usize = 500;
@@ -189,6 +223,7 @@ fn release(raw: RawRelease) -> Result<ReleaseNotes, String> {
                 .map(|i| NotesItem {
                     text: clean(&i.text, TEXT_MAX),
                     pr: i.pr,
+                    issues: i.issues.into_iter().filter_map(issue).collect(),
                 })
                 .collect(),
         })
@@ -201,6 +236,15 @@ fn release(raw: RawRelease) -> Result<ReleaseNotes, String> {
         date: clean(&raw.date, FIELD_MAX),
         intro,
         groups,
+    })
+}
+
+// An issue whose name is empty once cleaned would show as a bare dot, so it is left out.
+fn issue(raw: RawIssue) -> Option<NotesIssue> {
+    let text = clean(&raw.text, TEXT_MAX);
+    (!text.trim().is_empty()).then_some(NotesIssue {
+        text,
+        issue: raw.issue,
     })
 }
 
@@ -353,6 +397,24 @@ mod tests {
         assert_eq!(r.groups()[0].items()[0].text(), "A");
         assert_eq!(r.groups()[0].items()[0].pr(), Some(1));
         assert_eq!(r.groups()[1].items()[0].pr(), None);
+    }
+
+    #[test]
+    fn a_change_lists_the_issues_it_closed_cleaned_and_without_empty_ones() {
+        let long = "x".repeat(600);
+        let bytes = format!(
+            r#"{{"schema":1,"releases":[{{"version":"6.7.0","date":"x","groups":[{{"title":"T","items":[
+            {{"text":"Many","issues":[{{"text":"First\u202e","issue":9,"extra":1}},{{"text":" \u0007"}},{{"text":"{long}"}}]}},
+            {{"text":"One"}},{{"text":"None","issues":[]}}]}}]}}]}}"#
+        );
+        let notes = parse(bytes.as_bytes()).unwrap();
+        let items = notes[0].groups()[0].items();
+        let first = items[0].issues();
+        assert_eq!(first.len(), 2, "{first:?}");
+        assert_eq!((first[0].text(), first[0].issue()), ("First", Some(9)));
+        assert_eq!(first[1].issue(), None);
+        assert_eq!(first[1].text().chars().count(), 500);
+        assert!(items[1].issues().is_empty() && items[2].issues().is_empty());
     }
 
     #[test]

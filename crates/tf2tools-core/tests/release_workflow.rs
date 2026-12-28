@@ -114,9 +114,13 @@ fn only_changes_and_sign_may_write_and_each_asks_only_for_what_it_needs() {
         ]
     );
     assert_eq!(granted("changes"), ["contents: write"]);
+    assert_eq!(
+        granted("manifest"),
+        ["contents: read", "issues: read", "pull-requests: read"]
+    );
     for other in jobs(&text)
         .iter()
-        .filter(|j| *j != "sign" && *j != "changes")
+        .filter(|j| !["sign", "changes", "manifest"].contains(&j.as_str()))
     {
         assert!(!job(&text, other).contains("permissions:"), "{other}");
     }
@@ -195,13 +199,28 @@ fn the_manifest_job_builds_the_notes_and_hashes_them_into_the_manifest() {
     for needle in [
         "git cat-file -t",
         "%(contents:body)",
-        "scripts/release-notes.sh \"$tag\" packaging/release-notes.md changes/generated.md page/intro.md > page/release-page.md",
+        "scripts/release-notes.sh \"$tag\" packaging/release-notes.md page/generated.md page/intro.md > page/release-page.md",
         "cargo run --locked -p tf2tools-core --example make_manifest -- notes --releases releases --page page/release-page.md --version \"$VERSION\" --out dist/notes.json",
     ] {
         assert!(notes.contains(needle), "missing {needle}:\n{notes}");
     }
     assert!(!notes.contains("secrets."), "{notes}");
-    // Only the dump step holds the token, so no cargo compile ever sees it.
+    // The issue lists are in place before the page is written, so the page and the app show the same.
+    let lists = step(&manifest, "List the issues each pull request closed");
+    for needle in [
+        "GH_TOKEN: ${{ github.token }}",
+        "GH_REPO: ${{ github.repository }}",
+        "scripts/release-issues.sh < changes/generated.md > page/generated.md",
+    ] {
+        assert!(lists.contains(needle), "missing {needle}:\n{lists}");
+    }
+    assert!(!lists.contains("cargo"), "{lists}");
+    let at = |name: &str| manifest.find(&format!("- name: {name}")).unwrap();
+    assert!(
+        at("List the issues each pull request closed") < at("Write the release page and notes")
+    );
+    assert_eq!(manifest.matches("GH_TOKEN:").count(), 2, "{manifest}");
+    // Only the lookup and dump steps hold the token, so no cargo compile ever sees it.
     let dump = step(&manifest, "Dump the published releases");
     for needle in [
         "mkdir -p releases",

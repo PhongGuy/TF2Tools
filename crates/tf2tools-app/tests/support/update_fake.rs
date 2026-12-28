@@ -52,6 +52,7 @@ pub fn sample_notes(status: NotesState) -> Notes {
             .iter()
             .map(|t| NotesItem {
                 text: (*t).to_owned(),
+                issues: Vec::new(),
             })
             .collect(),
     };
@@ -86,6 +87,35 @@ pub fn sample_notes(status: NotesState) -> Notes {
     }
 }
 
+/// One release with a fix that closed two issues, the second named at length, and one that lists none.
+pub fn notes_with_issues() -> Notes {
+    let item = |text: &str, issues: &[&str]| NotesItem {
+        text: text.to_owned(),
+        issues: issues.iter().map(|i| (*i).to_owned()).collect(),
+    };
+    Notes {
+        status: NotesState::Complete,
+        releases: Arc::from(vec![NotesRelease {
+            version: "6.0.2".into(),
+            date: "2026-11-20".into(),
+            intro: None,
+            groups: vec![NotesGroup {
+                kind: Some(GroupKind::Fixes),
+                title: "Fixes".to_owned(),
+                items: vec![
+                    item(
+                        "Tidier library pages",
+                        &["Lists sort whatever the case", &LONG_ISSUE.repeat(4)],
+                    ),
+                    item("Crash on start", &[]),
+                ],
+            }],
+        }]),
+    }
+}
+
+pub const LONG_ISSUE: &str = "Play leaves the Sounds page where it was ";
+
 /// Twelve releases of four fixes each, newest first: more than the dialog shows at once.
 pub fn long_notes() -> Notes {
     let releases: Vec<NotesRelease> = (1..=12)
@@ -100,6 +130,7 @@ pub fn long_notes() -> Notes {
                 items: (1..=4)
                     .map(|n| NotesItem {
                         text: format!("Fix {n} in 6.0.{patch}"),
+                        issues: Vec::new(),
                     })
                     .collect(),
             }],

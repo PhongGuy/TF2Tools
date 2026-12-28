@@ -257,7 +257,7 @@ fn download_and_apply_out_of_order_fail_in_plain_words() {
     );
 }
 
-const NOTES: &[u8] = br#"{"schema":1,"releases":[{"version":"6.0.1","previous":"6.0.0","date":"2026-11-01","intro":"Small fixes.","groups":[{"kind":"fixes","title":"Fixes","items":[{"text":"Fix A","pr":7}]},{"kind":"thanks","title":"Thanks","items":[{"text":"Everyone"}]},{"title":"Misc","items":[{"text":"Icon"}]}]},{"version":"6.0.2","previous":"6.0.1","date":"2026-11-10","groups":[{"kind":"features","title":"Features","items":[{"text":"Demos"}]}]}]}"#;
+const NOTES: &[u8] = br#"{"schema":1,"releases":[{"version":"6.0.1","previous":"6.0.0","date":"2026-11-01","intro":"Small fixes.","groups":[{"kind":"fixes","title":"Fixes","items":[{"text":"Fix A","pr":7,"issues":[{"text":"First","issue":9},{"text":"Second","issue":12}]}]},{"kind":"thanks","title":"Thanks","items":[{"text":"Everyone"}]},{"title":"Misc","items":[{"text":"Icon"}]}]},{"version":"6.0.2","previous":"6.0.1","date":"2026-11-10","groups":[{"kind":"features","title":"Features","items":[{"text":"Demos"}]}]}]}"#;
 
 #[test]
 fn published_notes_reach_the_offer_newest_first() {
@@ -274,7 +274,10 @@ fn published_notes_reach_the_offer_newest_first() {
         offer.history_page,
         format!("{}/PhongGuy/TF2Tools/releases", feed.github())
     );
-    let item = |t: &str| NotesItem { text: t.into() };
+    let item = |t: &str| NotesItem {
+        text: t.into(),
+        issues: Vec::new(),
+    };
     let expected = Notes {
         status: NotesState::Complete,
         releases: Arc::from(vec![
@@ -296,7 +299,10 @@ fn published_notes_reach_the_offer_newest_first() {
                     NotesGroup {
                         kind: Some(GroupKind::Fixes),
                         title: "Fixes".into(),
-                        items: vec![item("Fix A")],
+                        items: vec![NotesItem {
+                            text: "Fix A".into(),
+                            issues: vec!["First".into(), "Second".into()],
+                        }],
                     },
                     NotesGroup {
                         kind: Some(GroupKind::Other),

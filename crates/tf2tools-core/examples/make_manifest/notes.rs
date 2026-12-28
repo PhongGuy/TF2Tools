@@ -113,6 +113,15 @@ pub fn build(
         releases.pop();
         json = serialise(&releases)?;
     }
+    // The newest release gives up its issue lists before any change, the last change's list first.
+    while json.len() > limit {
+        let mut items = releases[0].groups.iter_mut().flat_map(|g| &mut g.items);
+        let Some(item) = items.rfind(|item| !item.issues.is_empty()) else {
+            break;
+        };
+        item.issues.clear();
+        json = serialise(&releases)?;
+    }
     // Trim the newest release from its end, keeping one count item in its last group.
     let mut removed = 0;
     while json.len() > limit {
@@ -139,6 +148,7 @@ pub fn build(
             group.items.push(Item {
                 text: format!("...and {removed} more"),
                 pr: None,
+                issues: Vec::new(),
             });
         }
         json = serialise(&releases)?;
@@ -167,6 +177,15 @@ pub struct Item {
     pub text: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub pr: Option<u64>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub issues: Vec<Issue>,
+}
+
+/// One issue the change closed.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct Issue {
+    pub text: String,
+    pub issue: u32,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
@@ -202,12 +221,22 @@ pub fn parse_body(body: &str) -> Result<Body, String> {
     let intro = cap(&plain(&lines[..start].join("\n")), INTRO_MAX);
     let intro = (!intro.is_empty()).then_some(intro);
 
-    // Bullets open items in the current group; a bullet before any `###` opens a plain one.
+    // Bullets open items in the current group; a bullet before any `###` opens a plain one. A nested
+    // issue line belongs to the item right above it, so any other line in between leaves it out.
     let mut groups: Vec<Group> = Vec::new();
+    let mut under_item = false;
     for line in lines[start + 1..]
         .iter()
         .take_while(|line| !line.starts_with("## "))
     {
+        if let Some(nested) = line.strip_prefix(NESTED) {
+            let item = groups.last_mut().and_then(|group| group.items.last_mut());
+            if let (true, Some(item), Some(issue)) = (under_item, item, issue_line(nested)) {
+                item.issues.push(issue);
+            }
+            continue;
+        }
+        under_item = false;
         if line.starts_with("**Full Changelog**") {
             continue;
         }
@@ -229,7 +258,12 @@ pub fn parse_body(body: &str) -> Result<Body, String> {
             let (text, pr) = split_credit(rest.trim());
             let text = cap(&plain(text), ITEM_MAX);
             if let Some(group) = groups.last_mut().filter(|_| !text.is_empty()) {
-                group.items.push(Item { text, pr });
+                group.items.push(Item {
+                    text,
+                    pr,
+                    issues: Vec::new(),
+                });
+                under_item = true;
             }
         }
     }
@@ -240,12 +274,59 @@ pub fn parse_body(body: &str) -> Result<Body, String> {
     Ok(Body { intro, groups })
 }
 
-/// Removes every `<!-- ... -->`; an unclosed comment runs to the end of the text.
+/// How a line naming an issue starts, as scripts/release-issues.sh writes it under a pull request.
+const NESTED: &str = "  - ";
+
+/// Reads `<name> #<number>`; None when the name is empty or the line ends in no issue number.
+fn issue_line(line: &str) -> Option<Issue> {
+    let (name, number) = line.trim_end().rsplit_once(" #")?;
+    let text = cap(&unescape(name), ITEM_MAX);
+    let issue = number.parse().ok()?;
+    (!text.is_empty()).then_some(Issue { text, issue })
+}
+
+/// Turns a name the script escaped back into the text it stands for: a code span loses its marks, a
+/// backslash before punctuation goes, and so do the word joiners. Nothing else in it is Markdown.
+fn unescape(name: &str) -> String {
+    let mut out = String::with_capacity(name.len());
+    let mut rest = name;
+    while let Some(c) = rest.chars().next() {
+        rest = &rest[c.len_utf8()..];
+        match c {
+            '\\' if rest.starts_with(|next: char| next.is_ascii_punctuation()) => {
+                out.push_str(&rest[..1]);
+                rest = &rest[1..];
+            }
+            '`' => match rest.split_once('`') {
+                Some((code, after)) => {
+                    out.push_str(code);
+                    rest = after;
+                }
+                None => out.push(c),
+            },
+            '\u{2060}' => {}
+            c => out.push(c),
+        }
+    }
+    out.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// Removes every `<!-- ... -->`; an unclosed comment runs to the end of the text. An issue's name may
+/// hold the marks as text, so none opens on such a line.
 fn strip_comments(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut rest = text;
     while let Some(open) = rest.find("<!--") {
         out.push_str(&rest[..open]);
+        if out
+            .rsplit('\n')
+            .next()
+            .is_some_and(|l| l.starts_with(NESTED))
+        {
+            out.push_str("<!--");
+            rest = &rest[open + 4..];
+            continue;
+        }
         rest = match rest[open + 4..].find("-->") {
             Some(close) => &rest[open + 4 + close + 3..],
             None => "",
@@ -808,5 +889,118 @@ mod tests {
         tags.sort();
         assert_eq!(tags, ["v6.0.1", "v6.0.2", "v6.1.0", "v6.2.0"]);
         assert!(releases.iter().all(|r| !r.is_draft && !r.is_prerelease));
+    }
+
+    fn issues(item: &Item) -> Vec<(&str, u32)> {
+        item.issues
+            .iter()
+            .map(|i| (i.text.as_str(), i.issue))
+            .collect()
+    }
+
+    #[test]
+    fn nested_issue_lines_join_the_change_above_them() {
+        let body = "## What's Changed\n\n### Fixes\n* Many by @x in https://github.com/PhongGuy/TF2Tools/pull/41\n  - First #9\n  - Second #12\n* One by @x in https://github.com/PhongGuy/TF2Tools/pull/42\n";
+        let parsed = parse_body(body).unwrap();
+        let items = &parsed.groups[0].items;
+        assert_eq!(texts(&parsed.groups[0]), ["Many", "One"]);
+        assert_eq!(issues(&items[0]), [("First", 9), ("Second", 12)]);
+        assert!(items[1].issues.is_empty());
+    }
+
+    #[test]
+    fn a_nested_line_with_no_change_right_above_it_is_ignored() {
+        let body = "## What's Changed\n  - Orphan #1\n\n### Fixes\n* Real\n### Performance\n  - After a heading #2\n* by @x in https://github.com/PhongGuy/TF2Tools/pull/1\n  - After an empty change #3\nSome text\n  - After text #4\n* Fast\n  - no number\n  - bad number #x\n  - #5\n  - Kept #6\n";
+        let parsed = parse_body(body).unwrap();
+        let items: Vec<&Item> = parsed.groups.iter().flat_map(|g| &g.items).collect();
+        assert_eq!(items.len(), 2);
+        assert!(items[0].issues.is_empty(), "{:?}", items[0]);
+        assert_eq!(issues(items[1]), [("Kept", 6)]);
+    }
+
+    /// The names come from scripts/release-issues.sh, which escapes every character Markdown reads.
+    #[test]
+    fn an_issue_name_loses_its_escapes_and_nothing_else() {
+        let body = "## What's Changed\n\n* Many\n  - a \\@\u{2060}octocat \\#\u{2060}7 \\<b\\>x \\*\\*b\\*\\* `code @x\\` \\``y` \\\\ https\\:\u{2060}\\/\\/e\\.example #1\n  - Issue \\#\u{2060}2 again #3\n";
+        // The backslash inside the first span is not something the script writes; it stays as it is.
+        let parsed = parse_body(body).unwrap();
+        assert_eq!(
+            issues(&parsed.groups[0].items[0]),
+            [
+                (
+                    "a @octocat #7 <b>x **b** code @x\\ `y \\ https://e.example",
+                    1
+                ),
+                ("Issue #2 again", 3)
+            ]
+        );
+    }
+
+    #[test]
+    fn a_comment_mark_in_an_issue_name_hides_nothing() {
+        let body = "## What's Changed\n\n* Many\n  - Drop `<!--` marks #1\n  - Second #2\n* Next\n";
+        let parsed = parse_body(body).unwrap();
+        assert_eq!(texts(&parsed.groups[0]), ["Many", "Next"]);
+        assert_eq!(
+            issues(&parsed.groups[0].items[0]),
+            [("Drop <!-- marks", 1), ("Second", 2)]
+        );
+    }
+
+    #[test]
+    fn a_long_issue_name_is_cut_like_a_change() {
+        let body = format!("## What's Changed\n\n* Many\n  - {} #1\n", "x".repeat(600));
+        let parsed = parse_body(&body).unwrap();
+        let text = &parsed.groups[0].items[0].issues[0].text;
+        assert_eq!(text.chars().count(), ITEM_MAX);
+        assert!(text.ends_with("..."));
+    }
+
+    #[test]
+    fn notes_json_carries_issues_only_where_there_are_some() {
+        let body = "## What's Changed\n\n* Many\n  - First #9\n  - Second #12\n* One\n";
+        let json = build(&[], body, "6.7.0", "2026-12-28", NOTES_LIMIT).unwrap();
+        assert_eq!(
+            doc(&json)["releases"][0]["groups"][0]["items"],
+            json!([
+                {"text": "Many", "issues": [{"text": "First", "issue": 9}, {"text": "Second", "issue": 12}]},
+                {"text": "One"}
+            ])
+        );
+    }
+
+    #[test]
+    fn over_the_cap_old_releases_go_first_then_issue_lists_from_the_end_then_changes() {
+        let page = "## What's Changed\n\n* A\n  - a one #1\n  - a two #2\n* B\n  - b one #3\n  - b two #4\n* C\n";
+        let old = [published("v6.6.0", SMALL, "2026-12-24", false, false)];
+        let build = |limit| doc(&build(&old, page, "6.7.0", "2026-12-28", limit).unwrap());
+        let lists = |value: &serde_json::Value| -> Vec<bool> {
+            value["releases"][0]["groups"][0]["items"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|i| i.get("issues").is_some())
+                .collect()
+        };
+        let size = |value: &serde_json::Value| value.to_string().len();
+
+        let full = build(NOTES_LIMIT);
+        assert_eq!(versions(&full), ["6.7.0", "6.6.0"]);
+        let alone = build(size(&full) - 1);
+        assert_eq!(versions(&alone), ["6.7.0"]);
+        assert_eq!(lists(&alone), [true, true, false]);
+        let one_list = build(size(&alone) - 1);
+        assert_eq!(lists(&one_list), [true, false, false]);
+        let no_list = build(size(&one_list) - 1);
+        assert_eq!(lists(&no_list), [false, false, false]);
+        let cut = build(size(&no_list) - 1);
+        assert_eq!(
+            cut["releases"][0]["groups"][0]["items"]
+                .as_array()
+                .unwrap()
+                .last()
+                .unwrap()["text"],
+            "...and 2 more"
+        );
     }
 }

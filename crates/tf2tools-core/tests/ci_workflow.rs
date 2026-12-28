@@ -138,6 +138,23 @@ fn the_gate_checks_the_third_party_notices_with_the_pinned_cargo_about() {
     }
 }
 
+/// `make check` runs no script tests, and a broken issue lookup would only show at a release.
+#[test]
+fn the_gate_tests_the_release_note_scripts() {
+    let gate = job(&ci(), "gate");
+    for want in [
+        "scripts/test-release-notes.sh",
+        "scripts/tests/release-issues-test.sh",
+    ] {
+        assert!(
+            gate.lines().any(|l| l.trim() == want),
+            "missing `{want}`:\n{gate}"
+        );
+        let makefile = std::fs::read_to_string(repo().join("Makefile")).expect("Makefile");
+        assert!(makefile.lines().any(|l| l.trim() == want), "{want}");
+    }
+}
+
 /// The app's GPU test needs a Vulkan driver, and GitHub's Ubuntu runners have none, so every job
 /// that runs `make check` installs lavapipe.
 #[test]

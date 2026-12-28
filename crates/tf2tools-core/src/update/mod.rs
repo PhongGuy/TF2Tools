@@ -10,7 +10,7 @@ mod notes;
 pub use install::{Applied, InstallTarget, apply};
 pub use keys::UPDATE_PUBLIC_KEYS;
 pub use manifest::{UpdateAsset, UpdateOffer};
-pub use notes::{NotesGroup, NotesItem, NotesKind, NotesStatus, ReleaseNotes};
+pub use notes::{NotesGroup, NotesIssue, NotesItem, NotesKind, NotesStatus, ReleaseNotes};
 
 use std::path::{Path, PathBuf};
 

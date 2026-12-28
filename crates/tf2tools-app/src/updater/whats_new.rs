@@ -170,7 +170,25 @@ fn release_block(r: usize, release: &NotesRelease, muted: gpui_kit::Hsla) -> Any
         .into_any_element()
 }
 
-// A group's title, translated for the known kinds, over its items as plain bullets.
+// One bullet row. The dot sits on the first line's middle, so a wrapped line hangs under its text.
+fn bullet(muted: gpui_kit::Hsla, content: impl IntoElement) -> gpui_kit::Div {
+    h_flex()
+        .items_start()
+        .gap_2()
+        .text_sm()
+        .child(
+            div()
+                .flex_none()
+                .mt(px(8.))
+                .size(px(4.))
+                .rounded_full()
+                .bg(muted),
+        )
+        .child(content)
+}
+
+// A group's title, translated for the known kinds, over its items as plain bullets. The issues an
+// item closed sit below its text in quieter bullets of their own.
 fn group_block(r: usize, g: usize, group: &NotesGroup, muted: gpui_kit::Hsla) -> AnyElement {
     let title: SharedString = match group.kind {
         Some(GroupKind::Features) => tr!("updater.notes.kind.features"),
@@ -180,24 +198,21 @@ fn group_block(r: usize, g: usize, group: &NotesGroup, muted: gpui_kit::Hsla) ->
         Some(GroupKind::Other) | None => group.title.clone().into(),
     };
     let items = group.items.iter().enumerate().map(|(i, item)| {
-        h_flex()
-            .items_start()
-            .gap_2()
-            .text_sm()
-            // The dot sits on the first line's middle, so a wrapped item hangs under its text.
-            .child(
-                div()
-                    .flex_none()
-                    .mt(px(8.))
-                    .size(px(4.))
-                    .rounded_full()
-                    .bg(muted),
+        let issues = item.issues.iter().enumerate().map(|(n, name)| {
+            bullet(
+                muted,
+                labelled(
+                    div().flex_1().min_w_0().text_color(muted),
+                    ids::update_notes_issue(r, g, i, n),
+                    name.clone(),
+                ),
             )
-            .child(labelled(
-                div().flex_1().min_w_0(),
-                ids::update_notes_item(r, g, i),
-                item.text.clone(),
-            ))
+        });
+        let text = labelled(div(), ids::update_notes_item(r, g, i), item.text.clone());
+        bullet(
+            muted,
+            v_flex().flex_1().min_w_0().child(text).children(issues),
+        )
     });
     v_flex()
         .gap_1()
