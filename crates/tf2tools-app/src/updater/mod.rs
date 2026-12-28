@@ -87,10 +87,11 @@ pub enum GroupKind {
     Other,
 }
 
-/// One change described in one line.
+/// One change described in one line, with a line for each issue it closed when the notes list them.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NotesItem {
     pub text: String,
+    pub issues: Vec<String>,
 }
 
 /// A failure in player words: what happened and what to do next. `use_release_page` means

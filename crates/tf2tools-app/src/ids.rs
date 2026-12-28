@@ -1451,6 +1451,11 @@ pub fn update_notes_item(r: usize, g: usize, i: usize) -> ElementId {
     keyed("update-notes-item", &format!("{r}:{g}:{i}"))
 }
 
+/// One issue under a change: "update-notes-issue:<r>:<g>:<i>:<n>".
+pub fn update_notes_issue(r: usize, g: usize, i: usize, n: usize) -> ElementId {
+    keyed("update-notes-issue", &format!("{r}:{g}:{i}:{n}"))
+}
+
 /// One notice's heading in the notices box, labelled with its title: "settings-notice:<file>".
 pub fn settings_notice(file: &str) -> ElementId {
     keyed("settings-notice", file)

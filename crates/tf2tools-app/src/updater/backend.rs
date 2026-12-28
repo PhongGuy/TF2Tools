@@ -50,6 +50,7 @@ fn notes_of(offer: &UpdateOffer) -> Notes {
                         .iter()
                         .map(|i| NotesItem {
                             text: i.text().to_owned(),
+                            issues: i.issues().iter().map(|n| n.text().to_owned()).collect(),
                         })
                         .collect(),
                 })

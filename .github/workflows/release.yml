@@ -190,6 +190,10 @@ jobs:
     needs: [linux, windows, changes]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    permissions:
+      contents: read
+      issues: read # the issue lists in the notes
+      pull-requests: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -248,6 +252,16 @@ jobs:
           gh release list --exclude-drafts --limit 100 --json tagName --jq '.[].tagName' | while read -r name; do
             gh release view "$name" --json tagName,body,publishedAt,isPrerelease,isDraft > "releases/$name.json" < /dev/null
           done
+      # Like the dump above, this holds the token and compiles nothing. A lookup that fails or comes back
+      # short stops the job, so no release goes out with a list missing.
+      - name: List the issues each pull request closed
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          mkdir -p page
+          scripts/release-issues.sh < changes/generated.md > page/generated.md
+          cat page/generated.md
       - name: Write the release page and notes
         env:
           VERSION: ${{ steps.version.outputs.version }}
@@ -259,7 +273,7 @@ jobs:
           if [ "$(git cat-file -t "refs/tags/$tag" 2> /dev/null)" = tag ]; then
             git for-each-ref "refs/tags/$tag" --format='%(contents:body)' > page/intro.md
           fi
-          scripts/release-notes.sh "$tag" packaging/release-notes.md changes/generated.md page/intro.md > page/release-page.md
+          scripts/release-notes.sh "$tag" packaging/release-notes.md page/generated.md page/intro.md > page/release-page.md
           cargo run --locked -p tf2tools-core --example make_manifest -- notes --releases releases --page page/release-page.md --version "$VERSION" --out dist/notes.json
       - name: Write the update manifest
         env:

@@ -51,11 +51,12 @@ windows-check:
 gate: check pilot-check scripts-check
 
 # The install and demo scripts against temp dirs and a stub binary, the trailer check against a
-# throwaway repository (never this one's history) and the release notes against canned GitHub notes.
+# throwaway repository (never this one's history) and the release notes against canned GitHub answers.
 scripts-check:
 	scripts/test-scripts.sh
 	scripts/test-check-trailers.sh
 	scripts/test-release-notes.sh
+	scripts/tests/release-issues-test.sh
 
 fmt:
 	$(CARGO) fmt

@@ -6,7 +6,8 @@ use tf2tools_app::updater::{NotesState, Offer, UpdateState, Updater, whats_new};
 use crate::support;
 use support::ShellWindow;
 use support::update_fake::{
-    FakeUpdates, HISTORY, fake_updater, offer_with_notes, reach_available, sample_notes, state,
+    FakeUpdates, HISTORY, LONG_ISSUE, fake_updater, notes_with_issues, offer_with_notes,
+    reach_available, sample_notes, state,
 };
 
 struct Dialog {
@@ -102,6 +103,38 @@ fn the_dialog_lists_versions_newest_first_with_their_groups(cx: &mut TestAppCont
     ));
     assert_eq!(label(cx, &d, ids::UPDATE_NOTES_LATER), some("Later"));
     assert_eq!(label(cx, &d, ids::UPDATE_NOTES_UPDATE), some("Update now"));
+}
+
+#[gpui_kit::test]
+fn a_change_lists_the_issues_it_closed_below_it(cx: &mut TestAppContext) {
+    let d = dialog(cx, offer_with_notes("6.0.2", true, notes_with_issues()));
+    assert_eq!(
+        label(cx, &d, ids::update_notes_item(0, 0, 0)),
+        some("Tidier library pages")
+    );
+    assert_eq!(
+        label(cx, &d, ids::update_notes_issue(0, 0, 0, 0)),
+        some("Lists sort whatever the case")
+    );
+    assert_eq!(
+        label(cx, &d, ids::update_notes_issue(0, 0, 0, 1)),
+        Some(LONG_ISSUE.repeat(4))
+    );
+    assert!(!support::present(
+        cx,
+        d.s.win,
+        ids::update_notes_issue(0, 0, 1, 0)
+    ));
+    let mut at = |id| support::bounds_of(cx, d.s.win, id).unwrap();
+    let item = at(ids::update_notes_item(0, 0, 0));
+    let first = at(ids::update_notes_issue(0, 0, 0, 0));
+    let long = at(ids::update_notes_issue(0, 0, 0, 1));
+    let next = at(ids::update_notes_item(0, 0, 1));
+    assert!(first.left() > item.left(), "indented under the change");
+    assert!(first.top() >= item.bottom() && long.top() >= first.bottom());
+    assert!(long.size.height > first.size.height, "a long name wraps");
+    assert!(long.right() <= item.right(), "and stays inside the dialog");
+    assert!(next.top() >= long.bottom());
 }
 
 #[gpui_kit::test]
