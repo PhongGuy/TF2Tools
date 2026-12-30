@@ -1182,253 +1182,240 @@ impl CrosshairMakerPage {
         }
     }
 
+    // The row starts DIVIDER_LEAD left of a clipping box, so a divider that would open a row is
+    // cut away and only dividers between groups on one row show. Each group is its own function:
+    // all these buttons by value in one would take over half a megabyte of stack in a debug build.
     fn toolbar(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        div().flex_none().w_full().overflow_hidden().child(
+            h_flex()
+                .flex_wrap()
+                .gap(px(4.))
+                .ml(-DIVIDER_LEAD)
+                .child(self.drawing_tools(cx))
+                .child(self.mirror_tools(cx))
+                .child(self.view_tools(cx))
+                .child(self.history_tools(cx))
+                .child(self.size_tool(cx))
+                .child(self.file_tools(cx)),
+        )
+    }
+
+    fn drawing_tools(&self, cx: &mut Context<Self>) -> Div {
         let e = &self.editor;
         let tool = |id: &'static str, icon: IconName, which: Tool| {
             icon_button(id, icon, which.label(), which.tooltip())
                 .selected(e.tool() == which)
                 .on_click(cx.listener(move |page, _, _, cx| page.edit(cx, |e| e.set_tool(which))))
         };
-        let (mirror_x, mirror_y) = (e.mirror_x(), e.mirror_y());
         let (filled, fill_switch) = (e.filled(), e.tool().has_fill_switch());
-        let (busy, guides, grid_lines) = (self.busy(), self.guides, self.grid_lines);
-        let view = self.view;
-        // Each later group leads with its divider in a DIVIDER_LEAD padding. The row starts
-        // DIVIDER_LEAD left of a clipping box, so a divider that would open a row is cut away
-        // and only dividers between groups on one row show. A group wider than the column
-        // shrinks and wraps its own buttons, which all start right of its divider.
-        let group = |lead: Option<usize>| {
-            h_flex()
-                .relative()
-                .min_w_0()
-                .flex_wrap()
-                .gap(px(4.))
-                .when_some(lead, |g, ix| g.pl(DIVIDER_LEAD).child(divider(ix, cx)))
-        };
-        div().flex_none().w_full().overflow_hidden().child(
-            h_flex()
-                .flex_wrap()
-                .gap(px(4.))
-                .ml(-DIVIDER_LEAD)
-                .child(
-                    group(None)
-                        .ml(DIVIDER_LEAD)
-                        .child(tool(
-                            ids::CROSSHAIR_MAKER_PENCIL,
-                            IconName::Pencil,
-                            Tool::Pencil,
-                        ))
-                        .child(tool(
-                            ids::CROSSHAIR_MAKER_ERASER,
-                            IconName::Eraser,
-                            Tool::Eraser,
-                        ))
-                        .child(tool(
-                            ids::CROSSHAIR_MAKER_FILL,
-                            IconName::PaintBucket,
-                            Tool::Fill,
-                        ))
-                        .child(tool(ids::CROSSHAIR_MAKER_LINE, IconName::Slash, Tool::Line))
-                        .child(tool(
-                            ids::CROSSHAIR_MAKER_RECTANGLE,
-                            IconName::Square,
-                            Tool::Rectangle,
-                        ))
-                        .child(tool(
-                            ids::CROSSHAIR_MAKER_CIRCLE,
-                            IconName::Circle,
-                            Tool::Circle,
-                        ))
-                        .child(
-                            icon_button(
-                                ids::CROSSHAIR_MAKER_FILLED,
-                                IconName::SquareSquare,
-                                tr!("crosshair_maker.filled"),
-                                tr!("crosshair_maker.filled"),
-                            )
-                            .selected(filled)
-                            .toggled(filled)
-                            .disabled(!fill_switch)
-                            .on_click(cx.listener(
-                                move |page, _, _, cx| page.edit(cx, |e| e.set_filled(!filled)),
-                            )),
-                        ),
+        tool_group(None, cx)
+            .ml(DIVIDER_LEAD)
+            .child(tool(
+                ids::CROSSHAIR_MAKER_PENCIL,
+                IconName::Pencil,
+                Tool::Pencil,
+            ))
+            .child(tool(
+                ids::CROSSHAIR_MAKER_ERASER,
+                IconName::Eraser,
+                Tool::Eraser,
+            ))
+            .child(tool(
+                ids::CROSSHAIR_MAKER_FILL,
+                IconName::PaintBucket,
+                Tool::Fill,
+            ))
+            .child(tool(ids::CROSSHAIR_MAKER_LINE, IconName::Slash, Tool::Line))
+            .child(tool(
+                ids::CROSSHAIR_MAKER_RECTANGLE,
+                IconName::Square,
+                Tool::Rectangle,
+            ))
+            .child(tool(
+                ids::CROSSHAIR_MAKER_CIRCLE,
+                IconName::Circle,
+                Tool::Circle,
+            ))
+            .child(
+                icon_button(
+                    ids::CROSSHAIR_MAKER_FILLED,
+                    IconName::SquareSquare,
+                    tr!("crosshair_maker.filled"),
+                    tr!("crosshair_maker.filled"),
                 )
-                .child(
-                    group(Some(0))
-                        .child(
-                            icon_button(
-                                ids::CROSSHAIR_MAKER_MIRROR_X,
-                                IconName::FlipHorizontal2,
-                                tr!("crosshair_maker.mirror_x"),
-                                tr!("crosshair_maker.mirror_x"),
-                            )
-                            .selected(mirror_x)
-                            .toggled(mirror_x)
-                            .on_click(cx.listener(
-                                move |page, _, _, cx| page.edit(cx, |e| e.set_mirror_x(!mirror_x)),
-                            )),
-                        )
-                        .child(
-                            icon_button(
-                                ids::CROSSHAIR_MAKER_MIRROR_Y,
-                                IconName::FlipVertical2,
-                                tr!("crosshair_maker.mirror_y"),
-                                tr!("crosshair_maker.mirror_y"),
-                            )
-                            .selected(mirror_y)
-                            .toggled(mirror_y)
-                            .on_click(cx.listener(
-                                move |page, _, _, cx| page.edit(cx, |e| e.set_mirror_y(!mirror_y)),
-                            )),
-                        ),
-                )
-                .child(
-                    group(Some(1))
-                        .child(
-                            icon_button(
-                                ids::CROSSHAIR_MAKER_GUIDES,
-                                IconName::Crosshair,
-                                tr!("crosshair_maker.guides"),
-                                tr!("crosshair_maker.guides"),
-                            )
-                            .selected(guides)
-                            .toggled(guides)
-                            .on_click(cx.listener(
-                                move |page, _, _, cx| {
-                                    page.guides = !guides;
-                                    cx.notify();
-                                },
-                            )),
-                        )
-                        .child(
-                            icon_button(
-                                ids::CROSSHAIR_MAKER_GRID_LINES,
-                                IconName::Grid3x3,
-                                tr!("crosshair_maker.grid_lines"),
-                                tr!("crosshair_maker.grid_lines"),
-                            )
-                            .selected(grid_lines)
-                            .toggled(grid_lines)
-                            .on_click(
-                                cx.listener(|page, _, window, cx| {
-                                    page.toggle_grid_lines(window, cx)
-                                }),
-                            ),
-                        )
-                        .child(
-                            icon_button(
-                                ids::CROSSHAIR_MAKER_ZOOM_OUT,
-                                IconName::ZoomOut,
-                                tr!("crosshair_maker.zoom_out"),
-                                zoom_out_tip(),
-                            )
-                            .disabled(!view.can_zoom_out())
-                            .on_click(
-                                cx.listener(|page, _, _, cx| page.zoom(cx, |v| v.zoom_centre(-1))),
-                            ),
-                        )
-                        .child(
-                            Button::new(ids::CROSSHAIR_MAKER_ZOOM)
-                                .ghost()
-                                .label(view.label())
-                                .tooltip(fit_tip())
-                                .on_click(
-                                    cx.listener(|page, _, _, cx| page.zoom(cx, Viewport::fit)),
-                                ),
-                        )
-                        .child(
-                            icon_button(
-                                ids::CROSSHAIR_MAKER_ZOOM_IN,
-                                IconName::ZoomIn,
-                                tr!("crosshair_maker.zoom_in"),
-                                zoom_in_tip(),
-                            )
-                            .disabled(!view.can_zoom_in())
-                            .on_click(
-                                cx.listener(|page, _, _, cx| page.zoom(cx, |v| v.zoom_centre(1))),
-                            ),
-                        ),
-                )
-                .child(
-                    group(Some(2))
-                        .child(
-                            icon_button(
-                                ids::CROSSHAIR_MAKER_UNDO,
-                                IconName::Undo2,
-                                tr!("crosshair_maker.undo"),
-                                undo_tip(),
-                            )
-                            .disabled(!e.can_undo() || busy)
-                            .on_click(cx.listener(|page, _, _, cx| page.undo(cx))),
-                        )
-                        .child(
-                            icon_button(
-                                ids::CROSSHAIR_MAKER_REDO,
-                                IconName::Redo2,
-                                tr!("crosshair_maker.redo"),
-                                redo_tip(),
-                            )
-                            .disabled(!e.can_redo() || busy)
-                            .on_click(cx.listener(|page, _, _, cx| page.redo(cx))),
-                        )
-                        .child(
-                            icon_button(
-                                ids::CROSSHAIR_MAKER_CLEAR,
-                                IconName::Trash,
-                                tr!("crosshair_maker.clear"),
-                                tr!("crosshair_maker.clear"),
-                            )
-                            .disabled(busy)
-                            .on_click(cx.listener(|page, _, _, cx| page.edit(cx, Editor::clear))),
-                        ),
-                )
-                .child(
-                    group(Some(3)).child(
-                        Button::new(ids::CROSSHAIR_MAKER_SIZE)
-                            .outline()
-                            .label(size_label(e.size().side()))
-                            .tooltip(tr!("crosshair_maker.switch_size"))
-                            .disabled(busy)
-                            .on_click(
-                                cx.listener(|page, _, window, cx| page.switch_size(window, cx)),
-                            ),
-                    ),
-                )
-                .child(
-                    group(Some(4))
-                        .child(
-                            Button::new(ids::CROSSHAIR_MAKER_NEW)
-                                .outline()
-                                .icon(IconName::FilePlus)
-                                .label(tr!("crosshair_maker.new"))
-                                .disabled(busy)
-                                .on_click(
-                                    cx.listener(|page, _, window, cx| page.new_drawing(window, cx)),
-                                ),
-                        )
-                        .child(
-                            Button::new(ids::CROSSHAIR_MAKER_STARTERS)
-                                .outline()
-                                .icon(IconName::Shapes)
-                                .label(tr!("crosshair_maker.starters"))
-                                .tooltip(tr!("crosshair_maker.starter.title"))
-                                .disabled(busy)
-                                .on_click(cx.listener(|page, _, window, cx| {
-                                    page.open_starters(window, cx)
-                                })),
-                        )
-                        .child(
-                            Button::new(ids::CROSSHAIR_MAKER_IMPORT_PNG)
-                                .outline()
-                                .icon(IconName::ImageUp)
-                                .label(tr!("crosshair_maker.import_png"))
-                                .tooltip(tr!("crosshair_maker.import_png_tip"))
-                                .disabled(busy || self.picking)
-                                .on_click(cx.listener(|page, _, _, cx| page.import_png(cx))),
-                        ),
+                .selected(filled)
+                .toggled(filled)
+                .disabled(!fill_switch)
+                .on_click(
+                    cx.listener(move |page, _, _, cx| page.edit(cx, |e| e.set_filled(!filled))),
                 ),
+            )
+    }
+
+    fn mirror_tools(&self, cx: &mut Context<Self>) -> Div {
+        let (mirror_x, mirror_y) = (self.editor.mirror_x(), self.editor.mirror_y());
+        tool_group(Some(0), cx)
+            .child(
+                icon_button(
+                    ids::CROSSHAIR_MAKER_MIRROR_X,
+                    IconName::FlipHorizontal2,
+                    tr!("crosshair_maker.mirror_x"),
+                    tr!("crosshair_maker.mirror_x"),
+                )
+                .selected(mirror_x)
+                .toggled(mirror_x)
+                .on_click(
+                    cx.listener(move |page, _, _, cx| page.edit(cx, |e| e.set_mirror_x(!mirror_x))),
+                ),
+            )
+            .child(
+                icon_button(
+                    ids::CROSSHAIR_MAKER_MIRROR_Y,
+                    IconName::FlipVertical2,
+                    tr!("crosshair_maker.mirror_y"),
+                    tr!("crosshair_maker.mirror_y"),
+                )
+                .selected(mirror_y)
+                .toggled(mirror_y)
+                .on_click(
+                    cx.listener(move |page, _, _, cx| page.edit(cx, |e| e.set_mirror_y(!mirror_y))),
+                ),
+            )
+    }
+
+    fn view_tools(&self, cx: &mut Context<Self>) -> Div {
+        let (view, guides, grid_lines) = (self.view, self.guides, self.grid_lines);
+        tool_group(Some(1), cx)
+            .child(
+                icon_button(
+                    ids::CROSSHAIR_MAKER_GUIDES,
+                    IconName::Crosshair,
+                    tr!("crosshair_maker.guides"),
+                    tr!("crosshair_maker.guides"),
+                )
+                .selected(guides)
+                .toggled(guides)
+                .on_click(cx.listener(move |page, _, _, cx| {
+                    page.guides = !guides;
+                    cx.notify();
+                })),
+            )
+            .child(
+                icon_button(
+                    ids::CROSSHAIR_MAKER_GRID_LINES,
+                    IconName::Grid3x3,
+                    tr!("crosshair_maker.grid_lines"),
+                    tr!("crosshair_maker.grid_lines"),
+                )
+                .selected(grid_lines)
+                .toggled(grid_lines)
+                .on_click(cx.listener(|page, _, window, cx| page.toggle_grid_lines(window, cx))),
+            )
+            .child(
+                icon_button(
+                    ids::CROSSHAIR_MAKER_ZOOM_OUT,
+                    IconName::ZoomOut,
+                    tr!("crosshair_maker.zoom_out"),
+                    zoom_out_tip(),
+                )
+                .disabled(!view.can_zoom_out())
+                .on_click(cx.listener(|page, _, _, cx| page.zoom(cx, |v| v.zoom_centre(-1)))),
+            )
+            .child(
+                Button::new(ids::CROSSHAIR_MAKER_ZOOM)
+                    .ghost()
+                    .label(view.label())
+                    .tooltip(fit_tip())
+                    .on_click(cx.listener(|page, _, _, cx| page.zoom(cx, Viewport::fit))),
+            )
+            .child(
+                icon_button(
+                    ids::CROSSHAIR_MAKER_ZOOM_IN,
+                    IconName::ZoomIn,
+                    tr!("crosshair_maker.zoom_in"),
+                    zoom_in_tip(),
+                )
+                .disabled(!view.can_zoom_in())
+                .on_click(cx.listener(|page, _, _, cx| page.zoom(cx, |v| v.zoom_centre(1)))),
+            )
+    }
+
+    fn history_tools(&self, cx: &mut Context<Self>) -> Div {
+        let (e, busy) = (&self.editor, self.busy());
+        tool_group(Some(2), cx)
+            .child(
+                icon_button(
+                    ids::CROSSHAIR_MAKER_UNDO,
+                    IconName::Undo2,
+                    tr!("crosshair_maker.undo"),
+                    undo_tip(),
+                )
+                .disabled(!e.can_undo() || busy)
+                .on_click(cx.listener(|page, _, _, cx| page.undo(cx))),
+            )
+            .child(
+                icon_button(
+                    ids::CROSSHAIR_MAKER_REDO,
+                    IconName::Redo2,
+                    tr!("crosshair_maker.redo"),
+                    redo_tip(),
+                )
+                .disabled(!e.can_redo() || busy)
+                .on_click(cx.listener(|page, _, _, cx| page.redo(cx))),
+            )
+            .child(
+                icon_button(
+                    ids::CROSSHAIR_MAKER_CLEAR,
+                    IconName::Trash,
+                    tr!("crosshair_maker.clear"),
+                    tr!("crosshair_maker.clear"),
+                )
+                .disabled(busy)
+                .on_click(cx.listener(|page, _, _, cx| page.edit(cx, Editor::clear))),
+            )
+    }
+
+    fn size_tool(&self, cx: &mut Context<Self>) -> Div {
+        let (e, busy) = (&self.editor, self.busy());
+        tool_group(Some(3), cx).child(
+            Button::new(ids::CROSSHAIR_MAKER_SIZE)
+                .outline()
+                .label(size_label(e.size().side()))
+                .tooltip(tr!("crosshair_maker.switch_size"))
+                .disabled(busy)
+                .on_click(cx.listener(|page, _, window, cx| page.switch_size(window, cx))),
         )
+    }
+
+    fn file_tools(&self, cx: &mut Context<Self>) -> Div {
+        let busy = self.busy();
+        tool_group(Some(4), cx)
+            .child(
+                Button::new(ids::CROSSHAIR_MAKER_NEW)
+                    .outline()
+                    .icon(IconName::FilePlus)
+                    .label(tr!("crosshair_maker.new"))
+                    .disabled(busy)
+                    .on_click(cx.listener(|page, _, window, cx| page.new_drawing(window, cx))),
+            )
+            .child(
+                Button::new(ids::CROSSHAIR_MAKER_STARTERS)
+                    .outline()
+                    .icon(IconName::Shapes)
+                    .label(tr!("crosshair_maker.starters"))
+                    .tooltip(tr!("crosshair_maker.starter.title"))
+                    .disabled(busy)
+                    .on_click(cx.listener(|page, _, window, cx| page.open_starters(window, cx))),
+            )
+            .child(
+                Button::new(ids::CROSSHAIR_MAKER_IMPORT_PNG)
+                    .outline()
+                    .icon(IconName::ImageUp)
+                    .label(tr!("crosshair_maker.import_png"))
+                    .tooltip(tr!("crosshair_maker.import_png_tip"))
+                    .disabled(busy || self.picking)
+                    .on_click(cx.listener(|page, _, _, cx| page.import_png(cx))),
+            )
     }
 
     // The grid sits in a clipping view at the viewport's origin, fitted to whole-pixel cells
@@ -1786,6 +1773,17 @@ fn heading(text: SharedString) -> impl IntoElement {
         .text_sm()
         .font_weight(FontWeight::SEMIBOLD)
         .child(text)
+}
+
+/// One toolbar group. Each later group leads with its divider in a DIVIDER_LEAD padding. A group
+/// wider than the column shrinks and wraps its own buttons, which all start right of its divider.
+fn tool_group(lead: Option<usize>, cx: &Context<CrosshairMakerPage>) -> Div {
+    h_flex()
+        .relative()
+        .min_w_0()
+        .flex_wrap()
+        .gap(px(4.))
+        .when_some(lead, |g, ix| g.pl(DIVIDER_LEAD).child(divider(ix, cx)))
 }
 
 fn divider(ix: usize, cx: &Context<CrosshairMakerPage>) -> impl IntoElement {

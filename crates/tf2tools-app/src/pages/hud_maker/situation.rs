@@ -267,7 +267,9 @@ impl HudMakerPage {
                     page.set_situation(next.clone(), window, cx);
                 }))
         };
-        let classes = TfClass::ALL.map(|c| {
+        // Rows of buttons are collected on the heap: held by value they take over half a megabyte
+        // of stack in a debug build.
+        let classes = TfClass::ALL.into_iter().map(|c| {
             let next = s.clone().with_class(c);
             pick(
                 ids::hud_maker_situation_class(c),
@@ -278,7 +280,8 @@ impl HudMakerPage {
                 cx,
             )
         });
-        let weapons = WEAPONS.map(|w| {
+        let classes: Vec<_> = classes.collect();
+        let weapons = WEAPONS.into_iter().map(|w| {
             let next = s.clone().with_weapon(w);
             pick(
                 ids::hud_maker_situation_weapon(w),
@@ -289,6 +292,7 @@ impl HudMakerPage {
                 cx,
             )
         });
+        let weapons: Vec<_> = weapons.collect();
         let mut switch = |sw: SituationSwitch| {
             let on = s.is_on(sw);
             let next = s.clone().with_switch(sw, !on);
@@ -302,8 +306,8 @@ impl HudMakerPage {
             )
         };
         let meter_switch = switch(SituationSwitch::Meter);
-        let now = NOW.map(&mut switch);
-        let settings = SETTINGS.map(&mut switch);
+        let now: Vec<_> = NOW.into_iter().map(&mut switch).collect();
+        let settings: Vec<_> = SETTINGS.into_iter().map(&mut switch).collect();
         // The minimal HUD is a model setting, not a moment, so it flips the editor's flag.
         let minmode = self.minmode();
         let minmode = Button::new(ids::HUD_MAKER_MINMODE)
