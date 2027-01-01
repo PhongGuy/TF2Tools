@@ -18,7 +18,10 @@ pub struct TestKey(minisign::KeyPair);
 
 impl TestKey {
     pub fn new() -> Self {
-        Self(minisign::KeyPair::generate_unencrypted_keypair().expect("keypair"))
+        Self(
+            minisign::KeyPair::generate_unencrypted_keypair(minisign::KeyAlgorithm::Ed25519)
+                .expect("keypair"),
+        )
     }
 
     pub fn public(&self) -> String {

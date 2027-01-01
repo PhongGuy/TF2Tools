@@ -59,7 +59,7 @@ mod tests {
     const DATA: &[u8] = br#"{"version":"6.0.1","platforms":{}}"#;
 
     fn pair() -> minisign::KeyPair {
-        minisign::KeyPair::generate_unencrypted_keypair().unwrap()
+        minisign::KeyPair::generate_unencrypted_keypair(minisign::KeyAlgorithm::Ed25519).unwrap()
     }
 
     fn public(pair: &minisign::KeyPair) -> String {
