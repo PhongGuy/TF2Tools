@@ -1,4 +1,5 @@
 use gpui_kit::component::Theme;
+use gpui_kit::component::scroll::ScrollbarMode;
 use gpui_kit::{Anchor, Hsla, TestAppContext, px};
 
 use crate::support;
@@ -328,4 +329,13 @@ fn every_red_trash_can_greys_out_with_its_button() {
         &mut hits,
     );
     assert!(hits.is_empty(), "red even while disabled: {hits:#?}");
+}
+
+// The kit otherwise hides a list's bar until its own wheel listener sees a scroll, which the
+// sidebar's scroll area never lets it see.
+#[gpui_kit::test]
+fn scrollbars_stay_shown_while_there_is_more_to_scroll(cx: &mut TestAppContext) {
+    support::init(cx);
+    let mode = cx.update(|cx| Theme::global(cx).scrollbar_mode);
+    assert_eq!(mode, ScrollbarMode::Always);
 }

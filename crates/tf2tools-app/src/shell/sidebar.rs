@@ -120,7 +120,7 @@ pub(super) fn render(
         // As v5's SidebarContent, only the groups scroll when the window is short, so the title
         // and the Settings/Logs footer stay put and the footer's divider never crosses an item.
         // The scrollable sits inside the id'd rail because it re-ids the element it wraps; its
-        // thin bar shows only while the groups scroll.
+        // thin bar shows while the groups overflow.
         .child(
             div()
                 .id(ids::SIDEBAR_GROUPS)

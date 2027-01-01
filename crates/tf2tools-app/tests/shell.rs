@@ -215,6 +215,34 @@ fn a_short_window_scrolls_the_groups_above_the_footer(cx: &mut TestAppContext) {
     assert_eq!(after, settings, "the footer stays put");
 }
 
+// A press that no pointer move led up to lands on the bar only if the bar is already drawn.
+#[gpui_kit::test]
+fn a_short_window_draws_the_sidebars_scrollbar_before_any_scroll(cx: &mut TestAppContext) {
+    let env = support::env();
+    let s = support::shell_window(cx, &env, Tf2State::Missing { saved: None });
+    cx.simulate_window_resize(s.win, gpui_kit::size(px(800.), px(480.)));
+    support::settle(cx, s.win);
+    let groups = support::bounds_of(cx, s.win, ids::SIDEBAR_GROUPS).unwrap();
+    let before = support::bounds_of(cx, s.win, ids::nav(Page::Huds)).unwrap();
+    cx.update_window(s.win, |_, w, cx| {
+        let press = gpui_kit::MouseDownEvent {
+            button: gpui_kit::MouseButton::Left,
+            position: gpui_kit::point(groups.right() - px(5.), groups.bottom() - px(6.)),
+            modifiers: gpui_kit::Modifiers::default(),
+            click_count: 1,
+            first_mouse: false,
+        };
+        let _ = w.dispatch_event(gpui_kit::InputEvent::to_platform_input(press), cx);
+    })
+    .unwrap();
+    support::settle(cx, s.win);
+    let after = support::bounds_of(cx, s.win, ids::nav(Page::Huds)).unwrap();
+    assert!(
+        after.top() < before.top(),
+        "no bar took the press: {before:?} -> {after:?}"
+    );
+}
+
 // At the 800x600 minimum every nav item shows whole, so one click at its centre opens its page
 // without scrolling the groups first.
 #[gpui_kit::test]
