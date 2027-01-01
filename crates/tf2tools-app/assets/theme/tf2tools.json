@@ -46,6 +46,7 @@
         "sidebar.accent.foreground": "#fafafa",
         "sidebar.primary.background": "#1447e6",
         "sidebar.primary.foreground": "#fafafa",
+        "scrollbar.background": "#00000000",
         "list.hover.background": "#27272a",
         "list.active.background": "#27272a",
         "tab_bar.background": "#27272a",

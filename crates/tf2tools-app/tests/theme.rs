@@ -336,6 +336,11 @@ fn every_red_trash_can_greys_out_with_its_button() {
 #[gpui_kit::test]
 fn scrollbars_stay_shown_while_there_is_more_to_scroll(cx: &mut TestAppContext) {
     support::init(cx);
-    let mode = cx.update(|cx| Theme::global(cx).scrollbar_mode);
+    let (mode, track) = cx.update(|cx| {
+        let t = Theme::global(cx);
+        (t.scrollbar_mode, t.scrollbar)
+    });
     assert_eq!(mode, ScrollbarMode::Always);
+    // A filled track would lay a page-coloured strip over the sidebar, menus and cards.
+    assert_eq!(track.a, 0., "the bar's track lets its surface through");
 }
