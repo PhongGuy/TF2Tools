@@ -26,31 +26,31 @@ wildcard_enum_match_arm = "warn"
 missing_assert_message = "warn"
 
 [workspace.dependencies]
-rusqlite = { version = "0.43", features = ["bundled", "functions"] }
+rusqlite = { version = "0.44", features = ["bundled", "functions"] }
 thiserror = "2"
 dirs = "7"
 steamlocate = "2.1"
 tempfile = "3"
 zip = "9"
 flate2 = "1.1.10"
-sevenz-rust2 = "0.27"
+sevenz-rust2 = "0.30"
 # Already locked through zip and sevenz-rust2; decodes `.bsp.bz2` maps.
 bzip2 = "=0.6.1"
 vpk = "0.3"
-rars = { version = "=0.13.0", default-features = false }
+rars = { version = "=0.13.6", default-features = false }
 vtf = "0.4.1"
 image = { version = "0.25", default-features = false, features = ["png", "webp"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 base64 = "0.23.1"
 semver = "1.0.28"
-minisign-verify = "=0.3.0"
-minisign = "=0.10.0"
+minisign-verify = "=0.3.2"
+minisign = "=0.11.0"
 uuid = { version = "1.28", features = ["v4"] }
 chrono = { version = "0.4.45", default-features = false, features = ["clock", "std"] }
 walkdir = "2.5"
 # Free disk space before copying a HUD; the version already locked, disks only.
-sysinfo = { version = "=0.40.4", default-features = false, features = ["disk", "system"] }
+sysinfo = { version = "=0.40.5", default-features = false, features = ["disk", "system"] }
 reqwest = "=0.13.5"
 tokio = { version = "1.53", features = ["sync", "fs", "time", "io-util", "rt"] }
 md-5 = "0.11"

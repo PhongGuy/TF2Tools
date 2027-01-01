@@ -9,7 +9,7 @@ use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
 pub fn fresh_key() -> minisign::KeyPair {
-    minisign::KeyPair::generate_unencrypted_keypair().unwrap()
+    minisign::KeyPair::generate_unencrypted_keypair(minisign::KeyAlgorithm::Ed25519).unwrap()
 }
 
 pub fn sign(key: &minisign::KeyPair, data: &[u8]) -> String {

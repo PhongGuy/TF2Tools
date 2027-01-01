@@ -360,7 +360,10 @@ fn verify_manifest(manifest: &[u8], signature: &[u8], keys: &[&str]) -> Result<(
 
 /// A fresh encrypted key pair: the base64 public key and the secret key box text.
 fn keygen(password: &str) -> Result<(String, String), String> {
-    let pair = minisign::KeyPair::generate_encrypted_keypair(Some(password.to_owned()))
+    // Installed copies verify Ed25519 only, so never minisign's newer default: with it they would
+    // refuse every update.
+    let algorithm = minisign::KeyAlgorithm::Ed25519;
+    let pair = minisign::KeyPair::generate_encrypted_keypair(algorithm, Some(password.to_owned()))
         .map_err(|e| format!("key generation failed: {e}"))?;
     let secret = pair
         .sk
@@ -593,6 +596,13 @@ mod tests {
         }
     }
 
+    // Minisign's Ed25519 public keys start with the bytes "Ed", which is "RW" in base64.
+    #[test]
+    fn keygen_makes_a_key_that_installed_copies_can_verify() {
+        let (public, _) = key();
+        assert!(public.starts_with("RW"), "not an Ed25519 key: {public}");
+    }
+
     #[test]
     fn a_key_wrapped_in_base64_signs_like_the_plain_file() {
         // cargo-packager writes the whole key file base64-encoded; the secret may hold either.
@@ -615,10 +625,11 @@ mod tests {
         let mut tampered = json.to_vec();
         tampered[16] = b'2';
         assert!(verify_manifest(&tampered, signature.as_bytes(), &[public.as_str()]).is_err());
-        let stranger = minisign::KeyPair::generate_unencrypted_keypair()
-            .unwrap()
-            .pk
-            .to_base64();
+        let stranger =
+            minisign::KeyPair::generate_unencrypted_keypair(minisign::KeyAlgorithm::Ed25519)
+                .unwrap()
+                .pk
+                .to_base64();
         assert!(verify_manifest(json, signature.as_bytes(), &[stranger.as_str()]).is_err());
         // Rotation: any configured slot may hold the signing key.
         verify_manifest(
@@ -661,7 +672,8 @@ mod tests {
 
     #[test]
     fn an_unencrypted_key_is_refused() {
-        let pair = minisign::KeyPair::generate_unencrypted_keypair().unwrap();
+        let pair = minisign::KeyPair::generate_unencrypted_keypair(minisign::KeyAlgorithm::Ed25519)
+            .unwrap();
         let text = pair.sk.to_box(None).unwrap().into_string();
         assert_eq!(
             sign_manifest(b"{}", Some(&text), Some(PASSWORD)).unwrap_err(),
