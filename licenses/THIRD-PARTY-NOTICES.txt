@@ -4,7 +4,7 @@ TF2Tools is built from the open-source Rust crates below. Each licence follows w
 This file is generated from Cargo.lock by scripts/third-party-notices.sh; do not edit it by hand.
 
 Overview:
-  MIT License (MIT): 565
+  MIT License (MIT): 564
   Apache License 2.0 (Apache-2.0): 41
   Unicode License v3 (Unicode-3.0): 23
   BSD 3-Clause "New" or "Revised" License (BSD-3-Clause): 14
@@ -7582,12 +7582,12 @@ SOFTWARE.
 ================================================================================
 MIT License (MIT)
 Used by:
-  zbus 5.19.2
-  zbus 6.10.0
-  zbus_macros 5.19.2
-  zbus_macros 6.10.0
+  zbus 5.19.3
+  zbus 6.12.0
+  zbus_macros 5.19.3
+  zbus_macros 6.12.0
   zbus_names 4.3.5
-  zbus_utils 6.2.1
+  zbus_utils 6.3.0
   zbus_xml 5.2.1
   zvariant 5.15.2
   zvariant_derive 5.15.1
@@ -7686,8 +7686,8 @@ DEALINGS IN THE SOFTWARE.
 ================================================================================
 MIT License (MIT)
 Used by:
-  zgvariant 2.0.0
-  zgvariant_derive 2.0.0
+  zgvariant 2.1.0
+  zgvariant_derive 2.1.0
 
 Copyright (c) 2026 Zeeshan Ali Khan & zgvariant contributors
 
@@ -7719,7 +7719,6 @@ DEALINGS IN THE SOFTWARE.
 ================================================================================
 MIT License (MIT)
 Used by:
-  zocket 0.2.2
   zocket 0.3.0
 
 Copyright (c) 2026 Zeeshan Ali Khan & zocket contributors
