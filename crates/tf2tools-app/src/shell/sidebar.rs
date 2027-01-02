@@ -41,7 +41,9 @@ const NAV_HEIGHT: f32 = 32.;
 const NAV_TIGHT_HEIGHT: f32 = 24.;
 // The shortest window whose open rail fits every group whole at v5's spacing, with a few px
 // to spare; shorter windows tighten the spacing and the items so every item still shows.
-const ROOMY_HEIGHT: Pixels = px(792.);
+const ROOMY_HEIGHT: Pixels = px(800.);
+// The same for the shut rail, whose title row takes no text height.
+const ROOMY_SHUT_HEIGHT: Pixels = px(760.);
 
 /// Element `sidebar`, `SIDEBAR_WIDTH` wide, or `SIDEBAR_COLLAPSED_WIDTH` when `collapsed`, in a
 /// window `window_height` tall.
@@ -58,8 +60,12 @@ pub(super) fn render(
         theme.sidebar_foreground,
         theme.primary,
     );
-    // The shut rail's title row takes no height, so only the open one needs the tighter spacing.
-    let tight = !collapsed && window_height < ROOMY_HEIGHT;
+    let tight = window_height
+        < if collapsed {
+            ROOMY_SHUT_HEIGHT
+        } else {
+            ROOMY_HEIGHT
+        };
     let group = |pages: &[Page], cx: &mut Context<Shell>| {
         v_flex().gap_1().children(
             pages
@@ -120,7 +126,7 @@ pub(super) fn render(
         // As v5's SidebarContent, only the groups scroll when the window is short, so the title
         // and the Settings/Logs footer stay put and the footer's divider never crosses an item.
         // The scrollable sits inside the id'd rail because it re-ids the element it wraps; its
-        // thin bar shows only while the groups scroll.
+        // thin bar shows while the groups overflow.
         .child(
             div()
                 .id(ids::SIDEBAR_GROUPS)
@@ -137,7 +143,9 @@ pub(super) fn render(
                         .child(separator())
                         .child(padded(makers))
                         .child(separator())
-                        .child(padded(maps))
+                        // The footer pads its own top, and these few px would be all there is to
+                        // scroll at the minimum window size.
+                        .child(padded(maps).when(tight, |d| d.pb_0()))
                         .overflow_y_scrollbar(),
                 ),
         )

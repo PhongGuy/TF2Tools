@@ -3,6 +3,7 @@
 
 use std::borrow::Cow;
 
+use gpui_kit::component::scroll::ScrollbarMode;
 use gpui_kit::component::{ActiveTheme as _, Colorize as _, Theme, ThemeMode, ThemeRegistry};
 use gpui_kit::{Anchor, App, Font, FontFallbacks, Hsla, SharedString, Styled, Window, font};
 
@@ -47,8 +48,9 @@ pub fn with_ui_font<E: Styled>(el: E, cx: &App) -> E {
 }
 
 /// Registers the bundled fonts and the theme, makes it the kit's dark theme and switches
-/// to dark mode, with toasts at the bottom right as in v5. Safe to call twice. Fonts or a
-/// theme that fail to load leave the system fonts or the kit default and log to stderr.
+/// to dark mode, with toasts at the bottom right as in v5 and scrollbars always shown.
+/// Safe to call twice. Fonts or a theme that fail to load leave the system fonts or the
+/// kit default and log to stderr.
 pub fn install(cx: &mut App) {
     // Fonts go first so the theme below already resolves "Inter" on the first frame.
     let fonts = FONTS.iter().map(|f| Cow::Borrowed(*f)).collect();
@@ -65,6 +67,8 @@ pub fn install(cx: &mut App) {
     Theme::change(ThemeMode::Dark, None, cx);
     Theme::update(cx, |t| {
         t.notification.placement = Anchor::BottomRight;
+        // A bar that hides until the list moves gives no hint that there is more below.
+        t.scrollbar_mode = ScrollbarMode::Always;
         // The kit clamps `list.active.background` to 20% alpha on load, which hides the fill.
         let opaque = t
             .dark_theme
